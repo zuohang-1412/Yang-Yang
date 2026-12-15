@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>秧秧 · 一屋小事 | 陪一个家长大</title>
+<style>
+:root{--ink:#263f33;--leaf:#306c50;--muted:#65756b;--paper:#faf9f3;--sun:#da7045;--line:#e3e5d9;--serif:"Songti SC","Noto Serif CJK SC","STSong",serif}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 44% 50%,#e7ecdd 0,transparent 55%),var(--paper);color:var(--ink);font:15px/1.65 -apple-system,"PingFang SC","Microsoft Yahei",sans-serif;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;padding:0;transition:background .2s,transform .2s}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #c68d44;outline-offset:2px}
+button:disabled{cursor:default;opacity:.45}
+svg{display:block;flex:none}
+.ico{height:20px;width:20px;display:inline-block;vertical-align:middle}
+header{height:76px;display:flex;align-items:center;justify-content:space-between;margin:0 auto;width:min(1180px,92%);border-bottom:1px solid var(--line)}
+.brand,.tools,.flex,.roles,.jump,.system,.nav,.tab,.cta,.icon,.line,.item,.step,.flexbtn,.action{display:flex;align-items:center}
+.brand{gap:10px}.brand b{font-size:25px;letter-spacing:2px}.brand small{letter-spacing:3px;margin-left:6px;color:var(--muted);border-left:1px solid #cdd4c9;padding-left:18px}
+.tools{gap:20px;font-size:13px;color:var(--muted)}
+.flexbtn{gap:7px;padding:7px 13px;border:1px solid #cfd8cb;border-radius:24px;background:#fff8}
+.flexbtn:hover,.step:hover,.roles button:hover,.tab:hover,.item:hover{background:#eaf0e5}
+.tools svg{width:16px}
+main{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:215px 378px minmax(305px,370px);align-items:center;justify-content:space-between;gap:36px;padding:34px 18px;min-height:calc(100vh - 76px)}
+h1,h2,p,h3{margin:0}
+.kicker,.stageHeading{color:var(--leaf);font-size:13px;font-weight:600;letter-spacing:2px}
+.stageHeading{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px 11px}
+.stageHeading span{letter-spacing:1px;color:#829283;font-weight:400}
+.step{position:relative;gap:16px;width:100%;text-align:left;height:61px;padding-left:12px;border-radius:15px;font-size:16px}
+.step:before{content:"";z-index:-1;position:absolute;left:28px;top:0;bottom:0;border-left:1px dashed #b7c8b8}
+.step:first-child:before{top:50%}.step:last-child:before{bottom:50%}
+.step i{display:grid;place-items:center;border-radius:50%;height:33px;width:33px;background:#faf9f3;border:1px solid #d5decd;font:500 13px/1 system-ui;color:#708474}
+.step em{margin-left:auto;font-size:12px;color:var(--muted);font-style:normal;padding-right:12px}
+.step.active{background:#e2eddd;color:#215c3e;font-weight:600}
+.step.active i{background:var(--leaf);color:#fff;border-color:var(--leaf)}
+.step.active em{color:var(--leaf);font-weight:400}
+.device{position:relative;border:7px solid #2f3833;border-radius:48px;box-shadow:0 0 0 2px #9fa59c,0 0 0 4px #fbfcf7,0 30px 65px -25px #344e354c,0 6px 14px #1e281610;background:#fffcf6;overflow:hidden;isolation:isolate;width:100%;height:clamp(648px,calc(100vh - 150px),770px);display:flex;flex-direction:column}
+.system{height:40px;flex-shrink:0;justify-content:space-between;padding:0 25px;font:bold 14px/1 Arial;position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
+.system:after{content:"";position:absolute;background:#1d221f;width:91px;height:25px;left:50%;top:7px;border-radius:30px;transform:translateX(-50%)}
+.screen{flex:1;min-height:0;overflow:auto;scrollbar-width:none}
+.cover{position:relative;min-height:255px;background:linear-gradient(var(--sky),#fff4d8);padding:50px 21px 0;overflow:hidden}
+.cover>svg{width:100%;position:absolute;left:0;bottom:0}
+.cover .label,.caption{font-size:12px;font-weight:500;color:#506652}
+.cover h2{position:relative;margin-top:1px;font:700 24px/1.45 var(--serif);z-index:1}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);padding:14px 12px 11px;gap:4px}
+.action{flex-direction:column;gap:5px;min-height:61px;justify-content:center;font-size:13px;font-weight:500}
+.icon{height:37px;width:37px;border-radius:14px;background:#e4f0df;color:#30694c;justify-content:center;flex:none}
+.tone1{background:#fae8d9;color:#a6502d}.tone2{background:#f6eed2;color:#886524}.tone3{background:#e5ecf4;color:#496482}
+.action:hover .icon{transform:rotate(-6deg) scale(1.1)}
+.feed{padding:4px 19px 16px}
+.line{justify-content:space-between;margin:0 0 6px}
+.line b{font-size:17px}
+.item{gap:12px;padding:12px 2px;text-align:left;width:100%;min-height:68px;border-bottom:1px solid #e8eadf}
+.item:last-child{border:0}
+.item .copy{flex:1;min-width:0}
+.copy strong{display:block;font-weight:550;font-size:14px;overflow-wrap:anywhere}
+.item small,.fine{display:block;font-size:12px;color:var(--muted);line-height:1.65;margin-top:3px}
+.item .ico:last-child:not(:first-child){width:15px;color:#72806e}
+.item.done strong{text-decoration:line-through;color:#6d786e}
+.blank{margin-top:16px;color:var(--muted);font-size:14px}
+.nav{justify-content:space-around;padding:7px 6px 15px;flex-shrink:0;background:#fffefb;border-top:1px solid var(--line);position:relative}
+.nav:after{content:"";height:4px;width:98px;border-radius:8px;position:absolute;bottom:5px;background:var(--ink)}
+.tab{font-size:11px;flex-direction:column;padding:4px 8px 2px;gap:1px;color:#778477;border-radius:12px;min-width:49px}
+.tab.active{font-weight:700;color:var(--leaf)}
+.tab svg{width:21px;height:21px}
+.add{width:44px;height:44px;border-radius:50%;color:white;background:var(--leaf);display:grid;place-items:center;box-shadow:0 4px 12px #28634323}
+.add svg{width:24px;height:24px}
+.story{padding-bottom:4px}
+.kicker{display:flex;align-items:center;gap:11px}.kicker:before{content:"";width:25px;height:2px;background:var(--sun)}
+h1{font:700 clamp(32px,3.2vw,45px)/1.38 var(--serif);letter-spacing:.5px;margin:18px 0}
+h1 span{color:var(--sun)}
+.desc{font-size:16px;line-height:1.9;max-width:350px;color:#526459}
+.panel{border-block:1px solid #d9e0d2;margin:28px 0 26px;padding:21px 0;min-height:179px}
+.panel h3{font-size:14px;display:flex;align-items:center;gap:8px}.panel h3 svg{width:18px}
+.roles{flex-wrap:wrap;gap:8px;margin:12px 0}
+.roles button,.choice{background:#fffdf8;color:#405448;border:1px solid #d4ddcf;font-size:14px;border-radius:24px;padding:7px 17px;min-height:40px}
+.roles .active,.choice.active{background:#e1eddc;border-color:#719573;color:#215f42;font-weight:600}
+.panel p{font-size:14px;color:#56695c;min-height:46px}
+.jump{gap:12px}
+.cta{border-radius:28px;background:var(--leaf);font-weight:550;color:#fff;gap:17px;min-height:49px;padding:0 22px;justify-content:center}
+.cta:hover,.add:hover{background:#205339}
+.back{display:grid;place-items:center;border-radius:50%;border:1px solid #bac9bb;height:49px;width:49px}
+.tip{margin-top:16px;font-size:12px;color:var(--muted)}
+.alt{padding:55px 21px 15px}.alt h2{font:700 26px/1.6 var(--serif);margin-bottom:8px}
+.alt>p{font-size:14px;color:#637864;margin-bottom:14px}
+.sheet:not([hidden]){display:flex;position:absolute;inset:0;align-items:end;background:#1a2d2559;z-index:5}
+.sheet section{border-radius:28px 28px 0 0;padding:22px 21px 28px;width:100%;max-height:93%;overflow:auto;background:#fffdf7}
+.sheet h3{font-size:19px}
+.sheet p{font-size:14px;color:#526457;margin:14px 0;overflow-wrap:anywhere}
+.sheet .cta{width:100%;min-height:46px;margin-top:19px;font-size:15px}
+.close{width:34px;height:34px;border-radius:24px;display:grid;place-items:center;background:#edeede}
+label{display:block;font-size:13px;margin-top:13px}
+input[type=text],select{display:block;font-size:16px;background:white;border:1px solid #cdd6c7;border-radius:12px;padding:10px;width:100%;margin:5px 0}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;margin:14px 0;cursor:pointer}
+input[type=checkbox]{accent-color:var(--leaf);width:20px;height:20px}
+.letter{background:#f6ebd5;padding:15px;border-radius:10px;color:#6e4e2b;font:600 17px/1.8 var(--serif);margin-top:10px}
+.notice{padding:13px;border-radius:14px;background:#ebf2e3;color:#426749;font-size:13px;margin:14px 0 0}
+.mobile{display:none}
+@media(min-width:1001px) and (max-height:815px){header{height:60px}main{min-height:calc(100vh - 60px);padding-block:19px}.device{height:clamp(606px,calc(100vh - 108px),708px)}.cover{min-height:237px;padding-top:43px}.cover>svg{bottom:-6px}.quick{padding-block:10px}.step{height:55px}.item{min-height:61px;padding:9px 2px}}
+@media(max-width:1100px){main{gap:20px;grid-template-columns:178px 358px minmax(265px,330px)}.step{gap:10px;font-size:15px}.step em{padding-right:6px}.panel{margin:20px 0}}
+@media(max-width:1000px){main{display:grid;grid-template-columns:minmax(325px,370px) minmax(265px,350px);justify-content:space-evenly;gap:26px;padding-top:18px;min-height:auto}aside{grid-column:1/-1;min-width:0}.stageHeading{display:none}#steps{display:flex;overflow:auto;padding:0 0 3px;gap:6px;scrollbar-width:none}.step{flex:none;width:auto;padding:7px 13px;gap:6px;height:42px;background:#eff1e8;border-radius:30px}.step i,.step:before{display:none}.step.active{background:var(--leaf);color:white}.step.active em{color:#f3f7ed}.step em{padding:0}.tools>span{display:none}header{height:60px}.device{height:673px}}
+@media(max-width:735px){body{background:#f6f6ed}main{display:flex;flex-direction:column;gap:14px;padding:12px 13px 28px}aside,.story{width:100%;max-width:435px}.brand small{font-size:11px;letter-spacing:2px;margin-left:0;padding-left:9px}.tools{font-size:12px}.flexbtn{padding:5px 10px}.brand b{font-size:21px}.brand{gap:6px}.story{padding:0 6px}.device{order:2;width:min(100%,390px);height:660px;border-width:4px;border-radius:36px;margin-top:5px}.story .kicker,.story .panel h3,.tip{display:none}.panel{border:0;margin:9px 0;padding:0;min-height:0}.roles{margin:0 0 7px;gap:6px}.roles button{min-height:35px;padding:5px 12px;font-size:13px}.mobile{display:block;color:var(--muted);align-self:center;font-size:12px}h1{font-size:24px;letter-spacing:0;margin:0 0 5px}h1 br{display:none}.desc,.panel p{font-size:13px;max-width:none;line-height:1.65;min-height:auto}.jump{order:3}.jump .cta,.jump .back{min-height:40px;height:40px;font-size:13px}.jump .back{width:40px}.desc{display:none}}
+@media(max-width:360px){h1{font-size:21px}.roles button{font-size:12px;padding:4px 10px}.brand small{display:none}.cover h2{font-size:22px}.step{font-size:14px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><svg width="39" height="39" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="14" fill="#316749"/><path d="M20 30Q22 15 29 12M20 26Q18 20 13 19" stroke="#faefd2" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M21 21Q19 9 32 9Q33 21 21 21" fill="#d4e699"/><path d="M20 25Q8 26 8 14Q20 14 20 25" fill="#f7cd73"/></svg><b>秧秧</b><small>一屋小事</small></div><div class="tools"><span>家庭旅程　/　交互演示 · 虚构数据</span><button class="flexbtn" id="reset"></button></div></header>
+<main>
+<aside><div class="stageHeading">人生阶段<span id="count"></span></div><nav id="steps" aria-label="选择人生阶段"></nav></aside>
+<div class="device" aria-label="秧秧手机交互预览">
+<div class="system"><span>9:41</span><svg viewBox="0 0 62 13" width="62" height="13" fill="#263d31"><path d="M1 12V9H4V12ZM5 12V7H8V12ZM9 12V4H12V12ZM13 12V1H16V12Z"/><path d="M20 4Q28 -2 36 4L34 6Q28 1 22 6M23 7Q28 3 33 7L31 9Q28 7 25 9M26 10Q28 8 30 10L28 12Z"/><rect x="40" y="1" width="19" height="10" rx="3" fill="none" stroke="#263d31"/><rect x="42" y="3" width="15" height="6" rx="1"/><path d="M60 4h1v4h-1z"/></svg></div>
+<div class="screen" id="screen"></div><div class="nav" id="tabs"></div>
+<div id="sheet" class="sheet" hidden><section role="dialog" aria-modal="true" aria-labelledby="stitle" id="modal"></section></div>
+</div>
+<article class="story">
+<div class="kicker" id="topic"></div><h1 id="title"></h1><p class="desc" id="intro"></p>
+<div class="panel"><h3 id="roleLabel"></h3><div id="roles" class="roles" aria-label="人物视角"></div><p id="privacy" aria-live="polite"></p></div>
+<div class="jump"><button class="back" aria-label="上个阶段" id="prev"></button><button class="cta" id="next"></button></div>
+<p class="tip">试试切换视角，点开手机里的每一条小事。</p>
+</article>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const icons={
+ home:'M3 10L12 3L21 10V20H15V14H9V20H3Z',
+ sun:'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1 M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0',
+ note:'M12 5H5Q3 5 3 7V19Q3 21 5 21H17Q19 21 19 19V12M20 2L22 4L11 15L7 16L8 12Z',
+ photo:'M3 4H21V20H3ZM3 17L8 12L12 16L16 12L21 17M17 9a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+ task:'M8 4H4V21H20V4H16M8 3H16V7H8ZM8 13l3 3 5-6',
+ check:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M8 12L11 15L16 9',
+ people:'M14 8a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 21Q2 14 10 14T18 21M17 4Q23 8 17 11M19 14Q22 15 22 20',
+ lock:'M5 10H19V21H5ZM8 10V7a4 4 0 1 1 8 0V10M12 14v3',
+ plus:'M4 12H20M12 4V20', close:'M6 6L18 18M18 6L6 18',left:'M20 12H4M11 5L4 12L11 19',right:'M4 12H20M13 5L20 12L13 19',arrow:'M9 5L16 12L9 19',
+ reset:'M3 4V10H9M3 10A9 9 0 1 1 5 18',
+ mail:'M2 5H22V19H2ZM2 5L12 13L22 5',
+ heart:'M12 21C10 19 2 14 2 8C2 2 9 2 12 6C15 2 22 2 22 8C22 14 14 19 12 21Z',
+ moon:'M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z',
+ milk:'M9 9V6L10 5V3Q12 1 14 3V5L15 6V9M7 9H17V20Q12 23 7 20ZM7 13H11M7 17H10',
+ calendar:'M3 6H21V21H3ZM3 10H21M8 3V8M16 3V8M9 14h1M14 14h1M9 17h1',
+ book:'M12 6Q6 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+ eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+}
+const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+// 每一页是同一家庭在不同年份的样本。audience 使用稳定人物编号。
+const people={a:'小禾',b:'阿远',g:'外婆',c:'豆豆'}
+const stages=[
+ ['恋爱','','2026 年 · 相识','从两个人的|第一天开始','选「我们俩」就能开始。把第一次约会、想一起做的事和只写给自己的心情放在同一个小家。','在一起的第 100 天','5 月 20 日　·　我们的第一年','ab','我可以写一篇私密日记，也可以把合影放进两个人的时光。','阿远看得到合影和约会计划，看不到小禾写给自己的话。','note 记心情|photo 留合影|task 约会计划'],
+ ['结婚','','2028 年 · 成家','从一场婚礼|到一日三餐','把领证这一天留作纪念，恋爱时的照片还在。一起打理家务，也能继续留住两个人的约会。','我们结婚啦','10 月 6 日　·　新家的第一天','ab','打开「时光」可以翻到两年前那张合影。婚后仍然保留自己的日记。','阿远可以接下买菜的待办，结婚纪念日不会改变小禾原来的分享选择。','calendar 纪念日|task 分家务|photo 记新家'],
+ ['孕期','','2029 年 · 期待','等待一个|新朋友','主动开启孕期工具。把产检出发时间交给伴侣，给宝宝写一封信，身体感受可以只留给自己。','等你来的日子','8 月 16 日　·　一起准备','ab','小禾可以把明天的出发安排分享给阿远，个人身体记录仍只在本机。','阿远只看到一起准备的事项和分享的信件。孕期记录和报告不会随待办发送。','note 记感受|task 待产包|mail 写封信'],
+ ['出生','0–1 岁','2030 年 · 初见','第一次当爸妈|一起换班','为豆豆加一份档案。把喂奶、睡眠和待办交接给照护者，换班时不必再翻聊天记录。','豆豆满 100 天了','4 月 11 日　·　今天谁来带娃','abg','要让外婆帮忙，先选好分享范围。给宝宝建档和邀请外婆是两件独立的事。','阿远能看见共同照护记录和两个人的回忆。点开待办就能确认自己接手的事。','milk 记喂奶|moon 记睡眠|note 记排便'],
+ ['学步','1–3 岁','2032 年 · 探索','一句童言|记住好多年','一起记下新词、第一步和第一次自己吃饭。临时来帮忙的长辈只看得到选给她的内容。','豆豆 2 岁啦','3 月 12 日　·　春日散步','abg','给外婆分享今天的照护内容，曾经的私人记录、老照片和小家的其他安排仍然保留原范围。','阿远可以一起记录豆豆的童言童语，挑一段愿意给外婆看的故事单独分享。','heart 第一次|note 童言童语|task 出门清单'],
+ ['幼儿园','3–6 岁','2034 年 · 入园','小书包里|装着新世界','接送、家园活动和作品集逐渐取代喂养入口。以前的喂养记录仍然可以回看。','小班开学第一天','9 月 1 日　·　豆豆 4 岁','abg','今天外婆来接，给她看接送安排就够了。作品的分享对象可以单独选择。','阿远能看到豆豆的第一幅画。点开「家人」可以核对每个人的可见范围。','task 排接送|photo 存作品|note 记趣事'],
+ ['小学','6–12 岁','2038 年 · 参与','慢慢地|让孩子自己写','给豆豆一个能自己参与的入口。家长可以分享活动安排，孩子也能自己决定哪些作品愿意给家人看。','今天轮到豆豆讲故事','5 月 24 日　·　豆豆 8 岁','abc','父母只能看到豆豆主动分享的内容。成为家长不会自动获得孩子的个人日记。','家里一起做阅读计划。打开「时光」仍能看到两个人当年的合影。','book 读书记|task 家庭计划|photo 存作品'],
+ ['青春期','12–17 岁','2045 年 · 独立','靠近一点|也留一点空间','孩子有自己的日记和目标。家人能看见共同安排，想分享的片段再主动选给对方。','我们各自的周末','7 月 20 日　·　豆豆 15 岁','abc','父母能看到家庭露营计划，看不到孩子给未来的信，也不会收到私密内容的摘要。','阿远可以陪豆豆准备露营，孩子私人日记的标题、数量和内容都不显示。','task 周末计划|mail 写封信|note 随手记'],
+ ['成年','18 岁','2048 年 · 交接','把成长的故事|交到你手里','生日这一天，家人挑一份回忆送给豆豆。孩子可以预览、接受或以后再说，原有记录和权限不会自动改变。','豆豆，18 岁快乐','1 月 2 日　·　写给成年的你','abc','点开手机里的「挑选成长礼」，确认想送出的回忆。这里只演示选择和接收，不会真的发送。','阿远可以一起挑选送给豆豆的故事。只有明确选中的样本会进入交接预览。','mail 成长礼|note 写寄语|photo 新合影']
+]
+// 序号、图形、标题、署名、可见人、类别、补充说明
+const samples=[
+ [['photo','树下的第一张合影','小禾','ab','时光','两个人约好，以后每年都回到这棵树下拍一张。'],['task','周六一起去看海','阿远','ab','待办','记得带上相机。'],['lock','第一次牵手，手心全是汗','小禾','a','日记','这句话，今天只想留给自己。']],
+ [['heart','今天，我们领证了','小禾','ab','时光','登记日加入两个人的纪念日。'],['task','去新家楼下买菜','阿远','ab','待办','今晚一起做顿饭。'],['photo','在那棵树下拍了婚纱照','阿远','ab','时光','我们还是站在原来的位置。']],
+ [['task','明早 8 点陪小禾出门','阿远','ab','待办','只分享出发时间和约定的地点。'],['lock','今天的身体感受','小禾','a','日记','上午有点累，中午睡了个好觉。'],['mail','写给未来的你','小禾','ab','时光','亲爱的豆豆，院子里有一棵树，我们在树下等你。']],
+ [['milk','09:10　喝了 120 ml 奶','阿远','abg','照护','阿远记录给豆豆，外婆也能看到。'],['moon','09:30　豆豆睡着了','小禾','abg','照护','这条记录用于今天的照护交接。'],['photo','树下多了一个小小的你','小禾','ab','时光','抱着你回到第一次合影的地方。'],['task','午后收好晒干的衣服','外婆','abg','待办','今天外婆接班。']],
+ [['heart','第一次自己穿好鞋','小禾','abg','时光','你把鞋子穿反了，还得意地转了个圈。'],['moon','13:20　午睡结束','外婆','abg','照护','外婆记录给豆豆。'],['task','整理上个月的照片','阿远','ab','待办','选一张做成明信片。']],
+ [['task','16:30　外婆接豆豆放学','小禾','abg','待办','今天换外婆来接。'],['photo','豆豆画了三棵树','阿远','ab','时光','小树在中间，两边是爸爸和妈妈。'],['note','豆豆交到了新朋友','外婆','abg','时光','他们约好明天一起搭积木。']],
+ [['book','我的第一篇小故事','豆豆','abc','时光','我想把它讲给爸爸妈妈听。'],['task','周日一起去图书馆','阿远','abc','待办','每人挑一本喜欢的书。'],['lock','我的秘密基地','豆豆','c','日记','这里的故事暂时留给我自己。']],
+ [['task','周末全家去露营','阿远','abc','待办','一起收拾帐篷。'],['mail','写给 18 岁的我','豆豆','c','日记','以后的我还在练吉他吗？'],['photo','我拍的夏天','豆豆','abc','时光','这是我想和家人分享的照片。'],['note','给豆豆留一点时间','小禾','ab','时光','下次出发前记得听听豆豆的想法。']],
+ [['heart','今晚一起吃生日面','小禾','abc','时光','18 岁也可以许三个愿望。'],['mail','写给今年的我们','阿远','ab','时光','从当初的两个人，到和你一起长大。']]
+]
+const offer=[[2,2],[3,2],[5,1]]
+const gifts=offer.map(([s,i])=>samples[s][i])
+const extraRoll=['a','b','c','g']
+let at=0, who='a', tab=0, rows, picked, state, draftId=0, oldFocus
+function init(){
+ rows=samples.map((list,i)=>list.map(([icon,title,author,view,kind,body],j)=>({icon,title,author,view,kind,body,id:i+'_'+j,stage:i})))
+ state='new';picked=[0,1,2];who='a';go(0)
+}
+const ord=i=>String(i+1).padStart(2,'0')
+const sky=['#dceee7','#fde5d3','#f6e8d6','#e0efed','#e4efdd','#fff0d2','#e3edf5','#ece8f4','#ffe5cb']
+function scenery(i){
+ const fall=[1,5,8].includes(i), leaf=fall?'#df9151':'#75a36a', dark=fall?'#be7643':'#558660', light=fall?'#f1b961':'#a1c27a'
+ const flowers=Array.from({length:22},(_,n)=>{const x=n*47%385,y=130+n*13%36
+ return '<g transform="translate('+x+' '+y+') scale('+(n%3/5+.55)+')"><path d="M0 0q-3 -4 -6 -3q2 5 6 5q3 -6 6 -6q0 6 -6 7" fill="#729558"/><path d="M0 0v-7" stroke="#638555"/><circle cy="-8" r="3.5" fill="'+(n%2?'#ffeec5':'#ffa466')+'"/><circle cy="-8" r="1.5" fill="#f9cd45"/></g>'}).join('')
+ function sprout(x,y,k,color,hat,turn=1){
+ return `<g transform="translate(${x} ${y}) scale(${turn*k} ${k})">
+ <ellipse rx="34" ry="5" fill="#456540" opacity=".18"/>
+ <path d="M-14 -8v7M12 -8v7" stroke="#66472e" stroke-width="5" stroke-linecap="round"/>
+ <path d="M-19 -44 Q-32 -13 -22 -6 Q-8 2 21 -6 Q32 -11 19 -44" fill="${color}" stroke="#5c503d" stroke-width="1.8"/>
+ <path d="M-17 -37 Q-33 -27 -25 -21M16 -34 Q23 -27 30 -28" fill="none" stroke="#604937" stroke-width="6" stroke-linecap="round"/>
+ <path d="M-17 -37 Q-33 -27 -25 -21M16 -34 Q23 -27 30 -28" fill="none" stroke="#fff0d6" stroke-width="3.7" stroke-linecap="round"/>
+ <path d="M-25 -57C-22 -85 21 -83 27 -56Q37 -29 1 -30 Q-35 -29 -25 -57Z" fill="#fff8e9" stroke="#634b35" stroke-width="1.9"/>
+ ${hat?'<path d="M-23 -63Q-19 -84 0 -83Q22 -82 25 -63M-31 -62Q-1 -67 32 -61" stroke="#8a562d" stroke-width="2" fill="#eab351" stroke-linecap="round"/><path d="M-29 -62Q3 -66 31 -62" stroke="#eab351" stroke-width="5" stroke-linecap="round"/>':''}
+ <path d="M2 -76Q3 -89 -2 -92" stroke="#4b7144" fill="none" stroke-width="2.3"/>
+ <path d="M3 -85Q-11 -84 -14 -95Q0 -98 3 -85" fill="#59824c"/><path d="M1 -87Q4 -101 17 -100Q17 -88 1 -87" fill="#82a949"/>
+ <g fill="#4a3d31"><ellipse cx="-4" cy="-51" rx="2.1" ry="3.1"/><ellipse cx="14" cy="-51" rx="2.1" ry="3.1"/></g>
+ <path d="M2 -45q4 5 8 0" fill="none" stroke="#62442e" stroke-width="1.7" stroke-linecap="round"/>
+ <g fill="#f6ac8b"><ellipse cx="-12" cy="-44" rx="5" ry="3"/><ellipse cx="21" cy="-44" rx="4" ry="3"/></g>
+ <path d="M-11 -31v6h20v-6" stroke="#fff5db" stroke-width="2" fill="none"/>
+ </g>`
+ }
+ const kid=i>=3, big=kid?(i-3)*.105+.41:0
+ const crown=Array.from({length:19},(_,j)=>'<circle cx="'+(21+Math.sin(j*7)*39)+'" cy="'+(61+Math.cos(j*7)*34)+'" r="'+(14+j%5*2.7)+'" fill="'+[dark,leaf,light,leaf][j%4]+'"/>').join('')
+ return `<svg viewBox="0 0 364 167" aria-hidden="true">
+ <circle cx="307" cy="34" r="23" fill="#f9c269"/><g fill="#fffdf3"><path d="M214 48q0-10 10-9q8-18 23-4q11-1 13 8q18-3 18 6Z"/><path d="M86 30q4-9 14-8q12-15 22 2q10-1 15 6Z"/></g>
+ <path d="M0 96Q54 61 107 78T211 80Q300 41 364 66V167H0" fill="#cedcb1"/>
+ <path d="M0 105Q89 73 196 92T364 83V167H0" fill="#b3ce96"/>
+ <g transform="translate(271 59)"><path d="M47 11V0H56V24" fill="#a26644"/><path d="M0 28L29 6L60 30V60H0Z" fill="#fff2d4"/><path d="M30 8L61 31V60H30" fill="#edc893"/><path d="M-9 30L13 6H43L67 30H31L13 12L-3 30Z" fill="#b65e41"/><path d="M15 9H42L61 27H33Z" fill="#dc7952"/><path d="M8 60V40A6 6 0 0 1 20 40V60" fill="#835a39"/><rect x="39" y="36" width="12" height="12" rx="1" fill="#698673" stroke="#fff4d9" stroke-width="3"/><path d="M45 36V48M39 42H51" stroke="#fff2d4" stroke-width="1.6"/></g>
+ <path d="M337 115Q350 57 356 81Q365 98 364 114M252 113Q246 80 256 77Q266 76 264 113" fill="${dark}"/>
+ <path d="M0 110Q92 93 169 114Q305 90 364 110V167H0" fill="#96b778"/>
+ <path d="M0 119Q92 101 171 121Q274 94 364 126V167H0" fill="#bfd38a"/>
+ <path d="M0 157Q95 121 177 143Q282 161 364 127V167H0Z" fill="#a9c371"/>
+ <path d="M23 122Q31 93 26 47L37 48Q36 95 44 122" fill="#8f6245"/><g transform="translate(0 24) scale(1 .79)">${crown}</g>
+ <path d="M0 114Q14 87 33 107Q56 87 68 116Q94 95 101 128H0Z" fill="${dark}"/>
+ ${flowers}
+ ${sprout(kid?123:145,139,.84,'#e17a53',false)}
+ ${sprout(kid?235:213,138,.9,'#5b886f',true,-1)}
+ ${kid?sprout(179,151,big,'#f2b943',i===5,1):''}
+ ${i===0||i===1?'<path d="M178 72C158 57 174 49 178 59C183 48 199 56 178 72Z" fill="#d7684e"/>':''}
+ <path d="M0 159Q71 141 125 167H0ZM266 167Q291 141 364 148V167" fill="#7ca260"/>
+ </svg>`
+}
+const tabs=['小家','时光','记一笔','待办','家人']
+const tabIcons=['home','photo','plus','task','people']
+function go(i){
+ at=i;if(!stages[i][7].includes(who))who='a';tab=0;closePanel()
+ $('steps').innerHTML=stages.map(([label,age],n)=>'<button class="step '+(n===at?'active':'')+'" aria-pressed="'+(n===at)+'" onclick="go('+n+')"><i>'+ord(n)+'</i>'+label+'<em>'+age+'</em></button>').join('')
+ $('count').textContent=ord(i)+' / 09'
+ const active=$('steps').children[i]
+ if(innerWidth<=1000)$('steps').scrollLeft=active.offsetLeft-$('steps').clientWidth/2+active.clientWidth/2
+ const s=stages[i]
+ $('topic').textContent=s[2]
+ $('title').innerHTML=s[3].replace('|','<br>')+'<span>。</span>'
+ $('intro').textContent=s[4]
+ $('prev').disabled=at===0
+ $('next').innerHTML=(i===8?'回到恋爱':'下一站 · '+stages[i+1][0])+ico(i===8?'reset':'right')
+ render()
+}
+function render(){
+ const s=stages[at]
+ $('roles').innerHTML='<span class="mobile">视角</span>'+Array.from(s[7],p=>'<button aria-pressed="'+(who===p)+'" class="'+(who===p?'active':'')+'" onclick="switchRole(\''+p+'\')">'+people[p]+'</button>').join('')
+ $('privacy').textContent=who==='a'?s[8]:who==='b'?s[9]:who==='g'?'外婆只看到选给她的照护安排和分享的片段。切到「时光」，两个人恋爱时的合影不会出现。':at===8?'豆豆可以核对清单，自己决定接受或以后再说。18 岁生日不会自动解锁任何人的日记。':'豆豆有自己的记录空间。可以分享给爸妈，也可以把秘密留在本机，父母看不到私密日记。'
+ $('tabs').innerHTML=tabs.map((t,i)=>'<button aria-label="'+t+'" class="'+(i===2?'add':'tab '+(tab===i?'active':''))+'" onclick="changeTab('+i+')">'+ico(tabIcons[i])+(i===2?'':t)+'</button>').join('')
+ const my=rows[at].filter(obj=>obj.view.includes(who))
+ const history=rows.slice(0,at+1).flat().filter(obj=>obj.view.includes(who)&&['时光','日记'].includes(obj.kind)).reverse()
+ const tasks=my.filter(obj=>obj.kind==='待办')
+ const received=who==='c'&&at===8&&state==='accepted'
+ const present=at===8?'<button class="item" onclick="gift()"><div class="icon tone1">'+ico('mail')+'</div><div class="copy"><strong>'+giftLabel()+'</strong><small>'+giftHelp()+'</small></div>'+ico('arrow')+'</button>':''
+ const quick=who==='g'?'moon 记睡眠|note 记小事|task 加待办':who==='c'&&at<8?'note 写日记|photo 存作品|task 定目标':s[10]
+ let html=''
+ if(tab===0){
+ let heading=who==='g'?'外婆，辛苦啦':who==='c'&&at<8?'豆豆的这一天':s[5]
+ html='<div class="cover" style="--sky:'+sky[at]+'"><div class="label">'+s[6]+'</div><h2>'+heading+'</h2>'+scenery(at)+'</div>'
+ html+='<div class="quick">'+quick.split('|').map((part,i)=>{
+ const [icon,label]=part.split(' ')
+ return '<button class="action" onclick="quickAction(\''+icon+'\',\''+label+'\')"><span class="icon tone'+i+'">'+ico(icon)+'</span>'+label+'</button>'
+ }).join('')+'</div>'
+ html+='<div class="feed"><div class="line"><b>今天的小事</b><div class="caption">'+people[who]+' 的视角</div></div>'+present+list(my)+'</div>'
+ }else if(tab===1){
+ html='<div class="alt"><h2>时光</h2><p>'+people[who]+' 能回看的故事 · 从现在到最初</p>'+(received?'<button class="item" onclick="gift()">'+ico('mail')+'　我收到的成长礼 · '+picked.length+' 件</button>':'')+list(history,true)+'</div>'
+ }else if(tab===3){
+ html='<div class="alt"><h2>这一天的待办</h2><p>点一项查看详情、完成或重新打开。</p>'+list(tasks)+'<button class="cta" style="margin-top:20px;width:100%" onclick="quickAction(\'task\',\'加待办\')">'+ico('plus')+'添加待办</button></div>'
+ }else{
+ const roleTexts={a:'最初的两个人',b:'最初的两个人',g:'参与照护，只看选给她的内容',c:'独立记录，自主选择分享范围'}
+ html='<div class="alt"><h2>我们的小家</h2><p>在这段故事里，切换不同人物查看他们能看到的内容。</p>'+Array.from(s[7],p=>'<button class="item" onclick="switchRole(\''+p+'\')"><span class="icon tone'+(p==='c'?2:p==='g'?1:0)+'">'+ico('people')+'</span><span class="copy"><strong>'+people[p]+'</strong><small>'+roleTexts[p]+'</small></span>'+ico(who===p?'check':'arrow')+'</button>').join('')+(at>=3&&at<6?'<div class="notice">豆豆有自己的成长档案，现在由家人代记。</div>':'')+'<p class="notice">这里只切换模拟视角。实际使用时，建档、记录署名和授予设备访问权分别处理。</p></div>'
+ }
+ $('screen').innerHTML=html
+}
+function switchRole(p){closePanel();who=p;tab=0;render();$('screen').scrollTop=0}
+function changeTab(i){
+ if(i===2){quickAction('note','记一笔');return}
+ tab=i;render();$('screen').scrollTop=0
+}
+function list(items,year=false){
+ return items.map(o=>'<button class="item '+(o.done?'done':'')+'" onclick="detail(\''+o.id+'\')"><span class="icon tone'+({待办:2,时光:1,日记:3,照护:0}[o.kind])+'">'+ico(o.done?'check':o.icon)+'</span><span class="copy"><strong>'+esc(o.title)+'</strong><small>'+(year?stages[o.stage][2].split(' · ')[0]+' · ':'')+o.author+' · '+(o.view.length===1?'私密 · 仅本机':o.done?'已完成':o.kind)+'</small></span>'+ico('arrow')+'</button>').join('')||'<p class="blank">这一天还没有可见的内容。</p>'
+}
+function panel(title,content){
+ if($('sheet').hidden)oldFocus=document.activeElement
+ $('sheet').hidden=false
+ $('modal').onchange=null
+ $('modal').innerHTML='<div class="line"><h3 id="stitle">'+title+'</h3><button class="close" aria-label="关闭" onclick="closePanel()">'+ico('close')+'</button></div>'+content
+ $('modal').scrollTop=0
+ $('modal').querySelector('button').focus({preventScroll:true})
+ if(innerWidth<736)$('modal').scrollIntoView({block:'nearest'})
+}
+function closePanel(){
+ $('sheet').hidden=true
+ $('modal').replaceChildren()
+ if(oldFocus?.isConnected)oldFocus.focus({preventScroll:true})
+}
+const names=view=>Array.from(view,p=>people[p]).join('、')
+function detail(id){
+ const obj=rows.flat().find(o=>o.id===id&&o.view.includes(who))
+ if(!obj)return
+ panel(obj.kind+'详情','<div class="letter">'+esc(obj.title)+'</div><p>'+obj.body+'</p><p>'+stages[obj.stage][2]+'　·　'+obj.author+' 记录</p><div class="notice">'+(obj.view.length===1?'仅本人在本机查看':'可见人　'+names(obj.view))+'</div>'+(obj.kind==='待办'?'<button class="cta" id="toggle">'+(obj.done?'重新打开':'标记完成')+'</button>':''))
+ if(obj.kind==='待办')$('toggle').onclick=()=>{obj.done=!obj.done;closePanel();render()}
+}
+function quickAction(icon,label){
+ if(label==='成长礼'){gift();return}
+ const task=icon==='task', care=['milk','moon'].includes(icon)||label==='记排便'
+ const kind=task?'待办':care?'照护':icon==='photo'||icon==='mail'||icon==='heart'?'时光':'日记'
+ const family=stages[at][7],others=family.replace(who,'')
+ const scope=[who,...Array.from(others,p=>who+p),...(others.length===2?[family]:[])]
+ if(task)scope.unshift(scope.pop())
+ panel(label,'<form id="newentry"><label>示例内容<input type="text" id="memo" maxlength="48" placeholder="写下一件小事" required></label><label>谁可以看<select id="scope">'+scope.map(v=>'<option value="'+v+'">'+(v.length===1?'仅自己 · 这部手机':names(v))+'</option>').join('')+'</select></label><p class="fine">只模拟'+kind+'记录的文字和分享范围，未上传文件。内容在重置或刷新后消失，请勿填写真实隐私。</p><button class="cta">加入今天的小事</button></form>')
+ $('newentry').onsubmit=e=>{
+ e.preventDefault()
+ const title=$('memo').value.trim()
+ if(!title){$('memo').focus();return}
+ rows[at].unshift({id:'extra'+draftId++,stage:at,title,kind,icon,author:people[who],view:$('scope').value,body:'演示中新增的记录。切换角色可查看可见范围。'})
+ closePanel();changeTab(0)
+ }
+}
+function giftLabel(){
+ if(state==='accepted')return who==='c'?'我收到的成长礼':'豆豆已接收成长礼'
+ if(state==='sent')return who==='c'?'查看家人送来的成长礼':'等待豆豆确认'
+ return who==='c'?'还没有收到成长礼':'挑选成长礼'
+}
+function giftHelp(){
+ if(state==='new')return who==='c'?'切换到小禾或阿远来挑选':'从过去的日子里，挑几件送给豆豆'
+ return picked.length+' 件回忆 · '+(state==='sent'?'等待接收':'保留一份独立副本')
+}
+function gift(){
+ if(state==='new'&&who==='c'){panel(giftLabel(),'<p>可以先去家人的视角挑选想送出的回忆，再切回来决定是否接收。</p><button class="cta" onclick="switchRole(\'a\');gift()">去小禾的视角</button>');return}
+ if(state==='new'){
+ panel('挑选成长礼','<p>送给豆豆 · 只列出两位家长已同意分享的示例，不包含私人记录。</p>'+gifts.map((o,i)=>'<label class="check"><input type="checkbox" value="'+i+'" '+(picked.includes(i)?'checked':'')+'>'+o[1]+'</label>').join('')+'<div class="notice">豆豆收到的是副本。父母的其他记录仍保持原有范围。</div><button class="cta" id="send"></button>')
+ const update=()=>{picked=Array.from($('modal').querySelectorAll('input:checked'),el=>Number(el.value));$('send').disabled=!picked.length;$('send').textContent='确认送给豆豆 · '+picked.length+' 件'}
+ $('modal').onchange=update;update()
+ $('send').onclick=()=>{state='sent';closePanel();switchRole('c');gift()}
+ return
+ }
+ let list=picked.map(i=>'<p>· '+gifts[i][1]+'</p>').join('')
+ if(who==='c'&&state==='sent'){
+ panel('成长礼 · 接收预览','<p>小禾和阿远想送给你以下回忆。你可以晚一点再决定。</p>'+list+'<button class="cta" id="accept">接收到我的时光</button><button style="margin-top:14px;width:100%" onclick="closePanel()">以后再说</button>')
+ $('accept').onclick=()=>{state='accepted';closePanel();changeTab(1);gift()}
+ }else{
+ panel(giftLabel(),state==='accepted'?picked.map(i=>'<div class="letter">'+gifts[i][1]+'<br><small>'+gifts[i][5]+'</small></div>').join(''):list+'<button class="cta" onclick="switchRole(\'c\');gift()">切到豆豆视角</button>')
+ }
+}
+$('prev').innerHTML=ico('left')
+$('prev').onclick=()=>go(at-1)
+$('next').onclick=()=>go((at+1)%stages.length)
+$('reset').innerHTML=ico('reset')+'重置演示'
+$('reset').onclick=init
+$('roleLabel').innerHTML=ico('eye')+'换个视角，看见不同的日常'
+$('sheet').onclick=e=>{if(e.target===$('sheet'))closePanel()}
+document.addEventListener('keydown',e=>{
+ if(!$('sheet').hidden){
+ if(e.key==='Escape')closePanel()
+ if(e.key==='Tab'){
+ const focusable=$('modal').querySelectorAll('button:not(:disabled),input,select')
+ const first=focusable[0],last=focusable[focusable.length-1]
+ if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault()}
+ if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault()}
+ }
+ return
+ }
+ if(e.key==='ArrowRight'&&at<8)go(at+1)
+ if(e.key==='ArrowLeft'&&at>0)go(at-1)
+})
+init()
+</script>
+</body></html>

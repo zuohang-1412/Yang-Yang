@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>秧秧 · 版本路线图</title>
+<style>
+:root{--paper:#faf9f3;--white:#fffef9;--ink:#203d30;--muted:#5b7060;--leaf:#286847;--line:#dee4d8;--soft:#e6f0e2;--serif:"Songti SC","Noto Serif CJK SC",STSong,serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif}
+main,header,footer{width:min(1180px,93%);margin:auto}
+a,button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}a{text-decoration:none}
+button{background:none;border:0;padding:0}
+button:hover:not(:disabled),nav a:hover{background:#edf3e9}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #c27235;outline-offset:-2px}
+svg{flex:none;display:block}h1,h2,h3,p{margin:0}
+.flex,header,.brand,nav,nav a,.tools,.search,.headline,.step,.stepper,.info,.stageTitle,.total,footer{display:flex;align-items:center;gap:10px}
+header,.headline,.info,footer{justify-content:space-between}header{height:76px}
+.brand b{font:700 25px var(--serif);letter-spacing:2px}.brand span{font-size:14px;letter-spacing:2px;padding-left:14px;margin-left:3px;border-left:1px solid #cdd8cb;color:var(--muted)}
+nav{gap:9px}nav a{color:var(--leaf);font-size:14px;padding:8px 11px;border-radius:9px;gap:6px}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(105deg,#e9f2e4,#f1f5e4 60%,#f4efda);border:1px solid #dce5d2;border-radius:23px;padding:26px 35px}
+.scenery{position:absolute;z-index:-1;right:0;bottom:0;height:100%;max-width:54%;width:auto}
+h1{font:700 39px/1.35 var(--serif);letter-spacing:2px}.hero .flex{gap:16px}
+.flag{border:1px solid #ead4ae;border-radius:30px;padding:3px 10px;background:#fff7e6;font-size:13px;color:#8b4d24;font-weight:600}
+.hero p{margin:7px 0 13px;font-size:15px;color:#415c4b}
+.total{gap:20px;font-size:14px;color:#46624c}.total b{font:700 24px Georgia,serif;color:var(--leaf);margin-right:5px}
+.total span+span{border-left:1px solid #c3d2ba;padding-left:20px}
+.tools{margin:19px 0;gap:12px}.search,select,.control{border:1px solid #cfdaca;background:var(--white);border-radius:11px;min-height:46px}
+.search{padding:0 15px;flex:1;min-width:0;color:var(--muted)}
+.search:focus-within{outline:2px solid var(--leaf)}.search input{width:100%;min-width:0;height:44px;background:none;border:0;color:var(--ink)}
+.search input:focus{outline:0}select,.control{padding:8px 14px;color:var(--leaf);font-size:15px}
+.layout{display:grid;grid-template-columns:244px minmax(0,1fr);align-items:start;gap:23px}
+aside,.sheet{border:1px solid var(--line);background:var(--white);border-radius:17px;overflow:hidden}
+aside{position:sticky;top:14px;align-self:start}
+aside .info{padding:16px 18px 13px;border-bottom:1px solid var(--line);font-size:14px}
+small,.sub{font-size:14px;color:var(--muted)}
+#stages{padding:6px;max-height:min(75vh,770px);overflow:auto;scrollbar-color:#c0d2bc transparent}
+.step{width:100%;text-align:left;padding:11px 12px;gap:7px;line-height:1.55;border-radius:10px;font-size:15px}
+.step+.step{margin-top:3px}.step span:last-child{margin-left:auto;font-size:13px;color:var(--muted)}
+.step .minor{width:49px;color:var(--muted);font:13px ui-monospace,monospace}
+.step[aria-current=true],.step[aria-current=true]:hover{background:var(--leaf);color:white;font-weight:600}
+.step[aria-current=true] span{color:white}
+.headline{flex-wrap:wrap;padding:15px 21px 16px;border-bottom:1px solid var(--line)}
+#summary{color:var(--muted);font-size:14px}.stepper{gap:7px}
+.stepper button{display:flex;align-items:center;gap:5px;color:var(--leaf);font-size:14px;min-height:39px;padding:6px 12px;border-radius:10px;border:1px solid #d7e0d0;background:var(--white)}
+.stageTitle{background:#eaf1e5;border-bottom:1px solid #d7e3d0;padding:14px 22px;gap:12px}
+.stageTitle h2{font:700 23px/1.4 var(--serif)}.stageTitle small{margin-left:auto}
+.code{font:600 15px/1.5 ui-monospace,monospace;color:var(--leaf);letter-spacing:-.3px}
+.stageTitle .code{font-size:17px}
+.version,.column{display:grid;grid-template-columns:96px minmax(140px,.84fr) minmax(0,1.7fr);align-items:baseline;gap:12px;padding:18px 22px;border-bottom:1px dashed #dce3d8;overflow-wrap:anywhere}
+.version:last-child{border-bottom:none}
+.version h3{font-weight:600;font-size:16px;line-height:1.6}
+.version p{font-size:15px;color:#425b4b;line-height:1.78}
+.version span.code{position:relative;padding-left:14px}
+.version span.code:before{content:"";background:#86a88b;width:6px;height:6px;border-radius:50%;position:absolute;top:9px;left:0}
+.column{font-size:13px;background:#f6f8f1;padding:9px 22px;color:var(--muted);border-bottom:1px solid var(--line)}
+article:hover{background:#f8faf3}
+mark{background:#fae3a8;color:#513d18;border-radius:2px}
+.empty{text-align:center;padding:58px 16px;color:var(--muted)}.empty strong{display:block;margin-bottom:4px;color:var(--ink)}
+#versions section+section{border-top:1px solid var(--line)}
+.mobile-label{display:none}
+footer{color:var(--muted);font-size:13px;padding:18px 0 25px;flex-wrap:wrap}
+footer button{color:var(--leaf);min-height:40px;padding:0 8px}
+@media(max-width:990px){
+.layout{grid-template-columns:205px minmax(0,1fr);gap:14px}
+.step{padding:10px 7px;font-size:14px;gap:3px}
+.version{grid-template-columns:87px 1fr;gap:6px 10px}.version p{grid-column:2}.column{display:none}
+.mobile-label{display:inline-block;color:var(--muted);font-size:13px;margin-right:10px}
+.hero{padding:22px 25px}.scenery{max-width:46%}.hero p{max-width:59%}
+}
+@media(max-width:730px){
+main,header,footer{width:calc(100% - 26px)}header{height:63px;gap:0}
+.brand{gap:5px}.brand b{font-size:21px}.brand span,nav svg,aside{display:none}.brand svg{width:32px;height:32px}
+nav{gap:0}nav a{padding:9px 6px;font-size:14px}
+.hero{padding:20px 16px 16px;border-radius:16px}
+.hero .flex{gap:10px;flex-wrap:wrap}h1{font-size:28px}.flag{font-size:12px;padding:2px 8px}
+.hero p{max-width:100%;font-size:14px;margin-top:6px}.total{gap:10px;font-size:12px}.total b{font-size:19px;margin-right:2px}
+.total span+span{padding-left:10px}.scenery{height:auto;max-width:45%;bottom:-5px;right:-9px}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) auto;margin:13px 0;gap:8px}
+.search{grid-column:1/-1;padding:0 11px}.search input{font-size:16px}
+select,.control{min-height:43px;max-width:100%}
+.layout{display:block}.headline{padding:11px 13px;gap:7px}.stepper{gap:5px}.stepper button{font-size:13px;padding:7px;min-height:42px}
+#summary{font-size:13px}.stageTitle{padding:12px 14px;gap:8px}.stageTitle h2{font-size:21px}.stageTitle small{font-size:13px}
+.version{padding:16px 14px;grid-template-columns:75px 1fr;gap:6px}
+.version p{grid-column:1/-1;font-size:15px;line-height:1.8}
+.version .code{font-size:14px}.version span.code{padding-left:0}.version span.code:before{display:none}
+footer{padding:15px 0}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">
+  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 34Q20 22 24 16" fill="none" stroke="#326b48" stroke-width="3" stroke-linecap="round"/><path d="M21 21C19 9 26 4 36 4Q37 20 21 21" fill="#327453"/><path d="M19 26Q3 25 3 10Q19 10 19 26" fill="#84a66a"/><circle cx="9" cy="32" r="3" fill="#da7848"/></svg>
+  <b>秧秧</b><span>一屋小事</span>
+ </div>
+ <nav aria-label="相关页面">
+  <a href="journey.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m2 11 10-9 10 9M5 10v11h14V10M10 21v-7h4v7"/></svg>家庭演示 ↗</a>
+  <a href="competitors.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 20h18M5 17V9m7 8V4m7 13V7"/></svg>竞品调研 ↗</a>
+ </nav>
+</header>
+<main>
+ <div class="hero">
+  <svg class="scenery" viewBox="0 0 575 176" aria-hidden="true">
+   <circle cx="426" cy="57" r="34" fill="#f7cd7b"/>
+   <path d="M117 110C211 28 272 112 344 95S490 45 575 83V176H35Z" fill="#d6e6c7"/>
+   <path d="M20 176Q101 106 172 139C270 165 417 57 575 110V176Z" fill="#a9c993"/>
+   <path d="M575 176V127C498 112 431 115 357 144L262 176Z" fill="#81aa7b"/>
+   <g stroke="#f5ecb9" fill="none" stroke-width="2" opacity=".7"><path d="M466 176Q516 136 575 133M520 176Q549 149 575 148M392 176Q448 141 493 133"/></g>
+   <g fill="none" stroke="#66876a" stroke-width="2" stroke-linecap="round"><path d="M147 60q7-4 12 2 4-8 12-8M177 42q4-3 9 1 3-5 8-5"/></g>
+   <path fill="#688e5b" d="M367 136q-24-3-16-31t15-35q13-1 20 39 4 27-19 27Z"/>
+   <path d="M367 98v54" stroke="#4d6a40" stroke-width="4"/>
+   <path fill="#f7dfac" d="M226 95h112v57H226Z"/><path fill="#fff7dd" d="m226 96 33-35 33 35v56h-66Z"/>
+   <path d="M313 58V41h11v33" fill="#a55d39"/>
+   <path fill="#b9603f" d="m258 53 63 2 30 44h-59Z"/>
+   <path d="m217 98 41-45 36 46" fill="none" stroke="#935034" stroke-linecap="round" stroke-width="7"/>
+   <path d="M249 152v-24a10 10 0 0 1 20 0v24" fill="#836348"/>
+   <path fill="#6d9275" d="M305 112h18v17h-18Z"/><path d="M314 112v17M305 121h18" stroke="#f8ecc6" stroke-width="2"/>
+   <circle cx="258" cy="90" r="6" fill="#8fa783"/>
+   <path d="M6 176Q180 126 322 148T508 176" fill="#87b07c"/>
+   <path d="M242 176Q267 167 253 147h12q35 20 13 29" fill="#efdbae"/>
+   <g fill="#507e55"><path d="M186 163q-25-3-22-24 18 1 22 24m2 0q-2-31 22-36-1 26-22 36m258 3q-22 1-28-22 18-2 28 22m2 0q1-30 20-34 0 25-20 34"/></g>
+  </svg>
+  <div class="flex"><h1>版本路线图</h1><span class="flag">规划中 · 未发布</span></div>
+  <p>每个小版本只增加一项功能，逐项列出验收条件。</p>
+  <div class="total"><span><b>21</b> 个阶段</span><span><b>143</b> 个小版本</span></div>
+ </div>
+ <div class="tools">
+  <label class="search"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
+  <input id="search" type="search" autocomplete="off" aria-label="搜索全部阶段" placeholder="搜索版本号、功能或验收条件"></label>
+  <select id="stage" aria-label="筛选阶段"><option value="">全部阶段</option></select>
+  <button class="control" id="reset">重置</button>
+ </div>
+ <div class="layout">
+  <aside><div class="info"><strong>阶段目录</strong><small>版本数</small></div><div id="stages"></div></aside>
+  <div class="sheet">
+   <div class="headline">
+    <div id="summary" role="status"></div>
+    <div class="stepper"><button id="prev">← 上一阶段</button><button id="next">下一阶段 →</button></div>
+   </div>
+   <div id="versions"></div>
+  </div>
+ </div>
+</main>
+<footer><span>以上均为计划。列出的验收条件尚不代表实际测试结果。</span><button id="top">回到顶部 ↑</button></footer>
+<noscript>请在浏览器中允许脚本运行，以查看离线版本列表。</noscript>
+<script type="application/json" id="data">[{"id":"v0.0","name":"工程","rows":[{"tag":"v0.0.1","change":"Flutter 双端启动基线","check":"iOS 和 Android 均启动到「秧秧」首屏，不要求联网、账号或相册权限。记录构建环境"}]},{"id":"v0.1","name":"成员","rows":[{"tag":"v0.1.0","change":"在本机建立小家","check":"分别选择「我们俩」「一家三口」「自定义」得到 2、3、1 份档案，离线重启不重复。读取失败不覆盖旧家"},{"tag":"v0.1.1","change":"新增一位成员","check":"由两人加到三人。连点只新增一份，空白和重名有提示，取消或写入失败不改变原名单。不会发出邀请"},{"tag":"v0.1.2","change":"更改成员称呼","check":"宝宝改称豆豆，档案编号不变。重名不覆盖另一个人"},{"tag":"v0.1.3","change":"选择本机记录人","check":"主动选择后重启仍显示所选身份，切换不改变访问权"},{"tag":"v0.1.4","change":"自定义小家名称","check":"从「我们俩」改成「树下的家」，原成员与选中身份不变"},{"tag":"v0.1.5","change":"停用成员档案","check":"从常用名单移出，原档案保留。不能停用当前记录人或最后一位可用成员"},{"tag":"v0.1.6","change":"恢复已停用成员","check":"外婆重新出现，沿用原编号。再次输入相同称呼时可找到恢复入口"}]},{"id":"v0.2","name":"小事","rows":[{"tag":"v0.2.0","change":"写下第一条小事","check":"选记录对象和记录人，保存一条带实际时间的文字，重启后能在今天找到。默认仅本机"},{"tag":"v0.2.1","change":"修改记录","check":"改正内容，保留原记录人、对象和编号"},{"tag":"v0.2.2","change":"删除记录","check":"取消时原文还在，确认后重启不再出现"},{"tag":"v0.2.3","change":"按日回看","check":"可选昨天、今天、具体日期，空白日不展示今天的记录"},{"tag":"v0.2.4","change":"补记发生时间","check":"把昨晚 23:55 的约会补到昨天，记录的创建时间仍保留"},{"tag":"v0.2.5","change":"按成员筛选","check":"给豆豆记的事出现在豆豆名下，切换记录人后旧署名不变"},{"tag":"v0.2.6","change":"选择可见范围","check":"保存前明示「仅本机」或具体接收人，未连接时说明尚未发送。新增成员不改变既有范围"},{"tag":"v0.2.7","change":"记录纪念日","check":"选定相识或领证日期，能看见日期和经过的天数。改称呼不重置计数"}]},{"id":"v0.3","name":"照护","rows":[{"tag":"v0.3.0","change":"记录一次喂养","check":"输入数量、单位和备注，筛选后读回原值，无效数量有提示"},{"tag":"v0.3.1","change":"记录入睡","check":"一人保持一个进行中的睡眠，重启后仍能看到起点"},{"tag":"v0.3.2","change":"记录醒来","check":"能结束跨夜睡眠，结束早于开始时提示核对，不产生负时长"},{"tag":"v0.3.3","change":"记录排便","check":"点选成员后可记时间和可选备注，无需照片"},{"tag":"v0.3.4","change":"确认一次已发生的用药","check":"默认仅本机，人工确认对象、药名和实际时间，同一人近 30 分钟有记录时先核对。取消不落盘"},{"tag":"v0.3.5","change":"自定义常用记录","check":"新建「洗澡」，第二天可直接复用，其他类别不被修改"},{"tag":"v0.3.6","change":"调整常用入口","check":"恋爱家庭可只留心情和纪念日，隐藏喂养入口不丢历史"}]},{"id":"v0.4","name":"待办","rows":[{"tag":"v0.4.0","change":"创建待办","check":"保存「周末去看海」，未指派也能保留，离线重启可见"},{"tag":"v0.4.1","change":"指派负责人","check":"指派阿远后看得到责任人，指派不自动给设备授权"},{"tag":"v0.4.2","change":"设定到期时间","check":"未到期、今天到期和逾期可区分，暂不承诺系统推送"},{"tag":"v0.4.3","change":"完成待办","check":"勾选后只在已完成里出现，记录完成人及时间"},{"tag":"v0.4.4","change":"撤销完成","check":"恢复原负责人和截止时间，重复操作不产生副本"},{"tag":"v0.4.5","change":"修改待办内容","check":"修改接送地点后，原时间与完成状态不变"},{"tag":"v0.4.6","change":"删除待办","check":"取消保留，确认移除，相关日记留存"}]},{"id":"v0.5","name":"相册","rows":[{"tag":"v0.5.0","change":"留一篇时光日记","check":"可只写文字，保留发生日期、署名和可见范围，和日常照护分开回看"},{"tag":"v0.5.1","change":"加入一张照片","check":"从系统相册选图并复制进应用。取消、空间不足不留空白条目"},{"tag":"v0.5.2","change":"看照片原图","check":"重启后断网可放大查看，仍关联正确的故事"},{"tag":"v0.5.3","change":"给同一段回忆标记多人","check":"一张合影在两人名下都能找到，家庭时间线只出现一次，标记不授予访问权"},{"tag":"v0.5.4","change":"按年月翻相册","check":"直接找到往年同月内容，可再按人物筛选"},{"tag":"v0.5.5","change":"删除时光条目","check":"确认后移除本条及不再引用的应用内附件，系统相册原件不变"}]},{"id":"v0.6","name":"视频与书信","rows":[{"tag":"v0.6.0","change":"留一段短视频","check":"可从相册导入并本机播放，超过 50 MiB 或不支持的格式明确提示，失败不留半条记录"},{"tag":"v0.6.1","change":"回看视频片段","check":"可暂停和拖动进度，退出页面停止声音，离线重启可继续打开"},{"tag":"v0.6.2","change":"导出选中的故事","check":"预览选中数量和文件名，导出文字及原件。未选记录和私密附件不混入"},{"tag":"v0.6.3","change":"留一封未来的信","check":"作者保存一封给未来的信，约定回看日期，到时提示作者，不能自动发送给他人"}]},{"id":"v0.7","name":"邀请","rows":[{"tag":"v0.7.0","change":"开启一个共享家庭","check":"配置自托管服务，确认家庭资料后注册首台设备。取消时不出网，其他家庭不可读"},{"tag":"v0.7.1","change":"生成一次性邀请","check":"创建者选接收人、照护或共同管理范围及有效期。可取消，过期失效"},{"tag":"v0.7.2","change":"接受邀请","check":"第二台设备核对家庭和范围后加入，不覆盖本机原家庭，重放邀请失败，不带入历史"},{"tag":"v0.7.3","change":"切换本机的家庭","check":"两个家庭的身份、附件目录和同步进度隔离，切回原家仍能打开私密记录"},{"tag":"v0.7.4","change":"撤销设备访问","check":"撤销后服务端拒绝旧凭证读写和刷新。界面说明此前已保存的副本不能远程收回"},{"tag":"v0.7.5","change":"更新已共享的成员名单","check":"两端看到同一个人，不能借改名、切换署名或恢复档案扩大权限"}]},{"id":"v0.8","name":"同步","rows":[{"tag":"v0.8.0","change":"手动同步新文字记录","check":"两端按指定接收人交换新记录。首次传输前明确内容与数量，仅本机内容不出设备，断网保留未发送项"},{"tag":"v0.8.1","change":"离线重试","check":"网络恢复后重发同一请求也只落一条，跨设备相近用药记录同时提示核对"},{"tag":"v0.8.2","change":"同步编辑","check":"两端改同一条时保留先提交的版本，另一份单独保为本机冲突草稿，不重复统计"},{"tag":"v0.8.3","change":"同步删除","check":"删除对其他设备生效。离线编辑碰上删除保留草稿，旧数据不会悄悄复活"},{"tag":"v0.8.4","change":"同步待办状态","check":"一端完成或撤销，另一端反映同一条待办及其原负责人"},{"tag":"v0.8.5","change":"同步照片","check":"仅获准设备下载，核对文件内容后才显示已同步，离线可回看"},{"tag":"v0.8.6","change":"同步视频","check":"下载失败保留重试入口，重试后校验原件、断网播放"},{"tag":"v0.8.7","change":"主动分享旧记录","check":"选定过去的合影和接收人，逐项预览后再发。相邻日记及其他附件均不在内"},{"tag":"v0.8.8","change":"前台自动更新","check":"出现最后成功时间、未完成条数和失败重试入口，切家不会串数据"}]},{"id":"v0.9","name":"交接","rows":[{"tag":"v0.9.0","change":"首页看今天","check":"只汇总当前设备获准的记录和待办，未获准内容的数量和标题也不显示"},{"tag":"v0.9.1","change":"换班交接","check":"选择照护者后预览能看到的最近记录、记录人及未完成任务。缺少记录时明确「暂无记录」"},{"tag":"v0.9.2","change":"按阶段选择首页","check":"同一家庭可切换两人生活、照护、成长等入口。切换不会改动任何档案或分享范围"},{"tag":"v0.9.3","change":"回看往年今天","check":"同日照片按年份回看，缺年份不补造。没有权限的回忆不出现在推荐中"},{"tag":"v0.9.4","change":"验证可迁移的家庭备份","check":"在空白测试环境恢复授权数据与媒体，核对数量、文件、归属和权限，私密内容不进入共享备份"}]},{"id":"v0.10","name":"数据导入","rows":[{"tag":"v0.10.0","change":"预览 CSV","check":"先读 UTF-8 喂养表，显示原行和列名。取消后没有新增数据"},{"tag":"v0.10.1","change":"映射成员和字段","check":"区分孩子、原作者和导入人。日期、时区与单位歧义必须核对，不继承其他 App 的分享权限"},{"tag":"v0.10.2","change":"识别重复行","check":"相同原始编号不重复写，缺编号时列为疑似重复，由用户决定"},{"tag":"v0.10.3","change":"确认导入","check":"五行样例能分出两条新增、一条重复、一条待核、一条失败。仅选中并确认的条目进入本机"},{"tag":"v0.10.4","change":"重试失败项","check":"修正错误再试不重复加入已成功的条目。断网或重启后保留本批进度"},{"tag":"v0.10.5","change":"撤销一批导入","check":"只移除这批新建且没有后续修改的条目，发生编辑或已分享的内容单列核对"},{"tag":"v0.10.6","change":"识别 Excel 工作表","check":"手选 XLSX 工作表、表头及日期格式，读取前不执行公式。用脱敏样本验证兼容性"},{"tag":"v0.10.7","change":"分批导入相册","check":"核对一千张照片、重复项、两段视频及空间不足后的断点恢复。找不到配文的媒体仍可单独保存"},{"tag":"v0.10.8","change":"归档 PDF 与截图","check":"仅存为本机私密附件，报告中的计划和汇总不当作实际记录"}]},{"id":"v1.0","name":"初版验收","rows":[{"tag":"v1.0.0","change":"两个人到一家三口的完整交接","check":"从两人建家、宝宝加入到导入旧记录、家庭换班。iOS、Android 构建、双客户端同步、断网恢复、隐私反例和部署均有实测记录。"}]},{"id":"v1.1","name":"消费预算","rows":[{"tag":"v1.1.0","change":"登记家庭消费","check":"小禾付 300 元买车票，关联豆豆和旅行。两处能找到，家庭合计只计 300 元。"},{"tag":"v1.1.1","change":"关联分次退款","check":"同笔车票分两次各退 50 元。原付款保留，两次退款可追溯，净支出 200 元。"},{"tag":"v1.1.2","change":"核对疑似重复","check":"手记 168 元后导入同额小票，先并排核对。确认同一笔才关联，确为两次购买可分别保留。"},{"tag":"v1.1.3","change":"AA 分摊","check":"小禾垫付 120 元，两人分别承担 70 元和 50 元。分摊金额不齐时不保存，确认后阿远待还 50 元。"},{"tag":"v1.1.4","change":"结清垫款","check":"阿远归还 50 元，双方待结金额归零。家庭支出仍为 120 元，不增加收入。"},{"tag":"v1.1.5","change":"查看分类预算","check":"日用品月预算 300 元。待购洗衣液不占已花额度，实付 36 元后余 264 元，收货后不变。"},{"tag":"v1.1.6","change":"调拨预算","check":"从日用品调 80 元给育儿，两类额度一减一增，家庭总预算和实际收支都不变。"},{"tag":"v1.1.7","change":"只分享指定消费","check":"外婆只获准核对一笔代购。可查看这笔金额，看不到私人付款账户、其他交易或全家预算。"},{"tag":"v1.1.8","change":"账单导入","check":"按原币种和付款方向预览 CSV，分次退款与重复小票只按实际金额入账"}]},{"id":"v1.2","name":"家庭物资","rows":[{"tag":"v1.2.0","change":"按位置找物品","check":"给纸巾登记「玄关柜第二层」和 6 包，重启后按名称或位置都能找到。"},{"tag":"v1.2.1","change":"分批入库","check":"同款酸奶先买两盒、再买一盒。合计三盒，两批分别保留购入日期、单价和到期日。"},{"tag":"v1.2.2","change":"记录消耗","check":"吃掉一盒旧货，剩新旧各一盒。断网重试同一次领用，数量不再减少。"},{"tag":"v1.2.3","change":"记录丢弃","check":"丢掉余下的旧货，只剩新批次。单列旧货损耗 6 元，现金账无新增支出。"},{"tag":"v1.2.4","change":"低库存补货","check":"洗衣液剩一瓶时生成一条补货建议。两人重复加入采购单，仍只有一项待买。"},{"tag":"v1.2.5","change":"收货关联付款","check":"小禾已付 36 元买两瓶洗衣液。阿远收货时选中原账单，库存变三瓶，采购完成，家庭仍只付 36 元。"},{"tag":"v1.2.6","change":"核算耐用品成本","check":"推车购入 600 元、维修 60 元、转售收回 260 元。用过 40 次，净投入 400 元，次均 10 元。"},{"tag":"v1.2.7","change":"库存清单导入","check":"支持分类、批次、计量单位和位置映射，不把现有物品计作今天新买的支出"}]},{"id":"v1.3","name":"药箱","rows":[{"tag":"v1.3.0","change":"核对药盒入库","check":"同名药分批保存规格、批号、单位、余量和位置。照片识别不清的日期保留为「待核对」。"},{"tag":"v1.3.1","change":"查看到期状态","check":"在灰度界面也能用文字和日期区分临期、已过期和日期待核对。只提醒对应批次。"},{"tag":"v1.3.2","change":"登记出库","check":"从指定批次领走一盒，只减该批余量。未确认实际使用时，用药历史保持为空。"},{"tag":"v1.3.3","change":"单独授权药箱","check":"只获准查看日用品的设备查不到药名、数量或提醒。再授权查看一盒药，仍看不到谁用过、用药时间或病历。"},{"tag":"v1.3.4","change":"用药关联库存批次","check":"沿用 v0.3.4 的实际用药确认。仅在明确关联一批库存后登记一次出库，不凭购买、提醒或同步推定已服药"}]},{"id":"v1.4","name":"会员","rows":[{"tag":"v1.4.0","change":"补录旧卡","check":"从现有余额 80 元开始，或从剩余 5 次开始，不补造历史付款。"},{"tag":"v1.4.1","change":"储值充值","check":"给原有 80 元的卡充值 200 元，余额 280 元。已有付款流水时直接关联，本期实付 200 元。"},{"tag":"v1.4.2","change":"组合抵扣","check":"原价 100 元，用券 10 元、储值抵 70 元、另付 20 元。卡余 210 元，券已用，本次只新增 20 元支出。"},{"tag":"v1.4.3","change":"核销课次","check":"1200 元买 12 节课。两位家长确认同一场课后只扣一次，余 11 节，家庭累计实付仍为 1200 元。"},{"tag":"v1.4.4","change":"撤销误扣","check":"撤销上次误扣，恢复为 12 节。保留更正记录，不生成退款。"},{"tag":"v1.4.5","change":"提醒到期","check":"卡片到期日和试用结束日可分别提醒。试用取消且未扣款时，现金支出为零。"},{"tag":"v1.4.6","change":"查看续费计划","check":"年费 240 元，计划显示月均 20 元。只在实际付款月记 240 元，其余月份不再记账。"},{"tag":"v1.4.7","change":"核对真实扣款","check":"预估续费 72 元，实际扣款 73 元。按服务、付款账户和账期核对，重复导入后只计 73 元。"}]},{"id":"v1.5","name":"育儿成长","rows":[{"tag":"v1.5.0","change":"记一次亲喂时长","check":"只记时长也能保存。当天还有一次瓶喂时，分别显示分钟和毫升，不估算奶量。"},{"tag":"v1.5.1","change":"登记一次身高体重","check":"选测量日期，分别用厘米和千克记录。只填身高时体重显示「未记录」，不能补零或沿用上回的数值。"},{"tag":"v1.5.2","change":"回看测量变化","check":"补记上月身高后，按测量日期连接两个实测点。点开能查原值和记录人，切换孩子后不混入前一人的数据。"},{"tag":"v1.5.3","change":"留下宝宝辅食尝试记录","check":"外婆记「南瓜粥」，附食材、实际吃下的量和一句观察。查「南瓜」能找到当天原话。只拍了餐桌照时不增加进食次数。"},{"tag":"v1.5.4","change":"用「能不能吃」查食材资料","check":"先选孕期或宝宝辅食，再搜同一种食材。只展示适用阶段、条件和有出处的说明。缺少匹配资料时显示「暂时没有可核对的资料」，不套用另一阶段结论。"},{"tag":"v1.5.5","change":"查育儿知识百科","check":"搜「睡眠」，能按阶段筛选，打开条目可见发布机构、原文链接和复核日期。测试撤下过期条目后，搜索和推荐均不再展示旧摘要。"},{"tag":"v1.5.6","change":"登记疫苗接种事实","check":"家长对照接种凭证，手填项目、剂次、实际日期和接种机构。同一孩子同项目同剂次再次录入时先列出旧记录，取消后仍只有一条。"},{"tag":"v1.5.7","change":"记门诊约定的下一次提醒","check":"家长把门诊给出的日期从周二改到周五，应用内只保留周五提醒。日期过后仍显示「待核对」，不自动生成已接种记录。"},{"tag":"v1.5.8","change":"选一项在家早教活动","check":"从「亲子共读」选一张活动卡。家长能看到所需材料和一个可提问的问题，结束后可留一句孩子的原话。跳过不扣分。"},{"tag":"v1.5.9","change":"记长牙","check":"按孩子自身左右选择牙位，记下乳牙长出的日期。重开牙位图仍能找到这颗牙，点错可以更正。"},{"tag":"v1.5.10","change":"记换牙","check":"在同一牙位追加乳牙脱落日期。恒牙萌出时间可以暂空，日后补填仍能看到原乳牙记录。"},{"tag":"v1.5.11","change":"制作成长 MV","check":"手选三张照片，按所选顺序配一段自有或获授权音乐，在本机预览并导出可离线播放的 MP4。未选照片、地理位置和照护备注不混入。取消导出不留半成品。"}]},{"id":"v1.6","name":"健身","rows":[{"tag":"v1.6.0","change":"手动安排一天","check":"小禾选日期、空闲时段和熟悉的项目。改到明天后，今天不再显示该项，阿远的计划不变。"},{"tag":"v1.6.1","change":"生成具体训练草稿","check":"填入目标、可用分钟、器材、经验和排除项。测试选「无器材、排除跳跃」，草稿逐项列出动作名、顺序、时长或组次、间歇和总时长，符合所有限制才可供确认。"},{"tag":"v1.6.2","change":"审改并采用草稿","check":"替换一项后重新核算总时长。放弃不动原计划，确认两次也只生成一份当天计划。"},{"tag":"v1.6.3","change":"登记一次实际训练","check":"某项原计划 20 分钟，实际只做 12 分钟，可标为「部分完成」并写感受。计划保留原值，汇总只增加 12 分钟。"},{"tag":"v1.6.4","change":"回顾七天进展","check":"测试三次各 20 分钟的计划，一次完整做完、一次做了 12 分钟、一次跳过。回顾显示完整一次、部分一次、跳过一次，共 32 分钟。点开可查原记录。"},{"tag":"v1.6.5","change":"让 AI 起草进展小结","check":"仅选上例三条，摘要须能跳回对应记录。没有上周记录时显示「上周暂无记录」，不写增长率，不自动调整下周负荷。"}]},{"id":"v1.7","name":"两人世界","rows":[{"tag":"v1.7.0","change":"双人问答","check":"两人都愿意参与后再展示彼此回答，可以跳过某一天"},{"tag":"v1.7.1","change":"共同心愿清单","check":"从愿望创建一条约会安排，标记实现后可挂到当天的故事"},{"tag":"v1.7.2","change":"纪念日提醒","check":"相识和领证可以分别设提前提醒，取消提醒不删除日记"},{"tag":"v1.7.3","change":"个人经期记录","check":"由本人主动启用，默认仅本机，切换阶段不通知伴侣"},{"tag":"v1.7.4","change":"自选备孕与孕期入口","check":"主动切换并可暂停，首页按选择变化，无须交出健康记录"},{"tag":"v1.7.5","change":"产检陪同日程","check":"只分享地点与出发时间，报告仍然仅本人可见"},{"tag":"v1.7.6","change":"待产包清单","check":"复用库存和待办，已备物品不重复采购"},{"tag":"v1.7.7","change":"胎动与宫缩手动计时","check":"可修改或撤销时间，区分两种记录，无自动诊断和就医判断"}]},{"id":"v1.8","name":"独立成长","rows":[{"tag":"v1.8.0","change":"孩子自己的身份","check":"同一份成长档案可在独立授权后参与记录，家庭成员切换器不能替代验证"},{"tag":"v1.8.1","change":"私人日记","check":"家长看不到未获准的内容、数量、搜索提示和缩略图"},{"tag":"v1.8.2","change":"作品分享","check":"孩子预览收件人并主动分享，取消不外发"},{"tag":"v1.8.3","change":"写给未来的自己","check":"到期只提醒作者，未经同意不会发给亲友"},{"tag":"v1.8.4","change":"家人选礼","check":"单选授权过的回忆，排除私密资料，能预览条目和附件"},{"tag":"v1.8.5","change":"暂缓或拒绝接收","check":"满 18 岁不自动扩大权限，邀请可撤回，拒绝后不强制再次出现"},{"tag":"v1.8.6","change":"接收成长副本","check":"独立空间收到选定内容，重试不重复，原家庭不丢记录"},{"tag":"v1.8.7","change":"带走自己的故事","check":"导出完整性清单，另一设备可读取原件及作者、日期，其他家人资料不混入"}]},{"id":"v1.9","name":"AI 与好物","rows":[{"tag":"v1.9.0","change":"AI 语音记小事","check":"一句话拆成可逐项确认的草稿，不自动保存用药事实"},{"tag":"v1.9.1","change":"AI 家庭交接","check":"按接收人范围汇总带来源的当日事项，没有记录时明示缺失"},{"tag":"v1.9.2","change":"AI 检索往事","check":"检索结果可回到原记录，不泄漏无权访问的标题或计数"},{"tag":"v1.9.3","change":"票据识别草稿","check":"仅处理用户选择的内容，允许改金额，人工确认后再入账"},{"tag":"v1.9.4","change":"婴儿车使用评价","check":"按出行方式、折叠、重量、实际使用时长对比，不用单一总分"},{"tag":"v1.9.5","change":"奶粉信息卡","check":"分地区记录品牌、产品标签和适用阶段，核对原始出处，不提供自动换奶决定"},{"tag":"v1.9.6","change":"追评","check":"能区分首购与半年后使用体会，展示利益关系"},{"tag":"v1.9.7","change":"分享前检查","check":"选定经验单独生成预览，屏蔽儿童身份、照片与位置，取消不发布"},{"tag":"v1.9.8","change":"公开经验治理","check":"举报、下架、删除和审核均可追溯，具备处理能力后再开放公开发布"}]}]</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const plan=JSON.parse($('data').textContent);
+const initial=plan.find(p=>p.id==='v0.1')?.id||plan[0].id;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const select=$('stage'),search=$('search');
+let visible=[],before=initial,query='',narrowed=false;
+for(const p of plan)select.add(new Option(p.id+' · '+p.name,p.id));
+select.value=initial;
+function highlight(s){
+ if(!query)return esc(s);
+ const i=s.toLowerCase().indexOf(query);
+ return i===-1?esc(s):esc(s.slice(0,i))+'<mark>'+esc(s.slice(i,i+query.length))+'</mark>'+esc(s.slice(i+query.length));
+}
+function step(id,label,n){
+ return '<button data-stage="'+id+'" class="step" aria-current="'+(select.value===id)+'">'+
+ (id?'<span class="minor">'+id+'</span>':'')+esc(label)+'<span>'+n+'</span></button>';
+}
+function group(p){
+ return '<section><div class="stageTitle"><span class="code">'+highlight(p.id)+'</span><h2>'+highlight(p.name)+'</h2><small>'+p.rows.length+' 个版本</small></div>'+
+ '<div class="column"><span>计划版本</span><span>本次增加</span><span>验收条件</span></div>'+
+ p.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h3>'+highlight(r.change)+'</h3><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')+'</section>';
+}
+function render(){
+ const stageKey=plan.some(p=>p.id===query);
+ const tagKey=/^v\d+\.\d+\.\d+$/.test(query);
+ visible=plan.map(p=>({...p,rows:p.rows.filter(r=>{
+  if(stageKey)return query===p.id;
+  if(tagKey)return query===r.tag;
+  return [r.tag,r.change,r.check,p.name].some(v=>v.toLowerCase().includes(query));
+ })})).filter(p=>p.rows.length);
+ const active=select.value;
+ const shown=visible.filter(p=>!active||p.id===active);
+ const count=shown.reduce((n,p)=>n+p.rows.length,0);
+ const all=visible.reduce((n,p)=>n+p.rows.length,0);
+ const idx=visible.findIndex(p=>p.id===active);
+ $('stages').innerHTML=step('','全部阶段',all)+visible.map(p=>step(p.id,p.name,p.rows.length)).join('');
+ const current=$('stages').querySelector('[aria-current=true]');
+ if(current){
+  const box=$('stages'),a=current.getBoundingClientRect(),b=box.getBoundingClientRect();
+  if(a.bottom>b.bottom||a.top<b.top)box.scrollTop+=a.top-b.top-box.clientHeight/2;
+ }
+ $('prev').disabled=idx<=0;
+ $('next').disabled=!visible.length||idx===visible.length-1;
+ $('next').textContent=active?'下一阶段 →':'首个阶段 →';
+ $('summary').textContent=query?'找到 '+count+' 个版本':active?'第 '+(idx+1)+' / '+plan.length+' 阶段':'全部 '+count+' 个版本';
+ $('versions').innerHTML=shown.map(group).join('')||
+  '<div class="empty"><strong>没有找到相关版本</strong>试试其他关键词，或重置筛选。</div>';
+}
+function choose(id){
+ select.value=id;
+ narrowed=Boolean(query&&id);
+ render();
+ if(document.querySelector('.tools').getBoundingClientRect().top<0)
+  document.querySelector('.tools').scrollIntoView({block:'start'});
+}
+function shift(offset){
+ const idx=visible.findIndex(p=>p.id===select.value);
+ const next=visible[idx+offset];
+ if(next)choose(next.id);
+}
+$('prev').onclick=()=>shift(-1);
+$('next').onclick=()=>shift(1);
+select.onchange=()=>choose(select.value);
+$('stages').onclick=e=>{
+ const btn=e.target.closest('[data-stage]');
+ if(btn){choose(btn.dataset.stage);$('stages').querySelector('[aria-current=true]')?.focus({preventScroll:true});}
+};
+search.oninput=()=>{
+ const next=search.value.trim().toLowerCase();
+ if(!query&&next){before=select.value;narrowed=false;}
+ if(!next&&query)select.value=before;
+ else if(next&&!narrowed)select.value='';
+ query=next;render();
+};
+$('reset').onclick=()=>{query='';search.value='';choose(initial);};
+$('top').onclick=()=>window.scrollTo(0,0);
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select'))return;
+ if(e.key==='ArrowLeft')shift(-1);
+ if(e.key==='ArrowRight')shift(1);
+});
+render();
+</script>
+</body>
+</html>
