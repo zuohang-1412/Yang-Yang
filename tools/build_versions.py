@@ -204,7 +204,7 @@ footer{padding:15px 0}
   <p>从两人的第一张合影，到孩子 18 岁接过成长礼。</p>
   <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span></div>
  </div>
- <div class="policy"><span><strong>秧秧完全免费</strong>，不设会员。AI 可选，自带 API Key，硅基流动等服务商可能另行计费。</span><a id="ai" href="#v2.4">查看 AI 设置 →</a></div>
+ <div class="policy"><span><strong>秧秧完全免费</strong>，不设会员。使用 AI 只需选模型，再填对应服务商的 API Key。若有费用，由服务商直接收取。</span><a id="ai" href="#v2.4">查看 AI 设置 →</a></div>
  <div class="tools">
   <label class="search"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
   <input id="search" type="search" autocomplete="off" aria-label="搜索全部阶段" placeholder="搜索所有版本、功能或验收条件"></label>
