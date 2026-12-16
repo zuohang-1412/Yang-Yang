@@ -147,6 +147,9 @@ footer{padding:15px 0 24px;border-top:1px solid var(--line);font-size:13px;color
 h2{font-size:24px}.insights{gap:14px}.cardHead .outline{font-size:14px;min-height:40px}
 .scroller{max-height:72dvh}table{min-width:calc(var(--columns) * max(144px, 46vw))}td,th{padding:10px;font-size:15px}thead strong{font-size:18px}td .feature{gap:5px}.hint{padding-bottom:8px}aside .split{padding:10px 16px 5px}
 }
+.pages{display:flex;gap:18px;font-size:14px;align-items:center}
+.pages a{color:var(--leaf);text-underline-offset:4px}
+@media(max-width:730px){.pages{gap:12px;font-size:13px}.brand span,.pages .sub{display:none}}
 </style>
 </head>
 <body>
@@ -156,7 +159,7 @@ h2{font-size:24px}.insights{gap:14px}.cardHead .outline{font-size:14px;min-heigh
   <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 34Q20 22 24 16" fill="none" stroke="#326b48" stroke-width="3" stroke-linecap="round"/><path d="M21 21C19 9 26 4 36 4Q37 20 21 21" fill="#327453"/><path d="M19 26Q3 25 3 10Q19 10 19 26" fill="#84a66a"/><circle cx="9" cy="32" r="3" fill="#da7848"/></svg>
   <b>秧秧</b><span>一屋小事</span>
  </div>
- <div class="sub">资料截至 <time>__DATE__</time></div>
+ <nav class="pages"><span class="sub">资料截至 <time>__DATE__</time></span><a href="versions.html">版本路线图</a><a href="journey.html">家庭演示</a></nav>
 </header>
 <main>
  <div class="summary">

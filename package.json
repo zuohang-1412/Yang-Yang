@@ -1,0 +1,9 @@
+{
+  "name": "yang-yang-preview",
+  "private": true,
+  "scripts": {
+    "dev": "node tools/preview.mjs",
+    "start": "node tools/preview.mjs",
+    "test": "node --test tools/preview.test.mjs"
+  }
+}
