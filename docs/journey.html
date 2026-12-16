@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>秧秧 · 一屋小事 | 陪一个家长大</title>
+<title>秧秧 · 从两个人到下一代的小家</title>
 <style>
 :root{--ink:#263f33;--leaf:#306c50;--muted:#65756b;--paper:#faf9f3;--sun:#da7045;--line:#e3e5d9;--serif:"Songti SC","Noto Serif CJK SC","STSong",serif}
 *{box-sizing:border-box}
@@ -104,6 +104,11 @@ input[type=checkbox]{accent-color:var(--leaf);width:20px;height:20px}
 @media(max-width:360px){h1{font-size:21px}.roles button{font-size:12px;padding:4px 10px}.brand small{display:none}.cover h2{font-size:22px}.step{font-size:14px}}
 #board{color:var(--leaf);text-underline-offset:4px;white-space:nowrap}
 @media(max-width:735px){.tools{gap:10px}.brand small{display:none}.flexbtn{padding:6px}.brand svg{width:30px}.tools svg{display:none}}
+.notice a{color:var(--leaf);font-weight:600;text-underline-offset:3px}
+.gift-options{display:flex;justify-content:space-around;gap:10px}
+.gift-options button,.undo{padding:12px 3px;min-height:44px;font-size:14px}
+.undo{width:100%}
+#decline{color:#854b34}
 </style>
 </head>
 <body>
@@ -119,7 +124,7 @@ input[type=checkbox]{accent-color:var(--leaf);width:20px;height:20px}
 <div class="kicker" id="topic"></div><h1 id="title"></h1><p class="desc" id="intro"></p>
 <div class="panel"><h3 id="roleLabel"></h3><div id="roles" class="roles" aria-label="人物视角"></div><p id="privacy" aria-live="polite"></p></div>
 <div class="jump"><button class="back" aria-label="上个阶段" id="prev"></button><button class="cta" id="next"></button></div>
-<p class="tip">试试切换视角，点开手机里的每一条小事。</p>
+<p class="tip">切换视角，只用于体验。记录保存在本页内，刷新即清空。</p>
 </article>
 </main>
 <script>
@@ -151,12 +156,12 @@ const stages=[
  ['恋爱','','2026 年 · 相识','从两个人的|第一天开始','彼此确认伴侣邀请后，两个人就有了共同的小家。把第一次约会、想一起做的事和只写给自己的心情放在同一个小家。','在一起的第 100 天','5 月 20 日　·　我们的第一年','ab','我可以写一篇私密日记，也可以把合影放进两个人的时光。','阿远看得到合影和约会计划，看不到小禾写给自己的话。','note 记心情|photo 留合影|task 约会计划'],
  ['结婚','','2028 年 · 成家','从一场婚礼|到一日三餐','把领证这一天留作纪念，恋爱时的照片还在。一起打理家务，也能继续留住两个人的约会。','我们结婚啦','10 月 6 日　·　新家的第一天','ab','打开「时光」可以翻到两年前那张合影。婚后仍然保留自己的日记。','阿远可以接下买菜的待办，结婚纪念日不会改变小禾原来的分享选择。','calendar 纪念日|task 分家务|photo 记新家'],
  ['孕期','','2029 年 · 期待','等待一个|新朋友','主动开启孕期工具。把产检出发时间交给伴侣，给宝宝写一封信，身体感受可以只留给自己。','等你来的日子','8 月 16 日　·　一起准备','ab','小禾可以把明天的出发安排分享给阿远，个人身体记录仍只在本机。','阿远只看到一起准备的事项和分享的信件。孕期记录和报告不会随待办发送。','note 记感受|task 待产包|mail 写封信'],
- ['出生','0–1 岁','2030 年 · 初见','第一次当爸妈|一起换班','为豆豆加一份档案。把喂奶、睡眠和待办交接给照护者，换班时不必再翻聊天记录。','豆豆满 100 天了','4 月 11 日　·　今天谁来带娃','abg','外婆接受了家人邀请，也单独确认了今天的照护范围。豆豆的临时档案由小禾代管。','阿远能看见共同照护记录和两个人的回忆。点开待办就能确认自己接手的事。','milk 记喂奶|moon 记睡眠|note 记排便'],
+ ['出生','0–1 岁','2030 年 · 初见','第一次当爸妈|一起换班','先核对家里有没有豆豆的档案。把喂奶、睡眠和待办交接给照护者，换班时不必再翻聊天记录。','豆豆满 100 天了','4 月 11 日　·　今天谁来带娃','abg','外婆接受了家人邀请，也单独确认了今天的照护范围。豆豆从出生就有永久档案，小禾代管，阿远确认后共同代管。','阿远能看见共同照护记录和两个人的回忆。点开待办就能确认自己接手的事。','milk 记喂奶|moon 记睡眠|note 记排便'],
  ['学步','1–3 岁','2032 年 · 探索','一句童言|记住好多年','一起记下新词、第一步和第一次自己吃饭。临时来帮忙的长辈只看得到选给她的内容。','豆豆 2 岁啦','3 月 12 日　·　春日散步','abg','给外婆分享今天的照护内容，曾经的私人记录、老照片和小家的其他安排仍然保留原范围。','阿远可以一起记录豆豆的童言童语，挑一段愿意给外婆看的故事单独分享。','heart 第一次|note 童言童语|task 出门清单'],
- ['幼儿园','3–6 岁','2034 年 · 入园','小书包里|装着新世界','接送、家园活动和作品集逐渐取代喂养入口。以前的喂养记录仍然可以回看。','小班开学第一天','9 月 1 日　·　豆豆 4 岁','abg','今天外婆来接，给她看接送安排就够了。作品的分享对象可以单独选择。','阿远能看到豆豆的第一幅画。点开「家人」可以核对每个人的可见范围。','task 排接送|photo 存作品|note 记趣事'],
- ['小学','6–12 岁','2038 年 · 参与','慢慢地|让孩子自己写','豆豆用自己的手机号接管了原档案。家长可以分享活动安排，孩子也能自己决定哪些作品愿意给家人看。','今天轮到豆豆讲故事','5 月 24 日　·　豆豆 8 岁','abc','父母只能看到豆豆主动分享的内容。成为家长不会自动获得孩子的个人日记。','家里一起做阅读计划。打开「时光」仍能看到两个人当年的合影。','book 读书记|task 家庭计划|photo 存作品'],
- ['青春期','12–17 岁','2045 年 · 独立','靠近一点|也留一点空间','孩子有自己的日记和目标。家人能看见共同安排，想分享的片段再主动选给对方。','我们各自的周末','7 月 20 日　·　豆豆 15 岁','abc','父母能看到家庭露营计划，看不到孩子给未来的信，也不会收到私密内容的摘要。','阿远可以陪豆豆准备露营，孩子私人日记的标题、数量和内容都不显示。','task 周末计划|mail 写封信|note 随手记'],
- ['成年','18 岁','2048 年 · 交接','把成长的故事|交到你手里','生日这一天，家人挑一份回忆送给豆豆。孩子可以预览、接受或以后再说，原有记录和权限不会自动改变。','豆豆，18 岁快乐','1 月 2 日　·　写给成年的你','abc','点开手机里的「挑选成长礼」，确认想送出的回忆。这里只演示选择和接收，不会真的发送。','阿远可以一起挑选送给豆豆的故事。只有明确选中的样本会进入交接预览。','mail 成长礼|note 写寄语|photo 新合影']
+ ['幼儿园','3–6 岁','2034 年 · 入园','小书包里|装着新世界','接送、家园活动和作品集逐渐取代喂养入口。以前的喂养记录仍然可以回看。','小班开学第一天','9 月 1 日　·　豆豆 4 岁','abg','今天外婆来接，只授权这次接送。作品的分享对象可以单独选择。','阿远能看到豆豆的第一幅画。点开「家人」可以核对每个人的可见范围。','task 排接送|photo 存作品|note 记趣事'],
+ ['小学','6–12 岁','2038 年 · 参与','慢慢地|让孩子自己写','豆豆在出生时的档案上开通了自己的账号。没有手机号也能先登录。家长继续协助维护基础资料，豆豆自己选择分享哪些作品。','今天轮到豆豆讲故事','5 月 24 日　·　豆豆 8 岁','abc','豆豆已能独立登录，小禾仍协助维护基础资料。写给自己的日记留给豆豆。','家里一起做阅读计划。打开「时光」仍能看到两个人当年的合影。','book 读书记|task 家庭计划|photo 存作品'],
+ ['青春期','12–17 岁','2045 年 · 独立','靠近一点|也留一点空间','豆豆核对谁能帮自己做哪些事。可以继续由家长协助，准备好再确认由自己管理。家人只收到共同安排和主动分享的近况。','我们各自的周末','7 月 20 日　·　豆豆 15 岁','abc','父母能看到家庭露营计划，看不到孩子给未来的信，也不会收到私密内容的摘要。','阿远可以陪豆豆准备露营，孩子私人日记的标题、数量和内容都不显示。','task 周末计划|mail 写封信|note 随手记'],
+ ['成年','18 岁起','2048 年 · 成年与新家','我的故事|我的新家','豆豆可以收下成长礼，也能拒绝。以后和安安建立自己的小家、给暖暖建档，仍用自己的原账号。另建小家无需先收礼。','豆豆，18 岁快乐','1 月 2 日　·　写给成年的你','abc','小禾可以挑选成长礼。豆豆以后成立新家时，小禾要另行接受邀请才能加入。','阿远可以挑选送给豆豆的故事。接收的是选中的副本，先前的分享范围不变。','mail 成长礼|note 写寄语|photo 新合影']
 ]
 // 序号、图形、标题、署名、可见人、类别、补充说明
 const samples=[
@@ -165,14 +170,13 @@ const samples=[
  [['task','明早 8 点陪小禾出门','阿远','ab','待办','只分享出发时间和约定的地点。'],['lock','今天的身体感受','小禾','a','日记','上午有点累，中午睡了个好觉。'],['mail','写给未来的你','小禾','ab','时光','亲爱的豆豆，院子里有一棵树，我们在树下等你。']],
  [['milk','09:10　喝了 120 ml 奶','阿远','abg','照护','阿远记录给豆豆，外婆也能看到。'],['moon','09:30　豆豆睡着了','小禾','abg','照护','这条记录用于今天的照护交接。'],['photo','树下多了一个小小的你','小禾','ab','时光','抱着你回到第一次合影的地方。'],['task','午后收好晒干的衣服','外婆','abg','待办','今天外婆接班。']],
  [['heart','第一次自己穿好鞋','小禾','abg','时光','你把鞋子穿反了，还得意地转了个圈。'],['moon','13:20　午睡结束','外婆','abg','照护','外婆记录给豆豆。'],['task','整理上个月的照片','阿远','ab','待办','选一张做成明信片。']],
- [['task','16:30　外婆接豆豆放学','小禾','abg','待办','今天换外婆来接。'],['photo','豆豆画了三棵树','阿远','ab','时光','小树在中间，两边是爸爸和妈妈。'],['note','豆豆交到了新朋友','外婆','abg','时光','他们约好明天一起搭积木。']],
+ [['task','16:30　外婆接豆豆放学','小禾','abg','待办','今天换外婆来接。'],['photo','豆豆画了三棵树','阿远','ab','时光','豆豆创作，阿远拍照保存。小树在中间，两边是爸爸和妈妈。'],['note','豆豆交到了新朋友','小禾','ab','时光','他们约好明天一起搭积木。']],
  [['book','我的第一篇小故事','豆豆','abc','时光','我想把它讲给爸爸妈妈听。'],['task','周日一起去图书馆','阿远','abc','待办','每人挑一本喜欢的书。'],['lock','我的秘密基地','豆豆','c','日记','这里的故事暂时留给我自己。']],
  [['task','周末全家去露营','阿远','abc','待办','一起收拾帐篷。'],['mail','写给 18 岁的我','豆豆','c','日记','以后的我还在练吉他吗？'],['photo','我拍的夏天','豆豆','abc','时光','这是我想和家人分享的照片。'],['note','给豆豆留一点时间','小禾','ab','时光','下次出发前记得听听豆豆的想法。']],
  [['heart','今晚一起吃生日面','小禾','abc','时光','18 岁也可以许三个愿望。'],['mail','写给今年的我们','阿远','ab','时光','从当初的两个人，到和你一起长大。']]
 ]
 const offer=[[2,2],[3,2],[5,1]]
 const gifts=offer.map(([s,i])=>samples[s][i])
-const extraRoll=['a','b','c','g']
 let at=0, who='a', tab=0, rows, picked, state, draftId=0, oldFocus
 function route(){
  const stage=/^#v([1-9])$/.exec(location.hash)
@@ -244,23 +248,41 @@ function go(i){
  $('title').innerHTML=s[3].replace('|','<br>')+'<span>。</span>'
  $('intro').textContent=s[4]
  $('prev').disabled=at===0
- $('next').innerHTML=(i===8?'回到恋爱':'下一站 · '+stages[i+1][0])+ico(i===8?'reset':'right')
+ $('next').innerHTML=(i===8?'下一代的小家':'下一站 · '+stages[i+1][0])+ico('right')
  render()
+}
+function roleNote(s){
+ if(at===8&&state==='refused')return '这次邀请已结束，原作和家庭关系不变。可以继续体验下一代的小家。'
+ if(who==='g')return at===5?'今天只安排外婆接送。不能凭这次安排看豆豆的作品或代记睡眠。以前分享给她的照片仍按原范围显示。':'外婆今天有照护安排。切到「时光」，两个人恋爱时的合影不会出现。'
+ if(who==='c'){
+  if(at===8)return '是否接收礼物、是否自己管理档案和是否另建小家都是我的决定。'
+  if(at===7)return '给未来的信只有我能读。我可以查看家长还在协助哪些事，再决定何时申请独立管理。'
+  return '我有自己的登录账号，家长还在协助维护资料。我可以只把读书笔记分享给妈妈。'
+ }
+ return who==='a'?s[8]:s[9]
+}
+function familyPanel(s){
+ const sample=at===8?'next':at>=6?'assisted':at>=3?'grandparents':''
+ const action=at===8?'去看豆豆的下一代':at>=6?'体验登录与独立管理':at>=3?'查看三代家庭示例':'体验注册和邀请'
+ const link='<p class="notice"><a href="members.html'+(sample?'#'+sample:'')+'">'+action+' ↗</a>　独立样例</p>'
+ const child=at<3?'':at<6?'豆豆有自己的永久档案，父母代管。':at<8?'豆豆已使用本人账号。家长继续协助维护基础资料，不能替豆豆写日记。':'豆豆沿用原档案。生日不会自动交接管理权限。'
+ const roleTexts={a:at<3?'阿远的伴侣':'豆豆的妈妈',b:at<3?'小禾的伴侣':'豆豆的爸爸',g:at===5?'豆豆的姥姥 · 本次接送':'豆豆的姥姥 · 今日照护',c:'本人登录 · 自主分享'}
+ return '<div class="alt"><h2>我们的小家</h2><p>切换演示视角。这里仅列出本段故事中的人物。</p>'+Array.from(s[7],p=>'<button class="item" onclick="switchRole(\''+p+'\')"><span class="icon tone'+(p==='c'?2:p==='g'?1:0)+'">'+ico('people')+'</span><span class="copy"><strong>'+people[p]+'</strong><small>'+roleTexts[p]+'</small></span>'+ico(who===p?'check':'arrow')+'</button>').join('')+(child?'<div class="notice">'+child+'</div>':'')+link+'</div>'
 }
 function render(){
  const s=stages[at]
  $('roles').innerHTML='<span class="mobile">视角</span>'+Array.from(s[7],p=>'<button aria-pressed="'+(who===p)+'" class="'+(who===p?'active':'')+'" onclick="switchRole(\''+p+'\')">'+people[p]+'</button>').join('')
- $('privacy').textContent=who==='a'?s[8]:who==='b'?s[9]:who==='g'?'外婆只看到选给她的照护安排和分享的片段。切到「时光」，两个人恋爱时的合影不会出现。':at===8?'豆豆可以核对清单，自己决定接受或以后再说。18 岁生日不会自动解锁任何人的日记。':'豆豆有自己的记录空间。可以分享给爸妈，也可以把秘密留在本机，父母看不到私密日记。'
+ $('privacy').textContent=roleNote(s)
  $('tabs').innerHTML=tabs.map((t,i)=>'<button aria-label="'+t+'" class="'+(i===2?'add':'tab '+(tab===i?'active':''))+'" onclick="changeTab('+i+')">'+ico(tabIcons[i])+(i===2?'':t)+'</button>').join('')
  const my=rows[at].filter(obj=>obj.view.includes(who))
  const history=rows.slice(0,at+1).flat().filter(obj=>obj.view.includes(who)&&['时光','日记'].includes(obj.kind)).reverse()
  const tasks=my.filter(obj=>obj.kind==='待办')
  const received=who==='c'&&at===8&&state==='accepted'
- const present=at===8?'<button class="item" onclick="gift()"><div class="icon tone1">'+ico('mail')+'</div><div class="copy"><strong>'+giftLabel()+'</strong><small>'+giftHelp()+'</small></div>'+ico('arrow')+'</button>':''
- const quick=who==='g'?'moon 记睡眠|note 记小事|task 加待办':who==='c'&&at<8?'note 写日记|photo 存作品|task 定目标':s[10]
+ const present=at===8&&state!=='refused'?'<button class="item" onclick="gift()"><div class="icon tone1">'+ico('mail')+'</div><div class="copy"><strong>'+giftLabel()+'</strong><small>'+giftHelp()+'</small></div>'+ico('arrow')+'</button>':''
+ const quick=who==='g'?(at===5?'task 查接送|note 记小事|photo 看时光':'moon 记睡眠|note 记小事|task 加待办'):who==='c'&&at<8?'note 写日记|photo 存作品|task 定目标':at===8&&state==='refused'?'note 记小事|mail 写寄语|photo 新合影':s[10]
  let html=''
  if(tab===0){
- let heading=who==='g'?'外婆，辛苦啦':who==='c'&&at<8?'豆豆的这一天':s[5]
+ const heading=who==='g'?'外婆，辛苦啦':who==='c'&&at<8?'豆豆的这一天':s[5]
  html='<div class="cover" style="--sky:'+sky[at]+'"><div class="label">'+s[6]+'</div><h2>'+heading+'</h2>'+scenery(at)+'</div>'
  html+='<div class="quick">'+quick.split('|').map((part,i)=>{
  const [icon,label]=part.split(' ')
@@ -272,12 +294,11 @@ function render(){
  }else if(tab===3){
  html='<div class="alt"><h2>这一天的待办</h2><p>点一项查看详情、完成或重新打开。</p>'+list(tasks)+'<button class="cta" style="margin-top:20px;width:100%" onclick="quickAction(\'task\',\'加待办\')">'+ico('plus')+'添加待办</button></div>'
  }else{
- const roleTexts={a:'最初的两个人',b:'最初的两个人',g:'参与照护，只看选给她的内容',c:'独立记录，自主选择分享范围'}
- html='<div class="alt"><h2>我们的小家</h2><p>在这段故事里，切换不同人物查看他们能看到的内容。</p>'+Array.from(s[7],p=>'<button class="item" onclick="switchRole(\''+p+'\')"><span class="icon tone'+(p==='c'?2:p==='g'?1:0)+'">'+ico('people')+'</span><span class="copy"><strong>'+people[p]+'</strong><small>'+roleTexts[p]+'</small></span>'+ico(who===p?'check':'arrow')+'</button>').join('')+(at>=3&&at<6?'<div class="notice">豆豆有自己的成长档案，现在由家人代记。</div>':'')+'<p class="notice">这里只切换模拟视角。实际使用时，建档、记录署名和授予设备访问权分别处理。</p></div>'
+ html=familyPanel(s)
  }
  $('screen').innerHTML=html
 }
-function switchRole(p){closePanel();who=p;tab=0;render();$('screen').scrollTop=0}
+function switchRole(p){if(!stages[at][7].includes(p))return;closePanel();who=p;tab=0;render();$('screen').scrollTop=0}
 function changeTab(i){
  if(i===2){quickAction('note','记一笔');return}
  tab=i;render();$('screen').scrollTop=0
@@ -301,18 +322,22 @@ function closePanel(){
 }
 const names=view=>Array.from(view,p=>people[p]).join('、')
 function detail(id){
- const obj=rows.flat().find(o=>o.id===id&&o.view.includes(who))
+ const obj=rows.slice(0,at+1).flat().find(o=>o.id===id&&o.view.includes(who)&&(o.stage===at||['日记','时光'].includes(o.kind)))
  if(!obj)return
- panel(obj.kind+'详情','<div class="letter">'+esc(obj.title)+'</div><p>'+obj.body+'</p><p>'+stages[obj.stage][2]+'　·　'+obj.author+' 记录</p><div class="notice">'+(obj.view.length===1?'仅本人在本机查看':'可见人　'+names(obj.view))+'</div>'+(obj.kind==='待办'?'<button class="cta" id="toggle">'+(obj.done?'重新打开':'标记完成')+'</button>':''))
- if(obj.kind==='待办')$('toggle').onclick=()=>{obj.done=!obj.done;closePanel();render()}
+ const canComplete=obj.kind==='待办'&&(obj.id!=='5_0'||who==='g')
+ const completion=obj.id==='5_0'?'确认已接到':'标记完成'
+ panel(obj.kind+'详情','<div class="letter">'+esc(obj.title)+'</div><p>'+obj.body+'</p><p>'+stages[obj.stage][2]+'　·　'+obj.author+' 记录</p><div class="notice">'+(obj.view.length===1?'仅本人在本机查看':'可见人　'+names(obj.view))+'</div>'+(canComplete?'<button class="cta" id="toggle">'+(obj.done?'重新打开':completion)+'</button>':''))
+ if(canComplete)$('toggle').onclick=()=>{obj.done=!obj.done;closePanel();render()}
 }
 function quickAction(icon,label){
  if(label==='成长礼'){gift();return}
- const task=icon==='task', care=['milk','moon'].includes(icon)||label==='记排便'
+ if(label==='查接送'){changeTab(3);return}
+ if(label==='看时光'){changeTab(1);return}
+ const task=icon==='task'&&label!=='定目标', care=['milk','moon'].includes(icon)||label==='记排便'
  const kind=task?'待办':care?'照护':icon==='photo'||icon==='mail'||icon==='heart'?'时光':'日记'
  const family=stages[at][7],others=family.replace(who,'')
- const scope=[who,...Array.from(others,p=>who+p),...(others.length===2?[family]:[])]
- if(task)scope.unshift(scope.pop())
+ const scope=label==='定目标'||(who==='g'&&at===5)?[who]:[who,...Array.from(others,p=>who+p),...(others.length===2?[family]:[])]
+ if(task&&scope.length===2)scope.unshift(scope.pop())
  panel(label,'<form id="newentry"><label>示例内容<input type="text" id="memo" maxlength="48" placeholder="写下一件小事" required></label><label>谁可以看<select id="scope">'+scope.map(v=>'<option value="'+v+'">'+(v.length===1?'仅自己 · 这部手机':names(v))+'</option>').join('')+'</select></label><p class="fine">只模拟'+kind+'记录的文字和分享范围，未上传文件。内容在重置或刷新后消失，请勿填写真实隐私。</p><button class="cta">加入今天的小事</button></form>')
  $('newentry').onsubmit=e=>{
  e.preventDefault()
@@ -332,6 +357,7 @@ function giftHelp(){
  return picked.length+' 件回忆 · '+(state==='sent'?'等待接收':'保留一份独立副本')
 }
 function gift(){
+ if(state==='refused'||at!==8)return
  if(state==='new'&&who==='c'){panel(giftLabel(),'<p>可以先去家人的视角挑选想送出的回忆，再切回来决定是否接收。</p><button class="cta" onclick="switchRole(\'a\');gift()">去小禾的视角</button>');return}
  if(state==='new'){
  panel('挑选成长礼','<p>送给豆豆 · 只列出两位家长已同意分享的示例，不包含私人记录。</p>'+gifts.map((o,i)=>'<label class="check"><input type="checkbox" value="'+i+'" '+(picked.includes(i)?'checked':'')+'>'+o[1]+'</label>').join('')+'<div class="notice">豆豆收到的是副本。父母的其他记录仍保持原有范围。</div><button class="cta" id="send"></button>')
@@ -342,15 +368,20 @@ function gift(){
  }
  let list=picked.map(i=>'<p>· '+gifts[i][1]+'</p>').join('')
  if(who==='c'&&state==='sent'){
- panel('成长礼 · 接收预览','<p>小禾和阿远想送给你以下回忆。你可以晚一点再决定。</p>'+list+'<button class="cta" id="accept">接收到我的时光</button><button style="margin-top:14px;width:100%" onclick="closePanel()">以后再说</button>')
+ panel('成长礼 · 接收预览','<p>小禾和阿远想送给你以下回忆。你可以晚一点再决定。</p>'+list+'<button class="cta" id="accept">接收到我的时光</button><div class="gift-options"><button onclick="closePanel()">以后再说</button><button id="decline">拒绝这次礼物</button></div>')
+ $('decline').onclick=()=>{
+  panel('拒绝这次礼物','<p>这份礼物将不再提醒。家里的原件和你的档案不受影响，你仍可以组建自己的小家。</p><button class="cta" id="confirmDecline">确认拒绝</button><button class="undo" onclick="gift()">返回预览</button>')
+  $('confirmDecline').onclick=()=>{state='refused';closePanel();changeTab(0)}
+ }
  $('accept').onclick=()=>{state='accepted';closePanel();changeTab(1);gift()}
  }else{
- panel(giftLabel(),state==='accepted'?picked.map(i=>'<div class="letter">'+gifts[i][1]+'<br><small>'+gifts[i][5]+'</small></div>').join(''):list+'<button class="cta" onclick="switchRole(\'c\');gift()">切到豆豆视角</button>')
+ panel(giftLabel(),state==='accepted'?picked.map(i=>'<div class="letter">'+gifts[i][1]+'<br><small>'+gifts[i][5]+'<br>'+stages[offer[i][0]][2].split(' · ')[0]+' · '+gifts[i][2]+'记录</small></div>').join(''):list+'<button class="cta" onclick="switchRole(\'c\');gift()">切到豆豆视角</button><button class="undo" id="revoke">撤回未接收的礼物</button>')
+ if(state==='sent')$('revoke').onclick=()=>{state='new';closePanel();changeTab(0)}
  }
 }
 $('prev').innerHTML=ico('left')
 $('prev').onclick=()=>go(at-1)
-$('next').onclick=()=>go((at+1)%stages.length)
+$('next').onclick=()=>{if(at===8)location.href='members.html#next';else go(at+1)}
 $('reset').innerHTML=ico('reset')+'重置演示'
 $('reset').onclick=()=>init()
 $('roleLabel').innerHTML=ico('eye')+'换个视角，看见不同的日常'

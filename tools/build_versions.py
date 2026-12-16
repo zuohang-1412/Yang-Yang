@@ -200,8 +200,8 @@ footer{padding:15px 0}
    <path d="M242 176Q267 167 253 147h12q35 20 13 29" fill="#efdbae"/>
    <g fill="#507e55"><path d="M186 163q-25-3-22-24 18 1 22 24m2 0q-2-31 22-36-1 26-22 36m258 3q-22 1-28-22 18-2 28 22m2 0q1-30 20-34 0 25-20 34"/></g>
   </svg>
-  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">规划中 · 未发布</span></div>
-  <p>从两人的第一张合影，到孩子 18 岁接过成长礼。</p>
+  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">评审稿 · 未开发</span></div>
+  <p>围绕每个人的一生，连接不同阶段的家庭关系。</p>
   <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span></div>
  </div>
  <div class="policy"><span><strong>秧秧完全免费</strong>，不设会员。使用 AI 只需选模型，再填对应服务商的 API Key。若有费用，由服务商直接收取。</span><a id="ai" href="#v2.4">查看 AI 设置 →</a></div>
@@ -245,11 +245,13 @@ function step(id,label,n){
 }
 const size=p=>p.branches.reduce((sum,b)=>sum+b.rows.length,0);
 function group(p){
+ const example=branch==='v9.2'?'members.html#next':p.id==='v7'?'members.html#assisted':p.id==='v9'?'members.html#next':'';
+ const onward=example?'<a href="'+example+'">'+(p.id==='v7'?'体验孩子登录':'体验下一代建家')+' ↗</a>':'';
  const demo=p.id==='v0'?'<a href="members.html">体验建家流程 ↗</a>':'<a href="journey.html#'+p.id+'">体验这一阶段 ↗</a>';
  const choices=query?'':'<div class="choices" aria-label="选择功能分组"><a href="#'+p.id+'" aria-current="'+(!branch)+'">全部</a>'+
    plan.find(s=>s.id===p.id).branches.map(b=>'<a href="#'+b.id+'" aria-current="'+(branch===b.id)+'">'+esc(b.name)+'</a>').join('')+'</div>';
  return '<section><div class="stageTitle"><span class="code">'+highlight(p.id)+'</span><h2>'+highlight(p.name)+'</h2>'+demo+'</div>'+
-  '<p class="goal">'+esc(p.goal)+'</p>'+choices+p.branches.map(b=>
+  '<p class="goal">'+esc(p.goal)+'</p>'+onward+choices+p.branches.map(b=>
    '<h3 class="branchTitle"><span class="code">'+highlight(b.id)+'</span>'+highlight(b.name)+'<small>'+b.rows.length+' 项</small></h3>'+
    '<div class="column"><span>计划版本</span><span>本次增加</span><span>验收条件</span></div>'+
    b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+'</h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
@@ -285,6 +287,9 @@ function render(){
 }
 function readRoute(){
  const key=location.hash.slice(1);
+ if(/^v\d+\.\d+\.\d+$/.test(key)){
+   query=search.value=key;active=branch='';render();return;
+ }
  const stage=plan.find(p=>p.id===key||p.branches.some(b=>b.id===key));
  active=stage?.id??(key==='all'?'':initial);
  branch=stage&&key!==active?key:'';
@@ -315,7 +320,11 @@ $('stages').onclick=e=>{
 };
 search.oninput=()=>{
  query=search.value.trim().toLowerCase();
- if(!query){readRoute();return;}
+ if(!query){
+  if(/^#v\d+\.\d+\.\d+$/.test(location.hash))location.hash=location.hash.split('.').slice(0,2).join('.');
+  else readRoute();
+  return;
+ }
  active=branch='';
  render();
 };

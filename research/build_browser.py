@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "competitors.html"
-AS_OF = "2026-12-15"
+AS_OF = "2026-12-16"
 
 
 def load_records():
@@ -33,6 +33,17 @@ def load_records():
             else:
                 status = "公开资料"
             records.append(dict(item, status=status, file=path.name))
+    # Each research lead maps to proposed product capabilities. Validate against the source roadmap.
+    coverage = dict(line.split("\t") for line in (ROOT / "research/coverage.tsv").read_text(encoding="utf-8").splitlines())
+    labels = {line.split("|")[1].strip(): line.split("|")[2].strip()
+              for line in (ROOT / "ROADMAP.md").read_text(encoding="utf-8").splitlines() if line.startswith("| v")}
+    for r in records:
+        tags = coverage.pop(r["name"])
+        r["targets"] = {tag: labels[tag] for tag in tags.split()} if tags != "待核" else {}
+        if bool(r["features"]) != bool(r["targets"]):
+            raise ValueError("有功能资料的产品需要版本映射 " + r["name"])
+    if coverage:
+        raise ValueError("多余的产品映射 " + str(coverage))
     # Follow the family's journey in the first categories, and list uncertain matches last.
     first = {"情侣互动": 0, "家庭协作": 1, "成长相册": 2, "未来书信": 3}
     groups = dict.fromkeys(r["group"] for r in records)
@@ -170,7 +181,7 @@ h2{font-size:24px}.insights{gap:14px}.cardHead .outline{font-size:14px;min-heigh
   <div class="toolbar">
    <label class="searchbox">
     <svg width="20" height="20" viewBox="0 0 24 24" stroke="#547060" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
-    <input id="search" type="search" placeholder="搜应用、分组或功能，如「喂养」" aria-label="搜索名称、分组或功能" autocomplete="off">
+    <input id="search" type="search" placeholder="搜产品、功能或计划版本" aria-label="搜索名称、分组或功能" autocomplete="off">
    </label>
    <select id="group" aria-label="应用分组"><option value="">全部分组</option></select>
    <select id="status" aria-label="资料范围"><option value="">全部资料</option></select>
@@ -207,7 +218,7 @@ let current = 0, terms = [], matches = [], comparing = false;
 const add = (map,key) => map.set(key,(map.get(key)||0)+1);
 data.forEach((r,id)=>{
  r.id=id;
- r.keys=lower([r.name,r.group,...r.features].join(' '));
+ r.keys=lower([r.name,r.group,...r.features,...Object.keys(r.targets),...Object.values(r.targets)].join(' '));
  add(byGroup,r.group);
  add(byStatus,r.status);
 });
@@ -243,6 +254,9 @@ const fields=[['strength','长处'],['gap','局限与风险'],['idea','秧秧可
 function section(r,key,title){
  return '<div class="'+key+'"><h3>'+title+'</h3><p>'+esc(r[key])+'</p></div>';
 }
+function targets(r){
+ return '<div class="block"><h3>纳入秧秧的计划</h3><div class="sources">'+(Object.entries(r.targets).map(([tag,label])=>'<a href="versions.html#'+tag+'">'+tag+' · '+esc(label)+' ↗</a>').join('')||'等待核对名称与功能资料')+'</div></div>';
+}
 function detail(){
  const r=data[current];
  if(!r){$('detail').innerHTML='<div class="empty">没有匹配的条目。请换个词，或重置筛选。</div>';return;}
@@ -250,7 +264,7 @@ function detail(){
  $('detail').innerHTML='<div class="cardHead"><div><div class="heading">'+badge(r)+'<small>'+highlighted(r.group)+'</small></div><h2>'+highlighted(r.name)+'</h2></div>'+
   '<button class="outline" id="toggle" aria-pressed="'+selected.has(r.id)+'">'+(selected.has(r.id)?'移出比较':'＋ 加入比较')+'</button></div>'+
   '<div class="insights">'+fields.map(([key,title])=>section(r,key,title)).join('')+'</div>'+
-  '<div class="block"><div class="split"><h3>资料与来源</h3><small>'+esc(r.file)+'</small></div>'+sources(r)+'</div>'+
+  targets(r)+'<div class="block"><div class="split"><h3>资料与来源</h3><small>'+esc(r.file)+'</small></div>'+sources(r)+'</div>'+
   '<div class="block"><div class="split"><h3>全部功能 · '+r.features.length+' 条</h3><small>'+(hits?'匹配 '+hits+' 条，已优先显示，保留原序号':'')+'</small></div>'+features(r)+'</div>';
  $('toggle').onclick=()=>{choose(r.id);$('toggle').focus({preventScroll:true});};
 }
@@ -293,7 +307,7 @@ function matrix(){
  $('matrix').style.setProperty('--columns',rows.length);
  $('matrix').innerHTML='<thead><tr>'+head+'</tr></thead><tbody>'+
   fields.map(([key,title])=>line(title,r=>esc(r[key]),key==='idea'?'proposal':'')).join('')+
-  line('资料与来源',sources)+line('功能条目',r=>'<small>共 '+r.features.length+' 条</small>'+features(r))+'</tbody>';
+  line('版本计划',targets)+line('资料与来源',sources)+line('功能条目',r=>'<small>共 '+r.features.length+' 条</small>'+features(r))+'</tbody>';
 }
 function mode(on){
  comparing=on;

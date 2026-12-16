@@ -1,0 +1,125 @@
+[
+  {
+    "name": "23snaps",
+    "group": "家庭协作",
+    "features": [
+      "先建孩子档案",
+      "邀请另一位家长",
+      "共同维护孩子资料",
+      "标记孩子并建立相册",
+      "亲友连接需同意"
+    ],
+    "strength": "孩子无需先注册。",
+    "gap": "孩子自己记录需要另一条路径。",
+    "idea": "支持独自建家，亲子称呼与代管分别确认。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://www.23snaps.com/help/get-started-with-23snaps",
+      "https://www.23snaps.com/help/how-23snaps-works"
+    ]
+  },
+  {
+    "name": "时光小屋",
+    "group": "家庭协作",
+    "features": [
+      "按孩子查看家人",
+      "修改亲属关系",
+      "逐人设置权限",
+      "设置选中照片的查看权限",
+      "移除家人"
+    ],
+    "strength": "从孩子进入家人管理。",
+    "gap": "同一长辈与不同孩子的权限可能混淆。",
+    "idea": "姥姥只加入一次，每个孩子分别授权。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://shiguangxiaowu.cn/zh-CN/help"
+    ]
+  },
+  {
+    "name": "FamilyWall",
+    "group": "家庭协作",
+    "features": [
+      "创建无邮箱的儿童账号",
+      "用登录ID和密码登录",
+      "从儿童账号补绑邮箱"
+    ],
+    "strength": "让尚无邮箱的孩子参与。",
+    "gap": "开通凭据与长期访问要分开。",
+    "idea": "家长协助开通，孩子设置自己的登录凭据，后补手机号。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://support.familywall.com/en/support/solutions/articles/47001239550-invite-a-member-without-email-child-account-",
+      "https://support.familywall.com/en/support/solutions/articles/47001239216-add-an-email-to-a-child-account"
+    ]
+  },
+  {
+    "name": "Apple 家人共享",
+    "group": "家庭协作",
+    "features": [
+      "以本人账户加入",
+      "邀请已有账号",
+      "创建儿童账号",
+      "单独指定家长或监护人",
+      "查看邀请状态"
+    ],
+    "strength": "独立身份与家庭管理角色分开。",
+    "gap": "单组人数和家庭限制不适合七人、跨代家庭。",
+    "idea": "验证七人各有账号，祖辈可参加两个小家。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://support.apple.com/zh-cn/108380",
+      "https://support.apple.com/zh-cn/105062"
+    ]
+  },
+  {
+    "name": "Google Family Link",
+    "group": "家庭协作",
+    "features": [
+      "通知账号可更新",
+      "保留家长监督",
+      "在适用条件下停止监督"
+    ],
+    "strength": "儿童登录和家长协助可以共存。",
+    "gap": "年龄与同意条件不能照搬。",
+    "idea": "验证孩子登录后仍有家长协助，独立管理单独复核。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://support.google.com/families/answer/7106787?hl=zh-Hans"
+    ]
+  },
+  {
+    "name": "Geni",
+    "group": "家庭协作",
+    "features": [
+      "邀请本人认领原档案",
+      "认领后限制他人修改或删除"
+    ],
+    "strength": "本人接管后沿用原档案。",
+    "gap": "未成年人认领有额外限制。",
+    "idea": "同一永久档案号终身沿用，避免重复创建。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://help.geni.com/hc/en-us/articles/229704107-What-does-claimed-mean",
+      "https://help.geni.com/hc/en-us/articles/229704407-Why-can-t-I-invite-my-child-to-join-Geni"
+    ]
+  },
+  {
+    "name": "ぴよサポ（PiyoLog 照护端）",
+    "group": "家庭协作",
+    "features": [
+      "照护人ID和确认码关联",
+      "隐藏私人日记",
+      "隐藏过去记录",
+      "只读或允许代记",
+      "服务多个家庭"
+    ],
+    "strength": "家人与临时照护分开。",
+    "gap": "需要独立的有效期和离开机制。",
+    "idea": "给月嫂分配短期照护，无需进入亲属名单。",
+    "note": "依据官方说明整理，账号条件和适用地区以原产品为准。",
+    "sources": [
+      "https://www.piyolog.com/app/piyosup/piyosup.html"
+    ]
+  }
+]
