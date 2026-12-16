@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 const source = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
-test('preview opens the same three pages from the project root and docs', {timeout: 10000}, async t => {
+test('preview opens the same four pages from the project root and docs', {timeout: 10000}, async t => {
   const child = spawn(process.execPath, ['tools/preview.mjs', '--port', '0'], {
     cwd: new URL('../', import.meta.url),
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -21,7 +21,7 @@ test('preview opens the same three pages from the project root and docs', {timeo
     assert.equal(await response.text(), board, path);
   }
   const index = await source('index.html');
-  for (const name of ['versions.html', 'journey.html', 'competitors.html']) {
+  for (const name of ['versions.html', 'members.html', 'journey.html', 'competitors.html']) {
     assert.ok(index.includes('./docs/' + name));
     const expected = await source('docs/' + name);
     for (const prefix of ['/', '/docs/']) {

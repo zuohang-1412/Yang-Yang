@@ -245,7 +245,7 @@ function step(id,label,n){
 }
 const size=p=>p.branches.reduce((sum,b)=>sum+b.rows.length,0);
 function group(p){
- const demo=p.id==='v0'?'':'<a href="journey.html#'+p.id+'">体验这一阶段 ↗</a>';
+ const demo=p.id==='v0'?'<a href="members.html">体验建家流程 ↗</a>':'<a href="journey.html#'+p.id+'">体验这一阶段 ↗</a>';
  const choices=query?'':'<div class="choices" aria-label="选择功能分组"><a href="#'+p.id+'" aria-current="'+(!branch)+'">全部</a>'+
    plan.find(s=>s.id===p.id).branches.map(b=>'<a href="#'+b.id+'" aria-current="'+(branch===b.id)+'">'+esc(b.name)+'</a>').join('')+'</div>';
  return '<section><div class="stageTitle"><span class="code">'+highlight(p.id)+'</span><h2>'+highlight(p.name)+'</h2>'+demo+'</div>'+
@@ -266,7 +266,7 @@ function render(){
  const all=visible.reduce((n,p)=>n+size(p),0);
  select.value=active;
  for(const option of select.options)option.disabled=!!option.value&&!visible.some(p=>p.id===option.value);
- $('demo').href='journey.html'+(active&&active!=='v0'?'#'+active:'');
+ $('demo').href=active==='v0'?'members.html':'journey.html'+(active?'#'+active:'');
  const idx=visible.findIndex(p=>p.id===active);
  const inSteps=$('stages').contains(document.activeElement);
  $('stages').innerHTML=step('','全部阶段',all)+visible.map(p=>step(p.id,p.name,size(p))).join('');

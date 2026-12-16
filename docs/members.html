@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>秧秧 · 成员与身份</title>
+<style>
+:root{--ink:#223f31;--leaf:#286746;--muted:#5b6f60;--line:#dae3d5;--paper:#faf9f3;--cream:#fffef9;--soft:#ebf2e6;--serif:"Songti SC","Noto Serif CJK SC",serif}
+*{box-sizing:border-box}
+body{color:var(--ink);background:var(--paper);margin:auto;width:min(1110px,93%);font:16px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+h1,h2,h3,p{margin:0}a{color:var(--leaf);text-decoration:none}a:hover{text-decoration:underline}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}
+button{background:var(--cream);border:1px solid #cbd9c5;padding:9px 15px;border-radius:12px;min-height:44px;font-size:15px}
+button:hover{background:var(--soft)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #c6763c;outline-offset:3px}
+header,nav,.brand,.intro,.seg,.row,.slot,.actions,.metrics,.badge,.who,footer{display:flex;align-items:center;gap:12px}
+header,footer,.intro,.row,.slot{justify-content:space-between}
+header{height:75px;border-bottom:1px solid var(--line)}.brand b{font:700 25px var(--serif);letter-spacing:2px}
+.brand span{border-left:1px solid #c6d3c4;padding-left:16px;letter-spacing:2px;font-size:14px}nav{font-size:14px;gap:22px}
+.intro{margin:26px 0 22px}.intro p,small,footer,.note{font-size:14px;color:var(--muted)}
+h1{font:700 36px/1.4 var(--serif);letter-spacing:2px}.intro p{margin-top:4px}
+.seg{gap:3px;border:1px solid var(--line);background:#efefe5;border-radius:14px;padding:4px;flex-wrap:wrap}
+.seg button{border:0;background:none;min-height:37px;font-size:14px;padding:5px 12px;color:#415d49;border-radius:10px}
+.seg button:not([aria-pressed=true]):hover{background:white}.seg [aria-pressed=true]{color:white;background:var(--leaf)}
+main{display:grid;grid-template-columns:1.16fr 1fr;gap:24px;align-items:start}
+.tree,.panel{border:1px solid var(--line);border-radius:23px;overflow:hidden;background:var(--cream)}
+.tree{position:relative;background:linear-gradient(#e9f2e6,#f6f6e7 65%,#faf2d9);isolation:isolate;padding:24px 25px 0}
+.land{position:absolute;bottom:0;left:0;width:100%;z-index:-1}
+.tree h2{font:700 25px var(--serif)}.metrics{font-size:14px;color:#466351;gap:14px}.metrics b{font:700 22px Georgia;color:var(--leaf);margin-right:4px}
+.tree .row{flex-wrap:wrap;gap:5px}
+#family{margin:25px 0 0}.generation{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;position:relative}
+.person{min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;line-height:1.4}
+.portrait{width:69px;height:69px;overflow:hidden;border-radius:50%;background:var(--tint);border:3px solid #fffdf3;box-shadow:0 2px 6px #24452a12;display:grid;place-items:center}
+.person strong{font-size:15px;margin-top:6px;max-width:100%;overflow-wrap:anywhere}
+.person small{font-size:12px;line-height:1.6}.person.empty{color:#74816f}
+.empty .portrait{box-shadow:none;background:#ffffff40;border:1.5px dashed #aabda5}.empty .portrait svg{opacity:.4}
+.pending .portrait{border:2px dashed #be7732}.pending small{color:#93512a}
+.parents{grid-template-columns:1fr 1fr;margin:38px 0;position:relative}
+.parents:after{position:absolute;content:'';left:calc(25% + 40px);right:calc(25% + 40px);top:35px;border-top:2px dashed #c4cdb6;z-index:-1}
+.parents.paired:after{border-top:2px solid #779c74}
+.heart{position:absolute;left:50%;top:35px;transform:translate(-50%,-50%);background:#f0f5e7;color:#b1bdab;padding:0 9px;font-size:22px}
+.paired .heart{color:#d07454}.child{position:relative;padding-bottom:65px}.child:before{content:'';position:absolute;height:101px;border-left:2px dashed #c4cdb6;left:50%;bottom:100%;z-index:-1}.child.active:before{border-left:2px solid #779c74}
+.child .portrait{width:74px;height:74px}.child small{font-size:13px;background:#f9f8e8d9;padding:2px 9px;border-radius:8px}
+.parents .person:before{content:'';width:50%;height:11px;border:2px dashed #c4cdb6;border-top:none;border-radius:0 0 12px 12px;position:absolute;top:-32px}
+.parents .person:after{content:'';height:16px;border-left:2px dashed #c4cdb6;position:absolute;top:-21px}
+.parents .linked:before{border:2px solid #779c74;border-top:0}.parents .linked:after{border-left:2px solid #779c74}
+.caption{display:block;padding:12px 2px;font-size:13px;color:var(--muted)}
+.panel{padding:25px 27px;min-height:450px}
+.badge{gap:8px;font-size:13px;color:var(--leaf);font-weight:600;letter-spacing:.4px}
+.badge:before{content:'';border-radius:50%;width:8px;height:8px;background:#da8954}
+.progress{display:flex;gap:5px;margin:14px 0 24px}.progress i{height:4px;flex:1;border-radius:8px;background:#e1e8dc}.progress .done{background:#548462}
+h2{font:700 26px/1.45 var(--serif)}h3{font-size:17px}p{color:#4a6352;font-size:15px}.panel h2+p{margin:7px 0 18px}
+.who{padding:14px;margin:15px 0;background:var(--soft);border-radius:14px}.who .portrait{width:48px;height:48px;flex:none;border:0}
+.who small,.slot small{display:block;font-size:13px}.who strong{overflow-wrap:anywhere}
+label{display:block;font-weight:550;font-size:14px;margin:13px 0 4px}
+input,select{width:100%;min-height:46px;padding:9px 12px;border:1px solid #c9d7c4;border-radius:11px;background:white}
+.actions{margin-top:18px;align-items:stretch;gap:8px;flex-wrap:wrap}
+.primary{background:var(--leaf);color:white;border-color:var(--leaf);font-weight:550;flex:1;min-height:46px}
+.primary:hover{background:#1c4e34}
+.note{margin-top:14px;line-height:1.65}.tip{background:#fff2db;color:#80502f;padding:10px 13px;border-radius:10px;font-size:14px;margin-bottom:16px}
+.link{padding:4px 0;min-height:34px;color:var(--leaf);font-size:14px;border:none;text-decoration:underline;text-underline-offset:4px;background:none}
+.slot{border-top:1px solid var(--line);padding:11px 0;gap:8px}.slot strong{font-size:15px}.slot button{font-size:14px;padding:6px 12px;min-height:38px}
+#error{color:#983f26;font-size:14px;margin-top:8px}
+footer{font-size:13px;margin:15px 0 35px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
+@media(max-width:930px){body{width:95%}main{gap:12px}.tree{padding:19px 12px 0}.panel{padding:20px 17px}.portrait{width:60px;height:60px}.metrics{gap:8px;font-size:13px}.seg button{padding:5px 8px}.intro{flex-wrap:wrap}}
+@media(max-width:740px){body{width:min(94%,520px)}header{height:58px}.brand{gap:6px}.brand span{display:none}.brand b{font-size:21px}nav{gap:12px;font-size:13px}
+.intro{margin:17px 0 14px;gap:10px}h1{font-size:27px}.intro p{font-size:13px}.seg{width:100%}.seg button{flex:1;font-size:13px;white-space:nowrap}
+main{display:flex;flex-direction:column;gap:16px}main>*,.panel{width:100%}.panel{order:-1;min-height:0}.panel h2{font-size:23px}.progress{margin:10px 0 14px}.tree h2{font-size:22px}.person strong{font-size:14px}.person small{font-size:11px}.child small{font-size:12px}.parents{margin:35px 0}.caption{padding-bottom:0}.tree .row{display:block}.metrics{gap:16px;margin-top:5px}.slot button{padding:5px 9px}.actions button{font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+ <a class="brand" href="versions.html#v0"><svg width="34" height="36" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 34Q20 22 24 16" fill="none" stroke="#326b48" stroke-width="3" stroke-linecap="round"/><path d="M21 21C19 9 26 4 36 4Q37 20 21 21" fill="#327453"/><path d="M19 26Q3 25 3 10Q19 10 19 26" fill="#84a66a"/><circle cx="9" cy="32" r="3" fill="#da7848"/></svg><b>秧秧</b><span>成员与身份</span></a>
+ <nav><a href="versions.html#v0.1">版本规划</a><a href="journey.html#v4">家庭旅程 ↗</a></nav>
+</header>
+<div class="intro">
+ <div><h1>我们的家，慢慢长大</h1><p>用示例账号体验建家。切换起点会重置演示，不会发送真实邀请。</p></div>
+ <div class="seg" aria-label="选择演示起点"><button data-start="0">从注册开始</button><button data-start="1">一家三口</button><button data-start="2">三代同堂</button></div>
+</div>
+<main>
+ <div>
+ <section class="tree">
+  <div class="row"><h2>家庭关系图</h2><div class="metrics" id="counts" aria-live="polite"></div></div>
+  <div id="family"></div>
+  <svg class="land" viewBox="0 0 560 180" aria-hidden="true">
+   <circle cx="485" cy="70" r="35" fill="#f6d496"/>
+   <path d="M0 88Q58 43 163 100T320 123Q450 55 560 77V180H0" fill="#dce8be"/>
+   <path d="M0 115Q128 75 283 141Q441 86 560 125V180H0" fill="#b5ce99"/>
+   <path d="M0 154Q158 112 266 159Q426 98 560 147V180H0" fill="#8ab384"/>
+   <g transform="translate(55 90)"><path d="M0 18L20 0L42 18V53H0" fill="#fff6dd"/><path d="M42 53V18H77V53" fill="#f4dda2"/><path d="M16 -3H56L81 20H41Z" fill="#c3744a"/><path d="M-4 21L19 0L43 21" stroke="#985733" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M14 53V36a6 6 0 0 1 12 0V53" fill="#855940"/><path d="M50 28h15v12H50Z" fill="#789e78"/></g>
+   <path d="M390 180Q440 159 379 143H403Q480 166 424 180" fill="#efdfac"/>
+   <g fill="#60936f"><path d="M143 137Q114 117 146 75Q177 120 143 137M455 129Q426 110 452 66Q487 115 455 129"/></g>
+   <path d="M145 99V146M453 90V140" stroke="#6e7049" stroke-width="3" stroke-linecap="round"/>
+  </svg>
+ </section>
+ <span class="caption">虚线为示意位置。家庭账号只统计已加入的家人，代管中的孩子只计入成员。</span>
+ </div>
+ <section class="panel" id="panel" aria-live="polite"></section>
+</main>
+<footer><span>仅供体验 · 虚构身份 · 数据只在此页面内存中，刷新即清空</span><button data-act="reset" class="link">重新演示</button></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const elders=['姥姥','姥爷','爷爷','奶奶']
+const profiles=[
+ ['春梅','YY2001','#f8d9bf','#cc815e'],['建国','YY2002','#e1e6cd','#739577'],
+ ['远山','YY2003','#d9e7f0','#7899b3'],['桂兰','YY2004','#ebe0ed','#a28eaf'],
+ ['小禾','YY1001','#f8d9bf','#cb7655'],['阿远','YY1002','#dbe7ca','#69936e'],['豆豆','YY3001','#fff0b9','#e4a533']
+]
+function portrait(i,empty=false){
+ const [, ,tint,coat]=profiles[i]
+ const hair=i<4?'#948e80':'#624731'
+ const cut=i===0||i===3||i===4
+ return '<div aria-hidden="true" class="portrait" style="--tint:'+tint+'"><svg viewBox="0 0 72 72" width="100%" height="100%">'+(empty?
+ '<g fill="#9aaa92"><circle cx="36" cy="28" r="13"/><path d="M12 65Q12 44 36 44T60 65Z"/></g>':
+ '<path d="M10 74Q11 52 36 52T62 74" fill="'+coat+'"/>'+
+ (cut?'<rect x="12" y="11" width="48" height="43" rx="19" fill="'+hair+'"/>':'')+
+ '<rect x="16" y="15" width="40" height="40" rx="18" fill="#ffdebb"/>'+
+ (i===6?'<path d="M35 20q-8-13 3-12t-1 8" fill="none" stroke="'+hair+'" stroke-width="3" stroke-linecap="round"/>':
+ '<path d="M14 33Q10 7 36 8Q61 9 57 32Q43 28 39 18Q29 30 14 33" fill="'+hair+'"/>')+
+ '<g fill="#4d3c32"><circle cx="28" cy="35" r="2"/><circle cx="44" cy="35" r="2"/></g>'+
+ '<g stroke="#644836" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M32 44q4 4 8 0"/>'+
+ ([1,3,5].includes(i)?'<circle cx="28" cy="35" r="6"/><circle cx="44" cy="35" r="6"/><path d="M34 35h4"/>':'')+
+ '</g><g fill="#e8886c" opacity=".42"><ellipse cx="22" cy="41" rx="4" ry="2.4"/><ellipse cx="50" cy="41" rx="4" ry="2.4"/></g>')+'</svg></div>'
+}
+let state,view,relative,origin
+const escapeText=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const name=i=>i===6&&state.child?escapeText(state.child):profiles[i][0]
+const id=i=>profiles[i][1]
+const role=i=>[...elders,'妈妈','爸爸','孩子'][i]
+const other=()=>state.me===4?5:4
+const accepted=i=>state.rel[i]==='joined'
+function reset(n){
+ origin=n
+ state={me:4,registered:n>0,pair:n>0?'joined':'none',child:n?'豆豆':'',co:n===2,bound:false,
+   rel:elders.map(()=>n===2?'joined':'none'),care:elders.map(()=>false)}
+ go(n?'home':'register')
+}
+function draw(){
+ const paired=state.pair==='joined'
+ const count=(paired?2:0)+Number(!!state.child)+state.rel.filter(x=>x==='joined').length
+ const waiting=state.rel.filter(x=>x==='pending').length+Number(state.pair==='pending')+Number(view==='childReply')
+ $('counts').innerHTML='<span><b>'+count+'</b> 位成员</span><span><b>'+(count-Number(!!state.child&&!state.bound))+'</b> 个家庭账号</span><span><b>'+waiting+'</b> 待确认</span>'
+ function person(i,status,label,text,extra=''){
+  return '<div class="person '+status+' '+extra+'">'+portrait(i,status==='empty')+'<strong>'+label+'</strong><small>'+text+'</small></div>'
+ }
+ const top=elders.map((r,i)=>person(i,accepted(i)?'':state.rel[i]==='pending'?'pending':'empty',r,
+   accepted(i)?(state.care[i]?'今日可代记':'已加入'):state.rel[i]==='pending'?'待确认':'未邀请')).join('')
+ const adults=[4,5].map(i=>{
+  const mine=i===state.me
+  const on=mine?state.registered:paired
+  const pending=!mine&&state.pair==='pending'
+  const label=on||pending?name(i)+(mine&&!state.bound?' · 我':''):mine?'我':'伴侣'
+  const detail=on?(state.child?(mine?(state.bound?role(i):role(i)+' · 代管'):(state.co?role(i)+(state.bound?'':' · 共同代管'):'伴侣')):id(i)):pending?'待确认':mine?'待注册':'未邀请'
+  const link=i===4?accepted(0)&&accepted(1):accepted(2)&&accepted(3)
+  return person(i,on?'':pending?'pending':'empty',label,detail,link?'linked':'')
+ }).join('')
+ $('family').innerHTML='<div class="generation">'+top+'</div><div class="generation parents '+(paired?'paired':'')+'">'+adults+'<span class="heart">'+(paired?'♥':'♡')+'</span></div><div class="child '+(state.child?'active':'')+'">'+
+ person(6,state.child?'':view==='childReply'?'pending':'empty',state.child?name(6)+(state.bound?' · 我':''):'孩子',!state.child?(view==='childReply'?'待确认':'尚未建档'):state.bound?'本人管理 · '+id(6):'临时 ID · T0001')+'</div>'
+ document.querySelectorAll('[data-start]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.start)===origin))
+}
+function button(action,title,primary=false){
+ return '<button type="button" data-act="'+action+'"'+(primary?' class="primary"':'')+'>'+title+'</button>'
+}
+const actions=(...buttons)=>'<div class="actions">'+buttons.join('')+'</div>'
+const who=(i,detail)=>'<div class="who">'+portrait(i)+'<div><strong>'+name(i)+'</strong><small>'+detail+'</small></div></div>'
+const note=text=>'<p class="note">'+text+'</p>'
+const slot=(label,desc,control)=>'<div class="slot"><div><strong>'+label+'</strong><small>'+desc+'</small></div>'+control+'</div>'
+function shell(step,title,desc,body,message){
+ const stages=['我的账号','邀请伴侣','孩子建档','家人与照护','交给孩子']
+ $('panel').innerHTML='<div class="badge">0'+(step+1)+' / 05　'+stages[step]+'</div><div class="progress">'+stages.map((_,i)=>'<i class="'+(i<=step?'done':'')+'"></i>').join('')+'</div>'+
+ (message?'<div class="tip">'+message+'</div>':'')+'<h2>'+title+'</h2><p>'+desc+'</p>'+body+'<div role="alert" id="error"></div>'
+}
+function go(page,message=''){
+ view=page
+ draw()
+ const me=state.me, partner=other(), r=relative, manager=state.bound?6:me
+ const show=(step,title,desc,body)=>shell(step,title,desc,body,message)
+ const home=button('home','返回家人页')
+ const switchTo=(i,next)=>actions(button(next,'切到'+name(i)+'的手机 →',true))
+ if(page==='existing'){
+  show(2,'孩子已有秧秧 ID','如果孩子已经注册，由孩子本人确认亲子邀请。这里只演示还没有临时档案的情况。',
+   '<form id="existing"><label for="target">孩子的秧秧 ID</label><input id="target" maxlength="10" autocomplete="off" placeholder="输入示例 ID"><button type="button" class="link" data-act="fill">填入示例 · 豆豆 YY3001</button>'+
+   actions(button('child','返回'),'<button class="primary">核对身份</button>')+'</form>')
+  $('existing').onsubmit=e=>{
+   e.preventDefault()
+   if($('target').value.trim().toUpperCase()!==id(6)){$('error').textContent='请核对孩子的示例 ID。';return}
+   go('knownChild')
+  }
+ }else if(page==='knownChild'){
+  show(2,'邀请孩子本人','同意后，豆豆以自己的账号加入，继续管理本人档案。',who(6,id(6))+actions(button('existing','重新填写'),button('childReply','发送并切到孩子的手机',true)))
+ }else if(page==='childReply'){
+  show(2,'豆豆的手机',name(me)+'希望以'+role(me)+'的身份与你建立亲子关系，邀请你加入小家。',who(me,id(me))+actions(button('child','拒绝'),button('joinChild','同意加入',true)))
+ }else if(page==='register'){
+  show(0,'先有自己的秧秧 ID','选一个示例账号开始。这里只模拟手机号验证，无需填写真实号码。',
+   '<label for="me">我想扮演</label><select id="me"><option value="4">小禾 · 妈妈</option><option value="5">阿远 · 爸爸</option></select>'+
+   who(me,'演示号码 · 尾号 '+(me===4?'1001':'1002'))+actions(button('signup','模拟验证并注册',true))+note('注册后只生成自己的档案。对方同意邀请后，才会有共同的小家。'))
+  $('me').value=String(me)
+  $('me').onchange=e=>{state.me=Number(e.target.value);go('register')}
+ }else if(page==='partner'||page==='elder'){
+  const couple=page==='partner',i=couple?partner:r
+  show(couple?1:3,couple?'邀请对方成为伴侣':'邀请'+name(6)+'的'+role(i),
+   couple?'你的 ID 是 '+id(me)+'。输入对方的 ID，核对后再发出邀请。':'亲属关系以孩子为参照。确认加入后，照护和相册仍需另外授权。',
+   (couple?who(me,'我的秧秧 ID · '+id(me)):'')+
+   '<form id="lookup"><label for="target">对方的秧秧 ID</label><input id="target" autocomplete="off" maxlength="10" placeholder="输入示例 ID"><button type="button" class="link" data-act="fill">填入示例 · '+name(i)+' '+id(i)+'</button>'+
+   actions(couple?'':home,'<button class="primary">核对身份</button>')+'</form>'+note('演示只识别上方的虚构 ID，不查询真实用户。'))
+  $('lookup').onsubmit=e=>{
+   e.preventDefault()
+   const key=$('target').value.trim().toUpperCase()
+   if(key!==id(i)){$('error').textContent=key===id(me)?'不能邀请自己。':'请核对这个示例 ID。';return}
+   go(couple?'pairCheck':'elderCheck')
+  }
+ }else if(page==='pairCheck'||page==='elderCheck'){
+  const pair=page==='pairCheck',i=pair?partner:r
+  show(pair?1:3,'是这位家人吗？',pair?'阿远和小禾各自保留个人档案。对方接受后，两人组成小家。':'邀请对方以「'+role(i)+'」身份加入。不会自动开放任何生活记录。',
+   who(i,id(i))+actions(button(pair?'partner':'elder','重新填写'),button(pair?'sendPair':'sendElder','发出邀请',true)))
+ }else if(page==='waiting'){
+  show(1,'等对方确认','邀请已发出。你们还没有建立情侣关系。',who(partner,id(partner)+' · 待确认')+
+   switchTo(partner,'pairReply')+actions(button('cancelPair','撤回邀请')))
+ }else if(page==='pairReply'){
+  show(1,name(partner)+'的手机','你收到了一份伴侣邀请。对方不能代你确认。',who(me,id(me)+' · 邀请你成为伴侣')+note('同意后一起建立小家，双方的私人记录仍归自己。')+
+   actions(button('rejectPair','拒绝'),button('joinPair','同意并建家',true)))
+ }else if(page==='child'){
+  show(2,'欢迎新成员','你和'+name(partner)+'已成为伴侣。现在用'+name(me)+'的账号给还没有手机号的孩子建档。',
+   '<form id="baby"><label for="nickname">孩子的小名</label><input id="nickname" maxlength="8" value="豆豆" autocomplete="off">'+
+   who(me,'我是'+role(me)+' · 首位代管人')+note('只需小名。系统会生成孩子的临时 ID，伴侣不会自动成为代管人。')+
+   actions('<button class="primary">为孩子建档</button>')+'</form><button type="button" data-act="existing" class="link">孩子已有账号？按 ID 邀请</button>')
+  $('baby').onsubmit=e=>{e.preventDefault();const n=$('nickname').value.trim();if(!n){$('error').textContent='请填写孩子的小名。';return}state.child=n;go('home','三口之家建好了。现在有 3 位成员，2 个账号。')}
+ }else if(page==='home'){
+  const list=elders.map((label,i)=>{
+   const pending=state.rel[i]==='pending'
+   const status=accepted(i)?(state.care[i]?'今天可代记睡眠':'已加入 · 未授权照护'):pending?'等待本人确认':'尚未邀请'
+   return slot(label,status,button('relative'+i,accepted(i)?'照护权限':pending?'查看邀请':'用 ID 邀请'))
+  }).join('')
+  show(3,name(6)+'的家人',state.bound?'当前为'+name(6)+'本人视角，可重新确认家人的照护范围。':'当前为'+name(me)+'的视角。邀请长辈加入和请长辈帮忙照护可以分开进行。',
+    slot(name(6),state.bound?'本人管理 · '+id(6):'临时 ID T0001 · '+name(me)+'代管',state.bound?(state.existing?'本人账号':button('result','接管结果')):button('handoff','交给孩子'))+
+    slot(name(partner),state.co?(state.bound?'已确认亲子关系':'已共同代管'):'已确认伴侣关系',state.co||state.bound?'':button('coInvite','邀请共同代管'))+
+    list+note(state.bound?'孩子可以自己管理个人档案和照护范围。':'可在任意时间办理孩子接管，无需等所有长辈加入。'))
+ }else if(page==='pending'){
+  show(3,'邀请已发给'+role(r),'对方同意前，成员人数保持不变。',who(r,id(r)+' · 待确认')+switchTo(r,'reply')+actions(home,button('cancelElder','撤回邀请')))
+ }else if(page==='reply'){
+  show(3,name(r)+'的手机',name(manager)+'邀请你以「'+role(r)+'」身份加入'+name(6)+'的小家。',
+   who(manager,'邀请人 · '+id(manager))+note('接受后只能看到基本关系，不能查看照护记录、私人相册和账本。')+actions(button('rejectElder','拒绝'),button('joinElder','同意加入',true)))
+ }else if(page==='coInvite'||page==='coReply'){
+  show(3,page==='coInvite'?'请另一位家长一起代管':name(partner)+'的手机','确认后，'+name(partner)+'可以共同维护'+name(6)+'的资料。交给孩子时也需要两位家长确认。',
+   who(partner,id(partner)+' · '+role(partner))+(page==='coInvite'?actions(home,button('coReply','发送并切到对方手机',true)):actions(button('home','暂不接受'),button('coYes','确认共同代管',true))))
+ }else if(page==='care'||page==='careReply'){
+  show(3,page==='careReply'?name(r)+'的手机':role(r)+'的照护权限','只针对'+name(6)+'今天的睡眠记录，允许查看和代记。明天自动结束，不含其他孩子或旧记录。',
+   who(r,role(r)+' · '+(state.care[r]?'照护中':'尚未授权'))+note('记录对象是'+name(6)+'，代记署名是'+name(r)+'。')+
+   (page==='careReply'?actions(button('home','拒绝'),button('allow','接受照护',true)):actions(home,state.care[r]?button('stop','停止照护',true):button('careReply','邀请并切到对方手机',true))))
+ }else if(page==='handoff'){
+  show(4,'把这份档案交给孩子','孩子可以用自己的手机号验证，或登录已有账号。接管后原档案继续使用，代管结束，照护授权暂停待复核。',
+   who(6,'临时 ID T0001 · '+name(me)+'代管')+note('其他人的私人日记仍归本人。接管档案和 18 岁接收成长礼可以分开进行。')+actions(home,button(state.co?'coCheck':'verify',state.co?'请另一位家长确认':'切到孩子的手机',true)))
+ }else if(page==='coCheck'){
+  show(4,name(partner)+'的手机','作为共同代管人，请确认要把原档案交给孩子本人。',who(6,'临时 ID T0001')+actions(button('home','暂缓'),button('verify','同意，切到孩子的手机',true)))
+ }else if(page==='verify'){
+  show(4,name(6)+'的手机','核对小家和临时档案，确认接管后，还需要代管人核对你的账号。',who(6,'家庭中的原档案 · T0001')+note('模拟用本人手机号完成验证，目标账号 '+id(6)+'。不发送短信。')+
+   actions(button('later','以后再说'),button('review','模拟验证并同意接管',true)))
+ }else if(page==='review'){
+  show(4,name(me)+'的手机','请最后核对孩子的 ID。这会结束家长代管，保留亲属关系和原有署名。',who(6,'目标账号 · '+id(6))+
+   actions(button('later','取消'),button('finish','确认交给本人',true)))
+ }else if(page==='result'){
+  show(4,'同一份档案，交到了本人手里','家庭人数保持不变。孩子有了自己的登录账号，临时 ID 已失效。',who(6,'本人管理 · '+id(6))+
+   note('原来由家人代记的内容仍保留原署名。原照护权限暂停，等待本人复核。')+actions(home,button('reset','从头再试',true)))
+ }
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ if(b.hasAttribute('data-start')){reset(Number(b.dataset.start));return}
+ const a=b.dataset.act
+ if(!a)return
+ if(a.startsWith('relative')){
+  relative=Number(a.slice(-1))
+  go(accepted(relative)?'care':state.rel[relative]==='pending'?'pending':'elder')
+  return
+ }
+ const r=relative
+ switch(a){
+  case 'reset':reset(0);break
+  case 'signup':state.registered=true;go('partner');break
+  case 'joinChild':state.child=profiles[6][0];state.bound=true;state.existing=true;go('home','豆豆已确认加入。三位成员，各有一个账号。');break
+  case 'fill':$('target').value=id(view==='partner'?other():view==='existing'?6:r);$('target').focus();break
+  case 'sendPair':state.pair='pending';go('waiting');break
+  case 'rejectPair':case 'cancelPair':state.pair='none';go('partner',a==='rejectPair'?'邀请未被接受。双方仍保留个人账号。':'邀请已撤回，没有建立家庭。');break
+  case 'joinPair':state.pair='joined';go('child','双方已确认，小家里有两位成员。');break
+  case 'coYes':state.co=true;go('home','另一位家长已确认，成员人数不变。');break
+  case 'sendElder':state.rel[r]='pending';go('pending');break
+  case 'rejectElder':case 'cancelElder':state.rel[r]='none';go('home','邀请已结束，人数不变。');break
+  case 'joinElder':state.rel[r]='joined';go('home',role(r)+'已加入。照护权限需要单独确认。');break
+  case 'allow':state.care[r]=true;go('home',role(r)+'已接受今天的照护安排。');break
+  case 'stop':state.care[r]=false;go('home','照护已结束，'+role(r)+'仍是家人。');break
+  case 'later':go('home','交接已暂停，原代管关系不变。');break
+  case 'finish':state.bound=true;state.care.fill(false);go('result');break
+  default:go(a)
+ }
+})
+reset(location.hash==='#grandparents'?2:location.hash==='#child'?1:0)
+</script>
+</body></html>
