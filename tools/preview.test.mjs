@@ -112,3 +112,66 @@ test('all offline preview scripts parse as JavaScript', async () => {
     for (const [, script] of scripts) new Script(script, { filename: page });
   }
 });
+
+test('every feature has one delivery slot and all dependencies precede their use', async () => {
+  const html = await source('docs/versions.html');
+  const batches = JSON.parse(html.match(/<script type="application\/json" id="dates">(.*?)<\/script>/s)[1]);
+  const plan = (await dataFor('versions')).flatMap(s => s.branches.flatMap(b => b.rows.map(r => r.tag)));
+  const order = batches.flatMap(b => b.tags);
+  assert.deepEqual([...order].sort(), [...plan].sort());
+  assert.equal(new Set(order).size, order.length);
+  const spec = JSON.parse(await source('docs/batches.json'));
+  const progress = await source('docs/PROGRESS.md');
+  const prd = await source('docs/PRD.md');
+  let start = new Date(spec.reviewStart);
+  const date = d => d.toISOString().slice(0, 10);
+  assert.equal(batches.length, spec.batches.length);
+  for (const [idx,b] of batches.entries()) {
+    const raw = spec.batches[idx];
+    const weeks = idx ? Math.ceil(raw.days / spec.weeklyDays) : spec.reviewWeeks;
+    assert.equal(b.id, raw.id);
+    assert.equal(b.count, b.tags.length);
+    assert.equal(b.start, date(start));
+    assert.equal(b.weeks, weeks);
+    start.setUTCDate(start.getUTCDate() + weeks * 7);
+    assert.equal(b.end, date(new Date(start.getTime() - 86400000)));
+    assert.ok(progress.includes([b.id,b.name,b.start,b.end,weeks,raw.days || '单列评审',b.count,b.owner].join(' | ')), b.id);
+    assert.ok(prd.includes([b.id,b.name,b.count].join(' | ')) && prd.includes(b.end), b.id);
+  }
+  for (const [a,b] of [['v1.11.0','v1.11.1'],['v1.11.1','v1.6.5'],['v1.8.7','v1.10.0'],
+    ['v2.4.3','v2.5.5'],['v2.5.5','v2.4.1'],['v2.5.5','v2.5.0'],['v4.10.0','v4.2.2'],
+    ['v2.6.3','v7.3.0'],['v5.2.2','v5.2.1']]) {
+    assert.ok(order.indexOf(a) >= 0 && order.indexOf(a) < order.indexOf(b), a + ' before ' + b);
+  }
+});
+
+test('offline schedule opens a batch, an exact tag and a stage without losing coverage', async () => {
+  const html = await source('docs/versions.html');
+  const nodes = new Map();
+  function getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, {
+      options: [], add(o) { this.options.push(o); }, contains: () => false,
+      querySelector: () => null, scrollIntoView() {},
+    });
+    return nodes.get(id);
+  }
+  for (const [,id,data] of html.matchAll(/<script type="application\/json" id="(data|dates)">(.*?)<\/script>/gs)) {
+    getElementById(id).textContent = data;
+  }
+  const events = {}, location = { hash:'#schedule' };
+  const document = {getElementById, addEventListener() {}, querySelector: () => ({getBoundingClientRect: () => ({top:10})})};
+  const window = {addEventListener(k, fn) { events[k] = fn; }};
+  const js = html.match(/<script>(.*?)<\/script>/s)[1];
+  new Script(js).runInNewContext({location,document,window,requestAnimationFrame: fn=>fn(),Option:class {constructor(_,v){this.value=v;}}});
+  assert.equal(getElementById('schedule').open,true);
+  const links = [...getElementById('batches').innerHTML.matchAll(/href="#(v[\d.]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(links, JSON.parse(getElementById('dates').textContent).flatMap(b=>b.tags));
+  location.hash='#M07'; events.hashchange();
+  assert.equal(getElementById('M07').open,true);
+  location.hash='#v1.10.2'; events.hashchange();
+  assert.equal(getElementById('schedule').open,false);
+  assert.match(getElementById('versions').innerHTML,/href="#M07"/);
+  assert.equal(getElementById('summary').textContent,'找到 1 项');
+  location.hash='#v0'; events.hashchange();
+  assert.match(getElementById('versions').innerHTML,/我的助手与个人偏好/);
+});

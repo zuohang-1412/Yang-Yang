@@ -79,7 +79,7 @@ nav{gap:9px}nav a{color:var(--leaf);font-size:14px;padding:8px 11px;border-radiu
 .scenery{position:absolute;z-index:-1;right:0;bottom:0;width:54%;max-height:100%;height:auto}
 h1{font:700 39px/1.35 var(--serif);letter-spacing:2px}.hero .flex{gap:16px}
 .flag{border:1px solid #ead4ae;border-radius:30px;padding:3px 10px;background:#fff7e6;font-size:13px;color:#8b4d24;font-weight:600}
-.hero p{margin:7px 0 13px;font-size:15px;color:#415c4b}
+.hero p{max-width:55%;margin:7px 0 13px;font-size:15px;color:#415c4b}
 .total{gap:20px;font-size:14px;color:#46624c}.total b{font:700 24px Georgia,serif;color:var(--leaf);margin-right:5px}
 .total span+span{border-left:1px solid #c3d2ba;padding-left:20px}
 .tools{margin:19px 0;gap:12px}.search,select,.control{border:1px solid #cfdaca;background:var(--white);border-radius:11px;min-height:46px}
@@ -165,6 +165,22 @@ footer{padding:15px 0}
 }
 
 @media(max-width:370px){h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size:12px}}
+.calendar{border:1px solid var(--line);background:var(--white);border-radius:13px;margin-top:14px}
+.calendar summary{cursor:pointer;color:var(--leaf);font-weight:600;padding:12px 18px}
+.calendar summary:focus-visible{outline:2px solid var(--leaf)}
+.calendar>summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.calendar>summary::after{content:'展开 ＋';font-size:13px;white-space:nowrap}
+.calendar[open]>summary::after{content:'收起 －'}
+.calendar .note{padding:0 18px 15px;color:var(--muted);font-size:14px}
+.batch{border-top:1px solid var(--line);scroll-margin-top:12px}
+.batch summary small{float:right;font-weight:400}
+.batch[open] summary{background:var(--soft)}
+.batch p,.batch ol{margin:10px 20px;font-size:14px}
+.batch ol{padding-left:23px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));column-gap:28px}
+.batch li{padding:5px 4px}
+.batch li a,.when{text-decoration:underline;text-underline-offset:4px;text-decoration-color:#accaac;color:var(--leaf)}
+.when{display:block;font-size:13px;font-weight:400;margin-top:3px}
+@media(max-width:730px){.batch summary small{display:block;float:none;margin-top:4px}.calendar summary{padding:12px}.calendar .note,.batch p{font-size:13px}.calendar>summary{font-size:14px}.hero p{max-width:100%}}
 </style>
 </head>
 <body>
@@ -200,11 +216,16 @@ footer{padding:15px 0}
    <path d="M242 176Q267 167 253 147h12q35 20 13 29" fill="#efdbae"/>
    <g fill="#507e55"><path d="M186 163q-25-3-22-24 18 1 22 24m2 0q-2-31 22-36-1 26-22 36m258 3q-22 1-28-22 18-2 28 22m2 0q1-30 20-34 0 25-20 34"/></g>
   </svg>
-  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">评审稿 · 未开发</span></div>
-  <p>围绕每个人的一生，连接不同阶段的家庭关系。</p>
+  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">评审稿 2.0 · 未开发</span></div>
+  <p>围绕每个人的一生，连接不同阶段的家庭关系，成为陪伴每个人成长的智能生活助手。</p>
   <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span></div>
  </div>
  <div class="policy"><span><strong>秧秧完全免费</strong>，不设会员。使用 AI 只需选模型，再填对应服务商的 API Key。若有费用，由服务商直接收取。</span><a id="ai" href="#v2.4">查看 AI 设置 →</a></div>
+ <details class="calendar" id="schedule">
+  <summary>项目排期与验收顺序　<small>主线 16 批 · 扩展 4 批</small></summary>
+  <p class="note">评审通过后启动开发。按两名全职工程师、每周净交付 __CAP__ 人日估算，日期可调整，未承诺上线。点开批次，按顺序查看每项验收条件。</p>
+  <div id="batches"></div>
+ </details>
  <div class="tools">
   <label class="search"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
   <input id="search" type="search" autocomplete="off" aria-label="搜索全部阶段" placeholder="搜索所有版本、功能或验收条件"></label>
@@ -225,11 +246,21 @@ footer{padding:15px 0}
 <footer><span>规划中，尚未发布。美柚等其他 App 的历史数据迁入暂缓。</span><button id="top">回到顶部 ↑</button></footer>
 <noscript>请在浏览器中允许脚本运行，以查看离线版本列表。</noscript>
 <script type="application/json" id="data">__PLAN__</script>
+<script type="application/json" id="dates">__DATES__</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const plan=JSON.parse($('data').textContent);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const batches=JSON.parse($('dates').textContent);
+const changes=new Map(plan.flatMap(p=>p.branches.flatMap(b=>b.rows.map(r=>[r.tag,r.change]))));
+const assigned=new Map(batches.flatMap(b=>b.tags.map(t=>[t,b.id])));
+$('batches').innerHTML=batches.map(b=>
+ '<details class="batch" id="'+esc(b.id)+'"><summary>'+esc(b.id)+'　'+esc(b.name)+
+ '<small>'+esc(b.start)+' 至 '+esc(b.end)+'　'+b.weeks+' 周'+(b.count?'　'+b.count+' 项':'')+'</small></summary>'+
+ '<p>'+esc(b.goal)+'</p><p class="sub">牵头　'+esc(b.owner)+'　　前提　'+esc(b.pre)+'　　核对　'+esc(b.tests)+'</p>'+
+ (b.count?'<ol>'+b.tags.map(tag=>'<li><a href="#'+esc(tag)+'">'+esc(tag)+'　'+esc(changes.get(tag))+'</a></li>').join('')+'</ol>':'')+
+ '</details>').join('');
 const select=$('stage'),search=$('search');
 const initial=plan[1]?.id||plan[0].id;
 let visible=[],query='',active='',branch='';
@@ -254,7 +285,7 @@ function group(p){
   '<p class="goal">'+esc(p.goal)+'</p>'+onward+choices+p.branches.map(b=>
    '<h3 class="branchTitle"><span class="code">'+highlight(b.id)+'</span>'+highlight(b.name)+'<small>'+b.rows.length+' 项</small></h3>'+
    '<div class="column"><span>计划版本</span><span>本次增加</span><span>验收条件</span></div>'+
-   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+'</h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
+   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+'<a class="when" href="#'+assigned.get(r.tag)+'">'+assigned.get(r.tag)+' · 查看排期</a></h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
   ).join('')+'</section>';
 }
 function render(){
@@ -287,6 +318,15 @@ function render(){
 }
 function readRoute(){
  const key=location.hash.slice(1);
+ const batch=batches.find(b=>b.id===key);
+ const calendar=key==='schedule'||!!batch;
+ $('schedule').open=calendar;
+ if(calendar){
+   if(!visible.length){query=search.value='';active=initial;branch='';render();}
+   if(batch)$(key).open=true;
+   requestAnimationFrame(()=>$(key).scrollIntoView({block:'start'}));
+   return;
+ }
  if(/^v\d+\.\d+\.\d+$/.test(key)){
    query=search.value=key;active=branch='';render();return;
  }
@@ -331,7 +371,7 @@ search.oninput=()=>{
 $('ai').onclick=()=>{if(location.hash==='#v2.4')readRoute();};
 $('reset').onclick=()=>{query='';choose(initial);};
 $('top').onclick=()=>window.scrollTo(0,0);
-window.addEventListener('hashchange',()=>{readRoute();scrollToTools();});
+window.addEventListener('hashchange',()=>{readRoute();if(!$('schedule').open)scrollToTools();});
 document.addEventListener('keydown',e=>{
  if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,select'))return;
  if(e.key==='ArrowLeft')shift(-1);
@@ -345,13 +385,18 @@ readRoute();
 
 
 if __name__ == "__main__":
+    from schedule import schedule
+    spec = json.loads((ROOT / "docs/batches.json").read_text(encoding="utf-8"))
     stages = roadmap(SOURCE.read_text(encoding="utf-8"))
+    dates = json.dumps(schedule(stages, spec), ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     branches = [b for s in stages for b in s["branches"]]
     count = sum(len(b["rows"]) for b in branches)
     data = json.dumps(stages, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     html = (PAGE.replace("__N__", str(len(stages) - 1))
             .replace("__B__", str(len(branches)))
             .replace("__M__", str(count))
+            .replace("__DATES__", dates)
+            .replace("__CAP__", str(spec['weeklyDays']))
             .replace("__PLAN__", data))
     TARGET.write_text(html, encoding="utf-8")
     print(f"准备期 + {len(stages)-1} 个阶段，{len(branches)} 个功能分组，{count} 项计划 → {TARGET}")
