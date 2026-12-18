@@ -243,6 +243,46 @@ test('review prototype keeps the six routes and isolates family members in the d
       render();
       assert.ok($('#app').innerHTML.includes('class="navbtn active" data-page="'+id+'"'), id);
     }
+    assert.ok(personalPage().indexOf('私人手记') < personalPage().indexOf('我的目标'));
+    for (const label of ['我的目标','我的成长','我的人生足迹','写给未来的自己','个人数据中心']) {
+      assert.ok(personalPage().includes(label),label);
+    }
+    const entry={kind:'growth',id:90,title:'私人技能',day:today};
+    S.life.he.push(entry);
+    S.bio.he='小禾的私人简介';
+    assert.equal(lifeItems('path').includes(entry),false);
+    entry.milestone=true;
+    assert.ok(lifeItems('path').includes(entry));
+    assert.equal(lifeItems('path')[0],entry);
+    entry.milestone=false;
+    assert.ok(lifeItems('growth').includes(entry));
+    assert.ok(!lifeItems('path').includes(entry));
+    assert.doesNotMatch(homePage()+stream(),/私人技能|小禾的私人简介/);
+    const letter=lifeItems('letter')[0];
+    assert.ok(!lifeStatus(letter).includes(letter.body));
+    S.user='yuan';
+    assert.doesNotMatch(personalPage(),/小禾的私人简介/);
+    assert.ok(!lifeItems('growth').includes(entry));
+    assert.ok(!lifeItems('letter').includes(letter));
+    S.user='he';
+    S.family.members.grandma='pending';
+    familyPreview='a';
+    assert.match(familyPage(),/3 位家人 · 2 个账号/);
+    assert.match(familyPage(),/fam-tree/);
+    familyPreview='b';
+    assert.match(familyPage(),/fam-roster/);
+    assert.match(familyPage(),/姥姥 · 等待回应/);
+    S.family.members.grandma='joined';
+    assert.match(familyPage(),/4 位家人 · 3 个账号/);
+    assert.match(familyPage(),/姥姥 · 仅加入家庭/);
+    S.family.care.grandma={state:'off'};
+    assert.match(familyPage(),/姥姥 · 照护已撤销/);
+    S.user='yuan';
+    assert.doesNotMatch(familyPage(),/照护已撤销|核对授权/);
+    familyPreview='';
+    S=start();
+    assert.ok(!lifeItems('growth').includes(entry));
+    assert.equal(S.bio.he,'');
     const mineOnly={id:101,t:'私密内容',by:'he',who:'dou',day:today,at:'09:00',text:'测试',share:false};
     S.logs.push(mineOnly);
     assert.ok(stream().includes('私密内容'));

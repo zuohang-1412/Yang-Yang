@@ -240,6 +240,19 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
   .disk-ring b{font-size:22px}
 }
 
+.profilebar>.row{flex:1}.private-bio{overflow-wrap:anywhere;margin-top:4px}
+.life-panel{padding:17px 20px 20px}.life-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.life-tile{display:grid;align-content:center;justify-items:start;padding:15px;border-radius:16px;background:#edf5e8;color:#296146}
+.life-tile[data-kind="growth"]{background:#fbf2de;color:#905628}
+.life-tile[data-kind="path"]{background:#e8f3f4;color:#286363}
+.life-tile[data-kind="letter"]{background:#fcf0eb;color:#974d3d}
+.life-tile b{font-size:15px;margin:8px 0 1px;color:var(--ink)}.life-tile small{font-size:13px;color:inherit}
+.letter-copy{white-space:pre-wrap;padding:18px;background:#fff7eb;border-radius:14px}
+@media(max-width:390px){.life-panel{padding:12px}.life-tile{padding:11px 8px}.life-tile b{font-size:14px}.life-tile small{font-size:12px}.life-grid{gap:8px}}
+@media(max-width:350px){.profilebar .avatar{width:40px;height:40px}.profilebar{padding:14px 10px;gap:5px}.profilebar .btn{gap:4px;padding:7px}.life-tile b{font-size:13px}}
+@media(min-width:480px) and (max-width:735px), (min-width:1200px){.life-tile{grid-template-columns:35px minmax(0,1fr);align-items:center}.life-tile span{grid-row:1/3}.life-tile b{margin-top:0}}
+.fam-roster .fam-item{padding-block:14px}.fam-roster .fam-item:last-child{padding-bottom:0}.fam-roster h3{margin-bottom:4px}
+
 </style>
 </head>
 <body>
@@ -250,6 +263,7 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 'use strict';
 /* icons */
 const lines={
+mail:'M3 5h18v14H3zM3 6l9 7 9-7',
 home:'M3 10.5 10.8 4q1.2-1 2.4 0L21 10.5V19q0 2-2 2h-5v-6h-4v6H5q-2 0-2-2Z',
 time:'M12 3a9 9 0 1 1-8.9 10M3 5v5h5M3 10a9 9 0 0 1 9-7M12 7v5l3 2',
 user:'M4 21v-1a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v1M16.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z',
@@ -585,25 +599,38 @@ function familyAction(action, el) {
       note('结束代管需另行办理。14～17 岁由本人申请、全部有效监护人确认。满 18 岁后本人核验即可。')+
       note('仅模拟未来结果。今天的豆豆仍是 5 岁，尚未开通账号。','clock')+btn('person','回到今天的档案','dou')+btn('restart','重新演示','dou','btn quiet wide'));
   };
+  const roster=()=>{
+    const row=(k,sub,act='person')=>btn(act,who(k,people[k][1]+(k===S.user?' · 我':''),sub)+icon('right',17),k,'fam-item');
+    const parent=k=>row(k,people[k][0]+' · '+(k==='he'?'豆豆的代管人':'可代记成长日常'));
+    return `<section class="panel fam-card fam-roster"><div class="between"><h3>家庭成员</h3><span class="fam-tag">${3+joined.length} 人</span></div>
+      ${parent('he')+parent('yuan')+row('dou','孩子 · 5 岁 · 尚未开通登录')}
+      ${joined.map(k=>row(k,people[k][0]+(mom?' · '+summary(k):' · 已加入'))).join('')}
+      ${mom?pending.map(k=>route('sent','clock',people[k][0]+' · 等待回应','未计入家庭人数',k)).join(''):''}
+      ${mom&&elders.some(k=>!members[k])?route('invite','plus','邀请长辈','输入对方的秧秧 ID',next):''}
+    </section>`
+  };
+
   if(action==='fam-page'){
-    return head('家人',`向阳小家 · ${3+joined.length} 位家人 · ${2+joined.length} 个账号`,mom&&joined.length<4?btn('invite',icon('plus',17)+'邀请家人',next,'btn fam-main'): '')+
-    `<div class="fam-layout"><section class="panel fam-map"><div class="between"><h3>亲属关系</h3><span class="fam-tag">以豆豆为中心</span></div>
+    const heading=head('家人',`向阳小家 · ${3+joined.length} 位家人 · ${2+joined.length} 个账号`,mom&&joined.length<4?btn('invite',icon('plus',17)+'邀请家人',next,'btn fam-main'): '');
+    const map=`<section class="panel fam-map"><div class="between"><h3>亲属关系</h3><span class="fam-tag">以豆豆为中心</span></div>
       <div class="fam-tree"><div class="fam-level">${elders.map(k=>tile(k,'elder')).join('')}</div>
       <div class="fam-forks"><i></i><i></i></div>
       <div class="fam-level">${tile('he','parent')}${tile('yuan','parent')}</div>
       <div class="fam-stem"><i></i><span>${icon('heart',15)}</span></div>
       ${tile('dou','child')}</div>
       <div class="fam-caption">${mom?'点长辈头像发邀请，点家人查看关系':'你在查看家庭关系，照护权限由小禾管理'}</div>
-    </section>
+    </section>`;
+    return heading+comparison('family',familyPreview,['亲属关系图','成员列表'])+
+    `<div class="fam-layout">${familyPreview==='b'?roster():map}
     <div class="fam-stack"><section class="panel fam-card">
       <h3>孩子的档案</h3>
       ${btn('person',who('dou','豆豆 · 5 岁','妈妈小禾代管 · 未开通账号')+icon('right',18),'dou','fam-item')}
       ${mom?route('future','phone','开通本人登录','模拟 7 岁开通，沿用原档案','dou'):note('亲子关系已确认，照护与代管另行授权。')}
     </section>
     ${mom?`<section class="panel fam-card"><div class="between"><h3>分享与照护</h3>${textButton('rights','核对授权','dou')}</div>
-      ${pending.map(k=>route('sent','clock',`${people[k][0]} · 等待回应`,'查看或撤回入家邀请',k)).join('')}
+      ${familyPreview==='b'?'':pending.map(k=>route('sent','clock',`${people[k][0]} · 等待回应`,'查看或撤回入家邀请',k)).join('')}
       ${joined.map(careRow).join('')}
-      ${!joined.length&&!pending.length?route('invite','users','邀请长辈一起照护','加入后再选事项与时段','grandma'):''}
+      ${familyPreview!=='b'&&!joined.length&&!pending.length?route('invite','users','邀请长辈一起照护','加入后再选事项与时段','grandma'):''}
       ${note(active.length?`${active.length} 位长辈已获照护权限，随时可撤销。`:'加入小家后，长辈不会自动看到孩子的记录。','lock')}
     </section>`:''}<section class="panel menu-card">${jump('storage','家庭数据中心','共享空间与设备备份')}</section></div></div>`;
   }
@@ -686,6 +713,10 @@ function familyAction(action, el) {
 }
 
 /* storage */
+function personalCloud(user){
+  const [pics,vid,other]=user==='he'?[2.4,1.5,0.3]:[1.6,1.3,0.2];
+  return {pics,vid,other,total:Number((pics+vid+other).toFixed(2))}
+}
 function freshStorage() {
   const account=()=>({step:'ready',cycle:'月',wifi:true,photo:'个人云',video:'家庭 NAS',personal:true,shared:true,copy:true,pick:0,removed:false,down:false});
   return {he:account(),yuan:account(),limits:{he:120,yuan:80},cancel:false};
@@ -706,7 +737,7 @@ function storageAction(action,el) {
   const refresh=(key)=>{render();storageAction('disk-'+key);};
   const done=msg=>{closeSheet();render();toast(msg);};
   const fmt=n=>Number(n.toFixed(2)), used=u=>fmt((u==='he'?84:48)-(d[u].removed?1.6:0)), total=fmt(used('he')+used('yuan'));
-  const [pics,vid,other]=payer?[2.4,1.5,0.3]:[1.6,1.3,0.2], cloud=fmt(pics+vid+other), pct=Math.round(20*cloud);
+  const {pics,vid,other,total:cloud}=personalCloud(user), pct=Math.round(20*cloud);
   const videos=payer?['第一次去海边','屋顶的晚霞']:['清晨骑行','秋日徒步'];
   const local=payer?'豆豆的生日':'沿江夜景';
   const ready=a.step==='done', off=a.down, busy=!ready&&a.step!=='ready';
@@ -854,7 +885,7 @@ const glyph={home:'home',timeline:'time',tasks:'task',family:'users',personal:'u
 const today='2026-12-18',tomorrow='2026-12-19';
 const dateText=d=>d===today?'今天':d===tomorrow?'明天':(d.slice(0,4)==='2026'?'':d.slice(0,4)+'年')+(+d.slice(5,7))+'月'+(+d.slice(8,10))+'日';
 function start(){
- return {user:'he',timeFirst:{he:false,yuan:false},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
+ return {user:'he',timeFirst:{he:false,yuan:false},life:freshLife(),bio:{he:'',yuan:''},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
  tasks:[{id:11,t:'准备豆豆的美术材料',day:today,at:'08:00',by:'he',done:true},{id:12,t:'去幼儿园接豆豆',day:today,at:'16:30',by:'yuan'},{id:13,t:'给阳台的绿植浇水',day:today,at:'19:00',by:'he'},{id:14,t:'和豆豆一起读绘本',day:tomorrow,at:'10:00',by:'he'}],
  logs:[
  {id:1,t:'豆豆第一次放风筝',text:'跑了好几圈，小小的风筝终于飞起来了。豆豆一边跑一边喊，妈妈快看！',who:'dou',by:'he',day:'2026-12-17',at:'16:20',k:'meadow',share:true},
@@ -896,7 +927,7 @@ function openSheet(title,html){
 function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal-open');sheet.innerHTML='';draft=null;if(triggerEl?.isConnected)triggerEl.focus({preventScroll:true})}
 function go(p){
  if(!Object.hasOwn(titles,p))return;
- closeSheet();personalPreview='';subject='all';month=query='';taskDay=today;page=p;
+ closeSheet();personalPreview=familyPreview='';subject='all';month=query='';taskDay=today;page=p;
  if(location.hash!=='#'+p)history.pushState(null,'','#'+p);
  render();window.scrollTo(0,0)
 }
@@ -936,7 +967,7 @@ function layoutOptions(){
  const first=S.timeFirst[S.user];
  openSheet('调整我的首页',`<div class="stack"><p>问候和「记一笔」始终放在顶部。</p><div>${['待办和助手在前','最近时光在前'].map((label,i)=>menu('set-layout',i?'time':'task',label+(i===0?'　<em>默认</em>':'')+(first===!!i?'　<em>正在使用</em>':''),i?'先看成长点滴，再处理日常安排。':'先看今天要做的事，再回顾家庭时光。','data-mode="'+i+'"')).join('')}</div>${hint('仅调整'+mine()+'的首页，其他家人的排序和分享权限不会变化。','user')}</div>`)
 }
-function spaces(){openSheet('向阳小家',`<div class="stack"><div>${jump('personal','我的个人空间','私人手记、记忆与权限')+jump('family','家庭关系','成员、代管与照护授权')+jump('storage','家庭数据中心','云空间、手机和 NAS')+jump('assistant','智能助手')+menu('layout','sliders','调整我的首页',S.timeFirst[S.user]?'最近时光在前':'待办和助手在前')+menu('switch','swap','切换体验视角',mine()+' → '+peer())+menu('review','book','原型评审','体验路线、记录意见、重置样例')}</div></div>`)}
+function spaces(){openSheet('向阳小家',`<div class="stack"><div>${jump('personal','我的个人空间','私人手记、目标与成长')+jump('family','家庭关系','成员、代管与照护授权')+jump('storage','家庭数据中心','云空间、手机和 NAS')+jump('assistant','智能助手')+menu('layout','sliders','调整我的首页',S.timeFirst[S.user]?'最近时光在前':'待办和助手在前')+menu('switch','swap','切换体验视角',mine()+' → '+peer())+menu('review','book','原型评审','体验路线、记录意见、重置样例')}</div></div>`)}
 function inbox(){S.seen[S.user]=true;render();openSheet('消息',`<div class="stack">${S.tasks.filter(t=>t.by===S.user&&['declined','accepted'].includes(t.invite)).map(t=>menu('task-info','calendar',peer()+(t.invite==='accepted'?'接受':'拒绝')+'了邀请',esc(t.t),'data-id="'+t.id+'"')).join('')}${invitations().length?jump('tasks','收到新的日程邀请','前往待办确认'):hint('没有待你回复的邀请。','checkCircle')}${S.user==='he'?jump('storage','个人云空间已用 84%','查看用量，整理或迁移文件'):jump('family','家庭关系','查看家人和照护范围')}</div>`)}
 
 /* records */
@@ -1003,10 +1034,10 @@ function readLog(r){
  openSheet('时光详情',`<div class="stack">${recordView(r)}${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
 }
 // Optional comparison for the second review. Does not change the saved home order.
-let personalPreview='';
-function personalComparison(){
- if(!personalPreview)return '';
- return `<div class="samples compare-options" role="group" aria-label="个人空间评审方案">${['a','b'].map(k=>btn('compare-personal',k==='a'?'A  私人手记优先':'B  我的一天优先','chip'+(personalPreview===k?' chosen':''),`data-variant="${k}" aria-pressed="${personalPreview===k}"`)).join('')}</div>`
+let personalPreview='',familyPreview='';
+function comparison(section,variant,labels){
+ if(!variant)return '';
+ return `<div class="samples compare-options" role="group" aria-label="${titles[section]}评审方案">${['a','b'].map((key,i)=>btn('compare', (i?'B  ':'A  ')+labels[i],'chip'+(variant===key?' chosen':''),`data-section="${section}" data-variant="${key}" aria-pressed="${variant===key}"`)).join('')}</div>`
 }
 function personalDay(){
  if(personalPreview!=='b')return '';
@@ -1014,13 +1045,144 @@ function personalDay(){
  return `<section class="panel todo-card personal-day"><div class="between"><h2>我的一天</h2>${btn('task-add',icon('plus',16)+'个人待办','minor')}</div>
  <small>我负责的事和双方已确认的安排</small><div class="tasklist">${list.map(taskLine).join('')||empty('今天没有安排')}</div></section>`
 }
+// Private collections belong to the current account, outside the household stream.
+function freshLife(){
+ return {
+  he:[
+   {id:21,kind:'goal',type:'年度计划',title:'一年读完十二本书',day:'2026-12-31'},
+   {id:22,kind:'growth',type:'技能',title:'画完第一本水彩速写',day:'2026-10-23',milestone:true},
+   {id:23,kind:'growth',type:'习惯',title:'睡前读书二十分钟',day:'2026-12-17'},
+   {id:24,kind:'letter',title:'给一年后的我',day:'2027-12-18',body:'还记得第一次画海的那个下午吗？希望你依然留着一段只属于自己的时间。'}
+  ],
+  yuan:[
+   {id:25,kind:'goal',type:'愿望清单',title:'骑行到湖的另一岸',day:'2027-04-01'},
+   {id:26,kind:'growth',type:'成就',title:'完成第一次夜骑',day:'2026-11-13',milestone:true}
+  ]
+ }
+}
+const lifeKinds={
+ goal:{label:'我的目标',add:'添加目标',types:['人生目标','年度计划','愿望清单'],example:'学会弹一首喜欢的曲子',date:'计划完成日期',ic:'task'},
+ growth:{label:'我的成长',add:'记录成长',types:['习惯','学习','技能','成就'],example:'今天学会了第一个和弦',date:'发生日期',ic:'leaf'},
+ path:{label:'我的人生足迹',add:'添加人生节点',example:'第一次登台演出',date:'发生日期',ic:'time'},
+ letter:{label:'写给未来的自己',add:'写一封信',example:'写给明年春天的我',date:'开启日期',ic:'mail'}
+};
+function lifeItems(kind){
+ return S.life[S.user].filter(item=>item.kind===kind||(kind==='path'&&item.milestone))
+  .sort((a,b)=>['goal','letter'].includes(kind)?a.day.localeCompare(b.day):b.day.localeCompare(a.day))
+}
+function lifeSummary(kind){
+ const list=lifeItems(kind);
+ if(kind==='goal')return list.filter(r=>!r.done).length+' 项进行中';
+ if(kind==='growth')return list.length+' 条成长记录';
+ if(kind==='path')return list.length+' 个重要时刻';
+ const count=list.filter(r=>!r.opened).length;
+ return count?count+' 封待开启':'给自己留封信'
+}
+function lifePanel(){
+ const tiles=Object.entries(lifeKinds).map(([id,k])=>btn('life-list',
+  `<span>${icon(k.ic,21)}</span><b>${k.label}</b><small>${lifeSummary(id)}</small>`,
+  'life-tile',`data-kind="${id}"`)).join('');
+ return `<section class="panel life-panel"><div class="between"><h2>我的人生</h2>${btn('life-data','个人数据中心'+icon('right',15),'minor')}</div><div class="life-grid">${tiles}</div></section>`
+}
+function lifeStatus(r){
+ const status=r.kind==='letter'?(r.opened?'已拆阅':'待开启'):r.kind==='goal'?(r.done?'已完成':'进行中'):r.milestone?'已收入足迹':'';
+ return [r.type,status,r.day].filter(Boolean).join(' · ')
+}
+function lifeList(kind){
+ const k=lifeKinds[kind],items=lifeItems(kind);
+ const rows=items.map(r=>menu('life-detail',lifeKinds[r.kind].ic,esc(r.title),lifeStatus(r),`data-kind="${kind}" data-id="${r.id}"`)).join('');
+ const intro={goal:'人生目标、年度计划和愿望都可以记在这里。',growth:'选一条成长记录，可以把它标为人生足迹。',path:'按发生日期回顾重要时刻。也可从成长记录中选取。',letter:'信只留给自己。示例日期为 2026 年 12 月 18 日，可模拟到期。'};
+ openSheet(k.label,`<div class="stack"><small>${mine()} · 仅自己可见</small><p>${intro[kind]}</p>
+  ${btn('life-new',icon('plus',18)+k.add,'btn wide',`data-kind="${kind}"`)}
+  <div>${rows||empty('还没有记录')}</div></div>`)
+}
+function lifeEditor(kind,r){
+ const k=lifeKinds[kind],future=kind==='letter'||kind==='goal';
+ const dates=future?`min="${kind==='letter'?tomorrow:today}" max="9999-12-31"`:`min="1900-01-01" max="${today}"`;
+ openSheet(r?'更改开启日期':k.add,`<div class="stack">
+  ${r?`<b>${esc(r.title)}</b>`:`${k.types?`<label>分类<select id="lifeType">${k.types.map(t=>'<option>'+t+'</option>').join('')}</select></label>`:''}
+  <label>${kind==='letter'?'信封标题':'名称'}<input id="lifeTitle" maxlength="48" placeholder="${k.example}"></label>
+  ${kind==='letter'?'<label>正文<textarea id="lifeBody" maxlength="1200" placeholder="未来的我，你好…"></textarea></label>':''}`}
+  <label>${k.date}<input type="date" id="lifeDate" ${dates} value="${r?.day||(future?'2027-12-18':today)}"></label>
+  ${hint('仅自己可见。原型刷新后清空，请使用虚构内容。'+(kind==='letter'?'到期由本人拆阅，不会自动投递。':''),'lock')}
+  ${btn('life-save',r?'确认改期':kind==='letter'?'封存给自己':'仅保存给自己','btn wide',`data-kind="${kind}" data-id="${r?.id||''}" data-owner="${S.user}"`)}
+  </div>`)
+}
+function lifeDetail(kind,r,due=false){
+ const attrs=`data-kind="${kind}" data-id="${r.id}"`;
+ const control=(a,label,style='btn wide')=>btn('life-'+a,label,style,attrs);
+ let extra='';
+ if(r.kind==='goal')extra=control('toggle',r.done?'恢复为进行中':'标记已完成');
+ if(r.kind==='growth')extra=control('mark',r.milestone?'移出足迹，保留成长记录':'收入我的人生足迹');
+ if(r.kind==='letter'){
+  if(r.opened)extra=`<p class="letter-copy">${esc(r.body)}</p>`;
+  else if(due)extra=hint('模拟已到 '+r.day+'。收信人是你自己，确认后才能看到正文。','clock')+control('open','确认是我，拆开这封信')+control('detail','稍后再读','btn quiet wide');
+  else extra=hint('这封信已封好，只有本人能在到期后拆开。','mail')+control('due','模拟到期提醒')+control('reschedule','更改开启日期','btn soft wide')+control('cancel','撤销这封信','btn red wide');
+ }
+ openSheet(lifeKinds[kind].label,`<div class="stack"><span class="label">${icon('lock',14)}${mine()} · 仅自己</span>
+  <h3>${esc(r.title)}</h3><small>${lifeStatus(r)}</small>${extra}
+  ${control('list','返回'+(kind==='letter'?'信箱':lifeKinds[kind].label),'btn quiet wide')}</div>`)
+}
+function personalData(){
+ const shared=logs().filter(r=>r.by===S.user&&r.share);
+ openSheet('个人数据中心',`<div class="stack">
+  <div class="row">${avatar(S.user,54)}<div><h3>${mine()}</h3><small>秧秧 ID　${S.user==='he'?'YY1001':'YY1002'}</small></div></div>
+  ${hint('目标、成长、足迹和未来信仅自己可见。共享家庭容量不会开放私人内容。','lock')}
+  <div>${menu('life-profile','edit','编辑个人简介',esc(S.bio[S.user])||'仅显示在自己的个人空间')+menu('disk-quota','cloud','我的个人云空间',personalCloud(S.user).total+' / 5 GB · 查看用量提醒')+jump('storage','存储与备份','管理手机、云空间和 NAS')+menu('permission','shield','助手权限中心',S.allow[S.user]?'已开启本机建议':'已暂停本机建议')+menu('bin','trash','回收站')}</div>
+  <div><h3>我分享给${peer()}的时光 · ${shared.length}</h3><small>点开记录可查看详情或撤回分享</small>${shared.map(recordLine).join('')||empty('没有正在分享的时光')}</div></div>`)
+}
+function lifeAction(a,el){
+ if(a==='life-data')return personalData();
+ if(a==='life-profile')return openSheet('编辑个人简介',`<div class="stack"><label>${mine()}的简介<input id="lifeBio" maxlength="40" value="${esc(S.bio[S.user])}" placeholder="写一句话介绍自己"></label>${hint('只在你的个人空间展示，不改变家人看到的昵称和关系。','lock')}${btn('life-bio','保存简介','btn wide',`data-owner="${S.user}"`)}</div>`);
+ if(a==='life-bio'&&el.dataset.owner===S.user&&$('#lifeBio')){
+  S.bio[S.user]=$('#lifeBio').value.trim();render();return personalData()
+ }
+ const kind=el.dataset.kind,id=+el.dataset.id;
+ if(!Object.hasOwn(lifeKinds,kind))return;
+ const r=lifeItems(kind).find(x=>x.id===id);
+ if(a==='life-list')return lifeList(kind);
+ if(a==='life-new')return lifeEditor(kind);
+ if(a==='life-save'){
+  const date=$('#lifeDate');
+  if(el.dataset.owner!==S.user||!date)return;
+  const title=$('#lifeTitle')?.value.trim(),body=$('#lifeBody')?.value.trim();
+  if(!id&&!title)return toast('请填写名称或信封标题');
+  if(!id&&kind==='letter'&&!body)return toast('请先写下想对自己说的话');
+  if(!date.value||!date.checkValidity())return toast(kind==='letter'?'请选择今天之后的开启日期':kind==='goal'?'请选择今天或之后的日期':'请选择今天或之前的发生日期');
+  if(id){
+   if(r?.kind!=='letter'||r.opened)return;
+   r.day=date.value;
+  }else{
+   const item={kind,title,day:date.value,id:S.serial++};
+   if(body)item.body=body;
+   if(lifeKinds[kind].types)item.type=$('#lifeType').value;
+   S.life[S.user].push(item);
+  }
+  render();return lifeList(kind)
+ }
+ if(!r)return;
+ if(a==='life-detail')return lifeDetail(kind,r);
+ if(a==='life-toggle'&&r.kind==='goal')r.done=!r.done;
+ else if(a==='life-mark'&&r.kind==='growth')r.milestone=!r.milestone;
+ else if(r.kind==='letter'&&!r.opened){
+  if(a==='life-due')return lifeDetail(kind,r,true);
+  if(a==='life-reschedule')return lifeEditor(kind,r);
+  if(a==='life-cancel')return openSheet('撤销这封信？',`<div class="stack"><p>撤销后本次演示将移除「${esc(r.title)}」和正文。</p>${btn('life-remove','确认撤销','btn danger wide',`data-kind="letter" data-id="${id}"`)+btn('life-detail','保留这封信','btn quiet wide',`data-kind="letter" data-id="${id}"`)}</div>`);
+  if(a==='life-open'&&$('#sheet [data-act="life-open"]')===el){r.opened=true;render();return lifeDetail(kind,r)}
+  if(a!=='life-remove'||$('#sheet [data-act="life-remove"]')!==el)return;
+  S.life[S.user]=S.life[S.user].filter(x=>x!==r);
+ }else return;
+ render();return lifeList(kind)
+}
+
 function personalPage(){
  const privateLogs=logs().filter(r=>r.by===S.user&&!r.share);
- return head('个人空间','只属于你的记录与设置',btn('switch',icon('swap',16)+'切换视角','btn soft small'))+personalComparison()+
- `<section class="panel profilebar between"><div class="row">${avatar(S.user,74)}<div><h2>${mine()}</h2><small>秧秧 ID　${S.user==='he'?'YY1001':'YY1002'}</small><p class="muted">向阳小家 · 豆豆的${S.user==='he'?'妈妈':'爸爸'}</p></div></div>${btn('write',icon('edit',17)+'写手记')}</section>
+ return head('个人空间','只属于你的记录与设置',btn('switch',icon('swap',16)+'切换视角','btn soft small'))+comparison('personal',personalPreview,['私人手记优先','我的一天优先'])+
+ `<section class="panel profilebar between"><div class="row">${avatar(S.user,74)}<div><h2>${mine()}</h2><small>秧秧 ID　${S.user==='he'?'YY1001':'YY1002'}</small><p class="muted">向阳小家 · 豆豆的${S.user==='he'?'妈妈':'爸爸'}</p>${S.bio[S.user]?`<p class="muted private-bio">${esc(S.bio[S.user])}</p>`:''}</div></div>${btn('write',icon('edit',17)+'写手记')}</section>
  <div class="duo"><div class="stack">${personalDay()}<section class="panel"><div class="between"><h2>私人手记</h2><span class="label">${icon('lock',14)}仅自己</span></div>${privateLogs.map(recordLine).join('')||empty('还没有私人手记','write','记录今天')}</section>
- <section class="panel menu-card">${menu('memory','leaf','记忆中心',S.memory[S.user]?'已确认 1 项偏好':'没有已保存的偏好')+menu('permission','shield','助手权限中心')+menu('ai','spark','AI 使用中心','未连接外部模型')}</section></div>
- <section class="panel menu-card">${jump('timeline','人生档案库','查看成长时间轴')+jump('family','家庭关系与代管')+jump('storage')+menu('bin','trash','回收站')+menu('review','book','原型评审','体验路径与意见记录')}</section></div>`
+ ${lifePanel()}</div>
+ <div class="stack"><section class="panel menu-card">${menu('memory','leaf','记忆中心',S.memory[S.user]?'已确认 1 项偏好':'没有已保存的偏好')+menu('permission','shield','助手权限中心')+menu('ai','spark','AI 使用中心','未连接外部模型')}</section>
+ <section class="panel menu-card">${jump('timeline','人生档案库','查看成长时间轴')+jump('family','家庭关系与代管')+jump('storage')+menu('bin','trash','回收站')+menu('review','book','原型评审','体验路径与意见记录')}</section></div></div>`
 }
 function recordsAction(a,el){
  const id=+el.dataset.id,r=logs().find(x=>x.id===id);
@@ -1145,16 +1307,17 @@ function assistantAction(a){
 /* events */
 const routes=[
  ['home','首页与待办','首页排序已确认。试着将时光调到前面，切换家人，核对彼此的排序独立。'],
- ['personal','个人空间','对比「私人手记优先」和「我的一天优先」。写一篇仅自己可见的手记，切换家人核对隐私。'],
- ['family','家庭关系','用小禾邀请姥姥 YY1036，模拟对方接受，再授予临时照护权限并撤销。'],
+ ['personal','个人空间','私人手记优先。把一条成长记录收入足迹，写封未来信，再切换视角核对隐私。'],
+ ['family','家庭关系','对比亲属关系图和成员列表。邀请姥姥 YY1036，模拟接受、单独授权与撤销照护。'],
  ['assistant','智能助手','点「安排周末」，保存个人待办，再预览邀请并发送。切换体验视角，在待办里答复。'],
  ['timeline','成长时间轴','筛选豆豆，给豆豆记一笔，分享给另一位家长。试试用原作者撤回分享。'],
  ['storage','家庭数据中心','点「大文件迁移」，模拟断线和校验失败。重试后检查原件，最后自行决定是否移除云端副本。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
+const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
 const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><div><b>已确认 1 / 6 · 下一项是个人空间</b><p class="muted">${homeDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 2 / 6 · 下一项是家庭关系</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
@@ -1162,10 +1325,11 @@ function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="s
  <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
+ if(a.startsWith('life-'))return lifeAction(a,el);
  if(a.startsWith('fam-'))return familyAction(a,el);
  if(a.startsWith('disk-'))return storageAction(a,el);
  if(a.startsWith('task-')||['toggle','invite-review','invite-send','withdraw','answer-yes','answer-no'].includes(a))return taskAction(a,el);
@@ -1180,13 +1344,14 @@ function action(a,el){
  case 'switch':return switcher();
  case 'as':if(el.dataset.as===S.user)return closeSheet();S.user=el.dataset.as;go('home');return toast('现在体验的是'+mine()+'的视角');
  case 'review':return reviewMenu();
+ case 'continue-life':return $('#lifeDiscard')?.remove();
  case 'discard':return closeSheet();
- case 'compare-personal':return comparePersonal(el.dataset.variant);
- case 'route':return el.dataset.index==='1'?comparePersonal('a'):go(routes[+el.dataset.index][0]);
+ case 'compare':return compareViews(el.dataset.section,el.dataset.variant);
+ case 'route':return el.dataset.index==='2'?compareViews('family','a'):go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
- case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、邀请、待办和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
+ case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、目标、成长、足迹、未来信、邀请、待办和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
  case 'reset-ok':S=start();go('home');return toast('示例家庭已重置');
  default:return recordsAction(a,el)
  }
@@ -1202,7 +1367,16 @@ document.addEventListener('change',e=>{
  }
 });
 document.addEventListener('keydown',e=>{if(e.isComposing||e.key!=='Enter')return;if(e.target.id==='ask')assistantAction('ask')});
+function hasLifeDraft(){
+ return !!($('#lifeTitle')?.value.trim()||$('#lifeBody')?.value.trim())
+}
 function tryClose(){
+ if(hasLifeDraft()){
+  const prompt=$('#lifeDiscard');
+  if(prompt){prompt.remove();return}
+  $('.modal-head').insertAdjacentHTML('afterend',`<div class="hint between" id="lifeDiscard" role="alert">尚未保存${btn('continue-life','继续编辑','minor')+btn('discard','放弃内容','minor')}</div>`);
+  sheet.scrollTop=0;$('#lifeDiscard button').focus();return
+ }
  if(draft&&($('#entryTitle')||$('#sheetTitle').textContent==='保存前核对')){
   snapshot();
   if(draft.t||draft.text||draft.k){
@@ -1214,20 +1388,21 @@ function tryClose(){
 }
 sheet.addEventListener('cancel',e=>{e.preventDefault();tryClose()});
 sheet.addEventListener('click',e=>{if(e.target!==sheet)return;const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)tryClose()});
-function comparePersonal(variant){
- if(!['a','b'].includes(variant))return;
- closeSheet();page='personal';personalPreview=variant;
- if(location.hash!=='#personal-'+variant)history.pushState(null,'','#personal-'+variant);
- render();window.scrollTo(0,0)
+function compareViews(section,variant){
+ if(!['personal','family'].includes(section)||!['a','b'].includes(variant))return;
+ const hash='#'+section+'-'+variant;
+ if(location.hash!==hash)history.pushState(null,'',hash);
+ route();window.scrollTo(0,0)
 }
 function route(){
- if(sheet.open&&draft){
-  history.pushState(null,'','#'+page);
+ if(sheet.open&&(draft||hasLifeDraft())){
+  history.pushState(null,'','#'+page+(personalPreview?'-'+personalPreview:''));
   tryClose();return
  }
  closeSheet();const id=location.hash.slice(1);
  personalPreview=/^personal-[ab]$/.test(id)?id.slice(-1):'';
- page=personalPreview?'personal':Object.hasOwn(titles,id)?id:'home';subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
+ familyPreview=/^family-[ab]$/.test(id)?id.slice(-1):'';
+ page=personalPreview?'personal':familyPreview?'family':Object.hasOwn(titles,id)?id:'home';subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
 }
 window.addEventListener('popstate',route);
 route();
