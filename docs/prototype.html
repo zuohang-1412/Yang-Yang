@@ -282,6 +282,15 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 @media(max-width:370px){.top-right{gap:3px}.top .house{font-size:15px;gap:4px}.top .square{width:31px}.review-mobile{font-size:12px;padding-inline:1px}.review-mobile svg{display:none}.bot-toolrow button{font-size:12px}.bot-identity small{font-size:12px}}
 @media(min-width:736px){.album-year{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
+
+.story-thumb{width:100%;aspect-ratio:1.55;overflow:hidden;border-radius:15px;background:var(--soft)}
+.photo-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.photo-pair>div{display:grid;gap:7px;min-width:0}
+.photo-pair select{padding-inline:5px}.photo-pair small{font-size:13px}
+.story-voice,.memory-year{background:#f5f7f1;padding:14px;border-radius:16px;display:grid;gap:8px}
+.story-voice p{white-space:pre-wrap}.story-voice button{justify-self:start}.story-map{border-radius:16px;width:100%;display:block}
+.modal-body .book-pick{display:flex;align-items:center;gap:13px;cursor:pointer;padding:9px 12px;background:var(--bg);border-radius:13px}
+.book-pick input{width:19px;height:19px;flex:none;accent-color:var(--green)}.book-pick small{display:block;font-weight:400}
+@media(max-width:360px){.photo-pair{gap:8px}.photo-pair small{font-size:12px}}
 </style>
 </head>
 <body>
@@ -958,9 +967,7 @@ function storageAction(action,el) {
   const movePreview=()=>`<div class="disk-route">${icon('cloud',25)} 家庭云 ${icon('arrow',17)} ${icon('server',24)} 家庭 NAS</div><div>${paths(0,'超过半年未打开')}${paths(1,'低频视频')}</div>`;
   const back=b('manage','返回智能存储管理','btn quiet wide');
   if(act==='page') {
-    return head('家庭数据中心','查看我的文件存在哪里，哪些原件可以恢复。',b('plans','套餐预览','btn soft'))+
-    `<div class="disk-page">
-      <div class="disk-pair">
+    const capacity=`<div class="disk-pair">
         <section class="panel disk-panel">
           <div class="between"><h3>个人云空间</h3>${link('quota','用量提醒')}</div>
           <div class="disk-chart">
@@ -977,20 +984,23 @@ function storageAction(action,el) {
           <div class="disk-item">${avatar(user,26)} 我已用 ${used(user)} GB<b>${payer?'可用 '+fmt(200-total)+' GB':'限额内剩 '+fmt(d.limits.yuan-used(user))+' GB'}</b></div></div>
           ${info(d.cancel?'已模拟退订，本期结束后降级。':'每个账号另享 5 GB。共享容量不开放私人文件。','lock')}
         </section>
-      </div>
-      <section class="panel disk-tools">
+      </div>`;
+    const tools=`<section class="panel disk-tools">
         <div class="between"><h3>智能存储管理</h3>${link('manage','查看清单')}</div>
         <div class="disk-toolset">
           ${row('duplicates','copy','重复与相似',a.copy?'1 组重复 · 3 张相似':'重复已整理 · 3 张相似','disk-honey')}
           ${row('move','folder',busy?'继续迁移':'大文件迁移',status,'disk-blue')}
           ${row('verify','checkCircle','核验副本',off?'NAS 暂不可用':ready?'2 份原件已核验':'检查原件与位置')}
         </div>
-      </section>
-      <section class="panel disk-tools">
+      </section>`;
+    const devices=`<section class="panel disk-tools">
         <div class="between"><h3>设备和备份</h3>${link('backup','备份设置')}</div>
         <div class="disk-devices">${row('phone','phone',name+'的手机','可用 '+phoneFree+' GB · 秧秧占 '+appSize+' GB')}${row('nas','server','家庭 NAS',off?'已离线 · 预览仍可查看':'本人可用 '+nasFree+' GB · 在线','disk-blue')}</div>
         <div class="disk-foot">${icon('clock',16)}${!a.personal&&!a.shared?'自动备份已暂停':off||busy?'有待核验项目 · 查看迁移清单':'最近一次备份成功 · 今天 08:30'} · ${a.wifi?'仅 Wi-Fi':'可用移动网络'}</div>
-      </section>
+      </section>`;
+    return head('家庭数据中心','查看我的文件存在哪里，哪些原件可以恢复。',b('plans','套餐预览','btn soft'))+
+    comparison('storage',storagePreview,['容量优先','备份优先'])+
+    `<div class="disk-page">${storagePreview==='b'?devices+tools+capacity:capacity+tools+devices}
       <div class="disk-caption">2026 年 12 月 18 日 · 虚构用量，仅供演示，不读取设备或发起交易</div>
     </div>`;
   }
@@ -1093,7 +1103,7 @@ const glyph={home:'home',timeline:'time',tasks:'task',family:'users',personal:'u
 const today='2026-12-18',tomorrow='2026-12-19';
 const dateText=d=>d===today?'今天':d===tomorrow?'明天':(d.slice(0,4)==='2026'?'':d.slice(0,4)+'年')+(+d.slice(5,7))+'月'+(+d.slice(8,10))+'日';
 function start(){
- return {user:'he',bots:{he:freshAssistant(),yuan:freshAssistant()},coord:null,timeFirst:{he:false,yuan:false},life:freshLife(),bio:{he:'',yuan:''},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
+ return {user:'he',storyPrefs:{he:freshStoryPrefs(),yuan:freshStoryPrefs()},voices:[{id:91,parent:7,by:'yuan',to:'he',shared:true,k:'painting',text:'出门前，豆豆说要带一幅画送给老师。我帮他把画装好，他自己拉上了拉链。'}],bots:{he:freshAssistant(),yuan:freshAssistant()},coord:null,timeFirst:{he:false,yuan:false},life:freshLife(),bio:{he:'',yuan:''},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
  tasks:[{id:11,t:'准备豆豆的美术材料',day:today,at:'08:00',by:'he',done:true},{id:12,t:'去幼儿园接豆豆',day:today,at:'16:30',by:'yuan'},{id:13,t:'给阳台的绿植浇水',day:today,at:'19:00',by:'he'},{id:14,t:'和豆豆一起读绘本',day:tomorrow,at:'10:00',by:'he'}],
  logs:[
  {id:1,t:'豆豆第一次放风筝',text:'跑了好几圈，小小的风筝终于飞起来了。豆豆一边跑一边喊，妈妈快看！',who:'dou',by:'he',day:'2026-12-17',at:'16:20',k:'meadow',share:true},
@@ -1101,8 +1111,9 @@ function start(){
  {id:3,t:'豆豆画的向阳小家',text:'豆豆说要画一个大大的太阳，照亮每个人的房间。',who:'dou',by:'he',day:'2026-12-09',at:'19:00',k:'painting',share:true},
  {id:4,t:'给自己留一个下午',text:'带一本书，坐在海边，听风吹过。',who:'he',by:'he',day:'2026-09-26',at:'15:30',k:'sea',share:false},
  {id:5,t:'第一次一起去看海',text:'豆豆追着浪花跑了一整个下午。',who:'dou',by:'yuan',day:'2024-07-13',at:'18:30',k:'sea',share:true},
- {id:7,featured:true,t:'第一次背起小书包',text:'入园的第一天，豆豆在门口回头挥了挥手。',who:'dou',by:'he',day:'2024-09-02',at:'08:10',k:'',share:true},
+ {id:7,openStory:true,featured:true,t:'第一次背起小书包',text:'入园的第一天，豆豆在门口回头挥了挥手。',who:'dou',by:'he',day:'2024-09-02',at:'08:10',k:'',share:true},
  {id:8,featured:true,t:'欢迎你，豆豆',text:'来到这个家的第一天，手指轻轻握住了我。',who:'dou',by:'he',day:'2021-06-09',at:'17:45',k:'',share:true},
+ {id:9,t:'冬日的第一场雪',text:'豆豆拿出两颗小石子，给雪人安上了眼睛。',who:'dou',by:'yuan',day:'2023-12-18',at:'10:10',k:'',share:true},
  {id:6,t:'我的骑行计划',text:'想试试绕湖一圈。',who:'yuan',by:'yuan',day:'2026-10-11',at:'09:10',k:'',share:false}
  ],serial:100}
 }
@@ -1135,7 +1146,7 @@ function openSheet(title,html){
 function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal-open');sheet.innerHTML='';draft=null;if(triggerEl?.isConnected)triggerEl.focus({preventScroll:true})}
 function go(p){
  if(!Object.hasOwn(titles,p))return;
- closeSheet();resetFamilyView();personalPreview=familyPreview=assistantPreview=timelinePreview='';subject='all';month=query='';taskDay=today;page=p;
+ closeSheet();resetFamilyView();personalPreview=familyPreview=assistantPreview=timelinePreview=storagePreview='';subject='all';month=query='';taskDay=today;page=p;
  if(location.hash!=='#'+p)history.pushState(null,'','#'+p);
  render();window.scrollTo(0,0)
 }
@@ -1199,9 +1210,208 @@ function memoryCard(r){
 function recordLine(r){
  return btn('read',`<span class="miniart">${art(r)}</span><span class="linetext"><b class="truncate">${esc(r.t)}</b><small>${names[r.who]} · ${r.at} · ${visView(r)}</small></span>${icon('right',16)}`,'menurow',`data-id="${r.id}"`)
 }
+// All timeline tools start from the current reader's visible records.
+function freshStoryPrefs(){
+ return {anniversary:true,muted:[],places:{},first:[],stages:{}}
+}
+const stageNames=['出生','婴幼儿','幼儿园','小学','中学','大学','工作','婚姻','退休','日常生活'];
+function lifeStage(r){
+ const label=storyPrefs().stages[r.id];
+ if(label)return label;
+ if(r.who!=='dou')return r.stage||'日常生活';
+ if(r.day==='2021-06-09')return '出生';
+ return r.day<'2024-09-02'?'婴幼儿':'幼儿园'
+}
+const storyPrefs=()=>S.storyPrefs[S.user];
+const storySubject=()=>logs().filter(r=>subject==='all'||r.who===subject);
+const ownStories=()=>storySubject().filter(r=>r.by===S.user);
+function anniversaryStories(){
+ const pref=storyPrefs();
+ if(!pref.anniversary)return [];
+ return storySubject().filter(r=>r.day<today&&r.day.slice(5)===today.slice(5)&&!pref.muted.includes(r.id))
+}
+function storySheet(title,body){
+ openSheet(title,`<div class="stack">${body}</div>`)
+}
+function storyToolbox(){
+ const tools=[
+  ['stages','leaf','人生阶段时间轴','按已知阶段整理'],['past','calendar','那年今日','回顾、屏蔽或关闭'],
+  ['compare','image','成长对比','并排看两张照片'],['first','spark','人生第一次','收藏重要的第一次'],
+  ['together','users','家庭共同记忆','各自署名，分别管理'],['book','book','AI 回忆录','本机示例 · 编辑及导出'],
+  ['map','time','地图足迹','私人地点 · 仅自己']
+ ];
+ storySheet('时光工具',`<small>${mine()} · ${names[subject]||'全部成员'} · 不限月份和搜索词</small><div>${tools.map(([a,ic,t,sub])=>menu('story-'+a,ic,t,sub)).join('')}</div>`)
+}
+function timelineViews(){
+ return `<div class="kin-views"><div class="samples" role="group" aria-label="时光浏览方式">${['a','b'].map((v,i)=>{
+  const selected=(timelinePreview||'a')===v;
+  return btn('compare',i?'相册':'时间轴','chip'+(selected?' chosen':''),`data-section="timeline" data-variant="${v}" aria-pressed="${selected}"`)
+ }).join('')}</div>${btn('story-tools',icon('sliders',17)+'时光工具','minor')}</div>`
+}
+function storyStages(){
+ const groups=new Map();
+ for(const r of storySubject()){
+  const label=names[r.who]+' · '+lifeStage(r);
+  if(!groups.has(label))groups.set(label,[]);
+  groups.get(label).push(r)
+ }
+ storySheet('人生阶段时间轴',`<small>按出生、入园等已知节点分组，最新阶段在前。</small>${btn('story-stage-list','调整我的阶段分组','btn soft wide')}${[...groups].map(([label,items])=>`<section><h3>${label}</h3>${items.map(r=>menu('read','book',esc(r.t),r.day+' · '+visView(r),'data-id="'+r.id+'"')).join('')}</section>`).join('')||empty('还没有可查看的记录')}`)
+}
+function storyPast(){
+ const pref=storyPrefs();
+ const rows=anniversaryStories().map(r=>`<section class="memory-year"><small>${r.day} · ${names[r.who]}</small>${recordLine(r)}${btn('story-mute','不再回顾这条','minor','data-id="'+r.id+'"')}</section>`).join('');
+ storySheet('那年今日',`<small>12 月 18 日 · ${mine()}的回顾设置</small>
+ ${pref.anniversary?rows||empty('往年这一天暂无可回顾的记录'):hint('回顾已关闭。原记录仍然保留。','lock')}
+ ${btn('story-past-toggle',pref.anniversary?'关闭那年今日':'开启那年今日','btn soft wide')}
+ ${pref.muted.length?btn('story-unmute','恢复我屏蔽的所有回顾','btn quiet wide'):''}`)
+}
+function comparePhotos(who,firstId,lastId){
+ const candidates=storySubject().filter(r=>r.k);
+ const people=[...new Set(candidates.map(r=>r.who))].filter(k=>candidates.filter(r=>r.who===k).length>=2);
+ if(!people.length)return storySheet('成长对比',hint('需要同一位成员的两张可见照片。可以先选择豆豆试试。','image'));
+ const person=people.includes(who)?who:people[0];
+ const pics=candidates.filter(r=>r.who===person).reverse();
+ const a=pics.find(r=>r.id===firstId)||pics.find(r=>r.id!==lastId)||pics[0];
+ const b=pics.find(r=>r.id===lastId&&r.id!==a.id)||pics.filter(r=>r.id!==a.id).at(-1);
+ const side=(r,id)=>`<div><div class="story-thumb">${art(r)}</div><b>${r.day}</b>
+ <small>${person==='dou'?ageAt(r.day)+' · ':''}${names[r.by]}记录</small>
+ <select id="${id}" aria-label="${id==='photoA'?'左侧':'右侧'}照片">${pics.map(x=>`<option value="${x.id}" ${x===r?'selected':''}>${esc(x.t)}</option>`).join('')}</select></div>`;
+ storySheet('成长对比',`<label>对比谁<select id="compareWho">${people.map(k=>`<option value="${k}" ${k===person?'selected':''}>${names[k]}</option>`).join('')}</select></label><div class="photo-pair">${side(a,'photoA')+side(b,'photoB')}</div>
+ ${hint('仅对比当前获准查看的两张示例插画，不生成分享副本。','eye')}`)
+}
+function firstStories(){
+ const rows=storySubject(),first=storyPrefs().first;
+ const selected=rows.filter(r=>first.includes(r.id));
+ storySheet('人生第一次',`<small>只整理自己的清单。取消标记会保留原记录。</small>
+ <div>${selected.map(recordLine).join('')||empty('还没有标记的第一次')}</div>
+ <div><h3>选择重要时刻</h3>${rows.map(r=>menu('story-star',first.includes(r.id)?'checkCircle':'plus',esc(r.t),
+ (first.includes(r.id)?'取消标记':'加入清单')+' · '+names[r.who]+' · '+r.day,'data-id="'+r.id+'"')).join('')}</div>`)
+}
+function sharedStories(){
+ const rows=storySubject().filter(r=>r.share&&(r.openStory||r.by===S.user));
+ const detached=S.voices.filter(v=>v.by===S.user&&!v.shared);
+ storySheet('家庭共同记忆',`${hint('挑一条已分享的时光。每份补充都由本人决定是否分享。','users')}
+ <div>${rows.map(r=>menu('story-thread','book',esc(r.t),r.day+' · '+names[r.by]+'记录','data-id="'+r.id+'"')).join('')||empty('当前没有已分享的时光')}</div>
+ ${detached.length?'<h3>仅自己保留的补充</h3>'+detached.map(voiceCard).join(''):''}`)
+}
+function voiceCard(v){
+ return `<div class="story-voice"><div class="row">${avatar(v.by,33)}<b>${names[v.by]}</b><small>${v.shared?'两人可见':'仅自己'}</small></div>
+ ${v.k?`<div class="story-thumb">${art(v)}</div>`:''}<p>${esc(v.text)}</p>
+ ${v.by===S.user&&v.shared?btn('story-retract','撤回我的补充','minor','data-voice="'+v.id+'"'):''}</div>`
+}
+function voicesFor(r){
+ return r?.share&&r.openStory&&!r.deleted?S.voices.filter(v=>v.parent===r.id&&v.shared&&[v.by,v.to].includes(S.user)):[]
+}
+function storyThread(r){
+ if(!r?.share||(!r.openStory&&r.by!==S.user))return;
+ const attrs='data-id="'+r.id+'"';
+ if(!r.openStory)return storySheet('家庭共同记忆',`<h3>${esc(r.t)}</h3>${hint('目前仅分享查看。开放后，你和'+peer()+'都可以补充文字和配图，分别管理自己的内容。','users')}
+ ${btn('story-open','允许'+peer()+'参与补充','btn wide',attrs)}`);
+ storySheet('家庭共同记忆',`<div><small>${r.day} · ${names[r.by]}记录</small><h3>${esc(r.t)}</h3><p>${esc(r.text)}</p></div>
+ ${voicesFor(r).map(voiceCard).join('')}
+ <label>${mine()}的视角<textarea maxlength="300" id="myVoice" placeholder="你还记得那天的什么细节？"></textarea></label>
+ <label>配图<select id="voiceArt"><option value="">不配图</option>${Object.entries(posters).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select></label>
+ ${hint('仅你和'+peer()+'可见。原分享结束后，补充由各自作者保留。','lock')}
+ ${btn('story-post','署名并分享给'+peer(),'btn wide',attrs)}
+ ${r.by===S.user?btn('story-close','停止共同补充','btn quiet wide',attrs):''}`)
+}
+function detachVoices(id){
+ for(const v of S.voices)if(v.parent===id)v.shared=false
+}
+function memoirRows(period){
+ return ownStories().filter(r=>period==='all'||period==='year'&&r.day.startsWith(today.slice(0,4))||period==='month'&&r.day.startsWith(today.slice(0,7))||period==='stage:'+lifeStage(r))
+}
+function memoirSetup(period='year'){
+ if(!S.allow[S.user])return storySheet('AI 回忆录',hint('助手已暂停。恢复本机建议后可试用回忆录草稿。')+btn('permission','查看助手权限','btn soft wide'));
+ const choices=[['month','本月'],['year','今年'],['all','全部年份'],...[...new Set(ownStories().map(lifeStage))].map(stage=>['stage:'+stage,stage])];
+ const list=memoirRows(period);
+ storySheet('AI 回忆录',`${hint('仅选自己记录的文字。这里用本机模板模拟，不调用模型，不收录他人的补充和地点标记。','lock')}
+ <label>回顾范围<select id="bookPeriod">${choices.map(([id,t])=>`<option value="${id}" ${id===period?'selected':''}>${t}</option>`).join('')}</select></label>
+ ${list.length?list.map(r=>`<label class="book-pick"><input type="checkbox" value="${r.id}"><span>${esc(r.t)}<small>${r.day} · ${names[r.who]}</small></span></label>`).join('')+btn('story-draft','生成选中内容的草稿','btn wide'):empty('此范围内没有本人记录')}`)
+}
+function memoirDraft(){
+ if(!S.allow[S.user])return;
+ const ids=Array.from(document.querySelectorAll('.book-pick input:checked'),e=>+e.value);
+ const list=memoirRows($('#bookPeriod').value).filter(r=>ids.includes(r.id)).reverse();
+ if(!list.length||list.length!==ids.length)return toast('请先选取自己有权导出的记录');
+ const text=['我的时光 · '+mine(),...list.map(r=>r.day+'　'+r.t+'\n'+r.text)].join('\n\n');
+ storySheet('回忆录草稿',`<label>核对并编辑<textarea rows="9" id="bookText">${esc(text)}</textarea></label>
+ ${hint('仅导出文字到本机。已保存到本机的副本不会随撤回自动清除。','download')}
+ ${btn('story-export','导出文字回忆录','btn wide',`data-owner="${S.user}" data-items="${ids.join(',')}"`)}`)
+}
+function exportMemoir(el){
+ const value=$('#bookText')?.value.trim();
+ const ids=el.dataset.items.split(',').map(Number);
+ if(el.dataset.owner!==S.user||!S.allow[S.user]||!ids.every(id=>ownStories().some(r=>r.id===id)))return toast('可用范围已变化，请重新核对');
+ if(!value)return toast('请填写回忆录内容');
+ const a=document.createElement('a');a.download=mine()+'的回忆录.txt';
+ a.href=URL.createObjectURL(new Blob(['\uFEFF'+value],{type:'text/plain;charset=utf-8'}));
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+const samplePlaces=[['海边',265,106],['公园',88,67],['学校',192,51],['老家',143,129]];
+function storyMap(){
+ const places=storyPrefs().places,rows=ownStories();
+ const pins=samplePlaces.map(([name,x,y])=>rows.some(r=>places[r.id]===name)?`<g transform="translate(${x} ${y})"><circle r="8" fill="#267051" stroke="white" stroke-width="3"/><text text-anchor="middle" y="-15" fill="#214f36" font-size="13">${name}</text></g>`:'').join('');
+ storySheet('地图足迹',`${hint('仅自己可见。地点由你选择，不读取定位和照片坐标。示意地图不对应真实地址。','lock')}
+ <svg class="story-map" viewBox="0 0 340 166" aria-label="个人足迹示意地图" role="img"><rect width="340" height="166" fill="#f5edd9"/><path d="M0 4Q90 42 70 96L0 142ZM134 82L188 64L223 134L170 166Z" fill="#c9dfbd"/><path d="M278 0Q238 80 340 52V166H252Q302 126 278 0" fill="#a3d9e1"/><path d="M0 95L208 32L236 120L0 149M68 0L105 166M124 0L180 166M0 80L340 28" fill="none" stroke="#fff" stroke-width="6"/>${pins}</svg>
+ <div>${rows.map(r=>menu('story-place','edit',esc(r.t),(places[r.id]||'标记地点')+' · '+r.day,'data-id="'+r.id+'"')).join('')||empty('当前没有本人记录')}</div>`)
+}
+function storyAction(a,el){
+ const pref=storyPrefs(), id=+el.dataset.id;
+ const r=logs().find(r=>r.id===id);
+ switch(a){
+ case 'story-tools':return storyToolbox();
+ case 'story-stages':return storyStages();
+ case 'story-stage-list':return storySheet('调整我的阶段分组',hint('只改变你的回顾分组，不改动记录原文或家庭成员的资料。','lock')+'<div>'+storySubject().map(x=>menu('story-stage-edit','edit',esc(x.t),names[x.who]+' · '+lifeStage(x),'data-id="'+x.id+'"')).join('')+'</div>');
+ case 'story-stage-edit':
+  if(!r)return;
+  return storySheet('调整人生阶段',`<b>${esc(r.t)}</b>${botOptions('lifeStage','我的分组',['自动分组',...stageNames],pref.stages[id]||'自动分组')}${btn('story-stage-save','保存分组','btn wide','data-id="'+id+'"')}`);
+ case 'story-stage-save':
+  if(!r||!$('#lifeStage'))return;
+  if(stageNames.includes($('#lifeStage').value))pref.stages[id]=$('#lifeStage').value;
+  else delete pref.stages[id];
+  return storyStages();
+ case 'story-past':return storyPast();
+ case 'story-past-toggle':pref.anniversary=!pref.anniversary;return storyPast();
+ case 'story-mute':if(r&&!pref.muted.includes(id))pref.muted.push(id);return storyPast();
+ case 'story-unmute':pref.muted=[];return storyPast();
+ case 'story-first':return firstStories();
+ case 'story-star':if(r)pref.first=pref.first.includes(id)?pref.first.filter(x=>x!==id):[...pref.first,id];return firstStories();
+ case 'story-compare':return comparePhotos();
+ case 'story-together':return sharedStories();
+ case 'story-thread':return storyThread(r);
+ case 'story-open':if(r?.share&&r.by===S.user){r.openStory=true;return storyThread(r)}return;
+ case 'story-close':if(r?.share&&r.by===S.user)return storySheet('停止共同补充？',hint('原记录仍然分享。双方的补充将各自转为仅自己保留，再次开放时不会自动展示。')+btn('story-stop','确认停止','btn red wide','data-id="'+id+'"'));
+ return;
+ case 'story-stop':if(r?.share&&r.by===S.user){r.openStory=false;detachVoices(id);return sharedStories()}return;
+ case 'story-post':{
+  if(!r?.share||!r.openStory||!$('#myVoice'))return;
+  const text=$('#myVoice').value.trim(),k=$('#voiceArt').value;
+  if(!text&&!k)return toast('请先写下回忆或选择配图');
+  S.voices.push({id:S.serial++,parent:id,text,k,by:S.user,to:other(),shared:true});return storyThread(r)
+ }
+ case 'story-retract':{
+  const v=S.voices.find(v=>v.id===+el.dataset.voice&&v.by===S.user&&v.shared);
+  if(v){v.shared=false;return storyThread(logs().find(x=>x.id===v.parent))}
+  return
+ }
+ case 'story-book':return memoirSetup();
+ case 'story-draft':return memoirDraft();
+ case 'story-export':return exportMemoir(el);
+ case 'story-map':return storyMap();
+ case 'story-place':
+  if(r?.by!==S.user)return;
+  return storySheet('标记私人地点',`<h3>${esc(r.t)}</h3>${botOptions('storyPlace','示例地点',['不标记',...samplePlaces.map(p=>p[0])],pref.places[id]||'不标记')}${btn('story-pin','保存私人标记','btn wide','data-id="'+id+'"')}`);
+ case 'story-pin':
+  if(r?.by!==S.user||!$('#storyPlace'))return;
+  if($('#storyPlace').value==='不标记')delete pref.places[id];else pref.places[id]=$('#storyPlace').value;
+  return storyMap()
+ }
+}
+
 function timelinePage(){
  const months=[...new Set(logs().map(r=>r.day.slice(0,7)))];
- return head('成长时间轴','向阳小家 · 按成员查看分享给你的时光',btn('write',icon('plus',18)+'记一笔'))+comparison('timeline',timelinePreview,['时间轴优先','相册优先'])+
+ return head('成长时间轴','向阳小家 · 按成员查看分享给你的时光',btn('write',icon('plus',18)+'记一笔'))+timelineViews()+
  `<div class="panel filters"><div class="samples">${['all','dou','he','yuan'].map(k=>btn('filter',(k==='all'?'':avatar(k,26))+(names[k]||'全部'),'chip '+(subject===k?'chosen':''),`data-sub="${k}" aria-pressed="${subject===k}"`)).join('')}</div>
  <div class="row filterrow"><div class="searchbox">${icon('search',18)}<input id="query" aria-label="搜索时光" type="search" placeholder="搜索时光" value="${esc(query)}"></div><select id="when" aria-label="选择月份"><option value="">全部月份</option>${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${m.replace('-',' 年 ')} 月</option>`).join('')}</select></div></div><div id="stream">${stream()}</div>`
 }
@@ -1262,10 +1472,12 @@ const recordTitle=r=>r.t||Array.from(r.text).slice(0,28).join('');
 function recordView(r){return `<div class="record">${r.k?cover(r.k):''}<h3>${esc(recordTitle(r))}</h3><p class="copy">${esc(r.text)}</p><div class="row">${avatar(r.by,34)}<div><b>${names[r.by]}${r.by===r.who?'为自己记录':'为豆豆代记'}</b><small>向阳小家 · ${r.day} ${r.at}</small></div></div><div class="label">${icon(r.share?'users':'lock',14)}${visView(r)}</div></div>`}
 function readLog(r){
  if(!r)return;
- openSheet('时光详情',`<div class="stack">${recordView(r)}${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
+ openSheet('时光详情',`<div class="stack">${recordView(r)}
+ ${r.share&&(r.openStory||r.by===S.user)?menu('story-thread','users','家庭共同记忆',r.openStory?'查看或补充各自的故事':'仅分享查看，可另行开放补充','data-id="'+r.id+'"'):''}
+ ${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
 }
 // Optional comparison for the second review. Does not change the saved home order.
-let personalPreview='',familyPreview='',assistantPreview='',timelinePreview='';
+let personalPreview='',familyPreview='',assistantPreview='',timelinePreview='',storagePreview='';
 function comparison(section,variant,labels){
  if(!variant)return '';
  return `<div class="samples compare-options" role="group" aria-label="${titles[section]}评审方案">${['a','b'].map((key,i)=>btn('compare', (i?'B  ':'A  ')+labels[i],'chip'+(variant===key?' chosen':''),`data-section="${section}" data-variant="${key}" aria-pressed="${variant===key}"`)).join('')}</div>`
@@ -1437,7 +1649,9 @@ function recordsAction(a,el){
  if(a==='share-ok'||a==='delete-ok'){
  if(r.share){
   logWithdrawal('撤回时光分享 · '+r.t);
-  r.featured=false
+  r.featured=false;r.openStory=false;detachVoices(r.id);
+  const recipient=S.storyPrefs[other()];
+  delete recipient.stages[r.id];recipient.first=recipient.first.filter(id=>id!==r.id)
  }
  if(a==='delete-ok')r.deleted=true;else r.share=!r.share;closeSheet();render();toast(r.deleted?'已移至回收站':r.share?'已分享给'+peer():'已撤回分享')
  }
@@ -1735,16 +1949,17 @@ const routes=[
  ['personal','个人空间','私人手记优先。把一条成长记录收入足迹，写封未来信，再切换视角核对隐私。'],
  ['family','家庭关系','默认关系图，可切到列表。试试切换称呼、二孩和家庭空间，再核对权限与大事记。'],
  ['assistant','智能助手','先看快捷建议，随时自由对话。试试拆解任务、主动关怀和询问家人的空闲时段。'],
- ['timeline','成长时间轴','筛选豆豆，对比时间轴和相册。检查文字记录、分享和撤回在两种视图的结果。'],
- ['storage','家庭数据中心','点「大文件迁移」，模拟断线和校验失败。重试后检查原件，最后自行决定是否移除云端副本。']
+ ['timeline','成长时间轴','默认时间轴，可切换相册。打开时光工具，查看那年今日、共同记忆和私人足迹。'],
+ ['storage','家庭数据中心','对比容量优先和备份优先。模拟 NAS 断线和校验失败，核对原件安全后再决定是否移除云端副本。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
 const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
 const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、关系视角切换、多个家庭空间、家庭权限中心和家庭大事记。';
 const assistantDecision='智能助手已选 A，完整保留自由对话。增加主动关怀、多模态交互、全局智能助手、智能任务执行、个性化助手和家庭助手协作。';
+const timelineDecision='成长时间轴已选 A，保留 B 相册。增加人生阶段时间轴、那年今日、成长对比、人生第一次、家庭共同记忆、AI 回忆录和地图足迹。';
 const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><div><b>已确认 4 / 6 · 下一项是成长时间轴</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p><p class="muted">${assistantDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 5 / 6 · 下一项是家庭数据中心</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p><p class="muted">${assistantDecision}</p><p class="muted">${timelineDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
@@ -1752,10 +1967,11 @@ function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="s
  <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,assistantDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,assistantDecision,timelineDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
+ if(a.startsWith('story-'))return storyAction(a,el);
  if(a.startsWith('bot-'))return botAction(a,el);
  if(a.startsWith('kin-'))return kinAction(a,el);
  if(a.startsWith('life-'))return lifeAction(a,el);
@@ -1776,11 +1992,11 @@ function action(a,el){
  case 'continue-life':return $('#lifeDiscard')?.remove();
  case 'discard':return closeSheet();
  case 'compare':return compareViews(el.dataset.section,el.dataset.variant);
- case 'route':return el.dataset.index==='4'?compareViews('timeline','a'):go(routes[+el.dataset.index][0]);
+ case 'route':return el.dataset.index==='5'?compareViews('storage','a'):go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
- case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、目标、成长、足迹、未来信、邀请、待办、助手设置、忙闲授权和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
+ case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、目标、成长、足迹、共同补充、回顾设置、未来信、邀请、待办、助手设置、忙闲授权和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
  case 'reset-ok':S=start();go('home');return toast('示例家庭已重置');
  default:return recordsAction(a,el)
  }
@@ -1788,6 +2004,12 @@ function action(a,el){
 document.addEventListener('click',e=>{const el=e.target.closest('button[data-act]');if(el&&!el.disabled)action(el.dataset.act,el)});
 document.addEventListener('input',e=>{$('#warning')?.remove();if(e.target.id==='query'){query=e.target.value;$('#stream').innerHTML=stream()}});
 document.addEventListener('change',e=>{
+ if(e.target.id==='compareWho')return comparePhotos(e.target.value);
+ if(['photoA','photoB'].includes(e.target.id)){
+  const a=+$('#photoA').value,b=+$('#photoB').value;
+  return comparePhotos($('#compareWho').value,a===b&&e.target.id==='photoB'?undefined:a,b)
+ }
+ if(e.target.id==='bookPeriod')return memoirSetup(e.target.value);
  if(e.target.id==='when'){month=e.target.value;$('#stream').innerHTML=stream()}
  if(e.target.id==='area'){
   const i=+$('#sheet [data-act="note-save"]').dataset.index;
@@ -1818,7 +2040,7 @@ function tryClose(){
 sheet.addEventListener('cancel',e=>{e.preventDefault();tryClose()});
 sheet.addEventListener('click',e=>{if(e.target!==sheet)return;const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)tryClose()});
 function compareViews(section,variant){
- if(!['personal','family','assistant','timeline'].includes(section)||!['a','b'].includes(variant))return;
+ if(!['personal','family','assistant','timeline','storage'].includes(section)||!['a','b'].includes(variant))return;
  const input=section==='assistant'&&page==='assistant'?$('#ask')?.value:'';
  const hash='#'+section+'-'+variant;
  if(location.hash!==hash)history.pushState(null,'',hash);
@@ -1834,7 +2056,8 @@ function route(){
  familyPreview=/^family-[ab]$/.test(id)?id.slice(-1):'';
  assistantPreview=/^assistant-[ab]$/.test(id)?id.slice(-1):'';
  timelinePreview=/^timeline-[ab]$/.test(id)?id.slice(-1):'';
- const destination=personalPreview?'personal':familyPreview?'family':assistantPreview?'assistant':timelinePreview?'timeline':Object.hasOwn(titles,id)?id:'home';
+ storagePreview=/^storage-[ab]$/.test(id)?id.slice(-1):'';
+ const destination=storagePreview?'storage':personalPreview?'personal':familyPreview?'family':assistantPreview?'assistant':timelinePreview?'timeline':Object.hasOwn(titles,id)?id:'home';
  if(page!=='family'||destination!=='family')resetFamilyView();
  if(page!=='timeline'||destination!=='timeline'){subject='all';query=month=''}
  page=destination;taskDay=today;render();if(id==='review')reviewMenu()
