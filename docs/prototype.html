@@ -70,6 +70,11 @@ main{padding-bottom:calc(98px + env(safe-area-inset-bottom))}.top{height:70px}#n
 @media(max-width:535px){.land{mask-image:linear-gradient(0deg,#000 68%,transparent),linear-gradient(90deg,transparent 25%,black 52%);mask-composite:intersect}}
 @media(max-width:350px){.intro p{max-width:165px}.intro .btn{margin-top:21px}.top-right{gap:7px}.review-mobile svg{display:none}}
 
+.compare-options{margin:0 0 var(--gap);gap:8px}
+.compare-options button{min-height:40px;justify-content:center;white-space:nowrap}
+.personal-day>small{display:block;margin:4px 0}
+@media(max-width:480px){.compare-options button{flex:1;padding-inline:6px;font-size:13px}}
+
 /* family */
 .fam-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(302px,1fr);align-items:start;gap:18px}
 .fam-layout>* , .fam-stack>*{min-width:0}
@@ -891,7 +896,7 @@ function openSheet(title,html){
 function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal-open');sheet.innerHTML='';draft=null;if(triggerEl?.isConnected)triggerEl.focus({preventScroll:true})}
 function go(p){
  if(!Object.hasOwn(titles,p))return;
- closeSheet();subject='all';month=query='';taskDay=today;page=p;
+ closeSheet();personalPreview='';subject='all';month=query='';taskDay=today;page=p;
  if(location.hash!=='#'+p)history.pushState(null,'','#'+p);
  render();window.scrollTo(0,0)
 }
@@ -929,7 +934,7 @@ function empty(t,a,label){return `<div class="empty">${t}${a?btn(a,label,'minor'
 function switcher(){openSheet('切换体验视角',`<div class="stack"><p>用另一位家人的视角检查分享范围和邀请状态。</p>${['he','yuan'].map(k=>btn('as',avatar(k,49)+`<span><b>${names[k]} · ${k==='he'?'妈妈':'爸爸'}</b><small>${k==='he'?'YY1001':'YY1002'}</small></span>`+(k===S.user?'<span class="label">当前</span>':icon('swap')),'menurow',`data-as="${k}"`)).join('')}${hint('仅为原型演示。正式使用需本人登录，家人不能通过切换头像查看其他账号。','shield')}</div>`)}
 function layoutOptions(){
  const first=S.timeFirst[S.user];
- openSheet('调整我的首页',`<div class="stack"><p>问候和「记一笔」始终放在顶部。</p><div>${['待办和助手在前','最近时光在前'].map((label,i)=>menu('set-layout',i?'time':'task',label+(first===!!i?'　<em>正在使用</em>':''),i?'先看成长点滴，再处理日常安排。':'先看今天要做的事，再回顾家庭时光。','data-mode="'+i+'"')).join('')}</div>${hint('仅调整'+mine()+'的首页，其他家人的排序和分享权限不会变化。','user')}</div>`)
+ openSheet('调整我的首页',`<div class="stack"><p>问候和「记一笔」始终放在顶部。</p><div>${['待办和助手在前','最近时光在前'].map((label,i)=>menu('set-layout',i?'time':'task',label+(i===0?'　<em>默认</em>':'')+(first===!!i?'　<em>正在使用</em>':''),i?'先看成长点滴，再处理日常安排。':'先看今天要做的事，再回顾家庭时光。','data-mode="'+i+'"')).join('')}</div>${hint('仅调整'+mine()+'的首页，其他家人的排序和分享权限不会变化。','user')}</div>`)
 }
 function spaces(){openSheet('向阳小家',`<div class="stack"><div>${jump('personal','我的个人空间','私人手记、记忆与权限')+jump('family','家庭关系','成员、代管与照护授权')+jump('storage','家庭数据中心','云空间、手机和 NAS')+jump('assistant','智能助手')+menu('layout','sliders','调整我的首页',S.timeFirst[S.user]?'最近时光在前':'待办和助手在前')+menu('switch','swap','切换体验视角',mine()+' → '+peer())+menu('review','book','原型评审','体验路线、记录意见、重置样例')}</div></div>`)}
 function inbox(){S.seen[S.user]=true;render();openSheet('消息',`<div class="stack">${S.tasks.filter(t=>t.by===S.user&&['declined','accepted'].includes(t.invite)).map(t=>menu('task-info','calendar',peer()+(t.invite==='accepted'?'接受':'拒绝')+'了邀请',esc(t.t),'data-id="'+t.id+'"')).join('')}${invitations().length?jump('tasks','收到新的日程邀请','前往待办确认'):hint('没有待你回复的邀请。','checkCircle')}${S.user==='he'?jump('storage','个人云空间已用 84%','查看用量，整理或迁移文件'):jump('family','家庭关系','查看家人和照护范围')}</div>`)}
@@ -997,11 +1002,23 @@ function readLog(r){
  if(!r)return;
  openSheet('时光详情',`<div class="stack">${recordView(r)}${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
 }
+// Optional comparison for the second review. Does not change the saved home order.
+let personalPreview='';
+function personalComparison(){
+ if(!personalPreview)return '';
+ return `<div class="samples compare-options" role="group" aria-label="个人空间评审方案">${['a','b'].map(k=>btn('compare-personal',k==='a'?'A  私人手记优先':'B  我的一天优先','chip'+(personalPreview===k?' chosen':''),`data-variant="${k}" aria-pressed="${personalPreview===k}"`)).join('')}</div>`
+}
+function personalDay(){
+ if(personalPreview!=='b')return '';
+ const list=todays().filter(t=>t.by===S.user||t.invite==='accepted');
+ return `<section class="panel todo-card personal-day"><div class="between"><h2>我的一天</h2>${btn('task-add',icon('plus',16)+'个人待办','minor')}</div>
+ <small>我负责的事和双方已确认的安排</small><div class="tasklist">${list.map(taskLine).join('')||empty('今天没有安排')}</div></section>`
+}
 function personalPage(){
  const privateLogs=logs().filter(r=>r.by===S.user&&!r.share);
- return head('个人空间','只属于你的记录与设置',btn('switch',icon('swap',16)+'切换视角','btn soft small'))+
+ return head('个人空间','只属于你的记录与设置',btn('switch',icon('swap',16)+'切换视角','btn soft small'))+personalComparison()+
  `<section class="panel profilebar between"><div class="row">${avatar(S.user,74)}<div><h2>${mine()}</h2><small>秧秧 ID　${S.user==='he'?'YY1001':'YY1002'}</small><p class="muted">向阳小家 · 豆豆的${S.user==='he'?'妈妈':'爸爸'}</p></div></div>${btn('write',icon('edit',17)+'写手记')}</section>
- <div class="duo"><div class="stack"><section class="panel"><div class="between"><h2>私人手记</h2><span class="label">${icon('lock',14)}仅自己</span></div>${privateLogs.map(recordLine).join('')||empty('还没有私人手记','write','记录今天')}</section>
+ <div class="duo"><div class="stack">${personalDay()}<section class="panel"><div class="between"><h2>私人手记</h2><span class="label">${icon('lock',14)}仅自己</span></div>${privateLogs.map(recordLine).join('')||empty('还没有私人手记','write','记录今天')}</section>
  <section class="panel menu-card">${menu('memory','leaf','记忆中心',S.memory[S.user]?'已确认 1 项偏好':'没有已保存的偏好')+menu('permission','shield','助手权限中心')+menu('ai','spark','AI 使用中心','未连接外部模型')}</section></div>
  <section class="panel menu-card">${jump('timeline','人生档案库','查看成长时间轴')+jump('family','家庭关系与代管')+jump('storage')+menu('bin','trash','回收站')+menu('review','book','原型评审','体验路径与意见记录')}</section></div>`
 }
@@ -1127,24 +1144,25 @@ function assistantAction(a){
 
 /* events */
 const routes=[
- ['home','首页与待办','完成一条待办再撤销。点左上角「向阳小家」调整首页，看哪种顺序更适合你。'],
- ['personal','个人空间','点「写手记」，仅保存给自己。切到阿远，检查标题、搜索和数量都没有泄露。'],
+ ['home','首页与待办','首页排序已确认。试着将时光调到前面，切换家人，核对彼此的排序独立。'],
+ ['personal','个人空间','对比「私人手记优先」和「我的一天优先」。写一篇仅自己可见的手记，切换家人核对隐私。'],
  ['family','家庭关系','用小禾邀请姥姥 YY1036，模拟对方接受，再授予临时照护权限并撤销。'],
  ['assistant','智能助手','点「安排周末」，保存个人待办，再预览邀请并发送。切换体验视角，在待办里答复。'],
  ['timeline','成长时间轴','筛选豆豆，给豆豆记一笔，分享给另一位家长。试试用原作者撤回分享。'],
  ['storage','家庭数据中心','点「大文件迁移」，模拟断线和校验失败。重试后检查原件，最后自行决定是否移除云端副本。']
 ];
-const feedback=routes.map(()=>({state:'未评审',note:''}));
+const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
+const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><p>向阳小家 · 2026 年 12 月 18 日</p>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 1 / 6 · 下一项是个人空间</b><p class="muted">${homeDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
 function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="stack"><label>评审页面<select id="area">${routes.map((v,n)=>`<option value="${n}" ${n===i?'selected':''}>${v[1]}</option>`).join('')}</select></label>
- <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未评审','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
+ <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
@@ -1163,7 +1181,8 @@ function action(a,el){
  case 'as':if(el.dataset.as===S.user)return closeSheet();S.user=el.dataset.as;go('home');return toast('现在体验的是'+mine()+'的视角');
  case 'review':return reviewMenu();
  case 'discard':return closeSheet();
- case 'route':return go(routes[+el.dataset.index][0]);
+ case 'compare-personal':return comparePersonal(el.dataset.variant);
+ case 'route':return el.dataset.index==='1'?comparePersonal('a'):go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
@@ -1195,12 +1214,20 @@ function tryClose(){
 }
 sheet.addEventListener('cancel',e=>{e.preventDefault();tryClose()});
 sheet.addEventListener('click',e=>{if(e.target!==sheet)return;const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)tryClose()});
+function comparePersonal(variant){
+ if(!['a','b'].includes(variant))return;
+ closeSheet();page='personal';personalPreview=variant;
+ if(location.hash!=='#personal-'+variant)history.pushState(null,'','#personal-'+variant);
+ render();window.scrollTo(0,0)
+}
 function route(){
  if(sheet.open&&draft){
   history.pushState(null,'','#'+page);
   tryClose();return
  }
- closeSheet();const id=location.hash.slice(1);page=Object.hasOwn(titles,id)?id:'home';subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
+ closeSheet();const id=location.hash.slice(1);
+ personalPreview=/^personal-[ab]$/.test(id)?id.slice(-1):'';
+ page=personalPreview?'personal':Object.hasOwn(titles,id)?id:'home';subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
 }
 window.addEventListener('popstate',route);
 route();

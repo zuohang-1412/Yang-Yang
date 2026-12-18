@@ -222,6 +222,22 @@ test('review prototype keeps the six routes and isolates family members in the d
   new Script(code, {filename:'prototype.html'}).runInNewContext(scope);
   new Script(`
     assert.equal(routes.length, 6);
+    assert.equal(S.timeFirst.he, false);
+    assert.equal(S.timeFirst.yuan, false);
+    S.timeFirst.he=true;
+    assert.match(homePage(), /stories-first/);
+    S.user='yuan';
+    assert.doesNotMatch(homePage(), /stories-first/);
+    personalPreview='b';
+    assert.match(personalDay(), /幼儿园接豆豆/);
+    assert.doesNotMatch(personalDay(), /绿植浇水/);
+    S.user='he';
+    assert.match(homePage(), /stories-first/);
+    assert.doesNotMatch(personalDay(), /幼儿园接豆豆/);
+    personalPreview='a';
+    assert.equal(personalDay(),'');
+    personalPreview='';
+    S=start();
     for (const [id] of routes) {
       page=id;
       render();
