@@ -271,6 +271,17 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 .bot-ideas{display:grid;gap:10px}.bot-ideas button{display:flex;gap:12px;align-items:center;background:#ffffffda;padding:14px;border-radius:14px;width:100%}.bot-ideas span:nth-child(2){flex:1}.bot-ideas b,.bot-ideas small{display:block}.bot-ideas b{font-size:15px}.bot-ideas small{font-size:13px;margin-top:3px}
 .bubble{border-radius:4px 16px 16px 16px;background:#ffffffcf;padding:14px;max-width:95%}
 
+.bot-face{background:#fff9dc;color:#38734e;display:inline-grid;place-items:center;border-radius:50%;flex:none}.bot-launch{background:#edf5e8;color:var(--green);width:36px;height:36px;position:relative}
+.bot-launch .dot{top:3px;right:3px}.bot-identity{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}.bot-identity b{display:block}.bot-identity small{font-size:13px}
+.bot-pair,.bot-step{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.bot-step{grid-template-columns:minmax(0,1fr) 123px}.bot-step label,.bot-pair label{min-width:0}
+.bot-nudge{display:flex;align-items:center;gap:10px;padding:12px;background:#fff9e6;color:#745128;border-radius:13px;width:100%;font-size:14px}.bot-nudge small{display:block;font-size:12px;color:#856246}
+.bot-toolrow{display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between}.bot-toolrow button{font-size:13px;gap:5px}
+.assisthead h2{overflow-wrap:anywhere}.assisthead{min-width:0}
+.album-year{margin-top:14px}.album-year .picture{aspect-ratio:1.7}.album-year .memory{min-width:0}.album-year .mem-info b{overflow-wrap:anywhere}
+@media(max-width:450px){.top-right{gap:6px}.bot-launch{width:33px;height:33px}.bot-pair input,.bot-step input{padding-inline:6px}.bot-step{grid-template-columns:minmax(0,1fr) 109px}}
+@media(max-width:370px){.top-right{gap:3px}.top .house{font-size:15px;gap:4px}.top .square{width:31px}.review-mobile{font-size:12px;padding-inline:1px}.review-mobile svg{display:none}.bot-toolrow button{font-size:12px}.bot-identity small{font-size:12px}}
+@media(min-width:736px){.album-year{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
 </style>
 </head>
 <body>
@@ -1082,7 +1093,7 @@ const glyph={home:'home',timeline:'time',tasks:'task',family:'users',personal:'u
 const today='2026-12-18',tomorrow='2026-12-19';
 const dateText=d=>d===today?'今天':d===tomorrow?'明天':(d.slice(0,4)==='2026'?'':d.slice(0,4)+'年')+(+d.slice(5,7))+'月'+(+d.slice(8,10))+'日';
 function start(){
- return {user:'he',timeFirst:{he:false,yuan:false},life:freshLife(),bio:{he:'',yuan:''},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
+ return {user:'he',bots:{he:freshAssistant(),yuan:freshAssistant()},coord:null,timeFirst:{he:false,yuan:false},life:freshLife(),bio:{he:'',yuan:''},family:freshFamily(),disk:freshStorage(),memory:{he:false,yuan:false},allow:{he:true,yuan:true},seen:{he:false,yuan:false},
  tasks:[{id:11,t:'准备豆豆的美术材料',day:today,at:'08:00',by:'he',done:true},{id:12,t:'去幼儿园接豆豆',day:today,at:'16:30',by:'yuan'},{id:13,t:'给阳台的绿植浇水',day:today,at:'19:00',by:'he'},{id:14,t:'和豆豆一起读绘本',day:tomorrow,at:'10:00',by:'he'}],
  logs:[
  {id:1,t:'豆豆第一次放风筝',text:'跑了好几圈，小小的风筝终于飞起来了。豆豆一边跑一边喊，妈妈快看！',who:'dou',by:'he',day:'2026-12-17',at:'16:20',k:'meadow',share:true},
@@ -1124,7 +1135,7 @@ function openSheet(title,html){
 function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal-open');sheet.innerHTML='';draft=null;if(triggerEl?.isConnected)triggerEl.focus({preventScroll:true})}
 function go(p){
  if(!Object.hasOwn(titles,p))return;
- closeSheet();resetFamilyView();personalPreview=familyPreview=assistantPreview='';subject='all';month=query='';taskDay=today;page=p;
+ closeSheet();resetFamilyView();personalPreview=familyPreview=assistantPreview=timelinePreview='';subject='all';month=query='';taskDay=today;page=p;
  if(location.hash!=='#'+p)history.pushState(null,'','#'+p);
  render();window.scrollTo(0,0)
 }
@@ -1132,11 +1143,14 @@ function sidebarItem(p,phone=false){
  const count=p==='tasks'?left()+invitations().length:0;
  return goBtn(p,icon(glyph[p],phone?23:21)+titles[p]+(count&&!phone?`<span class="count">${count}</span>`:''),(phone?'tab':'navbtn')+(p===page?' active':''))
 }
+function botLauncher(){
+ return btn('bot-page',icon('spark',19),'square bot-launch','aria-label="本页助手" title="本页助手"')
+}
 function render(){
  const n=names[S.user],ids=familyIds('home');
  if(page==='family'&&S.family.space!=='home'){
   document.title='秧秧 · '+familyNames[S.family.space];
-  $('#app').innerHTML=`<div class="kin-alt"><header>${btn('kin-spaces',icon('home',19)+familyNames[S.family.space]+icon('down',15),'row house')}${btn('switch',avatar(S.user,32)+n,'row')}</header>
+  $('#app').innerHTML=`<div class="kin-alt"><header>${btn('kin-spaces',icon('home',19)+familyNames[S.family.space]+icon('down',15),'row house')}<div class="row">${botLauncher()}${btn('switch',avatar(S.user,32)+n,'row')}</div></header>
   <div id="page">${familyPage()}</div></div>`;
   return
  }
@@ -1146,7 +1160,7 @@ function render(){
  <div class="sidefoot">${btn('review',icon('book',21)+'原型评审','navbtn')}<div class="divider"></div>${btn('switch',avatar(S.user,43)+`<div><b>${n}</b><p>切换体验视角</p></div>`+icon('swap',17),'profile row')}</div></aside>
  <main><div class="wrap"><header class="top between">${btn('spaces',`<i>${icon('home',20)}</i>向阳小家${icon('down',15)}`,'row house')}
  <div class="row top-right"><div class="row desktop" style="gap:0">${goBtn('family',ids.slice(0,4).map(id=>familyPortrait(id,33)).join('')+(ids.length>4?`<small>＋${ids.length-4}</small>`:''),'facepile') .replace('data-page=', 'aria-label="家庭成员" data-page=')}${S.user==='he'&&elderKeys.some(k=>S.family.members[k]!=='joined')?btn('fam-invite',icon('plus',17),'square faceplus','aria-label="邀请家人" data-rel="'+(['grandma','grandpa','ye','nai'].find(k=>!S.family.members[k])||Object.keys(S.family.members).find(k=>S.family.members[k]==='pending'))+'"'):''}</div><span class="topsep desktop"></span>
- ${btn('review',icon('book',15)+'评审','mobile review-mobile','aria-label="原型评审"')}${btn('inbox',icon('bell',21)+(!S.seen[S.user]||invitations().length?'<i class="dot"></i>':''),'square bell','aria-label="消息"')}
+ ${botLauncher()}${btn('review',icon('book',15)+'评审','mobile review-mobile','aria-label="原型评审"')}${btn('inbox',icon('bell',21)+(!S.seen[S.user]||invitations().length?'<i class="dot"></i>':''),'square bell','aria-label="消息"')}
  ${btn('go',avatar(S.user,36),'mobile','data-page="personal" aria-label="我的个人空间"')}</div></header>
  <div id="page">${sections[page]()}</div></div></main>
  <nav class="bottomnav" aria-label="底部导航">${sidebarItem('home',true)}${sidebarItem('timeline',true)}${btn('write','<i>'+icon('plus',24)+'</i>记一笔','tab addtab')}${sidebarItem('tasks',true)}${sidebarItem('family',true)}</nav>`;
@@ -1160,7 +1174,8 @@ function homePage(){
  ${invitations().length?goBtn('tasks',icon('bell',18)+`你收到 ${invitations().length} 份邀请，查看并答复 `+icon('right',17),'btn soft wide invite-bar'):''}
  <div class="dash"><section class="panel todo-card"><div class="between"><div class="row section-name"><h2>今日待办</h2><span class="progressnum">${t.length-left()}/${t.length}</span></div>${goBtn('tasks','全部待办'+icon('right',15),'link')}</div>
  <div class="tasklist">${t.slice(0,3).map(taskLine).join('')||empty('今天还没有安排','task-add','添加待办')}</div></section>
- <section class="panel assist"><div class="between"><div class="row assisthead">${bud(48)}<h2>秧秧助手</h2></div>${btn('go',icon('arrow',17),'square','data-page="assistant" aria-label="打开智能助手"')}</div>
+ <section class="panel assist"><div class="between"><div class="row assisthead">${botFace(48)}<h2>${esc(myBot().name)}</h2></div>${btn('go',icon('arrow',17),'square','data-page="assistant" aria-label="打开智能助手"')}</div>
+ ${careCard()}${S.coord?.state==='pending'&&S.coord.to===S.user?btn('bot-coop',coopStatus(),'minor'):''}
  <p>${S.allow[S.user]?'想安排周末，还是整理一下今天的事？':'助手已暂停，仍可以自己记录和安排。'}</p>${S.allow[S.user]?samples()+askbar():goBtn('assistant','管理助手权限','btn soft')}</section></div>
  <section class="latest"><div class="between"><h2>最近时光</h2>${goBtn('timeline','全部时光'+icon('right',15),'link')}</div><div class="gallery">${logs().slice(0,3).map(memoryCard).join('')||empty('留一段今天的回忆','write','记一笔')}</div></section></div>`
 }
@@ -1186,7 +1201,7 @@ function recordLine(r){
 }
 function timelinePage(){
  const months=[...new Set(logs().map(r=>r.day.slice(0,7)))];
- return head('成长时间轴','向阳小家 · 按成员查看分享给你的时光',btn('write',icon('plus',18)+'记一笔'))+
+ return head('成长时间轴','向阳小家 · 按成员查看分享给你的时光',btn('write',icon('plus',18)+'记一笔'))+comparison('timeline',timelinePreview,['时间轴优先','相册优先'])+
  `<div class="panel filters"><div class="samples">${['all','dou','he','yuan'].map(k=>btn('filter',(k==='all'?'':avatar(k,26))+(names[k]||'全部'),'chip '+(subject===k?'chosen':''),`data-sub="${k}" aria-pressed="${subject===k}"`)).join('')}</div>
  <div class="row filterrow"><div class="searchbox">${icon('search',18)}<input id="query" aria-label="搜索时光" type="search" placeholder="搜索时光" value="${esc(query)}"></div><select id="when" aria-label="选择月份"><option value="">全部月份</option>${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${m.replace('-',' 年 ')} 月</option>`).join('')}</select></div></div><div id="stream">${stream()}</div>`
 }
@@ -1194,9 +1209,22 @@ function ageAt(day){
  const age=+day.slice(0,4)-2021-Number(day.slice(5)<'06-09');
  return age===0?'未满 1 岁':age+' 岁'
 }
+function filteredStories(){
+ return logs().filter(r=>(subject==='all'||r.who===subject)&&r.day.startsWith(month)&&(r.text+' '+r.t+' '+names[r.who]+' '+(posters[r.k]||'')).includes(query.trim()))
+}
 function stream(){
+ const rows=filteredStories();
+ if(timelinePreview==='b'&&rows.length){
+  const years=new Map();
+  for(const r of rows){
+   const year=r.day.slice(0,4);
+   if(!years.has(year))years.set(year,[]);
+   years.get(year).push(r)
+  }
+  return [...years].map(([year,items])=>`<h2 class="year">${year} 年</h2><div class="gallery album-year">${items.map(memoryCard).join('')}</div>`).join('')
+ }
  let last='';
- return logs().filter(r=>(subject==='all'||r.who===subject)&&r.day.startsWith(month)&&(r.text+' '+r.t+' '+names[r.who]+' '+(posters[r.k]||'')).includes(query.trim())).map(r=>{
+ return rows.map(r=>{
  const yr=r.day.slice(0,4),date=r.day.slice(5).split('-').map(Number);
  const title=last===yr?'':`<h2 class="year">${yr} 年</h2>`;last=yr;
  return title+`<div class="event"><time>${date[0]} 月 ${date[1]} 日</time>
@@ -1237,7 +1265,7 @@ function readLog(r){
  openSheet('时光详情',`<div class="stack">${recordView(r)}${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
 }
 // Optional comparison for the second review. Does not change the saved home order.
-let personalPreview='',familyPreview='',assistantPreview='';
+let personalPreview='',familyPreview='',assistantPreview='',timelinePreview='';
 function comparison(section,variant,labels){
  if(!variant)return '';
  return `<div class="samples compare-options" role="group" aria-label="${titles[section]}评审方案">${['a','b'].map((key,i)=>btn('compare', (i?'B  ':'A  ')+labels[i],'chip'+(variant===key?' chosen':''),`data-section="${section}" data-variant="${key}" aria-pressed="${variant===key}"`)).join('')}</div>`
@@ -1432,14 +1460,37 @@ function tasksPage(){
  <div class="tasklist">${entries.map((t,i)=>(!taskDay&&entries[i-1]?.day!==t.day?`<h3 class="daylabel">${t.day}</h3>`:'')+taskLine(t)).join('')||empty('暂时没有安排','task-add','添加待办')}</div></section></div>
  <div class="panel menu-card">${menu('weekend','calendar','约家人去看海','自己定好时间，再发送邀请')+menu('sort','task','整理今日待办','查看进度和负责人')+menu('switch','swap','切换体验视角','体验接收和回复邀请')}</div></div>`
 }
-function taskEditor(text='',fromBot=false){
+function spokenTime(text){
+ const digital=text.match(/(?:^|[^0-9])([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)/);
+ if(digital)return digital[1].padStart(2,'0')+':'+digital[2];
+ const spoken=text.match(/(凌晨|早上|上午|中午|下午|晚上)?\s*(十二|十一|十|[一二两三四五六七八九]|1[012]|[1-9])点(半)?/);
+ if(!spoken)return '';
+ let h=Number(spoken[2])||['零','一','二','三','四','五','六','七','八','九','十','十一','十二'].indexOf(spoken[2].replace('两','二'));
+ if(['下午','晚上'].includes(spoken[1])&&h<12)h+=12;
+ if(['凌晨','上午'].includes(spoken[1])&&h===12)h=0;
+ return String(h).padStart(2,'0')+(spoken[3]?':30':':00')
+}
+function reviseDraft(){
+ const field=$('#reviseText'),text=field.value.trim(),at=spokenTime(text);
+ const day=/明天|周六|周末/.test(text)?tomorrow:/今天/.test(text)?today:'';
+ if(!day&&!at)return toast('请说出日期或时间，例如「改到明天下午三点」');
+ if(day)$('#taskDate').value=day;
+ if(at)$('#taskTime').value=at;
+ $('#conflict').innerHTML='';delete $('#conflict').dataset.checked;
+ $('#revision').textContent='已改为 '+$('#taskDate').value+' '+$('#taskTime').value+'，还没有保存。';
+ field.value=''
+}
+function taskTitle(text){return text.replace(/^(?:明天|今天|周六|周末)?\s*(?:(?:[01]?\d|2[0-3])[:：][0-5]\d|(?:早上|上午|下午|晚上|中午|凌晨)?[一二两三四五六七八九十0-9]+点半?)\s*/,'')||text}
+function taskEditor(text='',fromBot=false,slot=''){
  const weekend=/周末|周六|明天/.test(text);
  const preferred=fromBot&&weekend&&S.memory[S.user];
- const explicit=text.match(/([01]?\d|2[0-3])[:：]([0-5]\d)/);
- const hour=explicit?explicit[1].padStart(2,'0')+':'+explicit[2]:weekend?(preferred?'15:00':'09:00'):'17:30';
- openSheet(fromBot?'核对助手草稿':'新建个人待办',`<div class="stack">${fromBot?hint(preferred&&!explicit?'参考了你确认的「周末下午有空」。未发送给外部模型，时间可调整。':'本机规则只用了这句话，未发送给外部模型。时间是建议，请核对。','spark'):''}
- <label>事项<input id="taskName" maxlength="56" placeholder="想安排什么？" value="${esc(text)}"></label>
+ const explicit=spokenTime(text);
+ const hour=slot||explicit||(weekend?(preferred?'15:00':'09:00'):'17:30');
+ const name=fromBot?taskTitle(text):text;
+ openSheet(fromBot?'核对助手草稿':'新建个人待办',`<div class="stack">${fromBot?hint(slot?peer()+'只分享了周六 '+slot+' 起的一小时。未查看对方的原日程。':preferred&&!explicit?'参考了你确认的「周末下午有空」。未发送给外部模型，时间可调整。':'本机规则只用了这句话，未发送给外部模型。时间是建议，请核对。','spark'):''}
+ <label>事项<input id="taskName" maxlength="56" placeholder="想安排什么？" value="${esc(name)}"></label>
  <div class="dategrid"><label>日期<input type="date" id="taskDate" min="${today}" value="${weekend?tomorrow:taskDay||today}"></label><label>时间<input id="taskTime" type="time" value="${hour}"></label></div>
+ ${fromBot?`<div><div class="row"><input id="reviseText" maxlength="32" aria-label="继续调整草稿" placeholder="改到明天下午三点">${btn('bot-revise','调整','btn soft small')}</div><small id="revision" role="status"></small></div>`:''}
  <div id="conflict"></div>${hint('保存后只有你能看见。你可以在下一步邀请'+peer()+'。','lock')}
  ${btn('task-save','保存到我的待办','btn wide')}</div>`)
 }
@@ -1483,23 +1534,189 @@ function taskAction(a,el){
  if(a==='invite-send'&&canInvite(t)){t.invite='pending';t.to=other();S.seen[t.to]=false;render();return taskInfo(t)}
  if(a==='withdraw'&&t.invite==='pending'){t.invite='withdrawn';closeSheet();render();toast('邀请已撤回')}
 }
+function freshAssistant(){
+ return {name:'秧秧助手',face:'秧苗',voice:'清亮',tone:'温暖',style:'简洁',care:false,from:'22:00',until:'07:00'}
+}
+const myBot=()=>S.bots[S.user];
+function botFace(size){
+ const face=myBot().face;
+ return face==='秧苗'?bud(size):`<span class="bot-face" style="width:${size}px;height:${size}px">${icon(face==='小叶'?'leaf':'spark',Math.round(size*.62))}</span>`
+}
+function botGreeting(b){
+ const line=b.tone==='温暖'?'今天想一起做点什么？':'今天准备做什么？';
+ return line+(b.style==='详细'?' 我可以先列步骤，再等你确认。':'')
+}
+function inQuietHours(b,at='09:30'){
+ return b.from<b.until?b.from<=at&&at<b.until:at>=b.from||at<b.until
+}
+function careCard(){
+ const b=myBot();
+ if(!S.allow[S.user]||!b.care||inQuietHours(b))return '';
+ const pending=todays().filter(t=>!t.done&&t.by===S.user);
+ if(!pending.length)return '';
+ return btn('bot-care',icon('bell',18)+`<span>今天还有 ${pending.length} 件自己的待办，最早 ${pending[0].at}。<small>来自我的今日待办 · 调整关怀</small></span>`,'bot-nudge')
+}
+function botOptions(id,label,list,current){
+ return `<label>${label}<select id="${id}">${list.map(v=>`<option ${v===current?'selected':''}>${v}</option>`).join('')}</select></label>`
+}
+function botSettings(action){
+ const b=myBot(), finish=msg=>{closeSheet();render();toast(msg)};
+ if(action==='bot-persona')return openSheet('个性化助手',`<div class="stack">
+  <label>名字<input id="botName" value="${esc(b.name)}" maxlength="10"></label>
+  <div class="bot-pair">${botOptions('botFace','头像',['秧苗','小叶','星光'],b.face)}${botOptions('botVoice','声音偏好',['清亮','柔和','沉稳'],b.voice)}
+  ${botOptions('botTone','性格',['温暖','干练'],b.tone)}${botOptions('botStyle','交流风格',['简洁','详细'],b.style)}</div>
+  ${hint('仅对'+mine()+'生效。声音仅预览选项，原型不播放语音。','user')+btn('bot-persona-save','保存我的设置','btn wide')}</div>`);
+ if(action==='bot-persona-save'){
+  const name=$('#botName').value.trim();
+  if(!name)return toast('请给助手起个名字');
+  Object.assign(b,{name,face:$('#botFace').value,voice:$('#botVoice').value,tone:$('#botTone').value,style:$('#botStyle').value});
+  return finish('已更新'+mine()+'的助手')
+ }
+ if(action==='bot-care')return openSheet('主动关怀',`<div class="stack">
+  ${botOptions('botCare','仅提醒我的未完成待办',['关闭','开启'],b.care?'开启':'关闭')}
+  <div class="bot-pair"><label>免打扰开始<input type="time" id="quietFrom" value="${b.from}"></label>
+  <label>免打扰结束<input type="time" id="quietUntil" value="${b.until}"></label></div>
+  ${hint('示例时间为今天 09:30。开启后只在首页和助手页提示。免打扰时或暂停助手后不主动提示，仍可手动打开待办。','bell')}
+  ${btn('bot-care-save','保存关怀设置','btn wide')}</div>`);
+ if(action==='bot-care-save'){
+  const from=$('#quietFrom').value,until=$('#quietUntil').value,care=$('#botCare').value==='开启';
+  if(care&&(!from||!until||from===until))return toast('请设置不同的开始与结束时间');
+  Object.assign(b,{care,...(care?{from,until}:{})});
+  return finish(!care?'主动关怀已关闭':inQuietHours(b)?'当前处于免打扰时段':'已开启主动关怀')
+ }
+}
+const inputExamples=[
+ ['语音','明天 16:00 去公园散步','bell'],['照片','明天 10:30 归还图书','image'],
+ ['截图','明天 14:00 参观展览','phone'],['文件','明天 09:30 整理旅行清单','folder']
+];
+function sampleInput(el){
+ const item=inputExamples[Number(el.dataset.index)];
+ if(!item)return openSheet('选择输入方式',`<div class="stack">${hint('以下都是示例。不会打开麦克风、相册或文件，也不会上传资料。','lock')}
+  <div>${inputExamples.map(([type,text,ic],i)=>menu('bot-media',ic,type+'示例',text,'data-index="'+i+'"')).join('')}</div></div>`);
+ openSheet(item[0]+'示例',`<div class="stack"><label>模拟识别结果，可修改<input id="botText" maxlength="56" value="${item[1]}"></label>
+  ${hint('只使用你核对后的文字生成本次草稿。','eye')+btn('bot-transcript','使用这段文字','btn wide')+btn('bot-media','换一种输入方式','btn quiet wide')}</div>`)
+}
+function planParts(text){
+ return text.split(/(?:然后|接着|再去|[，、,；;]\s*再?)/).map(x=>x.trim()).filter(Boolean)
+}
+function planPreview(text){
+ const parts=planParts(text);
+ if(parts.length>6)return toast('一次最多预览六步，请分开输入');
+ const day=/周末|周六|明天/.test(text)?tomorrow:today;
+ openSheet('核对执行计划',`<div class="stack">
+  ${hint('用「然后」或逗号分隔步骤。可改写或清空不需要的步骤，不会代发消息、下单或付款。','task')}
+  <label>执行日期<input type="date" id="planDate" min="${today}" value="${day}"></label>
+  ${parts.map((part,i)=>{
+    const at=spokenTime(part)||(11+i)+':00';
+    return `<div class="bot-step"><label>第 ${i+1} 步<input type="text" maxlength="56" value="${esc(part)}"></label><label>时间<input type="time" value="${at}"></label></div>`
+  }).join('')}
+  ${btn('bot-plan-save','确认加入我的待办','btn wide','data-owner="'+S.user+'"')}</div>`)
+}
+function savePlan(el){
+ const day=$('#planDate')?.value;
+ if(el.dataset.owner!==S.user||!el.isConnected)return;
+ const rows=Array.from(document.querySelectorAll('#sheet .bot-step'),row=>({t:row.querySelector('input[type=text]').value.trim(),at:row.querySelector('input[type=time]').value})).filter(r=>r.t);
+ if(!day||day<today||!rows.length||rows.some(r=>!r.at))return toast('请检查日期、步骤和时间');
+ const busy=new Set(visibleTasks().filter(t=>t.day===day&&!t.done).map(t=>t.at));
+ for(const r of rows){
+  if(busy.has(r.at))return toast(r.at+' 已有安排，请调整时间');
+  busy.add(r.at)
+ }
+ for(const r of rows)S.tasks.push({...r,day,by:S.user,id:S.serial++,private:true});
+ go('tasks');taskDay=[today,tomorrow].includes(day)?day:'';render();toast('已保存 '+rows.length+' 项个人待办，未通知家人')
+}
+function botQuestion(text){
+ if(!text)return toast('请先输入内容');
+ if(/整理.*待办/.test(text))return assistantAction('sort');
+ if(/有空|空闲|忙闲|空档/.test(text))return coordinate('bot-coop');
+ if(planParts(text).length>1)return planPreview(text);
+ taskEditor(text,true)
+}
+function pageHelp(confirmed){
+ const family=page==='family',space=family?S.family.space:'home';
+ const scope={home:'今天可见的待办数量',tasks:'今天可见的待办数量',timeline:'当前筛选后的时光数量',personal:'我进行中的目标数量',assistant:'本机建议状态',family:'这个家的已加入人数',storage:'我的个人云空间用量'}[page];
+ const info=family?familyNames[space]:titles[page];
+ if(!confirmed)return openSheet('本页助手',`<div class="stack"><h3>${esc(myBot().name)} · ${info}</h3>${hint('本次只核对'+scope+'。不会读取正文、记入长期记忆或发给家人。','eye')}
+  ${btn('bot-read','仅本次允许','btn wide')+btn('exit','暂不允许','btn quiet wide')}</div>`);
+ let summary;
+ switch(page){
+  case 'family':summary='已加入 '+familyIds().length+' 位家人';break;
+  case 'timeline':summary='筛选结果共 '+filteredStories().length+' 条';break;
+  case 'personal':summary=lifeSummary('goal');break;
+  case 'storage':summary='已用 '+personalCloud(S.user).total+' / 5 GB';break;
+  case 'assistant':summary='本机建议已开启';break;
+  default:summary='今天还有 '+left()+' 项可见待办'
+ }
+ openSheet('本页助手',`<div class="stack"><small>${info} · 仅本次</small><h3>${summary}</h3>${btn('exit','返回当前页','btn wide')}</div>`)
+}
+function coopStatus(){
+ const c=S.coord;
+ if(!c)return '只询问明天的空闲时段';
+ if(c.state==='pending')return c.by===S.user?'等待'+peer()+'答复':peer()+'想了解你明天的空闲时段';
+ if(c.state==='shared')return c.by===S.user?peer()+'分享了一个时段':'已给'+peer()+'分享一个时段';
+ return '目前没有可用授权'
+}
+const sampleSlots=['11:00','14:00','16:00'];
+function coordinate(action){
+ const c=S.coord, sender=c?.by===S.user;
+ const closed=!c||c.state==='closed';
+ const show=body=>openSheet('家庭助手协作',`<div class="stack"><div class="row">${avatar(other(),42)}<div><b>${peer()} · 向阳小家</b><small>周六 · 2026 年 12 月 19 日</small></div></div>${body}</div>`);
+ const switchButton=btn('switch','切换到'+peer()+'体验','btn soft wide');
+ if(action==='bot-request'&&closed&&S.allow[S.user]){
+  S.coord={by:S.user,to:other(),state:'pending'};render();return coordinate('bot-coop')
+ }
+ if(closed)return show(hint('对方的空闲时间未知。只发送一次周六空闲时段请求，不包含你的计划或原对话。','lock')+(S.allow[S.user]?btn('bot-request','确认询问'+peer(),'btn wide'):btn('permission','查看助手权限','btn wide')));
+ if((action==='bot-withdraw'&&(sender||c.state==='shared'))||(action==='bot-decline'&&!sender&&c.state==='pending')){
+  S.coord={state:'closed'};closeSheet();render();return toast('这次请求已结束，不再显示或使用时段')
+ }
+ if(c.state==='pending'){
+  if(sender)return show(hint('等待对方自主选择时段。尚未发出日程邀请。','clock')+switchButton+btn('bot-withdraw','撤回请求','btn quiet wide'));
+  if(action==='bot-grant'&&S.allow[S.user]&&$('#slot')&&sampleSlots.includes($('#slot').value)){
+   c.slot=$('#slot').value;c.state='shared';render();return coordinate('bot-coop')
+  }
+  if(!S.allow[S.user])return show(hint('助手已暂停，可以拒绝本次请求或先调整权限。')+btn('bot-decline','暂不分享','btn quiet wide')+btn('permission','助手权限中心','btn soft wide'));
+  return show(hint(peer()+'想安排周六。你可以只分享一个小时，不提供原日程、地点或原因。','shield')+
+   botOptions('slot','我确认有空的时段（起始时间）',sampleSlots,'14:00')+
+   btn('bot-grant','只分享所选的一小时','btn wide')+btn('bot-decline','暂不分享','btn quiet wide'))
+ }
+ if(c.state!=='shared')return;
+ if(action==='bot-use'&&sender&&S.allow[S.user])return taskEditor('周末一起去公园',true,c.slot);
+ const slot=c.slot+' – '+(Number(c.slot.slice(0,2))+1)+':00';
+ return show(`<h3>${slot}</h3>${hint('仅用于本次安排。撤回后不再提供建议，已保存的个人计划保留。','lock')}`+
+  (sender?(S.allow[S.user]?btn('bot-use','用这个时段起草计划','btn wide'):''):switchButton)+
+  btn('bot-withdraw',sender?'结束本次协作':'撤回时段授权','btn quiet wide'))
+}
+function botAction(action,el){
+ if(['bot-persona','bot-persona-save','bot-care','bot-care-save'].includes(action))return botSettings(action);
+ if(['bot-coop','bot-request','bot-use','bot-decline','bot-grant','bot-withdraw'].includes(action))return coordinate(action);
+ if(!S.allow[S.user])return assistantAction('permission');
+ if(action==='bot-page'||action==='bot-read')return pageHelp(action==='bot-read');
+ if(action==='bot-media')return sampleInput(el);
+ if(action==='bot-transcript')return botQuestion($('#botText').value.trim());
+ if(action==='bot-revise')return reviseDraft();
+ if(action==='bot-plan')return planPreview('明天 11:00 整理野餐清单，然后 13:00 准备水果，然后 15:00 去公园');
+ if(action==='bot-plan-save')return savePlan(el)
+}
+
 function samples(){return `<div class="samples">${btn('weekend',icon('calendar',16)+'安排周末','chip')+btn('sort',icon('task',16)+'整理待办','chip')}</div>`}
 function askbar(){return `<div class="askbar"><input type="text" id="ask" maxlength="56" aria-label="告诉助手一件事" placeholder="想安排什么？">${btn('ask',icon('up',19),'square','aria-label="生成草稿"')}</div>`}
 function assistantPage(){
  const on=S.allow[S.user],remember=S.memory[S.user];
- const chat=assistantPreview==='b';
+ const chat=assistantPreview==='b',b=myBot();
+ const tools=`<div class="bot-toolrow">${btn('bot-media',icon('plus',15)+'语音、图片与文件','minor')+btn('bot-plan',icon('task',15)+'拆解任务','minor')}</div>`;
  const actions=`<div class="bot-ideas">${menu('weekend','calendar','安排周末',remember?'按已确认的下午偏好起草':'先预览时间，再决定要不要保存')+menu('sort','task','整理待办','查看今天还剩 '+left()+' 件事')}</div>`;
- return head('智能助手',mine()+'的助手 · 当前仅使用本机规则')+comparison('assistant',assistantPreview,['快捷建议优先','对话输入优先'])+
- `<div class="duo"><div class="stack"><section class="panel assist bigbot"><div>${bud(76)}</div><h2>${on?(chat?'想怎么安排？':'今天想一起做点什么？'):'本机建议已暂停'}</h2>
+ return head('智能助手',mine()+' · 当前仅使用本机规则',btn('compare',icon('swap',15)+(chat?'快捷建议':'自由对话'),'btn soft small',`data-section="assistant" data-variant="${chat?'a':'b'}"`)) +
+ `<div class="duo"><div class="stack"><section class="panel assist bigbot"><div class="bot-identity">${botFace(53)}<div><b>${esc(b.name)}</b><small>${b.tone} · ${b.style} · 仅自己可见</small></div></div>
+ <h2>${on?(chat?'想怎么安排？':botGreeting(b)):'本机建议已暂停'}</h2>${careCard()}
  ${on?(chat?`<p class="bubble">试试说「明天 15:00 去公园」。我会先给你看草稿，等你确认后再保存。</p>${askbar()}${samples()}`:`<p>点选建议或写下一件事。保存和邀请都由你确认。</p>${actions}${askbar()}`):
- '<p>仍然可以手动记一笔或添加待办。</p>'+btn('task-add','自己新建待办','btn soft')}</section>
- <section class="panel menu-card">${menu('memory','leaf',remember?'偏好 · 周末下午有空':'要记住「我周末下午有空」吗？',remember?'仅用于我的周末建议，可随时忘记':'核对来源、用途和保存范围')}</section></div>
- <section class="panel menu-card"><h2>助手设置</h2>${menu('permission','shield','助手权限中心',on?'允许生成草稿，执行前需确认':'已暂停本机建议')+menu('memory','book','记忆中心',remember?'1 项已确认':'未保存长期记忆')+menu('ai','spark','AI 使用中心','外部模型未启用')+menu('task-add','plus','手动新建待办')}</section></div>`
+ '<p>仍然可以手动记一笔或添加待办。</p>'+btn('task-add','自己新建待办','btn soft')}${on?tools:''}</section>
+ <section class="panel menu-card">${menu('bot-coop','users','家庭助手协作',coopStatus())+menu('memory','leaf',remember?'偏好 · 周末下午有空':'要记住「我周末下午有空」吗？',remember?'仅用于我的周末建议，可随时忘记':'核对来源、用途和保存范围')}</section></div>
+ <section class="panel menu-card"><h2>助手设置</h2>${menu('bot-care','bell','主动关怀',!b.care?'已关闭':!on?'助手已暂停':inQuietHours(b)?'免打扰中':'已开启 · '+b.from+' 至 '+b.until+' 免打扰')+menu('bot-persona','user','个性化助手',esc(b.name)+' · '+b.voice+' · '+b.style)+menu('permission','shield','助手权限中心',on?'允许生成草稿，执行前需确认':'已暂停本机建议')+menu('memory','book','记忆中心',remember?'1 项已确认':'未保存长期记忆')+menu('ai','spark','AI 使用中心','外部模型未启用')+menu('task-add','plus','手动新建待办')}</section></div>`
 }
 function assistantAction(a){
  const on=S.allow[S.user],m=S.memory[S.user];
- if(a==='permission')return openSheet('助手权限中心',`<div class="stack"><h3>本机建议 · ${on?'已开启':'已暂停'}</h3><p>允许根据当次输入起草待办。点击「整理待办」时，只读取你能查看的当天事项。</p>${hint('发送邀请、分享记录或长期记忆都要另行确认。关闭后，手动操作仍然可用。','shield')}${btn('allow',on?'暂停本机建议':'开启本机建议','btn wide')}${menu('ai','spark','外部 AI · 未连接')}</div>`)
- if(a==='allow'){S.allow[S.user]=!on;closeSheet();render();return toast(on?'已暂停本机建议':'已开启本机建议')}
+ if(a==='permission')return openSheet('助手权限中心',`<div class="stack"><h3>本机建议 · ${on?'已开启':'已暂停'}</h3><p>允许根据当次输入起草待办。点击「整理待办」时，只读取你能查看的当天事项。</p>${hint('发送邀请、分享记录或长期记忆都要另行确认。暂停后会结束当前忙闲协作，手动操作仍然可用。','shield')}${btn('allow',on?'暂停本机建议':'开启本机建议','btn wide')}${menu('ai','spark','外部 AI · 未连接')}</div>`)
+ if(a==='allow'){S.allow[S.user]=!on;if(on&&S.coord)S.coord={state:'closed'};closeSheet();render();return toast(on?'已暂停本机建议':'已开启本机建议')}
  if(a==='ai')return openSheet('AI 使用中心',`<div class="stack">${hint('当前未连接外部模型。原型不会收集密钥或发送请求。','shield')}<p>正式版计划支持自选模型、填写对应服务商的 API Key。秧秧不收取 AI 费用，第三方可能另行收费。</p><label>服务商示例<select id="provider"><option>硅基流动</option><option>其他兼容服务</option></select></label><label>模型示例<select><option>通用对话模型</option><option>文本整理模型</option></select></label><label>API Key<input disabled placeholder="原型不接受真实密钥"></label><p class="muted">本次体验调用 0 次 · 未产生费用</p></div>`)
  if(a==='memory')return openSheet('记忆中心',`<div class="stack"><span class="label">${m?'已确认':'建议记住 · 尚未保存'}</span><h3>我周末下午有空</h3>
  <p>来源是你选择的示例偏好。仅限${mine()}在向阳小家的个人助手，用于建议周末时段，保留到你选择忘记或结束本次体验。</p>
@@ -1509,8 +1726,7 @@ function assistantAction(a){
  if(a==='sort')return openSheet('今日待办整理',`<div class="stack">${hint('仅使用当前可见的今日待办，按时间排列。没有改动原计划。','task')}<h3>还有 ${left()} 件事</h3>${todays().filter(t=>!t.done).map(t=>`<div class="row">${avatar(t.by,32)}<div><small>${t.at} · ${names[t.by]}负责</small><p>${esc(t.t)}</p></div></div>`).join('')}${goBtn('tasks','打开待办','btn wide')}</div>`)
  const question=a==='weekend'?'周末一起去看海':$('#ask')?.value.trim();
  if(!question){$('#ask')?.focus();return toast('先写一件想安排的事')}
- if(/整理.*待办/.test(question))return assistantAction('sort');
- taskEditor(question,true)
+ return botQuestion(question)
 }
 
 /* events */
@@ -1518,16 +1734,17 @@ const routes=[
  ['home','首页与待办','首页排序已确认。试着将时光调到前面，切换家人，核对彼此的排序独立。'],
  ['personal','个人空间','私人手记优先。把一条成长记录收入足迹，写封未来信，再切换视角核对隐私。'],
  ['family','家庭关系','默认关系图，可切到列表。试试切换称呼、二孩和家庭空间，再核对权限与大事记。'],
- ['assistant','智能助手','对比快捷建议和对话输入。安排周末，保存个人待办，再单独邀请阿远并切换视角答复。'],
- ['timeline','成长时间轴','筛选豆豆，给豆豆记一笔，分享给另一位家长。试试用原作者撤回分享。'],
+ ['assistant','智能助手','先看快捷建议，随时自由对话。试试拆解任务、主动关怀和询问家人的空闲时段。'],
+ ['timeline','成长时间轴','筛选豆豆，对比时间轴和相册。检查文字记录、分享和撤回在两种视图的结果。'],
  ['storage','家庭数据中心','点「大文件迁移」，模拟断线和校验失败。重试后检查原件，最后自行决定是否移除云端副本。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
 const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
 const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、关系视角切换、多个家庭空间、家庭权限中心和家庭大事记。';
+const assistantDecision='智能助手已选 A，完整保留自由对话。增加主动关怀、多模态交互、全局智能助手、智能任务执行、个性化助手和家庭助手协作。';
 const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><div><b>已确认 3 / 6 · 下一项是智能助手</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 4 / 6 · 下一项是成长时间轴</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p><p class="muted">${assistantDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
@@ -1535,10 +1752,11 @@ function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="s
  <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,assistantDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
+ if(a.startsWith('bot-'))return botAction(a,el);
  if(a.startsWith('kin-'))return kinAction(a,el);
  if(a.startsWith('life-'))return lifeAction(a,el);
  if(a.startsWith('fam-'))return familyAction(a,el);
@@ -1558,11 +1776,11 @@ function action(a,el){
  case 'continue-life':return $('#lifeDiscard')?.remove();
  case 'discard':return closeSheet();
  case 'compare':return compareViews(el.dataset.section,el.dataset.variant);
- case 'route':return el.dataset.index==='3'?compareViews('assistant','a'):go(routes[+el.dataset.index][0]);
+ case 'route':return el.dataset.index==='4'?compareViews('timeline','a'):go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
- case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、目标、成长、足迹、未来信、邀请、待办和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
+ case 'reset':return openSheet('重置示例家庭',`<div class="stack"><p>本次新增的手记、目标、成长、足迹、未来信、邀请、待办、助手设置、忙闲授权和存储操作会清空。评审意见会保留到刷新页面。</p>${btn('reset-ok','确认重置','btn wide danger')+btn('exit','取消','btn quiet wide')}</div>`);
  case 'reset-ok':S=start();go('home');return toast('示例家庭已重置');
  default:return recordsAction(a,el)
  }
@@ -1577,7 +1795,7 @@ document.addEventListener('change',e=>{
   noteForm(+e.target.value)
  }
 });
-document.addEventListener('keydown',e=>{if(e.isComposing||e.key!=='Enter')return;if(e.target.id==='ask')assistantAction('ask')});
+document.addEventListener('keydown',e=>{if(e.isComposing||e.key!=='Enter')return;if(e.target.id==='ask')assistantAction('ask');if(e.target.id==='reviseText')reviseDraft()});
 function hasLifeDraft(){
  return !!($('#lifeTitle')?.value.trim()||$('#lifeBody')?.value.trim())
 }
@@ -1600,7 +1818,7 @@ function tryClose(){
 sheet.addEventListener('cancel',e=>{e.preventDefault();tryClose()});
 sheet.addEventListener('click',e=>{if(e.target!==sheet)return;const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)tryClose()});
 function compareViews(section,variant){
- if(!['personal','family','assistant'].includes(section)||!['a','b'].includes(variant))return;
+ if(!['personal','family','assistant','timeline'].includes(section)||!['a','b'].includes(variant))return;
  const input=section==='assistant'&&page==='assistant'?$('#ask')?.value:'';
  const hash='#'+section+'-'+variant;
  if(location.hash!==hash)history.pushState(null,'',hash);
@@ -1615,9 +1833,11 @@ function route(){
  personalPreview=/^personal-[ab]$/.test(id)?id.slice(-1):'';
  familyPreview=/^family-[ab]$/.test(id)?id.slice(-1):'';
  assistantPreview=/^assistant-[ab]$/.test(id)?id.slice(-1):'';
- const destination=personalPreview?'personal':familyPreview?'family':assistantPreview?'assistant':Object.hasOwn(titles,id)?id:'home';
+ timelinePreview=/^timeline-[ab]$/.test(id)?id.slice(-1):'';
+ const destination=personalPreview?'personal':familyPreview?'family':assistantPreview?'assistant':timelinePreview?'timeline':Object.hasOwn(titles,id)?id:'home';
  if(page!=='family'||destination!=='family')resetFamilyView();
- page=destination;subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
+ if(page!=='timeline'||destination!=='timeline'){subject='all';query=month=''}
+ page=destination;taskDay=today;render();if(id==='review')reviewMenu()
 }
 window.addEventListener('popstate',route);
 route();

@@ -318,6 +318,30 @@ test('review prototype keeps the six routes and isolates family members in the d
     assistantPreview='b';
     assert.match(assistantPage(),/明天 15:00 去公园/);
     assistantPreview='';
+    assert.notEqual(S.bots.he,S.bots.yuan);
+    assert.equal(spokenTime('改到明天下午三点半'),'15:30');
+    assert.equal(spokenTime('明天 09:30 去公园'),'09:30');
+    assert.equal(taskTitle('明天 09:30 去公园'),'去公园');
+    assert.equal(planParts('去公园，然后买水果').length,2);
+    assert.ok(inQuietHours(myBot(),'23:00'));
+    assert.ok(inQuietHours(myBot(),'06:59'));
+    assert.ok(!inQuietHours(myBot(),'07:00'));
+    assert.equal(careCard(),'');
+    myBot().care=true;
+    assert.match(careCard(),/自己的待办/);
+    S.coord={by:'he',to:'yuan',state:'pending'};
+    S.user='yuan';
+    assert.match(coopStatus(),/小禾想了解/);
+    assert.equal(careCard(),'');
+    S=start();
+    assert.equal(S.coord,null);
+    subject='dou';query='书包';
+    for(const mode of ['a','b']){
+      timelinePreview=mode;
+      assert.match(stream(),/第一次背起小书包/);
+      assert.doesNotMatch(stream(),/第一次放风筝/);
+    }
+    timelinePreview='';subject='all';query='';
     const mineOnly={id:101,t:'私密内容',by:'he',who:'dou',day:today,at:'09:00',text:'测试',share:false};
     S.logs.push(mineOnly);
     assert.ok(stream().includes('私密内容'));
@@ -327,6 +351,9 @@ test('review prototype keeps the six routes and isolates family members in the d
     assert.ok(stream().includes('私密内容'));
     mineOnly.share=false;
     assert.ok(!stream().includes('私密内容'));
+    timelinePreview='b';
+    assert.ok(!stream().includes('私密内容'));
+    timelinePreview='';
     const t={by:'he',to:'yuan',id:102,t:'周末出行',day:tomorrow,at:'16:00',private:true,invite:'pending'};
     S.tasks.push(t);
     assert.equal(invitations().length,1);
