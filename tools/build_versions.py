@@ -326,6 +326,7 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
   <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span><span>正式验收 <b>0</b> 项</span></div>
  </div>
  <div class="policy">
+  <p><a href="prototype.html">体验秧秧交互原型 →</a>从向阳小家开始，试一试记一笔、安排周末、邀请家人和迁移文件。<a href="prototype.html#review">六项评审任务</a></p>
   <p><a href="#S06">所有功能免费 →</a>每个账号独享 5 GB 免费云空间。秧秧仅对自愿扩容收费。首期固定容量暂按个人 50 GB、家庭共享 200 GB 测算，价格未定。</p>
   <p><a href="#v1.16">智能存储管理 →</a>查找重复影像，迁移后核验副本。删除原件须本人确认。共享容量不开放私人资料。</p>
   <p><a id="ai" href="#v2.4">AI 设置 →</a>本机提醒无需 AI。选模型、填自己的 API Key 即可使用外部 AI。第三方 AI 或存储服务可能另行计费。</p>

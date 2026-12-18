@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const args = process.argv.slice(2);
 const port = Number(args.includes('--port') ? args[args.indexOf('--port') + 1] : process.env.PORT || 4173);
-const pages = new Set(['versions.html', 'members.html', 'journey.html', 'competitors.html']);
+const pages = new Set(['versions.html', 'members.html', 'journey.html', 'competitors.html', 'prototype.html']);
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   const file = path.replace(/^\/(?:docs\/)?/, '');

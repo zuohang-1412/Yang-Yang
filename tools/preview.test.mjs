@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const source = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
-test('preview opens the same four pages from the project root and docs', {timeout: 10000}, async t => {
+test('preview opens the same five pages from the project root and docs', {timeout: 10000}, async t => {
   const child = spawn(process.execPath, ['tools/preview.mjs', '--port', '0'], {
     cwd: new URL('../', import.meta.url),
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -22,7 +22,7 @@ test('preview opens the same four pages from the project root and docs', {timeou
     assert.equal(await response.text(), board, path);
   }
   const index = await source('index.html');
-  for (const name of ['versions.html', 'members.html', 'journey.html', 'competitors.html']) {
+  for (const name of ['versions.html', 'members.html', 'journey.html', 'competitors.html', 'prototype.html']) {
     assert.ok(index.includes('./docs/' + name));
     const expected = await source('docs/' + name);
     for (const prefix of ['/', '/docs/']) {
@@ -105,7 +105,7 @@ test('flow index, progress and PRD agree on stage, group and feature counts', as
 });
 
 test('all offline preview scripts parse as JavaScript', async () => {
-  for (const page of ['index', 'docs/members', 'docs/journey', 'docs/competitors', 'docs/versions']) {
+  for (const page of ['index', 'docs/members', 'docs/journey', 'docs/competitors', 'docs/versions', 'docs/prototype']) {
     const html = await source(page + '.html');
     const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)];
     assert.ok(scripts.length, page);
@@ -206,4 +206,45 @@ test('all product decisions and storage safeguards reach the offline board', asy
   for (const term of ['5 GB','月付','年付','智能存储管理','50 GB','200 GB','G08','90 天','v1.16','NAS']) assert.ok(storage.includes(term), term);
   assert.match(review, /降级生效后才计算 90 天/);
   assert.match(review, /任何涉及删除原件的操作必须本人确认/);
+});
+
+test('review prototype keeps the six routes and isolates family members in the demo', async () => {
+  const html = await source('docs/prototype.html');
+  const board = await source('docs/versions.html');
+  assert.match(board, /href="prototype.html#review"/);
+  assert.ok(html.includes("default-src 'none'"));
+  const code = html.match(/<script>(.*?)<\/script>/s)[1];
+  const element = { addEventListener() {}, classList:{remove() {}}, open:false };
+  const scope = {
+    document:{querySelector:() => element, querySelectorAll:() => [], body:element, addEventListener(){}},
+    window:{addEventListener(){}}, location:{hash:'#home'}, assert
+  };
+  new Script(code, {filename:'prototype.html'}).runInNewContext(scope);
+  new Script(`
+    assert.equal(routes.length, 6);
+    for (const [id] of routes) {
+      page=id;
+      render();
+      assert.ok($('#app').innerHTML.includes('class="navbtn active" data-page="'+id+'"'), id);
+    }
+    const mineOnly={id:101,t:'私密内容',by:'he',who:'dou',day:today,at:'09:00',text:'测试',share:false};
+    S.logs.push(mineOnly);
+    assert.ok(stream().includes('私密内容'));
+    S.user='yuan';
+    assert.ok(!stream().includes('私密内容'));
+    mineOnly.share=true;
+    assert.ok(stream().includes('私密内容'));
+    mineOnly.share=false;
+    assert.ok(!stream().includes('私密内容'));
+    const t={by:'he',to:'yuan',id:102,t:'周末出行',day:tomorrow,at:'16:00',private:true,invite:'pending'};
+    S.tasks.push(t);
+    assert.equal(invitations().length,1);
+    assert.ok(!visibleTasks().includes(t));
+    t.invite='withdrawn';
+    assert.equal(invitations().length,0);
+    assert.ok(canInvite(t));
+    assert.ok(!visibleTasks().includes(t));
+    assert.equal(recordTitle({t:'',text:'编辑后的正文'}),'编辑后的正文');
+    assert.notEqual(S.disk.he,S.disk.yuan);
+  `).runInNewContext(scope);
 });
