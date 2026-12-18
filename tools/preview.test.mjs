@@ -120,7 +120,11 @@ test('every feature has one delivery slot and all dependencies precede their use
   const order = batches.flatMap(b => b.tags);
   assert.deepEqual([...order].sort(), [...plan].sort());
   assert.equal(new Set(order).size, order.length);
+  const ids = batches.map(b => b.id);
+  assert.ok(ids.indexOf('M16') >= 0 && ids.indexOf('M16') < ids.indexOf('X01') && ids.indexOf('X01') < ids.indexOf('X04'));
+  assert.equal(order.length, 374);
   const spec = JSON.parse(await source('docs/batches.json'));
+  assert.equal(spec.batches.reduce((days, b) => days + (b.days || 0), 0), 866);
   const progress = await source('docs/PROGRESS.md');
   const prd = await source('docs/PRD.md');
   let start = new Date(spec.reviewStart);
@@ -135,11 +139,12 @@ test('every feature has one delivery slot and all dependencies precede their use
     assert.equal(b.weeks, weeks);
     start.setUTCDate(start.getUTCDate() + weeks * 7);
     assert.equal(b.end, date(new Date(start.getTime() - 86400000)));
-    assert.ok(progress.includes([b.id,b.name,b.start,b.end,weeks,raw.days || '单列评审',b.count,b.owner].join(' | ')), b.id);
+    assert.ok(progress.includes([b.id,b.name,b.start,b.end,weeks,raw.days || '单列准备',b.count,b.owner].join(' | ')), b.id);
     assert.ok(prd.includes([b.id,b.name,b.count].join(' | ')) && prd.includes(b.end), b.id);
   }
   for (const [a,b] of [['v1.11.0','v1.11.1'],['v1.11.1','v1.6.5'],['v1.8.7','v1.10.0'],
     ['v2.4.3','v2.5.5'],['v2.5.5','v2.4.1'],['v2.5.5','v2.5.0'],['v4.10.0','v4.2.2'],
+    ['v1.15.3','v1.16.4'],['v1.17.0','v1.17.1'],['v1.17.1','v1.18.2'],
     ['v2.6.3','v7.3.0'],['v5.2.2','v5.2.1']]) {
     assert.ok(order.indexOf(a) >= 0 && order.indexOf(a) < order.indexOf(b), a + ' before ' + b);
   }
@@ -166,7 +171,12 @@ test('offline schedule opens a batch, an exact tag and a stage without losing co
   assert.equal(getElementById('schedule').open,true);
   const links = [...getElementById('batches').innerHTML.matchAll(/href="#(v[\d.]+)"/g)].map(m=>m[1]);
   assert.deepEqual(links, JSON.parse(getElementById('dates').textContent).flatMap(b=>b.tags));
+  location.hash='#S06'; events.hashchange();
+  assert.equal(getElementById('decisions').open,true);
+  assert.equal(getElementById('S06').open,true);
+  assert.equal(getElementById('schedule').open,false);
   location.hash='#M07'; events.hashchange();
+  assert.equal(getElementById('decisions').open,false);
   assert.equal(getElementById('M07').open,true);
   location.hash='#v1.10.2'; events.hashchange();
   assert.equal(getElementById('schedule').open,false);
@@ -174,4 +184,26 @@ test('offline schedule opens a batch, an exact tag and a stage without losing co
   assert.equal(getElementById('summary').textContent,'找到 1 项');
   location.hash='#v0'; events.hashchange();
   assert.match(getElementById('versions').innerHTML,/我的助手与个人偏好/);
+});
+
+test('all product decisions and storage safeguards reach the offline board', async () => {
+  const review = await source('docs/review.md');
+  const html = await source('docs/versions.html');
+  const ids = [...review.matchAll(/^\| ([DS]\d{2}) .+?已确认 A/gm)].map(m => m[1]);
+  assert.equal(new Set(ids).size, 18);
+  assert.deepEqual([...html.matchAll(/<details class="decision" id="([DS]\d{2})">/g)].map(m => m[1]), ids.sort());
+  const cases = [...review.matchAll(/^\| ([ABCEFG]\d{2}) [^|]*\|/gm)].map(m => m[1]);
+  assert.equal(cases.length, 58);
+  assert.equal(new Set(cases).size, cases.length);
+  assert.equal(cases.filter(id => id.startsWith('G')).length, 8);
+  const groups = new Set((await dataFor('versions')).flatMap(s => s.branches.map(b => b.id)));
+  for (const [, id, body] of html.matchAll(/<details class="decision" id="([DS]\d{2})">(.*?)<\/details>/gs)) {
+    const links = [...body.matchAll(/href="#(v[\d.]+)"/g)].map(m => m[1]);
+    assert.ok(links.length && links.every(group => groups.has(group)), id);
+    assert.match(body, /查看验收案例/, id);
+  }
+  const storage = html.match(/id="S06">(.*?)<\/details>/s)[1];
+  for (const term of ['5 GB','月付','年付','智能存储管理','50 GB','200 GB','G08','90 天','v1.16','NAS']) assert.ok(storage.includes(term), term);
+  assert.match(review, /降级生效后才计算 90 天/);
+  assert.match(review, /任何涉及删除原件的操作必须本人确认/);
 });
