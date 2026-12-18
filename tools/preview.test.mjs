@@ -399,3 +399,95 @@ test('review prototype keeps the six routes and isolates family members in the d
     assert.notEqual(S.disk.he,S.disk.yuan);
   `).runInNewContext(scope);
 });
+
+test('data center keeps one backup state across views and isolates each account', async () => {
+  const html = await source('docs/prototype.html');
+  const code = html.match(/<script>(.*?)<\/script>/s)[1];
+  const element = { addEventListener() {}, classList:{remove(){},add(){}}, open:false, focus(){}, showModal(){} };
+  const scope = {
+    document:{querySelector:()=>element, querySelectorAll:()=>[], body:element, addEventListener(){}},
+    window:{addEventListener(){}}, location:{hash:'#storage'}, assert, clearTimeout(){}, setTimeout(){}
+  };
+  new Script(code, {filename:'prototype.html'}).runInNewContext(scope);
+  new Script(`
+    const disk = (key,user=S.user) => storageAction('disk-'+key,{dataset:{diskUser:user}});
+    const state=S.disk.he;
+    const initial=storagePage();
+    assert.match(initial,/data-variant="b" aria-pressed="true"/);
+    for(const key of ['audit','devices','policy','restore','vault','port'])assert.ok(initial.includes('data-act="disk-'+key+'"'));
+    assert.equal(diskRecovery(state).count,3);
+    disk('computer');disk('protect-ok');
+    assert.equal(state.photosSafe,false);
+    disk('computer');disk('protect-ok');
+    assert.equal(diskRecovery(state).count,6);
+    assert.equal(diskFindings(state).length,0);
+    disk('computer');
+    assert.equal(diskRecovery(state).count,3);
+    disk('computer');disk('policy-confirm');
+    assert.equal(state.photo,'个人云');
+    disk('policy-ok');
+    assert.equal(state.photo,'家庭 NAS');
+    assert.equal(state.removed,false);
+    disk('start');disk('interrupt');
+    storagePreview='a';
+    assert.match(storagePage(),/传输中断/);
+    disk('toggle-nas');disk('move');
+    assert.match(sheet.innerHTML,/续传/);
+    disk('retry');disk('bad');disk('remove-ok');
+    assert.equal(state.removed,false);
+    assert.ok(diskFindings(state).some(r=>r[2].includes('校验失败')));
+    disk('retry');disk('pass');
+    assert.equal(state.removed,false);
+    disk('toggle-nas');disk('remove-ok');
+    assert.equal(state.removed,false);
+    disk('toggle-nas');
+    disk('remove');disk('remove-ok');
+    assert.equal(state.removed,true);
+    disk('toggle-nas');
+    assert.equal(diskRecovery(state).count,4);
+    disk('toggle-nas');disk('spare-ok');disk('toggle-nas');
+    assert.equal(diskRecovery(state).count,6);
+    assert.equal(diskExport('all').length,5);
+    assert.equal(diskExport('private').length,1);
+    assert.equal(diskExport('shared').length,4);
+    assert.equal(diskExport('unknown').length,0);
+    const entry=S.logs.find(r=>r.id===1);
+    entry.share=false;
+    S.user='yuan';
+    assert.equal(diskRecovery(S.disk.yuan).shared,3);
+    disk('policy-ok','he');
+    assert.equal(S.disk.yuan.photo,'个人云');
+    assert.equal(S.disk.yuan.photosSafe,false);
+    assert.equal(diskRecovery(S.disk.yuan).count,3);
+    assert.doesNotMatch(JSON.stringify(diskExport('all')),/风筝|留一个下午|书包/);
+    S.logs.find(r=>r.id===6).deleted=true;
+    assert.equal(diskExport('private').length,0);
+  `).runInNewContext(scope);
+});
+
+test('R1 features refer to planned versions and keep estimates separate from the baseline', async () => {
+  const scope = await source('docs/interaction-scope.md');
+  const review = await source('docs/interaction-review.md');
+  const groups = (await dataFor('versions')).flatMap(stage => stage.branches);
+  const versions = new Set(groups.flatMap(g => [g.id, ...g.rows.map(r => r.tag)]));
+  const names = new Set();
+  for (const [, name, refs] of scope.matchAll(/^\| (?:个人|家庭|助手|时光|数据) \| (.+?) \| (.+?) \|/gm)) {
+    names.add(name);
+    assert.ok(review.includes('| ' + name + ' |'), name);
+    for (const ref of refs.split('、')) assert.ok(versions.has(ref), ref);
+  }
+  assert.equal(names.size, 29);
+  const {batches, reviewWeeks, weeklyDays} = JSON.parse(await source('docs/batches.json'));
+  const estimates = new Map([...scope.matchAll(/^\| (M\d+) \| (\d+) \| (\d+)–(\d+) \|/gm)]
+    .map(([, id, base, low, high]) => [id, [+base, +low, +high]]));
+  let weeks = [reviewWeeks, reviewWeeks, reviewWeeks];
+  for (const {id, days} of batches.slice(1)) {
+    const [base, low, high] = estimates.get(id) ?? [days, 0, 0];
+    assert.equal(base, days, id);
+    weeks = [0, low, high].map((extra, i) => weeks[i] + Math.ceil((days + extra) / weeklyDays));
+    if (['M04','M07','M08','M16','X04'].includes(id)) {
+      const line = scope.split('\n').find(line => line.startsWith('| ' + id + ' ·'));
+      assert.ok(line?.endsWith(`| ${weeks[0]} | ${weeks[1]}–${weeks[2]} |`), id);
+    }
+  }
+});

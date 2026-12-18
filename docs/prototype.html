@@ -214,6 +214,17 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 .disk-land:after{background:#437965;left:12%;top:68%;transform:rotate(-19deg)}
 .disk-land-2{--disk-sun:59%;filter:saturate(1.13)}
 .disk-land-3{--disk-sun:64%;filter:sepia(.22)}
+.disk-audit.attention .disk-row{background:#fdf5e6;color:#80521c}
+.disk-audit.attention small{color:#895f2e}
+.disk-audit.attention button:hover{background:#faeed7}
+.disk-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.disk-action{display:flex;justify-content:center;align-items:center;gap:9px;background:#eff6ee;color:var(--green);font-size:14px;font-weight:550;cursor:pointer;border-radius:13px;padding:17px 6px;line-height:1.45}
+.disk-action:hover{background:#e4eee2}
+.review-summary summary{cursor:pointer;margin-top:12px;color:var(--green);font-size:14px}
+@container disk (max-width:740px){
+  .disk-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .disk-action{flex-direction:column;gap:6px;font-size:13px;padding:13px 3px}
+}
 @container disk (max-width:795px){
   .disk-chart{gap:14px}
   .disk-row{gap:8px;padding:13px 10px}
@@ -935,8 +946,40 @@ function personalCloud(user){
   return {pics,vid,other,total:Number((pics+vid+other).toFixed(2))}
 }
 function freshStorage() {
-  const account=()=>({step:'ready',cycle:'月',wifi:true,photo:'个人云',video:'家庭 NAS',personal:true,shared:true,copy:true,pick:0,removed:false,down:false});
+  const account=()=>({step:'ready',cycle:'月',wifi:true,photo:'个人云',video:'家庭 NAS',personal:true,shared:true,copy:true,pick:0,removed:false,down:false,photosSafe:false,spare:false,computer:true,drive:true,tablet:true,policy:false,vault:false});
   return {he:account(),yuan:account(),limits:{he:120,yuan:80},cancel:false};
+}
+function diskFindings(a) {
+  const issues=[];
+  if(!a.photosSafe)issues.push(['protect','image','3 张照片仅存手机','备份到自己的电脑，保留手机原件']);
+  if(a.down)issues.push(['nas','server','家庭 NAS 离线','恢复连接后再核验']);
+  for(const [key,label] of [['computer','电脑'],['drive','移动硬盘']]){
+    if(!a[key])issues.push(['devices','hardDrive',label+'未连接','检查设备和可用副本']);
+  }
+  if(a.step==='bad')issues.push(['move','alert','1 份校验失败','内容摘要不符，副本可能损坏']);
+  if(a.step==='offline')issues.push(['move','refresh','迁移中断','从已复制的位置继续']);
+  if(['copy','verify'].includes(a.step))issues.push(['move','clock','迁移未完成','两份视频仍以云端为准']);
+  if(a.removed&&!a.spare)issues.push(['spare','hardDrive','2 段视频只在 NAS','再留一份独立硬盘备份']);
+  if(!a.personal||!a.shared)issues.push(['backup','clock','自动备份有暂停项','检查个人和家庭开关']);
+  return issues;
+}
+function diskRecovery(a) {
+  const photos=a.photosSafe&&a.computer;
+  const video=!a.removed||!a.down||a.spare&&a.drive;
+  const shared=logs().filter(r=>r.by!==S.user&&r.share);
+  return {photos,video,count:1+(photos?3:0)+(video?2:0),shared:shared.length};
+}
+function diskExport(scope){
+  return logs().filter(r=>r.by===S.user&&(scope==='all'||scope==='shared'&&r.share||scope==='private'&&!r.share))
+    .map(({day,at,t,text})=>({day,at,title:t,text}));
+}
+function downloadDiskExport(scope){
+  const rows=diskExport(scope);
+  if(!rows.length)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({author:mine(),count:rows.length,records:rows},null,2)],{type:'application/json'}));
+  a.download='秧秧-'+mine()+'-本人记录示例.json';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function storagePage() {return storageAction('disk-page');}
 function storageAction(action,el) {
@@ -958,7 +1001,8 @@ function storageAction(action,el) {
   const videos=payer?['第一次去海边','屋顶的晚霞']:['清晨骑行','秋日徒步'];
   const local=payer?'豆豆的生日':'沿江夜景';
   const ready=a.step==='done', off=a.down, busy=!ready&&a.step!=='ready';
-  const nasFree=fmt((payer?680:330)-(ready?1.6:busy?0.96:0));
+  const issues=diskFindings(a);
+  const nasFree=fmt((payer?680:330)-(ready?1.6:['bad','verify'].includes(a.step)?1.6:busy?0.96:0));
   const phoneFree=fmt((payer?30.2:61.5)+(a.copy?0:0.24)), appSize=fmt((payer?8.4:6.2)-(a.copy?0:0.24));
   const usage=(v,max)=>`<div class="disk-meter"><i style="width:${100*v/max}%"></i></div>`;
   const legend=(name,size,color)=>`<div class="disk-item"><i style="background:${color}"></i>${name}<b>${size} GB</b></div>`;
@@ -993,19 +1037,100 @@ function storageAction(action,el) {
           ${row('verify','checkCircle','核验副本',off?'NAS 暂不可用':ready?'2 份原件已核验':'检查原件与位置')}
         </div>
       </section>`;
+    const protection=`<section class="panel disk-tools">
+        <div class="between"><h3>备份与恢复工具</h3>${link('devices','家庭设备管理')}</div>
+        <div class="disk-actions">
+          ${[['policy','sliders','智能存储策略'],['restore','refresh','一键换机与恢复'],['vault','lock','人生数据保险箱'],['port','download','数据自由迁移']].map(([k,i,t])=>b(k,icon(i,20)+'<span>'+t+'</span>','disk-action')).join('')}
+        </div>
+      </section>`;
     const devices=`<section class="panel disk-tools">
         <div class="between"><h3>设备和备份</h3>${link('backup','备份设置')}</div>
+        <div class="disk-audit${issues.length?' attention':''}">${row('audit','shield','数据安全体检'+(issues.length?' · '+issues.length+' 项需留意':''),issues[0]?.[2]||'示例文件均有独立副本',issues.length?'disk-honey':'')}</div>
         <div class="disk-devices">${row('phone','phone',name+'的手机','可用 '+phoneFree+' GB · 秧秧占 '+appSize+' GB')}${row('nas','server','家庭 NAS',off?'已离线 · 预览仍可查看':'本人可用 '+nasFree+' GB · 在线','disk-blue')}</div>
-        <div class="disk-foot">${icon('clock',16)}${!a.personal&&!a.shared?'自动备份已暂停':off||busy?'有待核验项目 · 查看迁移清单':'最近一次备份成功 · 今天 08:30'} · ${a.wifi?'仅 Wi-Fi':'可用移动网络'}</div>
+        <div class="disk-foot">${icon('clock',16)}${!a.personal||!a.shared?'部分或全部自动备份已暂停':off||busy?'有待核验项目 · 查看迁移清单':'最近检查 · 今天 08:30'} · ${a.wifi?'仅 Wi-Fi':'可用移动网络'}</div>
       </section>`;
     return head('家庭数据中心','查看我的文件存在哪里，哪些原件可以恢复。',b('plans','套餐预览','btn soft'))+
-    comparison('storage',storagePreview,['容量优先','备份优先'])+
-    `<div class="disk-page">${storagePreview==='b'?devices+tools+capacity:capacity+tools+devices}
+    '<div class="samples compare-options" role="group" aria-label="数据中心视图">'+['b','a'].map((v,i)=>{
+      const selected=(storagePreview||'b')===v;
+      return btn('compare',i?'容量管理':'安全与备份','chip'+(selected?' chosen':''),`data-section="storage" data-variant="${v}" aria-pressed="${selected}"`)
+    }).join('')+'</div>'+
+    `<div class="disk-page">${storagePreview==='a'?capacity+tools+devices+protection:devices+protection+tools+capacity}
       <div class="disk-caption">2026 年 12 月 18 日 · 虚构用量，仅供演示，不读取设备或发起交易</div>
     </div>`;
   }
   if(['limits','limit-a','limit-b','transfer','cancel','cancel-ok','keep'].includes(act)&&!payer)return;
   switch(act) {
+    case 'audit':
+      return sheet('数据安全体检',info(issues.length?'有 '+issues.length+' 项需要留意。点开查看处理方法。':'这组示例暂未发现风险。换机前仍需核对来源和权限。',issues.length?'alert':'checkCircle',issues.length?'disk-warm':'')+
+        issues.map(args=>row(...args)).join('')+line('相似照片',a.photosSafe?'电脑副本已核验':'仅手机原件')+
+        line('两段视频',a.spare?'NAS 和硬盘均已核验':a.removed?'原件在 NAS':ready?'家庭云和 NAS':'原件在家庭云')+
+        info('仅检查本人的示例文件。缩略图、同步状态和同机副本都不计作独立备份。')+link('verify','逐项核对副本')+link('restore','检查可恢复范围'));
+    case 'protect':case 'spare':{
+      const photo=act==='protect';
+      if(photo?a.photosSafe:!a.removed||a.spare)return refresh('audit');
+      const ok=photo?a.computer:!off&&a.drive;
+      return sheet('增加独立备份',line('来源',photo?'手机 · 3 张原图':'家庭 NAS · 2 段视频')+line('目标',photo?'我的电脑 · 12 MB':'移动硬盘 · 1.6 GB')+
+        info(ok?'本次手动复制并逐一试读，核对数量、大小和内容摘要。源文件保持原样。':'请先连接来源和目标设备。原件仍在原处。')+
+        (ok?b(photo?'protect-ok':'spare-ok','模拟备份并核验'):b('devices','管理设备'))+link('audit','返回体检'));
+    }
+    case 'protect-ok':
+      if(a.computer)a.photosSafe=true;
+      return refresh('audit');
+    case 'spare-ok':
+      if(a.removed&&!off&&a.drive)a.spare=true;
+      return refresh('audit');
+    case 'policy':
+      return sheet('智能存储策略',line('当前新增照片 / 视频',a.photo+' / '+a.video)+
+        '<h4>按时间与使用频率安排</h4>'+line('近一年照片','手机原图 + NAS 副本')+line('一年以上且半年未打开','建议归档到 NAS，另存硬盘')+
+        line('低频视频','NAS 原件 + 硬盘备份')+line('私人手记','仅个人备份可选')+line('助手记忆与密钥','仅本机')+
+        info('应用后将新增照片、视频目标设为家庭 NAS。历史文件只给出建议，迁移需逐次确认。保持现有备份开关，不自动删除原件。')+
+        (a.policy?b('backup','已应用 · 调整备份设置'):b('policy-confirm','预览调整'))+link('move','查看低频视频建议'));
+    case 'policy-confirm':
+      return sheet('确认应用到新增媒体？',line('照片',a.photo+' → 家庭 NAS')+line('视频',a.video+' → 家庭 NAS')+
+        info('仅调整'+name+'的设置。'+(off?'NAS 离线，重连后才可复制。':'文件迁移与清理需另行操作。'))+
+        b('policy-ok','应用策略')+b('policy','返回查看','btn quiet wide'));
+    case 'policy-ok':
+      a.photo=a.video='家庭 NAS';a.policy=true;return refresh('policy');
+    case 'devices':case 'computer':case 'drive':case 'tablet':
+      if(act!=='devices'){a[act]=!a[act];render()}
+      return sheet('家庭设备管理',info('仅显示'+name+'已获准使用的设备。点按平板、电脑或硬盘模拟连接变化。','lock')+
+        row('phone','phone',name+'的手机','本机 · 可用 '+phoneFree+' GB')+
+        [['tablet','平板 · 浏览'],['computer','电脑 · 照片备份'],['drive','移动硬盘 · 离线副本']].map(([k,t])=>b(k,line(t,a[k]?'已连接 · 断开':'离线 · 连接'),'disk-select')).join('')+
+        row('nas','server','家庭 NAS',off?'离线':'在线 · 可用 '+nasFree+' GB','disk-blue')+link('audit','查看体检结果'));
+    case 'restore':
+      return sheet('一键换机与恢复',line('新手机',name+' · 尚未验证')+info('先验证本人，逐项核对原件、删除状态与当前授权。这里只演示换机，不会写入设备。')+b('restore-preview','模拟验证并查看清单'));
+    case 'restore-preview':case 'restore-ok':{
+      const r=diskRecovery(a), finish=act==='restore-ok';
+      return sheet(finish?'恢复结果 · 模拟':'换机前核对',info((finish?'已模拟恢复 ':'可恢复 ')+r.count+' / 6 份本人媒体。'+(r.count<6?'其余项目已跳过，可补齐后重试。':'原设备资料保留。'),'checkCircle')+
+        line(local,'已核验的异机副本')+line('3 张相似照片',r.photos?'来自电脑':a.photosSafe?'电脑离线，跳过':'仅旧手机，跳过')+
+        line('2 段视频',!a.removed?'来自家庭云':!off?'来自 NAS':r.video?'来自硬盘':'原件不可用，跳过')+
+        line('家人分享的记录',r.shared+' 条 · 仅恢复查看入口')+
+        info('以当前有效分享为准。撤回、删除、保险箱、助手记忆和密钥均排除，旧的授权不会随备份恢复。','lock')+
+        (finish?b('audit','检查剩余风险'):b('restore-ok','确认恢复可用项目'))+link('devices','检查设备连接'));
+    }
+    case 'vault':
+      return sheet('人生数据保险箱',info('已锁定 · 仅限'+name+'本人。关闭即重新上锁。演示不读取证件、不采集密码，也不执行真实加密。','lock')+b('unlock','模拟本人验证'));
+    case 'unlock':case 'vault-add':{
+      if(act==='vault-add'){
+        if(!el?.closest('[data-vault="'+user+'"]'))return;
+        a.vault=true;
+      }
+      return sheet('人生数据保险箱',info('保险箱与家庭共享隔离，不参与助手检索、常规备份、换机或批量导出。','lock')+
+        line('重要证件','证件样卡')+line('合同','租约样本')+line('珍贵影像',a.vault?'已放入毕业照样片':'暂无')+line('人生档案','成长纪念册')+
+        (a.vault?'':'<div data-vault="'+user+'">'+b('vault-add','放入一张毕业照样片','btn soft wide')+'</div>')+b('vault','立即锁定'));
+    }
+    case 'port':
+      return sheet('数据自由迁移',row('move','server','跨设备迁移',status+' · 中断可续传','disk-blue')+
+        '<h4>导出我写的时光记录</h4>'+info('仅含日期、时间、标题和正文。排除他人记录、补充、已删除内容、保险箱及位置数据。导出文件为明文，请妥善保管。','download')+
+        [['shared','我分享的'],['private','仅自己可见的'],['all','全部本人记录']].map(([key,title])=>row('export-'+key,'book',title,diskExport(key).length+' 条 · 核对范围')).join(''));
+    case 'export-shared':case 'export-private':case 'export-all':{
+      const scope=act.slice(7), rows=diskExport(scope);
+      return sheet('核对导出范围',line(name+' · 本人记录',rows.length+' 条')+
+        rows.map(r=>line(esc(r.day),esc(r.title||r.text.slice(0,16)||'无标题'))).join('')+
+        (rows.length?b('save-'+scope,'下载 '+rows.length+' 条记录 · JSON'):'')+link('port','重新选择'));
+    }
+    case 'save-shared':case 'save-private':case 'save-all':
+      return downloadDiskExport(act.slice(5));
     case 'quota':
       return sheet('个人云用量提醒',line('我的独享额度',cloud+' / 5 GB')+usage(cloud,5)+line('达到 80%','检查用量')+line('达到 95%','清理或迁移')+line('满额','暂停新增云文件')+info('本机可继续记录，已有资料仍能按权限查看、导出。不会自动续购或扩容。','info')+b('manage','整理我的文件')+link('plans','查看容量方案'));
     case 'plans': case 'monthly': case 'annual':
@@ -1046,7 +1171,7 @@ function storageAction(action,el) {
       a.copy=false;return done('已模拟释放 240 MB，原片保留');
     case 'similar':case 'pick-1':case 'pick-2':case 'pick-3':
       if(act!=='similar')a.pick=Number(act.slice(-1));
-      return sheet('比较相似照片',info('3 张照片的内容摘要不同。手机原图均未备份，选为封面不会删除其他照片。','image')+
+      return sheet('比较相似照片',info('3 张照片的内容摘要不同。' + (a.photosSafe?'电脑副本已核验':'手机原图均未备份') + '，选为封面不会删除其他照片。','image')+
         '<div class="disk-trio">'+[1,2,3].map(i=>b('pick-'+i,`<span class="disk-land disk-land-${i}"></span>${a.pick===i?'✓ 封面':'第 '+i+' 张'}<small>${i+2} MB</small>`,'disk-photo'+(a.pick===i?' disk-active':''))).join('')+'</div>'+
         '<p>可点选一张作为本组封面。三张照片均保留，不自动合并。</p>'+b('duplicates','完成'));
     case 'phone':
@@ -1054,10 +1179,10 @@ function storageAction(action,el) {
     case 'nas':
       return sheet('家庭 NAS',line('连接',off?'离线':'在线')+line('我的可用空间',nasFree+' GB')+info(off?'手机仍可看缓存预览，无法读取 NAS 上的原件。恢复连接后重新核验。':'这里只列出'+name+'自己的文件。每次迁移先复制，再核验，最后切换位置。','server')+b('toggle-nas',off?'模拟恢复连接':'模拟 NAS 离线','btn soft wide')+link('verify','查看副本状态'));
     case 'toggle-nas':
-      a.down=!off;if(a.down&&busy)a.step='offline';return refresh('nas');
+      a.down=!off;if(a.down&&busy&&a.step!=='bad')a.step='offline';return refresh('nas');
     case 'backup':case 'wifi':case 'personal':case 'shared':case 'photo':case 'video':
       if(['personal','shared','wifi'].includes(act))a[act]=!a[act];
-      if(['photo','video'].includes(act)){const places=['手机','个人云','家庭 NAS','电脑'];a[act]=places[(places.indexOf(a[act])+1)%4];}
+      if(['photo','video'].includes(act)){a.policy=false;const places=['手机','个人云','家庭 NAS','电脑'];a[act]=places[(places.indexOf(a[act])+1)%4];}
       if(act!=='backup')render();
       return sheet('我的备份设置',info('开启后默认每天检查一次。网络或目标不可用时保留待处理项，恢复后核权续传。','clock')+
         [['personal','个人备份'],['shared','获准的家庭备份'],['wifi','仅用 Wi-Fi']].map(([k,t])=>b(k,line(t,a[k]?'已开启 ✓':'关闭'),'disk-select')).join('')+
@@ -1067,7 +1192,7 @@ function storageAction(action,el) {
   }
   if(act==='verify'){
     return sheet('核验副本',info('校验数量、大小和内容摘要。仅有预览或同机副本时不能标记为已备份。','shield')+
-      line(local+' · 手机','异机备份已核验')+line('3 张相似照片','仅本机')+line('两段低频视频',off?'NAS 离线':status)+
+      line(local+' · 手机','异机备份已核验')+line('3 张相似照片',a.photosSafe?(a.computer?'电脑备份已核验':'电脑离线'):'仅本机')+line('两段低频视频',a.spare?'NAS 与硬盘副本已核验':off?'NAS 离线':status)+
       (ready&&!off?info('两份原件都能从 NAS 打开。'+(a.removed?'云端副本已移除。':'原云文件仍在。'),'checkCircle'):info('换机前先重验账号、授权与删除状态。缺件单列，不恢复已撤回的访问权。','info'))+b('move','查看迁移清单')+link('nas','检查 NAS 连接'));
   }
   const advance=(step,down=false)=>{a.step=step;a.down=down;refresh('move');};
@@ -1085,6 +1210,7 @@ function storageAction(action,el) {
   if(act!=='move')return;
   if(off)return sheet('NAS 已离线',info(busy?'迁移已暂停，已传部分保留。恢复后只重试未完成的项目，仍使用原云文件。':'手机可看缓存预览。NAS 原件暂不可用，暂停迁移与清理。','alert','disk-warm')+
       (busy?b('retry','恢复连接并重试'):b('toggle-nas','检查并恢复连接'))+link('verify','核验副本'));
+  if(a.step==='offline')return sheet('连接已恢复',paths(0,'已复制，待核验')+paths(1,'等待续传')+info('从上次中断处继续，原云文件仍在。')+b('retry','继续传输并校验'));
   if(ready)return sheet('迁移完成',info('2 / 2 份校验通过，大小和内容摘要一致。原件位置已切换至家庭 NAS。','checkCircle')+paths(0,'已核验')+paths(1,'已核验')+
     line('当前云文件',a.removed?'已移除':'仍保留 1.6 GB')+
     (a.removed?'':b('remove','检查并移除云文件','btn soft wide'))+link('verify','核验所有副本')+b('dismiss','完成'));
@@ -1950,16 +2076,17 @@ const routes=[
  ['family','家庭关系','默认关系图，可切到列表。试试切换称呼、二孩和家庭空间，再核对权限与大事记。'],
  ['assistant','智能助手','先看快捷建议，随时自由对话。试试拆解任务、主动关怀和询问家人的空闲时段。'],
  ['timeline','成长时间轴','默认时间轴，可切换相册。打开时光工具，查看那年今日、共同记忆和私人足迹。'],
- ['storage','家庭数据中心','对比容量优先和备份优先。模拟 NAS 断线和校验失败，核对原件安全后再决定是否移除云端副本。']
+ ['storage','家庭数据中心','默认先看备份，可切换容量管理。体检后模拟换机，再检查哪些原件可以恢复。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
 const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
 const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、关系视角切换、多个家庭空间、家庭权限中心和家庭大事记。';
 const assistantDecision='智能助手已选 A，完整保留自由对话。增加主动关怀、多模态交互、全局智能助手、智能任务执行、个性化助手和家庭助手协作。';
 const timelineDecision='成长时间轴已选 A，保留 B 相册。增加人生阶段时间轴、那年今日、成长对比、人生第一次、家庭共同记忆、AI 回忆录和地图足迹。';
+const storageDecision='家庭数据中心已选 B，保留 A 容量管理。增加数据安全体检、智能存储策略、家庭设备管理、一键换机与恢复、人生数据保险箱和数据自由迁移。';
 const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><div><b>已确认 5 / 6 · 下一项是家庭数据中心</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p><p class="muted">${assistantDecision}</p><p class="muted">${timelineDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 6 / 6 · 六项交互方案已选定</b><details class="review-summary"><summary>查看已确认的设计</summary><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p><p class="muted">${assistantDecision}</p><p class="muted">${timelineDecision}</p><p class="muted">${storageDecision}</p></details></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
@@ -1967,7 +2094,7 @@ function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="s
  <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,assistantDecision,timelineDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,assistantDecision,timelineDecision,storageDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
@@ -1992,7 +2119,7 @@ function action(a,el){
  case 'continue-life':return $('#lifeDiscard')?.remove();
  case 'discard':return closeSheet();
  case 'compare':return compareViews(el.dataset.section,el.dataset.variant);
- case 'route':return el.dataset.index==='5'?compareViews('storage','a'):go(routes[+el.dataset.index][0]);
+ case 'route':return go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
