@@ -253,6 +253,24 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 @media(min-width:480px) and (max-width:735px), (min-width:1200px){.life-tile{grid-template-columns:35px minmax(0,1fr);align-items:center}.life-tile span{grid-row:1/3}.life-tile b{margin-top:0}}
 .fam-roster .fam-item{padding-block:14px}.fam-roster .fam-item:last-child{padding-bottom:0}.fam-roster h3{margin-bottom:4px}
 
+.kin-views,.kin-links,.kin-return,.kin-alt header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kin-views{margin-bottom:var(--gap);flex-wrap:wrap}.kin-views .minor,.kin-links .minor{min-height:40px;white-space:nowrap}
+.kin-views .chip{min-height:40px;justify-content:center;padding-inline:15px}
+.kin-center{gap:5px;min-height:35px;padding-inline:12px}.kin-links{border-top:1px solid var(--line);padding:9px 0 0;margin-top:12px;justify-content:space-around}
+.kin-links .minor{font-weight:560;gap:6px}.kin-history{border-bottom:1px solid var(--line);padding-block:7px}
+.kin-alt{max-width:760px;margin:auto;padding:0 var(--pad) 60px}.kin-alt header{min-height:75px}.kin-return{justify-content:center;margin:20px 0}.kin-other{max-width:660px;margin:auto}
+.kin-branch{max-width:460px;margin-inline:auto}.kin-elbow,.kin-split{position:relative;width:50%;height:60px}
+.kin-elbow:before,.kin-elbow:after,.kin-split:before,.kin-split:after{content:"";position:absolute;inset:7px 0 auto;height:16px;border:1.5px solid #aecab5;border-top:0;border-radius:0 0 12px 12px}
+.kin-elbow:after{inset:23px 50% 0 0;height:30px;border-top:1.5px solid #aecab5;border-bottom:0;border-right:0;border-radius:12px 0 0}
+.kin-branch .fam-level:last-child{position:relative}.kin-branch .fam-level:last-child:before{content:"";height:1px;background:#aecab5;position:absolute;left:36%;right:36%;top:26px}
+.kin-split{height:25px;margin-top:-12px}.kin-split:before{display:none}.kin-split:after{inset:0 0 auto;transform:rotate(180deg);height:17px}
+.bud-face{border-radius:50%;flex:none}
+
+@media(max-width:520px){.kin-views .chip{padding-inline:11px;font-size:14px}.kin-views .samples{gap:5px}.fam-map .fam-tree{margin-block:16px}.kin-alt header{min-height:60px}}
+@media(max-width:350px){.kin-views .chip{padding-inline:8px;font-size:13px}.kin-links .minor,.kin-views .minor{font-size:13px;gap:3px}.kin-links{justify-content:space-between}.kin-links svg{width:15px}}
+.bot-ideas{display:grid;gap:10px}.bot-ideas button{display:flex;gap:12px;align-items:center;background:#ffffffda;padding:14px;border-radius:14px;width:100%}.bot-ideas span:nth-child(2){flex:1}.bot-ideas b,.bot-ideas small{display:block}.bot-ideas b{font-size:15px}.bot-ideas small{font-size:13px;margin-top:3px}
+.bubble{border-radius:4px 16px 16px 16px;background:#ffffffcf;padding:14px;max-width:95%}
+
 </style>
 </head>
 <body>
@@ -523,20 +541,194 @@ return `<svg class="cover" viewBox="0 0 360 200" preserveAspectRatio="xMidYMid s
 
 /* family */
 function freshFamily() {
-  return {members:{}, care:{}, future:0};
+  return {members:{}, care:{}, future:0,space:'home',center:'dou',sibling:false,history:[],
+    albums:{
+      he:[
+        {id:31,by:'he',to:'yuan',day:'2013-06-18',t:'小禾毕业了',text:'那天，妈妈带了一束向日葵来学校。',featured:true},
+        {id:32,by:'yuan',to:'he',day:'2017-02-01',t:'第一次在小禾家过年',text:'和老周学包了第一盘饺子。',featured:true}
+      ],
+      yuan:[
+        {id:33,by:'yuan',to:'he',day:'2008-09-01',t:'阿远第一次住校',text:'爸爸把行李送到了宿舍楼下。',featured:true},
+        {id:34,by:'he',to:'yuan',day:'2019-08-17',t:'松伯带我们去老家',text:'院子里的桂花树还在。',featured:true}
+      ]
+    }
+  };
 }
+// Relationship labels describe the selected relative. Rights always follow S.user.
+const familyNames={home:'向阳小家',he:'小禾的家',yuan:'阿远的家'};
+const relatives={he:'小禾',yuan:'阿远',dou:'豆豆',bud:'芽芽',grandma:'云姨',grandpa:'老周',ye:'松伯',nai:'桂芳'};
+const elderKeys=['grandma','grandpa','ye','nai'];
+const kinOrder=['he','yuan','dou','bud',...elderKeys];
+const kinRoles={
+ bud:['妈妈','爸爸','手足','自己','姥姥','姥爷','爷爷','奶奶'],
+ dou:['妈妈','爸爸','自己','弟弟','姥姥','姥爷','爷爷','奶奶'],
+ he:['自己','丈夫','孩子','小儿子','妈妈','爸爸','公公','婆婆'],
+ yuan:['妻子','自己','孩子','小儿子','岳母','岳父','爸爸','妈妈'],
+ grandma:['女儿','女婿','外孙辈','外孙','自己','丈夫','亲家公','亲家母'],
+ grandpa:['女儿','女婿','外孙辈','外孙','妻子','自己','亲家公','亲家母'],
+ ye:['儿媳','儿子','孙辈','孙子','亲家母','亲家公','自己','妻子'],
+ nai:['儿媳','儿子','孙辈','孙子','亲家母','亲家公','丈夫','自己']
+};
+function kinLabel(k){
+ if(k===S.family.center)return k===S.user?'自己':'视角中心';
+ return kinRoles[S.family.center][kinOrder.indexOf(k)]
+}
+function familyIds(space=S.family.space){
+ if(space==='he')return ['grandma','grandpa','he','yuan'];
+ if(space==='yuan')return ['ye','nai','yuan','he'];
+ return ['he','yuan','dou',...(S.family.sibling?['bud']:[]),...elderKeys.filter(k=>S.family.members[k]==='joined')]
+}
+function resetFamilyView(){
+ S.family.space='home';S.family.center='dou'
+}
+function spaceChoices(){
+ const f=S.family;
+ openSheet('切换家庭空间',`<div class="stack"><p>${mine()}已分别确认加入这三个示例家庭。</p>
+ <div>${['home',S.user,other()].map((key,i)=>menu('kin-space','home',familyNames[key]+(key===f.space?'　<em>当前</em>':''),['我的小家','我的原生家庭','伴侣的原生家庭'][i],`data-space="${key}"`)).join('')}</div>
+ ${hint('各家独立授权。这里切换家人、权限和大事记，其他入口仍用向阳小家演示。','shield')}</div>`)
+}
+function familyViews(){
+ return `<div class="kin-views"><div class="samples" role="group" aria-label="家庭关系视图">${['a','b'].map((v,i)=>{
+  const selected=(familyPreview||'a')===v;
+  return btn('compare',i?'成员列表':'亲属关系图','chip'+(selected?' chosen':''),`data-section="family" data-variant="${v}" aria-pressed="${selected}"`)
+ }).join('')}</div>${btn('kin-spaces',icon('swap',16)+'切换家庭','minor')}</div>`
+}
+function focusButton(){
+ return btn('kin-centers','以'+relatives[S.family.center]+'为中心'+icon('down',14),'fam-tag kin-center','aria-label="切换关系视角"')
+}
+function familyLinks(){
+ return `<div class="kin-links">${btn('kin-access',icon('shield',17)+'家庭权限中心','minor')+btn('kin-events',icon('time',17)+'家庭大事记','minor')}</div>`
+}
+function familyPortrait(k,size=56){
+ if(k==='bud')return `<svg class="avatar bud-face" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+ <circle cx="50" cy="50" r="50" fill="#e2efcf"/><path d="M13 100Q21 71 50 74T87 100" fill="#529588"/>
+ <path d="M31 77Q50 99 69 77" fill="#fff8dd"/><g transform="rotate(-6 50 50)">
+ <g fill="#eca97e"><circle cx="18" cy="55" r="7"/><circle cx="82" cy="55" r="7"/></g>
+ <path d="M18 51C14 3 86 3 82 51Q87 83 50 84T18 51" fill="#f9cba1"/>
+ <path d="M18 50Q10 19 41 14Q39 5 60 6Q51 10 55 14Q85 14 82 50L73 34Q69 38 60 37L51 30Q48 38 34 39L35 33Q23 37 18 50" fill="#51372d"/>
+ <path d="M25 31Q32 18 48 19" fill="none" stroke="#845747" stroke-width="3" stroke-linecap="round"/>
+ <g fill="#ed9e81"><ellipse cx="29" cy="61" rx="7" ry="4"/><ellipse cx="71" cy="61" rx="7" ry="4"/></g>
+ <path d="M31 52q5-6 10 0m18 0q5-6 10 0" fill="none" stroke="#53392d" stroke-width="3" stroke-linecap="round"/>
+ <path d="M43 60Q50 63 57 60Q56 70 50 70T43 60" fill="#a55240"/></g></svg>`;
+ return avatar(k,size)
+}
+function branchFamily(){
+ const f=S.family, ids=familyIds();
+ const node=k=>btn('kin-card',`${avatar(k,52)}<b>${relatives[k]}</b><small>${kinLabel(k)}</small>`,'fam-node',`data-key="${k}"`);
+ const level=pair=>`<div class="fam-level">${node(pair[0])}${node(pair[1])}</div>`;
+ const tree=`<div class="fam-tree kin-branch">${level(ids)}<div class="kin-elbow"></div>${level(ids.slice(2))}</div>
+ <div class="fam-caption">${relatives[ids[2]]}与${relatives[ids[3]]}是伴侣，称呼随所选视角变化</div>`;
+ const list=ids.map(k=>btn('kin-card',avatar(k,44)+`<span><b>${relatives[k]}${k===S.user?' · 我':''}</b><small>${kinLabel(k)}</small></span>`+icon('right',16),'menurow',`data-key="${k}"`)).join('');
+ return head('家人',familyNames[f.space]+' · 4 位家人 · 4 个账号')+familyViews()+
+ `<section class="panel fam-map kin-other"><div class="between"><h3>${familyPreview==='b'?'家庭成员':'亲属关系'}</h3>${focusButton()}</div>
+ ${familyPreview==='b'?list:tree}${familyLinks()}</section>
+ <div class="kin-return">${btn('kin-space',icon('back',17)+'返回向阳小家','btn soft','data-space="home"')}</div>`
+}
+function familyEntries(){
+ const f=S.family;
+ // Other homes have their own explicitly shared examples. No household-wide query.
+ if(f.space!=='home')return f.albums[f.space].filter(r=>!r.revoked&&(r.by===S.user||r.to===S.user));
+ return logs().filter(r=>r.share&&(r.by===S.user||r.by===other()))
+}
+function milestones(){
+ return familyEntries().filter(r=>r.featured).sort((a,b)=>b.day.localeCompare(a.day))
+}
+function logWithdrawal(message){
+ const f=S.family;
+ f.history.unshift({space:f.space,user:S.user,message,day:today})
+}
+function familyAccess(){
+ const f=S.family, care=f.space==='home'&&S.user==='he';
+ const records=familyEntries().filter(r=>r.by===S.user);
+ const history=f.history.filter(h=>h.space===f.space&&h.user===S.user);
+ const rows=records.map(r=>menu('kin-edit',r.featured?'checkCircle':'book',esc(r.t),
+  '仅'+peer()+'可查看 · '+(r.featured?'已列入大事记':'未列入大事记'),`data-id="${r.id}"`)).join('');
+ const carers=elderKeys.filter(k=>f.members[k]==='joined');
+ const careRows=carers.map(k=>{
+  const c=f.care[k];
+  const sub=c?.state==='yes'||c?.state==='wait'?`${c.state==='wait'?'待接受':'已授权'} · ${c.type} · ${c.write?'查看和代记':'仅查看'} · 今天 ${c.hours}`:'无有效照护授权';
+  return menu('fam-manage','user',relatives[k],sub,`data-rel="${k}"`)
+ }).join('');
+ openSheet('家庭权限中心',`<div class="stack"><small>${familyNames[f.space]} · ${mine()}可管理的授权</small>
+ ${care?`<div><h3>豆豆的照护权限</h3>${careRows||menu('fam-rights','users','核对授权与邀请','暂未授权长辈照护','data-rel="dou"')}
+ ${f.sibling?hint('芽芽暂无长辈照护授权。豆豆的授权只对豆豆有效。','lock'):''}</div>`:''}
+ <div><h3>我分享的时光</h3><small>仅限接收人查看，持续至撤回。大事记单独管理。</small>${rows||empty('暂无分享')}</div>
+ <div><h3>撤销记录</h3>${history.map(h=>`<p class="kin-history"><small>${h.day} · ${esc(h.message)}</small></p>`).join('')||'<small>本次体验暂无撤销记录</small>'}</div>
+ ${hint('家人身份不会自动开放日记、病历、相册或账本。','shield')}</div>`)
+}
+function familyEvents(){
+ const f=S.family, list=milestones();
+ openSheet('家庭大事记',`<div class="stack"><small>${familyNames[f.space]} · ${mine()}可见</small>
+ ${hint('按发生日期自动排列，只收录单独授权的时光。移出后，原记录仍在。','time')}
+ <div>${list.map(r=>menu('kin-event','calendar',esc(r.t),r.day+' · '+relatives[r.by]+'记录',`data-id="${r.id}"`)).join('')||empty('还没有获准展示的时光')}</div>
+ ${btn('kin-access','管理我分享的时光','btn soft wide')}</div>`)
+}
+function kinAction(action,el){
+ const f=S.family, home=f.space==='home', {space,key,id}=el.dataset;
+ const ids=familyIds();
+ if(action==='kin-spaces')return spaceChoices();
+ if(action==='kin-space'&&Object.hasOwn(familyNames,space)){
+  if(page!=='family')go('family');
+  if(f.space!==space){f.space=space;f.center=space==='home'?'dou':S.user}
+  closeSheet();render();window.scrollTo(0,0);return
+ }
+ if(action==='kin-centers')return openSheet('切换关系视角',`<div class="stack">${hint('当前登录人仍是'+mine()+'。这里只改变亲属称呼，不会切换账号或取得对方的权限。','shield')}
+ <div>${ids.filter(k=>Object.hasOwn(kinRoles,k)).map(k=>btn('kin-center',familyPortrait(k,39)+`<span><b>${relatives[k]}${k===S.user?' · 我':''}</b></span>`+(k===f.center?icon('checkCircle'):icon('right',16)),'menurow',`data-key="${k}"`)).join('')}</div></div>`);
+ if(action==='kin-center'&&ids.includes(key)&&Object.hasOwn(kinRoles,key)){
+  f.center=key;closeSheet();render();return
+ }
+ if(action==='kin-card'&&ids.includes(key)){
+  return openSheet('家庭关系',`<div class="stack"><div class="row">${familyPortrait(key,54)}<b>${relatives[key]} · ${kinLabel(key)}</b></div>
+   ${hint(key==='bud'?'二孩示例 · 芽芽有独立档案。豆豆的照护授权不会沿用。':familyNames[f.space]+' · 已确认加入。私人记录由本人决定是否分享。','lock')}</div>`)
+ }
+ if(action==='kin-sibling'&&home&&S.user==='he')return openSheet('多孩家庭演示',`<div class="stack"><p>模拟豆豆的弟弟芽芽加入。示例中已分别确认监护人同意和亲属关系，芽芽还没有登录账号。</p>
+ ${hint('已有家人不重复计数。长辈照护按孩子单独授权，不会复制豆豆的权限。','shield')}
+ ${btn('kin-toggle',f.sibling?'结束二孩演示':'模拟加入芽芽','btn wide')}</div>`);
+ if(action==='kin-toggle'&&home&&S.user==='he'){if(f.center==='bud')f.center='dou';f.sibling=!f.sibling;closeSheet();render();return}
+ if(action==='kin-access')return familyAccess();
+ if(action==='kin-events')return familyEvents();
+ const r=familyEntries().find(item=>item.id===+id);
+ if(!r)return;
+ const attr=`data-id="${r.id}" data-space="${f.space}"`;
+ if(action==='kin-event'&&r.featured){
+  return openSheet('大事记详情',`<div class="stack"><h3>${esc(r.t)}</h3><small>${r.day} · ${relatives[r.by]}记录</small><p>${esc(r.text)}</p>
+   ${r.by===S.user?btn('kin-edit','管理展示权限','btn soft wide',attr):hint('作者只授权你查看，不能转给其他家人。','eye')}
+   ${btn('kin-events','返回大事记','btn quiet wide')}</div>`)
+ }
+ if(r.by!==S.user)return;
+ if(action==='kin-edit')return openSheet('管理展示权限',`<div class="stack"><h3>${esc(r.t)}</h3><small>${familyNames[f.space]} · 仅分享给${peer()}查看</small>
+  ${hint('大事记只对你和'+peer()+'展示。不会向长辈或其他家庭开放。','lock')}
+  ${btn('kin-feature',r.featured?'移出家庭大事记':'确认加入家庭大事记','btn wide',attr)}
+  ${btn(home?'change-share':'kin-stop','撤回原记录分享','btn red wide',attr)}
+  ${btn('kin-access','返回权限中心','btn quiet wide')}</div>`);
+ if(!home&&space===f.space){
+  if(action==='kin-stop')return openSheet('撤回原记录分享？',`<div class="stack"><p>撤回后，${peer()}将无法在${familyNames[f.space]}查看「${esc(r.t)}」。大事记同时移除这条记录，你的原件保留。</p>
+   ${btn('kin-revoke','确认撤回','btn danger wide',attr)}${btn('kin-edit','保留原分享','btn quiet wide',attr)}</div>`);
+  if(action==='kin-revoke'){
+   r.revoked=true;r.featured=false;logWithdrawal('撤回时光分享 · '+r.t);
+   render();return familyAccess()
+  }
+ }
+ if(action==='kin-feature'&&space===f.space){
+  r.featured=!r.featured;
+  if(!r.featured)logWithdrawal('移出大事记 · '+r.t);
+  render();return familyEvents()
+ }
+}
+
 function familyPage() {
   return familyAction('fam-page');
 }
 function familyAction(action, el) {
   if (!action.startsWith('fam-')) return;
   const f=S.family, mom=S.user==='he', members=f.members, care=f.care;
+  if(f.space!=='home')return action==='fam-page'?branchFamily():undefined;
   const people={
     grandma:['姥姥','云姨','YY1036'],grandpa:['姥爷','老周','YY1037'],
     ye:['爷爷','松伯','YY1038'],nai:['奶奶','桂芳','YY1039'],
     he:['妈妈','小禾','YY1001'],yuan:['爸爸','阿远','YY1002'],dou:['孩子','豆豆','']
   };
-  const elders=['grandma','grandpa','ye','nai'];
+  const elders=elderKeys;
   const joined=elders.filter(k=>members[k]==='joined');
   const pending=elders.filter(k=>members[k]==='pending');
   const next=elders.find(k=>!members[k])||pending[0]||'grandma';
@@ -558,8 +750,8 @@ function familyAction(action, el) {
     const [relation,nick]=people[k], mine=k===S.user;
     const absent=mode==='elder'&&!joined.includes(k), wait=absent&&mom&&pending.includes(k);
     const face=absent ? `<span class="fam-add ${wait?'fam-wait':''}">${icon(wait?'clock':mom?'plus':'user',22)}</span>`:avatar(k,mode==='elder'?47:56);
-    const label=absent?relation:mode==='elder'?relation:nick;
-    const desc=absent?(wait?'待确认':mom?'邀请':'未加入'):mode==='elder'?nick:mode==='child'?'5 岁 · 孩子':relation+(mine?' · 我':'');
+    const label=mode==='elder'?(absent?relation:kinLabel(k)):nick;
+    const desc=absent?(wait?'待确认':mom?'邀请':'未加入'):mode==='elder'?nick:mode==='child'?'5 岁 · '+kinLabel(k):kinLabel(k)+(mine&&k!==f.center?' · 我':'');
     const body=`${face}<b>${label}</b><small>${desc}</small>`;
     return absent&&!mom?`<span class="fam-node fam-passive">${body}</span>`:btn(absent?(wait?'sent':'invite'):'person',body,k,'fam-node');
   };
@@ -599,32 +791,37 @@ function familyAction(action, el) {
       note('结束代管需另行办理。14～17 岁由本人申请、全部有效监护人确认。满 18 岁后本人核验即可。')+
       note('仅模拟未来结果。今天的豆豆仍是 5 岁，尚未开通账号。','clock')+btn('person','回到今天的档案','dou')+btn('restart','重新演示','dou','btn quiet wide'));
   };
+  const sibling=(cls)=>`<button type="button" data-act="kin-card" data-key="bud" class="${cls}">${cls==='fam-node'?
+    familyPortrait('bud')+'<b>芽芽</b><small>1 岁 · '+kinLabel('bud')+'</small>':
+    '<span class="fam-person">'+familyPortrait('bud')+'<span><b>芽芽 · 1 岁</b><small>'+kinLabel('bud')+' · 尚未开通登录</small></span></span>'+icon('right',17)}</button>`;
   const roster=()=>{
     const row=(k,sub,act='person')=>btn(act,who(k,people[k][1]+(k===S.user?' · 我':''),sub)+icon('right',17),k,'fam-item');
-    const parent=k=>row(k,people[k][0]+' · '+(k==='he'?'豆豆的代管人':'可代记成长日常'));
-    return `<section class="panel fam-card fam-roster"><div class="between"><h3>家庭成员</h3><span class="fam-tag">${3+joined.length} 人</span></div>
-      ${parent('he')+parent('yuan')+row('dou','孩子 · 5 岁 · 尚未开通登录')}
-      ${joined.map(k=>row(k,people[k][0]+(mom?' · '+summary(k):' · 已加入'))).join('')}
+    const parent=k=>row(k,kinLabel(k)+' · '+(k==='he'?'豆豆的代管人':'可代记成长日常'));
+    return `<section class="panel fam-card fam-roster"><div class="between"><h3>家庭成员</h3>${focusButton()}</div>
+      ${parent('he')+parent('yuan')+row('dou',kinLabel('dou')+' · 5 岁 · 尚未开通登录')+(f.sibling?sibling('fam-item'):'')}
+      ${joined.map(k=>row(k,kinLabel(k)+(mom?' · '+summary(k):' · 已加入'))).join('')}
       ${mom?pending.map(k=>route('sent','clock',people[k][0]+' · 等待回应','未计入家庭人数',k)).join(''):''}
       ${mom&&elders.some(k=>!members[k])?route('invite','plus','邀请长辈','输入对方的秧秧 ID',next):''}
+      ${familyLinks()}
     </section>`
   };
 
   if(action==='fam-page'){
-    const heading=head('家人',`向阳小家 · ${3+joined.length} 位家人 · ${2+joined.length} 个账号`,mom&&joined.length<4?btn('invite',icon('plus',17)+'邀请家人',next,'btn fam-main'): '');
-    const map=`<section class="panel fam-map"><div class="between"><h3>亲属关系</h3><span class="fam-tag">以豆豆为中心</span></div>
+    const heading=head('家人',`向阳小家 · ${familyIds().length} 位家人 · ${2+joined.length} 个账号`,mom&&joined.length<4?btn('invite',icon('plus',17)+'邀请家人',next,'btn fam-main'): '');
+    const map=`<section class="panel fam-map"><div class="between"><h3>亲属关系</h3>${focusButton()}</div>
       <div class="fam-tree"><div class="fam-level">${elders.map(k=>tile(k,'elder')).join('')}</div>
       <div class="fam-forks"><i></i><i></i></div>
       <div class="fam-level">${tile('he','parent')}${tile('yuan','parent')}</div>
       <div class="fam-stem"><i></i><span>${icon('heart',15)}</span></div>
-      ${tile('dou','child')}</div>
-      <div class="fam-caption">${mom?'点长辈头像发邀请，点家人查看关系':'你在查看家庭关系，照护权限由小禾管理'}</div>
+      ${f.sibling?`<div class="kin-split"></div><div class="fam-level">${tile('dou','child')}${sibling('fam-node')}</div>`:tile('dou','child')}</div>
+      ${familyLinks()}
     </section>`;
-    return heading+comparison('family',familyPreview,['亲属关系图','成员列表'])+
+    return heading+familyViews()+
     `<div class="fam-layout">${familyPreview==='b'?roster():map}
     <div class="fam-stack"><section class="panel fam-card">
-      <h3>孩子的档案</h3>
+      <div class="between"><h3>孩子的档案</h3>${mom?'<button type="button" class="fam-link" data-act="kin-sibling">'+(f.sibling?'结束二孩演示':'模拟二孩')+'</button>':''}</div>
       ${btn('person',who('dou','豆豆 · 5 岁','妈妈小禾代管 · 未开通账号')+icon('right',18),'dou','fam-item')}
+      ${f.sibling?sibling('fam-item'):''}
       ${mom?route('future','phone','开通本人登录','模拟 7 岁开通，沿用原档案','dou'):note('亲子关系已确认，照护与代管另行授权。')}
     </section>
     ${mom?`<section class="panel fam-card"><div class="between"><h3>分享与照护</h3>${textButton('rights','核对授权','dou')}</div>
@@ -635,7 +832,7 @@ function familyAction(action, el) {
     </section>`:''}<section class="panel menu-card">${jump('storage','家庭数据中心','共享空间与设备备份')}</section></div></div>`;
   }
   if(action==='fam-person'&&child) return showChild();
-  if(action==='fam-person'&&!elder) return sheet('家庭关系',detail(key,key===S.user?'当前登录人':'你的伴侣')+`<div class="fam-box">${line('家庭','向阳小家')}${line('与豆豆的关系',role)}${line('代管人','妈妈小禾')}</div>`+note('私人记录由本人决定是否分享。','lock'));
+  if(action==='fam-person'&&!elder) return sheet('家庭关系',who(key,people[key][1]+' · '+kinLabel(key),key===S.user?'当前登录人':'你的伴侣')+`<div class="fam-box">${line('家庭','向阳小家')}${line('与豆豆的关系',role)}${line('代管人','妈妈小禾')}</div>`+note('私人记录由本人决定是否分享。','lock'));
   if(!mom){
     if(action==='fam-person'&&joined.includes(key))return sheet('家庭关系',detail(key,'向阳小家 · 豆豆的'+role)+note('亲属关系已确认。照护和资料分享由小禾管理。'));
     return;
@@ -703,12 +900,12 @@ function familyAction(action, el) {
   }
   if(state(key)==='wait'){
     if(action==='fam-reply')return sheet('模拟'+role+'回应',who('he','小禾请你照护豆豆','向阳小家 · 今天')+scope(care[key])+note('接受后才可查看，离开授权时段后不能再补交记录。')+btn('yes','接受照护')+btn('no','拒绝照护',key,'btn quiet wide'));
-    if(action==='fam-cancelCare'||action==='fam-no'){care[key]={state:'no'};return done(action==='fam-no'?role+'未接受照护':'已撤回照护邀请');}
+    if(action==='fam-cancelCare'||action==='fam-no'){if(action==='fam-cancelCare')logWithdrawal('撤回'+role+'的照护邀请');care[key]={state:'no'};return done(action==='fam-no'?role+'未接受照护':'已撤回照护邀请');}
     if(action==='fam-yes'){card.state='yes';render();manage();return;}
   }
   if(state(key)==='yes'){
     if(action==='fam-stop')return sheet('撤销'+role+'的照护权限？',scope(card)+note('确认后立即停止在线访问，离线草稿重连后不能补交。已记录的内容和亲属关系保留。已另存副本无法远程收回。','info')+btn('revoke','确认撤销',key,'btn wide fam-danger')+btn('manage','保留照护',key,'btn quiet wide'));
-    if(action==='fam-revoke'){care[key]={state:'off'};render();return sheet('照护权限已撤销',peek(null)+hidden+btn('finish','完成'));}
+    if(action==='fam-revoke'){logWithdrawal('撤销'+role+'对豆豆的'+card.type+'照护 · '+access(card)+' · '+card.hours);care[key]={state:'off'};render();return sheet('照护权限已撤销',peek(null)+hidden+btn('finish','完成'));}
   }
 }
 
@@ -893,8 +1090,8 @@ function start(){
  {id:3,t:'豆豆画的向阳小家',text:'豆豆说要画一个大大的太阳，照亮每个人的房间。',who:'dou',by:'he',day:'2026-12-09',at:'19:00',k:'painting',share:true},
  {id:4,t:'给自己留一个下午',text:'带一本书，坐在海边，听风吹过。',who:'he',by:'he',day:'2026-09-26',at:'15:30',k:'sea',share:false},
  {id:5,t:'第一次一起去看海',text:'豆豆追着浪花跑了一整个下午。',who:'dou',by:'yuan',day:'2024-07-13',at:'18:30',k:'sea',share:true},
- {id:7,t:'第一次背起小书包',text:'入园的第一天，豆豆在门口回头挥了挥手。',who:'dou',by:'he',day:'2024-09-02',at:'08:10',k:'',share:true},
- {id:8,t:'欢迎你，豆豆',text:'来到这个家的第一天，手指轻轻握住了我。',who:'dou',by:'he',day:'2021-06-09',at:'17:45',k:'',share:true},
+ {id:7,featured:true,t:'第一次背起小书包',text:'入园的第一天，豆豆在门口回头挥了挥手。',who:'dou',by:'he',day:'2024-09-02',at:'08:10',k:'',share:true},
+ {id:8,featured:true,t:'欢迎你，豆豆',text:'来到这个家的第一天，手指轻轻握住了我。',who:'dou',by:'he',day:'2021-06-09',at:'17:45',k:'',share:true},
  {id:6,t:'我的骑行计划',text:'想试试绕湖一圈。',who:'yuan',by:'yuan',day:'2026-10-11',at:'09:10',k:'',share:false}
  ],serial:100}
 }
@@ -927,7 +1124,7 @@ function openSheet(title,html){
 function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal-open');sheet.innerHTML='';draft=null;if(triggerEl?.isConnected)triggerEl.focus({preventScroll:true})}
 function go(p){
  if(!Object.hasOwn(titles,p))return;
- closeSheet();personalPreview=familyPreview='';subject='all';month=query='';taskDay=today;page=p;
+ closeSheet();resetFamilyView();personalPreview=familyPreview=assistantPreview='';subject='all';month=query='';taskDay=today;page=p;
  if(location.hash!=='#'+p)history.pushState(null,'','#'+p);
  render();window.scrollTo(0,0)
 }
@@ -936,13 +1133,19 @@ function sidebarItem(p,phone=false){
  return goBtn(p,icon(glyph[p],phone?23:21)+titles[p]+(count&&!phone?`<span class="count">${count}</span>`:''),(phone?'tab':'navbtn')+(p===page?' active':''))
 }
 function render(){
- const n=names[S.user],ids=['he','yuan','dou',...Object.keys(S.family.members).filter(id=>S.family.members[id]==='joined')];
+ const n=names[S.user],ids=familyIds('home');
+ if(page==='family'&&S.family.space!=='home'){
+  document.title='秧秧 · '+familyNames[S.family.space];
+  $('#app').innerHTML=`<div class="kin-alt"><header>${btn('kin-spaces',icon('home',19)+familyNames[S.family.space]+icon('down',15),'row house')}${btn('switch',avatar(S.user,32)+n,'row')}</header>
+  <div id="page">${familyPage()}</div></div>`;
+  return
+ }
  const sections={home:homePage,timeline:timelinePage,tasks:tasksPage,personal:personalPage,assistant:assistantPage,storage:storagePage,family:familyPage};
  document.title='秧秧 · '+titles[page];
  $('#app').innerHTML=`<aside>${goBtn('home',sprout()+'秧秧','brand')}<nav class="sidenav" aria-label="主要功能">${Object.keys(titles).map(p=>(p==='personal'?'<div class="divider"></div>':'')+sidebarItem(p)).join('')}</nav>
  <div class="sidefoot">${btn('review',icon('book',21)+'原型评审','navbtn')}<div class="divider"></div>${btn('switch',avatar(S.user,43)+`<div><b>${n}</b><p>切换体验视角</p></div>`+icon('swap',17),'profile row')}</div></aside>
  <main><div class="wrap"><header class="top between">${btn('spaces',`<i>${icon('home',20)}</i>向阳小家${icon('down',15)}`,'row house')}
- <div class="row top-right"><div class="row desktop" style="gap:0">${goBtn('family',ids.slice(0,4).map(id=>avatar(id,33)).join('')+(ids.length>4?`<small>＋${ids.length-4}</small>`:''),'facepile') .replace('data-page=', 'aria-label="家庭成员" data-page=')}${S.user==='he'&&ids.length<7?btn('fam-invite',icon('plus',17),'square faceplus','aria-label="邀请家人" data-rel="'+(['grandma','grandpa','ye','nai'].find(k=>!S.family.members[k])||Object.keys(S.family.members).find(k=>S.family.members[k]==='pending'))+'"'):''}</div><span class="topsep desktop"></span>
+ <div class="row top-right"><div class="row desktop" style="gap:0">${goBtn('family',ids.slice(0,4).map(id=>familyPortrait(id,33)).join('')+(ids.length>4?`<small>＋${ids.length-4}</small>`:''),'facepile') .replace('data-page=', 'aria-label="家庭成员" data-page=')}${S.user==='he'&&elderKeys.some(k=>S.family.members[k]!=='joined')?btn('fam-invite',icon('plus',17),'square faceplus','aria-label="邀请家人" data-rel="'+(['grandma','grandpa','ye','nai'].find(k=>!S.family.members[k])||Object.keys(S.family.members).find(k=>S.family.members[k]==='pending'))+'"'):''}</div><span class="topsep desktop"></span>
  ${btn('review',icon('book',15)+'评审','mobile review-mobile','aria-label="原型评审"')}${btn('inbox',icon('bell',21)+(!S.seen[S.user]||invitations().length?'<i class="dot"></i>':''),'square bell','aria-label="消息"')}
  ${btn('go',avatar(S.user,36),'mobile','data-page="personal" aria-label="我的个人空间"')}</div></header>
  <div id="page">${sections[page]()}</div></div></main>
@@ -967,7 +1170,7 @@ function layoutOptions(){
  const first=S.timeFirst[S.user];
  openSheet('调整我的首页',`<div class="stack"><p>问候和「记一笔」始终放在顶部。</p><div>${['待办和助手在前','最近时光在前'].map((label,i)=>menu('set-layout',i?'time':'task',label+(i===0?'　<em>默认</em>':'')+(first===!!i?'　<em>正在使用</em>':''),i?'先看成长点滴，再处理日常安排。':'先看今天要做的事，再回顾家庭时光。','data-mode="'+i+'"')).join('')}</div>${hint('仅调整'+mine()+'的首页，其他家人的排序和分享权限不会变化。','user')}</div>`)
 }
-function spaces(){openSheet('向阳小家',`<div class="stack"><div>${jump('personal','我的个人空间','私人手记、目标与成长')+jump('family','家庭关系','成员、代管与照护授权')+jump('storage','家庭数据中心','云空间、手机和 NAS')+jump('assistant','智能助手')+menu('layout','sliders','调整我的首页',S.timeFirst[S.user]?'最近时光在前':'待办和助手在前')+menu('switch','swap','切换体验视角',mine()+' → '+peer())+menu('review','book','原型评审','体验路线、记录意见、重置样例')}</div></div>`)}
+function spaces(){openSheet('向阳小家',`<div class="stack"><div>${jump('personal','我的个人空间','私人手记、目标与成长')+jump('family','家庭关系','成员、代管与照护授权')+menu('kin-spaces','swap','切换家庭空间','查看已加入家庭的家人和大事记')+jump('storage','家庭数据中心','云空间、手机和 NAS')+jump('assistant','智能助手')+menu('layout','sliders','调整我的首页',S.timeFirst[S.user]?'最近时光在前':'待办和助手在前')+menu('switch','swap','切换体验视角',mine()+' → '+peer())+menu('review','book','原型评审','体验路线、记录意见、重置样例')}</div></div>`)}
 function inbox(){S.seen[S.user]=true;render();openSheet('消息',`<div class="stack">${S.tasks.filter(t=>t.by===S.user&&['declined','accepted'].includes(t.invite)).map(t=>menu('task-info','calendar',peer()+(t.invite==='accepted'?'接受':'拒绝')+'了邀请',esc(t.t),'data-id="'+t.id+'"')).join('')}${invitations().length?jump('tasks','收到新的日程邀请','前往待办确认'):hint('没有待你回复的邀请。','checkCircle')}${S.user==='he'?jump('storage','个人云空间已用 84%','查看用量，整理或迁移文件'):jump('family','家庭关系','查看家人和照护范围')}</div>`)}
 
 /* records */
@@ -1034,7 +1237,7 @@ function readLog(r){
  openSheet('时光详情',`<div class="stack">${recordView(r)}${r.by===S.user?btn('change-share',r.share?'撤回分享':'分享给'+peer(),'btn soft wide',`data-id="${r.id}"`)+btn('delete-log','移至回收站','btn quiet wide',`data-id="${r.id}"`):hint('仅可查看，原作者可以随时撤回分享。','eye')}</div>`)
 }
 // Optional comparison for the second review. Does not change the saved home order.
-let personalPreview='',familyPreview='';
+let personalPreview='',familyPreview='',assistantPreview='';
 function comparison(section,variant,labels){
  if(!variant)return '';
  return `<div class="samples compare-options" role="group" aria-label="${titles[section]}评审方案">${['a','b'].map((key,i)=>btn('compare', (i?'B  ':'A  ')+labels[i],'chip'+(variant===key?' chosen':''),`data-section="${section}" data-variant="${key}" aria-pressed="${variant===key}"`)).join('')}</div>`
@@ -1204,6 +1407,10 @@ function recordsAction(a,el){
  openSheet(title,`<div class="stack">${recordView(r)}${hint(del?'将从时光中移除并停止分享。可以在个人空间的回收站恢复。':r.share?'撤回后对方不能再查看。已另存的副本无法远程收回。':'仅授权'+peer()+'查看本条的文字和插画，不提供下载或转交权限。','eye')}${btn(del?'delete-ok':'share-ok','确认'+title,'btn wide'+(del?' danger':''),`data-id="${id}"`)}</div>`)
  }
  if(a==='share-ok'||a==='delete-ok'){
+ if(r.share){
+  logWithdrawal('撤回时光分享 · '+r.t);
+  r.featured=false
+ }
  if(a==='delete-ok')r.deleted=true;else r.share=!r.share;closeSheet();render();toast(r.deleted?'已移至回收站':r.share?'已分享给'+peer():'已撤回分享')
  }
 }
@@ -1280,10 +1487,12 @@ function samples(){return `<div class="samples">${btn('weekend',icon('calendar',
 function askbar(){return `<div class="askbar"><input type="text" id="ask" maxlength="56" aria-label="告诉助手一件事" placeholder="想安排什么？">${btn('ask',icon('up',19),'square','aria-label="生成草稿"')}</div>`}
 function assistantPage(){
  const on=S.allow[S.user],remember=S.memory[S.user];
- return head('智能助手',mine()+'的助手 · 当前仅使用本机规则')+
- `<div class="duo"><div class="stack"><section class="panel assist bigbot"><div>${bud(76)}</div><h2>${on?'今天想一起做点什么？':'本机建议已暂停'}</h2>
- <p>${on?'写下一件事，我会准备一份待办草稿。保存和邀请都由你确认。':'仍然可以手动记一笔或添加待办。'}</p>
- ${on?samples()+askbar():btn('task-add','自己新建待办','btn soft')}</section>
+ const chat=assistantPreview==='b';
+ const actions=`<div class="bot-ideas">${menu('weekend','calendar','安排周末',remember?'按已确认的下午偏好起草':'先预览时间，再决定要不要保存')+menu('sort','task','整理待办','查看今天还剩 '+left()+' 件事')}</div>`;
+ return head('智能助手',mine()+'的助手 · 当前仅使用本机规则')+comparison('assistant',assistantPreview,['快捷建议优先','对话输入优先'])+
+ `<div class="duo"><div class="stack"><section class="panel assist bigbot"><div>${bud(76)}</div><h2>${on?(chat?'想怎么安排？':'今天想一起做点什么？'):'本机建议已暂停'}</h2>
+ ${on?(chat?`<p class="bubble">试试说「明天 15:00 去公园」。我会先给你看草稿，等你确认后再保存。</p>${askbar()}${samples()}`:`<p>点选建议或写下一件事。保存和邀请都由你确认。</p>${actions}${askbar()}`):
+ '<p>仍然可以手动记一笔或添加待办。</p>'+btn('task-add','自己新建待办','btn soft')}</section>
  <section class="panel menu-card">${menu('memory','leaf',remember?'偏好 · 周末下午有空':'要记住「我周末下午有空」吗？',remember?'仅用于我的周末建议，可随时忘记':'核对来源、用途和保存范围')}</section></div>
  <section class="panel menu-card"><h2>助手设置</h2>${menu('permission','shield','助手权限中心',on?'允许生成草稿，执行前需确认':'已暂停本机建议')+menu('memory','book','记忆中心',remember?'1 项已确认':'未保存长期记忆')+menu('ai','spark','AI 使用中心','外部模型未启用')+menu('task-add','plus','手动新建待办')}</section></div>`
 }
@@ -1308,16 +1517,17 @@ function assistantAction(a){
 const routes=[
  ['home','首页与待办','首页排序已确认。试着将时光调到前面，切换家人，核对彼此的排序独立。'],
  ['personal','个人空间','私人手记优先。把一条成长记录收入足迹，写封未来信，再切换视角核对隐私。'],
- ['family','家庭关系','对比亲属关系图和成员列表。邀请姥姥 YY1036，模拟接受、单独授权与撤销照护。'],
- ['assistant','智能助手','点「安排周末」，保存个人待办，再预览邀请并发送。切换体验视角，在待办里答复。'],
+ ['family','家庭关系','默认关系图，可切到列表。试试切换称呼、二孩和家庭空间，再核对权限与大事记。'],
+ ['assistant','智能助手','对比快捷建议和对话输入。安排周末，保存个人待办，再单独邀请阿远并切换视角答复。'],
  ['timeline','成长时间轴','筛选豆豆，给豆豆记一笔，分享给另一位家长。试试用原作者撤回分享。'],
  ['storage','家庭数据中心','点「大文件迁移」，模拟断线和校验失败。重试后检查原件，最后自行决定是否移除云端副本。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
 const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
+const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、关系视角切换、多个家庭空间、家庭权限中心和家庭大事记。';
 const feedback=routes.map(()=>({state:'未记录体验',note:''}));
 function reviewMenu(){
- openSheet('原型评审',`<div class="stack"><div><b>已确认 2 / 6 · 下一项是家庭关系</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
+ openSheet('原型评审',`<div class="stack"><div><b>已确认 3 / 6 · 下一项是智能助手</b><p class="muted">${homeDecision}</p><p class="muted">${personalDecision}</p><p class="muted">${familyDecision}</p></div>${hint('点击一项开始体验。回到这里可记录意见并导出。样例和评审记录只在本页，刷新后清空。请勿输入真实资料。','book')}
  <div>${routes.map(([p,t,sub],i)=>menu('route',glyph[p],(i+1)+'　'+t+'　<em>'+feedback[i].state+'</em>',sub,`data-index="${i}"`)).join('')}</div>
  ${btn('notes','记录本页意见','btn wide')+btn('export',icon('download',17)+'导出评审记录','btn soft wide')+btn('reset','重置示例家庭','btn quiet wide')}</div>`)
 }
@@ -1325,10 +1535,11 @@ function noteForm(i){const r=feedback[i];openSheet('记录意见',`<div class="s
  <p>${routes[i][2]}</p><label>结论<select id="verdict">${['未记录体验','顺畅','需调整'].map(v=>`<option ${r.state===v?'selected':''}>${v}</option>`).join('')}</select></label><label>评审意见<textarea id="feedback" placeholder="哪一步让你犹豫？希望怎么改？" maxlength="900">${esc(r.note)}</textarea></label>
  ${btn('note-save','保存评审意见','btn wide',`data-index="${i}"`)}</div>`)}
 function saveReview(){
- const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
+ const txt=['秧秧 · 六个入口交互评审 R1','仅供原型评审，与正式 App 验收分开记录。',homeDecision,personalDecision,familyDecision,...routes.map((v,i)=>`${i+1}. ${v[1]}（${feedback[i].state}）\n${v[2]}\n${feedback[i].note||'暂无意见'}`)].join('\n\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));a.download='秧秧-交互评审-R1.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 function action(a,el){
+ if(a.startsWith('kin-'))return kinAction(a,el);
  if(a.startsWith('life-'))return lifeAction(a,el);
  if(a.startsWith('fam-'))return familyAction(a,el);
  if(a.startsWith('disk-'))return storageAction(a,el);
@@ -1347,7 +1558,7 @@ function action(a,el){
  case 'continue-life':return $('#lifeDiscard')?.remove();
  case 'discard':return closeSheet();
  case 'compare':return compareViews(el.dataset.section,el.dataset.variant);
- case 'route':return el.dataset.index==='2'?compareViews('family','a'):go(routes[+el.dataset.index][0]);
+ case 'route':return el.dataset.index==='3'?compareViews('assistant','a'):go(routes[+el.dataset.index][0]);
  case 'notes':return noteForm(Math.max(0,routes.findIndex(r=>r[0]===page)));
  case 'note-save':feedback[+el.dataset.index]={state:$('#verdict').value,note:$('#feedback').value.trim()};return reviewMenu();
  case 'export':return saveReview();
@@ -1389,10 +1600,11 @@ function tryClose(){
 sheet.addEventListener('cancel',e=>{e.preventDefault();tryClose()});
 sheet.addEventListener('click',e=>{if(e.target!==sheet)return;const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)tryClose()});
 function compareViews(section,variant){
- if(!['personal','family'].includes(section)||!['a','b'].includes(variant))return;
+ if(!['personal','family','assistant'].includes(section)||!['a','b'].includes(variant))return;
+ const input=section==='assistant'&&page==='assistant'?$('#ask')?.value:'';
  const hash='#'+section+'-'+variant;
  if(location.hash!==hash)history.pushState(null,'',hash);
- route();window.scrollTo(0,0)
+ route();if(input&&$('#ask'))$('#ask').value=input;window.scrollTo(0,0)
 }
 function route(){
  if(sheet.open&&(draft||hasLifeDraft())){
@@ -1402,7 +1614,10 @@ function route(){
  closeSheet();const id=location.hash.slice(1);
  personalPreview=/^personal-[ab]$/.test(id)?id.slice(-1):'';
  familyPreview=/^family-[ab]$/.test(id)?id.slice(-1):'';
- page=personalPreview?'personal':familyPreview?'family':Object.hasOwn(titles,id)?id:'home';subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
+ assistantPreview=/^assistant-[ab]$/.test(id)?id.slice(-1):'';
+ const destination=personalPreview?'personal':familyPreview?'family':assistantPreview?'assistant':Object.hasOwn(titles,id)?id:'home';
+ if(page!=='family'||destination!=='family')resetFamilyView();
+ page=destination;subject='all';query=month='';taskDay=today;render();if(id==='review')reviewMenu()
 }
 window.addEventListener('popstate',route);
 route();

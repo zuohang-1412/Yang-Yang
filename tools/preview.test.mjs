@@ -283,6 +283,41 @@ test('review prototype keeps the six routes and isolates family members in the d
     S=start();
     assert.ok(!lifeItems('growth').includes(entry));
     assert.equal(S.bio.he,'');
+    assert.match(familyPage(),/data-variant="a" aria-pressed="true"/);
+    assert.match(familyPage(),/家庭权限中心/);
+    S.family.members.grandma='joined';
+    S.family.sibling=true;
+    assert.match(familyPage(),/5 位家人 · 3 个账号/);
+    for(const [center,label] of [['dou','姥姥'],['he','妈妈'],['yuan','岳母']]){
+      S.family.center=center;
+      assert.equal(kinLabel('grandma'),label);
+      assert.equal(S.user,'he');
+    }
+    const saved=S.logs.find(r=>r.id===8);
+    assert.ok(milestones().includes(saved));
+    saved.share=false;
+    assert.ok(!milestones().includes(saved));
+    saved.share=true;
+    saved.deleted=true;
+    assert.ok(!milestones().includes(saved));
+    for(const space of ['he','yuan']){
+      S.family.space=space;
+      assert.ok(!familyIds().includes('dou'));
+      assert.ok(milestones().length>0);
+      assert.ok(milestones().every(r=>S.family.albums[space].includes(r)));
+      assert.doesNotMatch(familyPage(),/豆豆|芽芽|照护授权/);
+    }
+    S.family.albums.yuan[0].revoked=true;
+    assert.ok(!milestones().includes(S.family.albums.yuan[0]));
+    S=start();
+    assert.equal(S.family.space,'home');
+    assert.equal(S.family.center,'dou');
+    assert.equal(S.family.sibling,false);
+    assistantPreview='a';
+    assert.match(assistantPage(),/bot-ideas/);
+    assistantPreview='b';
+    assert.match(assistantPage(),/明天 15:00 去公园/);
+    assistantPreview='';
     const mineOnly={id:101,t:'私密内容',by:'he',who:'dou',day:today,at:'09:00',text:'测试',share:false};
     S.logs.push(mineOnly);
     assert.ok(stream().includes('私密内容'));
