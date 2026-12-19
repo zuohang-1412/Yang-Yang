@@ -29,7 +29,7 @@ class RegistrationPermission(Model):
     expires_at: datetime
 
 
-class ChildRequest(RosterCheck):
+class SoloChildRequest(Model):
     consent_id: UUID
     request_id: UUID
     nickname: str = Field(max_length=24)
@@ -41,6 +41,10 @@ class ChildRequest(RosterCheck):
         if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
             raise ValueError("请填写孩子小名")
         return value.strip()
+
+
+class ChildRequest(SoloChildRequest, RosterCheck):
+    pass
 
 
 class WithParentRequest(ChildRequest):
@@ -137,7 +141,9 @@ def create_child(db, current, body, recipient_id=None):
                 or db.get(Account, invitation.recipient_id).public_id != recipient_id
             ):
                 raise HTTPException(409, "request_conflict")
-        _, parent, recipient = adults(db, body.family_id, actor.account_id, recipient_id)
+        _, parent, recipient = adults(
+            db, body.family_id, actor.account_id, recipient_id, partners_only=True
+        )
     family = locked_family(db, actor, parent, body.family_id)
     prior = db.scalar(
         select(RegistrationConsent).where(

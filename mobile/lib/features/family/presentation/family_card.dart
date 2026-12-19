@@ -94,6 +94,7 @@ class FamilyCard extends StatelessWidget {
                   child: Text(switch (member.relation) {
                     'me' => '我',
                     'partner' => '伴侣',
+                    'parent' => '家长',
                     'elder' => '长辈',
                     _ => '家人',
                   }),

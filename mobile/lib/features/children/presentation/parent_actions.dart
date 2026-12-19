@@ -25,8 +25,91 @@ class ParentActions extends ConsumerStatefulWidget {
 class _ParentActionsState extends ConsumerState<ParentActions> {
   bool busy = false;
   String? error;
-  Profile get other =>
-      widget.home.members.singleWhere((m) => m.relation == 'partner').profile;
+  Profile? get partner => widget.home.members
+      .where((m) => m.relation == 'partner')
+      .firstOrNull
+      ?.profile;
+  Profile? get other => partner ?? widget.child.parentContacts.firstOrNull;
+
+  Future<void> inviteById() async {
+    var value = '';
+    final id = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('邀请另一位家长'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('只邀请对方确认与${widget.child.nickname}的关系。先核对昵称和 ID，再决定是否发送。'),
+            const SizedBox(height: 16),
+            TextField(
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: '对方的秧秧 ID',
+                hintText: 'YY 和 10 位数字',
+              ),
+              onChanged: (text) => value = text.trim().toUpperCase(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, value),
+            child: const Text('核对家长'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || id == null) return;
+    if (!RegExp(r'^YY[0-9]{10}$').hasMatch(id)) {
+      setState(() => error = '请填写 YY 和 10 位数字。');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    Profile? candidate;
+    final home = widget.home;
+    final child = widget.child;
+    try {
+      candidate = await ref
+          .read(parentRepositoryProvider)
+          .lookup(home, child, id);
+    } on ApiFailure catch (e) {
+      if (!mounted) return;
+      if (e.code == 'sign_in_required') {
+        context.go('/');
+        return;
+      }
+      error = switch (e.code) {
+        'network' => '暂时无法连接，请稍后重试。',
+        'roster_changed' => '名单有变化，请刷新后核对。',
+        _ => '无法邀请此账号，请核对对方的秧秧 ID 和家庭关系。',
+      };
+    } on PlatformException {
+      error = '请解锁设备后重试。';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (!mounted || candidate == null || widget.child != child) return;
+    final person = candidate;
+    await ask(
+      '确认邀请这位家长？',
+      '对方会看到你的昵称、ID、家庭名称和孩子小名。确认后加入原家庭，不建立伴侣关系，也不会自动获得代管权。',
+      '发送亲子邀请',
+      (repo) => repo.invite(home, child, person, joint: false),
+      candidate: person,
+    );
+  }
 
   Future<void> run(
     Future<ParentResult> Function(ParentRepository) operation,
@@ -80,8 +163,9 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     String title,
     String body,
     String action,
-    Future<ParentResult> Function(ParentRepository) operation,
-  ) async {
+    Future<ParentResult> Function(ParentRepository) operation, {
+    Profile? candidate,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -90,7 +174,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            details(),
+            details(candidate),
             const SizedBox(height: 14),
             Text(body, style: const TextStyle(height: 1.6)),
           ],
@@ -110,10 +194,13 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     if (mounted && confirmed == true) await run(operation);
   }
 
-  Widget details() => Text(
-    '${widget.home.name} · ${widget.child.nickname}\n${other.nickname}  ${other.yangyangId}',
-    style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
-  );
+  Widget details([Profile? candidate]) {
+    final person = candidate ?? other;
+    return Text(
+      '${widget.home.name} · ${widget.child.nickname}\n${person?.nickname ?? '账号不可用'}  ${person?.yangyangId ?? ''}',
+      style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
+    );
+  }
 
   void invite(bool joint) => ask(
     joint ? '邀请共同代管？' : '邀请另一位家长？',
@@ -121,7 +208,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         ? '范围仅限维护孩子的基础资料。对方须单独接受，全部有效监护人确认后生效。不能替孩子登录或换绑账号。'
         : '请对方本人确认与孩子的关系。确认后沿用已有成员身份。不会开通代管或共享私人记录。',
     joint ? '发送代管邀请' : '发送亲子邀请',
-    (repo) => repo.invite(widget.home, widget.child, other, joint: joint),
+    (repo) => repo.invite(widget.home, widget.child, other!, joint: joint),
   );
 
   Future<void> chooseRole(ParentNotice notice) async {
@@ -186,7 +273,8 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     final joint = notice.kind == 'joint_basic';
     final sent = notice.direction == 'sent';
     final kind = joint ? '代管' : '亲子';
-    final target = sent ? other.nickname : '你';
+    final name = other?.nickname ?? '对方';
+    final target = sent ? name : '你';
     final end = DateTime.parse(notice.expiresAt).toLocal();
     return [
       const SizedBox(height: 8),
@@ -194,8 +282,8 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         notice.recipientAgreed
             ? '${sent ? '对方' : '你'}已接受，等待监护确认。'
             : sent
-            ? '等待${other.nickname}确认$kind邀请'
-            : '${other.nickname}发来了$kind邀请',
+            ? '等待$name确认$kind邀请'
+            : '$name发来了$kind邀请',
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       if (joint)
@@ -281,8 +369,10 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
       children: [
         for (final parent in child.otherParents)
           Text('${parent.nickname}是${parent.role == 'mother' ? '妈妈' : '爸爸'}'),
-        if (child.canInviteParent) button('邀请另一位家长', () => invite(false)),
-        if (child.canInviteJoint) button('邀请共同代管', () => invite(true)),
+        if (child.canInviteParent)
+          button('邀请另一位家长', partner == null ? inviteById : () => invite(false)),
+        if (child.canInviteJoint && other != null)
+          button('邀请共同代管', () => invite(true)),
         for (final notice in child.parentInvitations) ...pending(notice),
         if (busy) const LinearProgressIndicator(),
         if (error case final message?)

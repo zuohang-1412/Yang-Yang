@@ -7,7 +7,7 @@ from pydantic import Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from yangyang.children.models import ParentLink
+from yangyang.children.models import ParentLink, SoloStart
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
@@ -70,7 +70,7 @@ class LabelResult(Model):
 
 
 def participant(db: Session, viewer: UUID, home_id: UUID):
-    # 首轮完整关系视图沿用建家双方可见范围。长辈只读本人的受限家庭卡片。
+    # 完整关系视图仅供建家者。受邀的家长和长辈只读各自确认的关系。
     home = db.scalar(select(Family).where(Family.family_id == home_id).with_for_update(read=True))
     pair = db.scalar(
         select(Partnership)
@@ -88,7 +88,21 @@ def participant(db: Session, viewer: UUID, home_id: UUID):
         )
         .with_for_update(read=True, of=Partnership)
     )
-    if not home or not pair:
+    if not home or (
+        not pair
+        and not db.scalar(
+            select(SoloStart.consent_id)
+            .join(Person, Person.account_id == SoloStart.account_id)
+            .join(Membership, Membership.person_id == Person.person_id)
+            .where(
+                SoloStart.family_id == home_id,
+                Membership.family_id == home_id,
+                Membership.manages_roster,
+                Person.person_id == viewer,
+            )
+            .with_for_update(read=True, of=Membership)
+        )
+    ):
         raise HTTPException(404, "family_unavailable")
     return home, pair
 
@@ -113,14 +127,16 @@ def family_relations(body: HouseholdSelection, current: Current, db: DB) -> Rela
     refs = {m.person_id: m.member_ref for m, _, _ in members}
     if viewer not in refs:
         raise HTTPException(404, "family_unavailable")
-    group = {pair.first_id: "adult", pair.second_id: "adult"}
+    group = {viewer: "adult"}
     links = []
 
     def add(source, target, kind):
         if source in refs and target in refs:
             links.append(ConfirmedLink(source=refs[source], target=refs[target], kind=kind))
 
-    add(pair.first_id, pair.second_id, "partner")
+    if pair:
+        group.update({pair.first_id: "adult", pair.second_id: "adult"})
+        add(pair.first_id, pair.second_id, "partner")
     for edge in db.scalars(
         select(ParentLink)
         .where(ParentLink.family_id == home.family_id)

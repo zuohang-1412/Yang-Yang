@@ -10,7 +10,7 @@ import '../data/child_registration_repository.dart';
 
 class ChildRegistrationScreen extends ConsumerStatefulWidget {
   const ChildRegistrationScreen({required this.home, super.key});
-  final FamilyOverview home;
+  final FamilyOverview? home;
   @override
   ConsumerState<ChildRegistrationScreen> createState() =>
       _ChildRegistrationScreenState();
@@ -18,18 +18,19 @@ class ChildRegistrationScreen extends ConsumerStatefulWidget {
 
 class _ChildRegistrationScreenState
     extends ConsumerState<ChildRegistrationScreen> {
-  late FamilyOverview _home = widget.home;
+  late FamilyOverview? _home = widget.home;
+  List<ChildSummary> get _children => _home?.children ?? const [];
   final _nickname = TextEditingController();
   String? _role;
   String? _error;
   RegistrationPermission? _consent;
-  ChildRequest? _preview;
+  SoloChildRequest? _preview;
   bool _busy = false;
   bool _changed = false;
   bool _uncertain = false;
   bool _invite = false;
   Profile get _partner =>
-      _home.members.singleWhere((m) => m.relation == 'partner').profile;
+      _home!.members.singleWhere((m) => m.relation == 'partner').profile;
 
   @override
   void dispose() {
@@ -58,15 +59,19 @@ class _ChildRegistrationScreenState
         await action(repo);
       } on ApiFailure catch (e) {
         if (!mounted) return;
-        if (e.code != 'roster_changed') rethrow;
+        if (e.code != 'roster_changed' || _home == null) rethrow;
         _reset();
         _changed = true;
-        _home = await repo.reload(_home.familyId);
+        _home = await repo.reload(_home!.familyId);
       }
     } on ApiFailure catch (e) {
       if (!mounted) return;
       if (e.code == 'sign_in_required') {
         context.go('/');
+        return;
+      }
+      if (e.code == 'existing_home') {
+        context.pop(true);
         return;
       }
       if (e.code == 'registration_consent_required' ||
@@ -103,9 +108,7 @@ class _ChildRegistrationScreenState
     }
     setState(() {
       _error = null;
-      _preview = ChildRequest(
-        familyId: _home.familyId,
-        rosterVersion: _home.rosterVersion,
+      _preview = SoloChildRequest(
         requestId: const Uuid().v4(),
         consentId: _consent!.consentId,
         nickname: name,
@@ -116,7 +119,11 @@ class _ChildRegistrationScreenState
 
   void _submit() => _run((repo) async {
     _uncertain = true;
-    await repo.register(_preview!, recipient: _invite ? _partner : null);
+    await repo.register(
+      _preview!,
+      home: _home,
+      recipient: _invite ? _partner : null,
+    );
     if (mounted) context.pop(true);
   });
 
@@ -141,7 +148,7 @@ class _ChildRegistrationScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_home.name, style: _note),
+                  Text(_home?.name ?? '从个人空间建家', style: _note),
                   const SizedBox(height: 10),
                   if (_consent == null)
                     ..._existing()
@@ -177,8 +184,11 @@ class _ChildRegistrationScreenState
     const SizedBox(height: 12),
     const Text('请先查看家中已有的孩子。孩子已在其他家庭建档或已有账号时，请沿用原档案，避免重复创建。', style: _note),
     const SizedBox(height: 18),
-    if (_home.children.isEmpty) const Text('当前家庭还没有孩子档案。', style: _note),
-    for (final child in _home.children)
+    if (_home == null)
+      const Text('确认建档时才会创建小家。你和孩子共用这份家庭名单，孩子暂不开通账号。', style: _note)
+    else if (_children.isEmpty)
+      const Text('当前家庭还没有孩子档案。', style: _note),
+    for (final child in _children)
       ListTile(
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.person_outline),
@@ -192,11 +202,17 @@ class _ChildRegistrationScreenState
     const SizedBox(height: 18),
     FilledButton(
       onPressed: _busy ? null : _check,
-      child: Text(_changed || _home.children.isNotEmpty ? '仍要新建' : '核验建档同意'),
+      child: Text(_changed || _children.isNotEmpty ? '仍要新建' : '核验建档同意'),
     ),
     TextButton(
       onPressed: _busy ? null : () => context.pop(true),
-      child: Text(_changed || _home.children.isNotEmpty ? '已有孩子' : '返回小家'),
+      child: Text(
+        _home == null
+            ? '暂不建档'
+            : _changed || _children.isNotEmpty
+            ? '已有孩子'
+            : '返回小家',
+      ),
     ),
   ];
 
@@ -226,24 +242,25 @@ class _ChildRegistrationScreenState
       ],
     ),
     const SizedBox(height: 14),
-    CheckboxListTile(
-      value: _invite,
-      onChanged: _busy
-          ? null
-          : (value) => setState(() => _invite = value ?? false),
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      title: const Text('同时邀请另一位家长'),
-      subtitle: Text(
-        '${_partner.nickname} · ${_partner.yangyangId}\n仅邀请确认亲子关系。',
+    if (_home?.members.any((m) => m.relation == 'partner') ?? false)
+      CheckboxListTile(
+        value: _invite,
+        onChanged: _busy
+            ? null
+            : (value) => setState(() => _invite = value ?? false),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text('同时邀请另一位家长'),
+        subtitle: Text(
+          '${_partner.nickname} · ${_partner.yangyangId}\n仅邀请确认亲子关系。',
+        ),
       ),
-    ),
     const SizedBox(height: 18),
     FilledButton(onPressed: _busy ? null : _review, child: const Text('预览档案')),
   ];
 
-  List<Widget> _summary(ChildRequest request) => [
-    const Text('确认新建档案', style: _title),
+  List<Widget> _summary(SoloChildRequest request) => [
+    Text(_home == null ? '确认建家并添加孩子' : '确认新建档案', style: _title),
     const SizedBox(height: 18),
     Container(
       padding: const EdgeInsets.all(20),

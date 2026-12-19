@@ -13,15 +13,17 @@ class ChildRegistrationRepository {
   ChildRegistrationRepository(this._identity);
   final IdentityRepository _identity;
 
-  Future<RegistrationPermission> check(FamilyOverview home) =>
+  Future<RegistrationPermission> check(FamilyOverview? home) =>
       _identity.authenticated(
-        (api, token) => api.checkChildRegistration(
-          RosterCheck(
-            familyId: home.familyId,
-            rosterVersion: home.rosterVersion,
-          ),
-          token,
-        ),
+        (api, token) => home == null
+            ? api.checkSoloChild(token)
+            : api.checkChildRegistration(
+                RosterCheck(
+                  familyId: home.familyId,
+                  rosterVersion: home.rosterVersion,
+                ),
+                token,
+              ),
       );
 
   Future<FamilyOverview> reload(String familyId) =>
@@ -34,15 +36,28 @@ class ChildRegistrationRepository {
       });
 
   Future<RegistrationResult> register(
-    ChildRequest request, {
+    SoloChildRequest request, {
+    required FamilyOverview? home,
     Profile? recipient,
   }) => _identity.authenticated(
-    (api, token) => recipient == null
-        ? api.registerChild(request, token)
+    (api, token) => home == null
+        ? api.registerSoloChild(request, token)
+        : recipient == null
+        ? api.registerChild(
+            ChildRequest(
+              familyId: home.familyId,
+              rosterVersion: home.rosterVersion,
+              requestId: request.requestId,
+              consentId: request.consentId,
+              nickname: request.nickname,
+              parentRole: request.parentRole,
+            ),
+            token,
+          )
         : api.registerAndInviteParent(
             WithParentRequest(
-              familyId: request.familyId,
-              rosterVersion: request.rosterVersion,
+              familyId: home.familyId,
+              rosterVersion: home.rosterVersion,
               requestId: request.requestId,
               consentId: request.consentId,
               nickname: request.nickname,

@@ -12,6 +12,22 @@ class ParentRepository {
   ParentRepository(this._identity);
   final IdentityRepository _identity;
 
+  Future<SoloParentInbox> inbox() =>
+      _identity.authenticated((api, token) => api.soloParentInbox(token));
+
+  Future<Profile> lookup(FamilyOverview home, ChildSummary child, String id) =>
+      _identity.authenticated(
+        (api, token) => api.lookupSoloParent(
+          ParentCandidate(
+            familyId: home.familyId,
+            rosterVersion: home.rosterVersion,
+            childRef: child.childRef,
+            recipientId: id,
+          ),
+          token,
+        ),
+      );
+
   Future<ParentResult> invite(
     FamilyOverview home,
     ChildSummary child,

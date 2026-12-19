@@ -43,6 +43,7 @@ void main() {
                     'nickname': '豆豆',
                     'parentNickname': '小禾',
                     'parentRole': 'mother',
+                    'parentContacts': [],
                     'otherParents': [
                       {'nickname': '阿远', 'role': 'father'},
                     ],

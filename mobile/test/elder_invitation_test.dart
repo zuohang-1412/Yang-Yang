@@ -73,6 +73,7 @@ void main() {
                           'childRef': 'kid',
                           'parentNickname': '小禾',
                           'parentRole': 'mother',
+                          'parentContacts': [],
                           'otherParents': [],
                           'canInviteParent': true,
                           'canInviteJoint': false,

@@ -42,6 +42,7 @@ void main() {
                     if (submitted > 0)
                       {
                         'childRef': 'kid',
+                        'parentContacts': [],
                         'otherParents': [],
                         'canInviteParent': !competing,
                         'canInviteJoint': false,

@@ -10,6 +10,7 @@ from .care.api import router as care_router
 from .children.api import router as child_router
 from .children.parents import router as parent_router
 from .children.registration import router as registration_router
+from .children.solo import router as solo_router
 from .config import Settings
 from .family.api import router as family_router
 from .family.elders import router as elder_router
@@ -27,7 +28,7 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.1.10", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.1.14", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
@@ -37,6 +38,7 @@ def create_app(*, engine=None):
     app.include_router(child_router)
     app.include_router(registration_router)
     app.include_router(parent_router)
+    app.include_router(solo_router)
     app.include_router(care_router)
 
     @app.middleware("http")

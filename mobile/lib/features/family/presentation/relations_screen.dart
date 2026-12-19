@@ -118,7 +118,14 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
     return switch (p.kind) {
       'child' => '孩子',
       'elder' => '长辈',
-      _ => '伴侣',
+      _ =>
+        _graph!.links.any(
+              (link) =>
+                  link.kind == 'partner' &&
+                  (link.source == p.memberRef || link.target == p.memberRef),
+            )
+            ? '伴侣'
+            : '家长',
     };
   }
 

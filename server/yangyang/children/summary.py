@@ -22,6 +22,7 @@ class ChildSummary(Model):
     parent_nickname: str
     parent_role: Role
     other_parents: list[ConfirmedParent]
+    parent_contacts: list[Profile]
     can_invite_elder: bool
     can_invite_parent: bool
     can_invite_joint: bool
@@ -34,6 +35,7 @@ def children_for(db: Session, home: Family, me: Profile):
     other, adult = aliased(ParentLink), aliased(Person)
     pending = ParentInvitation
     viewer = aliased(Account)
+    contact, identity = aliased(Person), aliased(Account)
     can_invite_elder = (
         db.scalar(
             select(Membership.manages_roster)
@@ -56,6 +58,8 @@ def children_for(db: Session, home: Family, me: Profile):
             pending,
             JointReviewer,
             viewer.account_id,
+            identity.public_id,
+            contact.nickname,
             func.statement_timestamp(),
         )
         .select_from(ParentLink)
@@ -93,6 +97,12 @@ def children_for(db: Session, home: Family, me: Profile):
             ),
         )
         .outerjoin(
+            identity,
+            (identity.account_id == func.coalesce(adult.account_id, pending.recipient_id))
+            & identity.active,
+        )
+        .outerjoin(contact, contact.account_id == identity.account_id)
+        .outerjoin(
             JointReviewer,
             (JointReviewer.invitation_id == pending.invitation_id)
             & (JointReviewer.account_id == viewer.account_id),
@@ -113,6 +123,8 @@ def children_for(db: Session, home: Family, me: Profile):
         invite,
         reviewer,
         viewer_id,
+        public_id,
+        contact_name,
         now,
     ) in db.execute(stmt):
         can_send = (
@@ -140,9 +152,12 @@ def children_for(db: Session, home: Family, me: Profile):
                 parent_nickname=owner,
                 parent_role=role,
                 other_parents=[ConfirmedParent(nickname=second, role=relation)] if relation else [],
+                parent_contacts=[Profile(yangyang_id=public_id, nickname=contact_name)]
+                if public_id and can_invite_elder and manager and manager.account_id == viewer_id
+                else [],
                 can_invite_elder=can_invite_elder,
                 can_invite_parent=can_send and not relation,
-                can_invite_joint=can_send and bool(relation) and co is None,
+                can_invite_joint=can_send and bool(relation and public_id) and co is None,
                 parent_invitations=notices,
             )
         )

@@ -4,10 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, aliased
 
-from yangyang.children.models import ParentLink
+from yangyang.children.models import ParentInvitation, ParentLink
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
@@ -275,6 +275,17 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
                 elder_id=elder.person_id,
                 invitation_id=invite.invitation_id,
             )
+        )
+        # 同一人在本家庭不能同时占用长辈与家长位置。双方账号和家庭已锁定。
+        db.execute(
+            update(ParentInvitation)
+            .where(
+                ParentInvitation.family_id == family.family_id,
+                ParentInvitation.recipient_id == elder.account_id,
+                ParentInvitation.status == "pending",
+                ParentInvitation.kind == "parent",
+            )
+            .values(status="stale")
         )
         family.roster_version += 1
     invite.status = terminal
