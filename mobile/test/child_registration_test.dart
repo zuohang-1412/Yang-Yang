@@ -37,6 +37,11 @@ void main() {
                   'children': [
                     if (submitted > 0)
                       {
+                        'childRef': 'kid',
+                        'otherParents': [],
+                        'canInviteParent': !competing,
+                        'canInviteJoint': false,
+                        'parentInvitations': [],
                         'nickname': '豆豆',
                         'parentNickname': competing ? '阿远' : '小禾',
                         'parentRole': competing ? 'father' : 'mother',
@@ -56,8 +61,11 @@ void main() {
               'consentId': 'consent',
               'expiresAt': '2030-01-02T04:00:00Z',
             });
+          case '/v1/child-registrations/with-parent':
           case '/v1/child-registrations':
             final data = jsonDecode(request.body);
+            expect(request.url.path.endsWith('/with-parent'), competing);
+            expect(data['recipientId'], competing ? b['yangyangId'] : null);
             expect(data['nickname'], '豆豆');
             expect(data['parentRole'], 'mother');
             expect(data['rosterVersion'], 1);
@@ -79,10 +87,15 @@ void main() {
       expect(checked, 1);
       await tester.enterText(find.byType(TextField).hitTestable(), '豆豆');
       await tapText(tester, '妈妈');
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        false,
+      );
+      if (competing) await tapText(tester, '同时邀请另一位家长');
       await tapText(tester, '预览档案');
       expect(submitted, 0);
       expect(find.textContaining('主要代管'), findsWidgets);
-      await tapText(tester, '确认建档');
+      await tapText(tester, competing ? '建档并发送邀请' : '确认建档');
       expect(submitted, 1);
       if (competing) {
         expect(find.textContaining('名单已更新'), findsOneWidget);

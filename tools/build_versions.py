@@ -84,7 +84,10 @@ def review(text):
         if not status or not title or not note:
             raise ValueError(f"review.md 决策 {code} 缺少确认记录、标题或说明")
         decisions[code] = (title, status[1], status[2], note)
-    return baseline.groups(), decisions, len(cases)
+    done = re.findall(r"^## ([A-Z]\d{2}) 实测$", text, re.M)
+    if len(done) != len(set(done)) or set(done) - cases:
+        raise ValueError("实测记录中有重复编号或未列入评审案例的编号")
+    return baseline.groups(), decisions, len(cases), len(done)
 
 
 def traceability(prd, review_text, branches):
@@ -339,7 +342,7 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
  </details>
  <details class="calendar" id="schedule">
   <summary>项目排期与验收顺序<small>M00 · 主线 __MAIN__ 批 · 扩展 __EXTRA__ 批</small></summary>
-  <p class="note">当前按里程碑交付，无预设完成日期。下列日期仅为 2.1 历史测算（__START__ 至 __END__，每周净交付 __CAP__ 人日，含准备与扩展共 __WEEKS__ 周）。__CASES__ 个验收案例待实测。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
+  <p class="note">当前按里程碑交付，无预设完成日期。下列日期仅为 2.1 历史测算（__START__ 至 __END__，每周净交付 __CAP__ 人日，含准备与扩展共 __WEEKS__ 周）。跨阶段案例已实测 __TESTED__ / __CASES__，待实测 __PENDING__ 个。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
   <div class="choices" aria-label="排期节点">
    <a href="#schedule">排期总览</a><a href="#M00">开工准备</a><a href="#M01">P0 · 首次试用 __P0__ 项</a>
    <a href="#M08">P1 · 完善核心 __P1__ 项</a><a href="#X01">P2 · 扩展 __P2__ 项，从亲友空间开始</a><a href="#X04">最后开放生活社区</a>
@@ -529,7 +532,7 @@ if __name__ == "__main__":
     spec = json.loads((ROOT / "docs/batches.json").read_text(encoding="utf-8"))
     stages = roadmap(SOURCE.read_text(encoding="utf-8"))
     review_text = (ROOT / "docs/review.md").read_text(encoding="utf-8")
-    (version, date), decisions, case_count = review(review_text)
+    (version, date), decisions, case_count, tested = review(review_text)
     batches = schedule(stages, spec)
     main = [b for b in batches if b["id"].startswith("M") and b["count"]]
     extra = [b for b in batches if b["id"].startswith("X")]
@@ -549,6 +552,7 @@ if __name__ == "__main__":
         "DONE": len(accepted), "STATUS": "开发中" if accepted else "规划中",
         "BASELINE": escape(version), "REVIEW_DATE": escape(date),
         "DECISIONS": decision_panel(decisions, mapping), "DECISION_COUNT": len(decisions), "CASES": case_count,
+        "TESTED": tested, "PENDING": case_count - tested,
         "N": len(stages) - 1, "B": len(branches), "M": count,
         "MAIN": len(main), "EXTRA": len(extra),
         "P0": sum(b["count"] for b in main if b["id"] < "M08"),

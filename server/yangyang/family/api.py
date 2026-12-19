@@ -5,9 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
-from yangyang.children.models import ChildOrigin, ParentLink
+from yangyang.children.summary import ChildSummary, children_for
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
@@ -177,12 +177,6 @@ class FamilyMember(Model):
     relation: Literal["me", "partner"]
 
 
-class ChildSummary(Model):
-    nickname: str
-    parent_nickname: str
-    parent_role: Literal["father", "mother"]
-
-
 class FamilyOverview(Model):
     family_id: UUID
     name: str
@@ -196,22 +190,9 @@ class FamilyList(Model):
 
 
 def overview(db: Session, home: Family, me: Profile, partner: Profile) -> FamilyOverview:
-    child, parent = aliased(Person), aliased(Person)
-    rows = db.execute(
-        select(child.nickname, parent.nickname, ParentLink.role)
-        .select_from(ParentLink)
-        .join(child, child.person_id == ParentLink.child_id)
-        .join(parent, parent.person_id == ParentLink.parent_id)
-        .join(ChildOrigin, ChildOrigin.child_id == child.person_id)
-        .where(ParentLink.family_id == home.family_id, ChildOrigin.created_by == parent.account_id)
-        .order_by(ChildOrigin.created_at, child.person_id)
-    )
     return FamilyOverview(
         roster_version=home.roster_version,
-        children=[
-            ChildSummary(nickname=name, parent_nickname=owner, parent_role=role)
-            for name, owner, role in rows
-        ],
+        children=children_for(db, home, me),
         family_id=home.family_id,
         name=home.name,
         members=[

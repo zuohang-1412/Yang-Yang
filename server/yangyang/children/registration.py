@@ -14,6 +14,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
 from .models import ChildManager, ChildOrigin, ParentLink, RegistrationConsent
+from .parents import adults, issue, prior_request
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
 
@@ -40,6 +41,10 @@ class ChildRequest(RosterCheck):
         if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
             raise ValueError("请填写孩子小名")
         return value.strip()
+
+
+class WithParentRequest(ChildRequest):
+    recipient_id: str = Field(pattern=r"^YY[0-9]{10}$")
 
 
 class RegistrationResult(Model):
@@ -106,7 +111,33 @@ def check(body: RosterCheck, current: Current, db: DB) -> RegistrationPermission
 
 @router.post("/child-registrations", operation_id="registerChild")
 def register(body: ChildRequest, current: Current, db: DB) -> RegistrationResult:
+    return create_child(db, current, body)
+
+
+@router.post("/child-registrations/with-parent", operation_id="registerAndInviteParent")
+def register_with_parent(body: WithParentRequest, current: Current, db: DB) -> RegistrationResult:
+    return create_child(db, current, body, body.recipient_id)
+
+
+def create_child(db, current, body, recipient_id=None):
     _, actor, parent = current
+    recipient = None
+    if recipient_id:
+        prior = db.scalar(
+            select(RegistrationConsent).where(
+                RegistrationConsent.account_id == actor.account_id,
+                RegistrationConsent.request_id == body.request_id,
+            )
+        )
+        if prior:
+            invitation = prior_request(db, actor.account_id, body.request_id)
+            if (
+                not invitation
+                or not invitation.at_registration
+                or db.get(Account, invitation.recipient_id).public_id != recipient_id
+            ):
+                raise HTTPException(409, "request_conflict")
+        _, parent, recipient = adults(db, body.family_id, actor.account_id, recipient_id)
     family = locked_family(db, actor, parent, body.family_id)
     prior = db.scalar(
         select(RegistrationConsent).where(
@@ -115,7 +146,17 @@ def register(body: ChildRequest, current: Current, db: DB) -> RegistrationResult
         )
     )
     result = RegistrationResult(request_id=body.request_id, nickname=body.nickname)
+    original = prior_request(db, actor.account_id, body.request_id)
+    if original and (
+        not prior
+        or not recipient
+        or not original.at_registration
+        or original.recipient_id != recipient.account_id
+    ):
+        raise HTTPException(409, "request_conflict")
     if prior:
+        if recipient and not original:
+            raise HTTPException(409, "request_conflict")
         if prior.family_id != family.family_id or prior.consent_id != body.consent_id:
             raise HTTPException(409, "request_conflict")
         link = db.get(ParentLink, (family.family_id, prior.child_id, parent.person_id))
@@ -146,6 +187,10 @@ def register(body: ChildRequest, current: Current, db: DB) -> RegistrationResult
             ),
         ]
     )
+    if recipient:
+        issue(
+            db, family, kid.person_id, parent, recipient, body.request_id, "parent", combined=True
+        )
     grant.request_id = body.request_id
     grant.child_id = kid.person_id
     grant.used_at = now

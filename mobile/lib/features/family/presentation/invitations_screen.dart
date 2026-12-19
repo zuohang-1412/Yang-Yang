@@ -269,7 +269,9 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                   if (candidate == null) ...[
                     for (final home in _homes)
                       FamilyCard(
+                        key: ValueKey(home.familyId),
                         home: home,
+                        refresh: _busy ? null : _refresh,
                         onAddChild: _busy
                             ? null
                             : () async {

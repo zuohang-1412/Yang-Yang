@@ -69,6 +69,20 @@ python -m tests.seed_registration_consent 建档人的秧秧ID
 
 `POST /v1/child-registration-checks` 核对管理范围、成员版本和已核验的模拟同意。`POST /v1/child-registrations` 提交时重新检查并消费该记录。相同请求号重试返回原结果。名单已更新时返回 `roster_changed`，客户端重新拉取并让建档人选择。模拟同意不会授予长期监护资格。无此记录时不创建档案，不开放客户端自行签发同意的接口。
 
+## 亲子确认和共同代管
+
+`POST /v1/child-registrations/with-parent` 在建档参数之外接收本家另一位成人的公开 ID（`recipientId`）。不邀请时仍用原建档接口。已有档案从 `GET /v1/families` 取该家范围内的 `childRef`、家庭编号和名单版本。使用 `POST /v1/parent-invitations` 分别邀请确认亲子关系（`parent`）或共同维护基础资料（`joint_basic`）。每次新操作用新请求号，传输重试保留原号。邀请在本地模拟环境有效 7 天。
+
+`POST /v1/parent-invitations/decisions` 接收 `invitationId` 和 `decision`。发送人可撤回，接收人可拒绝，确认亲子关系时由受邀人选自己的称呼。代管邀请需要接收人接受以及每位有效监护人逐人确认。当前模拟器只演练两位家长均在同一小家的情形，家庭外的监护人不能被跳过。
+
+在虚构家庭完成亲子确认后，可以用本地开发库中的已接受亲子邀请号模拟双方均通过核验。以下工具拒绝覆盖已有资格。它不写入同意或代管身份，客户端也没有签发资格的接口。
+
+```sh
+docker compose exec postgres psql -U yangyang -d yangyang -c "SELECT invitation_id, created_at FROM parent_invitations WHERE kind='parent' AND status='accepted';"
+python -m tests.seed_parent_guardians 虚构亲子邀请号
+python -m pytest tests/test_parent_invitations.py -q
+```
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

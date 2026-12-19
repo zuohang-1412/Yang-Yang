@@ -234,6 +234,13 @@ test('all product decisions and storage safeguards reach the offline board', asy
   const cases = [...review.matchAll(/^\| ([ABCEFG]\d{2}) [^|]*\|/gm)].map(m => m[1]);
   assert.equal(cases.length, 58);
   assert.equal(new Set(cases).size, cases.length);
+  const done = [...review.matchAll(/^## ([A-Z]\d{2}) 实测$/gm)].map(m => m[1]);
+  assert.equal(new Set(done).size, done.length);
+  assert.ok(done.every(id => cases.includes(id)));
+  assert.ok(html.includes(`跨阶段案例已实测 ${done.length} / ${cases.length}，待实测 ${cases.length - done.length} 个`));
+  for (const file of ['PROGRESS', 'PRD', 'HANDOFF']) {
+    assert.ok((await source('docs/' + file + '.md')).includes(`${done.length} / ${cases.length}`), file);
+  }
   assert.equal(cases.filter(id => id.startsWith('G')).length, 8);
   const groups = new Set((await dataFor('versions')).flatMap(s => s.branches.map(b => b.id)));
   for (const [, id, body] of html.matchAll(/<details class="decision" id="([DS]\d{2})">(.*?)<\/details>/gs)) {

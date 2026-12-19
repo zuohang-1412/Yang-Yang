@@ -33,6 +33,23 @@ class ChildRegistrationRepository {
         );
       });
 
-  Future<RegistrationResult> register(ChildRequest request) => _identity
-      .authenticated((api, token) => api.registerChild(request, token));
+  Future<RegistrationResult> register(
+    ChildRequest request, {
+    Profile? recipient,
+  }) => _identity.authenticated(
+    (api, token) => recipient == null
+        ? api.registerChild(request, token)
+        : api.registerAndInviteParent(
+            WithParentRequest(
+              familyId: request.familyId,
+              rosterVersion: request.rosterVersion,
+              requestId: request.requestId,
+              consentId: request.consentId,
+              nickname: request.nickname,
+              parentRole: request.parentRole,
+              recipientId: recipient.yangyangId,
+            ),
+            token,
+          ),
+  );
 }

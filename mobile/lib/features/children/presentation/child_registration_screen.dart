@@ -27,6 +27,9 @@ class _ChildRegistrationScreenState
   bool _busy = false;
   bool _changed = false;
   bool _uncertain = false;
+  bool _invite = false;
+  Profile get _partner =>
+      _home.members.singleWhere((m) => m.relation == 'partner').profile;
 
   @override
   void dispose() {
@@ -36,6 +39,7 @@ class _ChildRegistrationScreenState
 
   void _reset() {
     _consent = null;
+    _invite = false;
     _preview = null;
     _uncertain = false;
   }
@@ -112,7 +116,7 @@ class _ChildRegistrationScreenState
 
   void _submit() => _run((repo) async {
     _uncertain = true;
-    await repo.register(_preview!);
+    await repo.register(_preview!, recipient: _invite ? _partner : null);
     if (mounted) context.pop(true);
   });
 
@@ -221,7 +225,20 @@ class _ChildRegistrationScreenState
           ),
       ],
     ),
-    const SizedBox(height: 24),
+    const SizedBox(height: 14),
+    CheckboxListTile(
+      value: _invite,
+      onChanged: _busy
+          ? null
+          : (value) => setState(() => _invite = value ?? false),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: const Text('同时邀请另一位家长'),
+      subtitle: Text(
+        '${_partner.nickname} · ${_partner.yangyangId}\n仅邀请确认亲子关系。',
+      ),
+    ),
+    const SizedBox(height: 18),
     FilledButton(onPressed: _busy ? null : _review, child: const Text('预览档案')),
   ];
 
@@ -251,10 +268,21 @@ class _ChildRegistrationScreenState
       '家人能看到小名和你与孩子的关系。孩子将获得永久档案，不开通登录账号。另一位家长需另行确认，代管和监护资格分别核验。',
       style: _note,
     ),
+    if (_invite)
+      Text(
+        '同时邀请 ${_partner.nickname}（${_partner.yangyangId}）确认亲子关系。',
+        style: _note,
+      ),
     const SizedBox(height: 20),
     FilledButton(
       onPressed: _busy ? null : _submit,
-      child: Text(_uncertain ? '重试同一请求' : '确认建档'),
+      child: Text(
+        _uncertain
+            ? '重试同一请求'
+            : _invite
+            ? '建档并发送邀请'
+            : '确认建档',
+      ),
     ),
     if (!_uncertain)
       TextButton(

@@ -1,5 +1,5 @@
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
@@ -110,4 +110,60 @@ class ParentLink(Base):
         ForeignKeyConstraint(
             ["family_id", "parent_id"], ["memberships.family_id", "memberships.person_id"]
         ),
+    )
+
+
+class ParentInvitation(Base):
+    """每份申请固定一个家庭、孩子、发送人、接收人和用途。"""
+
+    __tablename__ = "parent_invitations"
+    invitation_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    request_id: Mapped[UUID]
+    family_id: Mapped[UUID]
+    child_id: Mapped[UUID]
+    sender_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    recipient_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    at_registration: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recipient_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_role: Mapped[str | None] = mapped_column(String(8))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["family_id", "child_id"], ["memberships.family_id", "memberships.person_id"]
+        ),
+        UniqueConstraint("sender_id", "request_id", name="unique_parent_request"),
+        CheckConstraint("sender_id <> recipient_id", name="distinct_adults"),
+        CheckConstraint("kind IN ('parent','joint_basic')", name="parent_invitation_purpose"),
+        CheckConstraint(
+            "status IN ('pending','accepted','withdrawn','declined','expired','stale')",
+            name="parent_invitation_status",
+        ),
+        CheckConstraint("confirmed_role IN ('mother','father')", name="confirmed_parent_role"),
+        Index(
+            "one_pending_parent_action",
+            "family_id",
+            "child_id",
+            "recipient_id",
+            unique=True,
+            postgresql_where=text("status='pending'"),
+        ),
+    )
+
+
+class JointReviewer(Base):
+    """邀请发出时冻结的监护人及资格版本。收到代管邀请和以监护人身份审批分别记录。"""
+
+    __tablename__ = "joint_reviewers"
+    invitation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("parent_invitations.invitation_id"), primary_key=True
+    )
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), primary_key=True)
+    version: Mapped[int]
+    approved: Mapped[bool | None]
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint("(approved IS NULL) = (reviewed_at IS NULL)", name="joint_decision_time"),
     )
