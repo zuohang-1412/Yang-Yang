@@ -4,15 +4,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from yangyang.family.elder_models import ElderInvitation
 from yangyang.family.models import Family, Membership, Partnership
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
-from .models import ChildManager, GuardianVerification, JointReviewer, ParentInvitation, ParentLink
+from .models import (
+    ChildManager,
+    GuardianVerification,
+    JointReviewer,
+    ParentInvitation,
+    ParentLink,
+    SoloStart,
+)
 
 router = APIRouter(
     prefix="/v1/parent-invitations", responses={n: {"model": Problem} for n in (401, 404, 409, 422)}
@@ -22,11 +30,14 @@ Role = Literal["mother", "father"]
 Status = Literal["pending", "accepted", "declined", "withdrawn", "expired", "stale"]
 
 
-class ParentRequest(Model):
+class ParentCandidate(Model):
     family_id: UUID
     roster_version: int = Field(ge=1)
     child_ref: UUID
     recipient_id: str = Field(pattern=r"^YY[0-9]{10}$")
+
+
+class ParentRequest(ParentCandidate):
     request_id: UUID
     kind: Purpose
 
@@ -52,8 +63,10 @@ class ParentNotice(Model):
     can_review: bool
 
 
-def adults(db: Session, family_id: UUID, sender_id: UUID, recipient: str | UUID):
-    # 固定加锁顺序。只有既有家庭内的两位本人可参与这一步。
+def adults(
+    db: Session, family_id: UUID, sender_id: UUID, recipient: str | UUID, *, partners_only=False
+):
+    # 固定顺序锁双方，再核对家庭。单独建家的家长可以邀请尚未加入的另一位家长。
     by_id = (
         Account.public_id == recipient
         if isinstance(recipient, str)
@@ -62,9 +75,7 @@ def adults(db: Session, family_id: UUID, sender_id: UUID, recipient: str | UUID)
     rows = db.execute(
         select(Account, Person)
         .join(Person)
-        .join(Membership, Membership.person_id == Person.person_id)
         .where(
-            Membership.family_id == family_id,
             Account.active,
             (Account.account_id == sender_id) | by_id,
         )
@@ -88,9 +99,29 @@ def adults(db: Session, family_id: UUID, sender_id: UUID, recipient: str | UUID)
     pair = db.get(
         Partnership, tuple(sorted(p.person_id for p in people.values())), with_for_update=True
     )
-    if not home or len(locked) != 2 or not pair or pair.family_id != family_id:
+    sender = people[sender_id]
+    other = next(p for aid, p in people.items() if aid != sender_id)
+    if home and len(locked) == 2 and pair and pair.family_id == family_id:
+        return home, sender, other
+    if (
+        partners_only
+        or not home
+        or not any(m.person_id == sender.person_id and m.manages_roster for m in locked)
+        or not db.scalar(
+            select(SoloStart.consent_id).where(
+                SoloStart.family_id == family_id, SoloStart.account_id == sender_id
+            )
+        )
+    ):
         raise HTTPException(404, "family_unavailable")
-    return home, people[sender_id], next(p for aid, p in people.items() if aid != sender_id)
+    # 仅复用已确认的家长位置，避免把现有长辈或其他成员变成家长。
+    if len(locked) == 2 and not db.scalar(
+        select(ParentLink.child_id).where(
+            ParentLink.family_id == family_id, ParentLink.parent_id == other.person_id
+        )
+    ):
+        raise HTTPException(404, "family_unavailable")
+    return home, sender, other
 
 
 def lock_child(db, home, *, ref=None, kid=None):
@@ -124,7 +155,13 @@ def check_relationship(db, home, kid, sender, recipient, kind):
         return False
     related = db.get(ParentLink, (home.family_id, kid, recipient.person_id), with_for_update=True)
     if kind == "parent":
-        return related is None
+        return related is None and not db.scalar(
+            select(ParentLink.parent_id).where(
+                ParentLink.family_id == home.family_id,
+                ParentLink.child_id == kid,
+                ParentLink.parent_id != sender.person_id,
+            )
+        )
     return related is not None and not db.get(
         ChildManager, (kid, recipient.account_id), with_for_update=True
     )
@@ -162,7 +199,6 @@ def issue(db, home, kid, sender, recipient, request_id, kind, *, combined=False)
         .where(
             ParentInvitation.family_id == home.family_id,
             ParentInvitation.child_id == kid,
-            ParentInvitation.recipient_id == recipient.account_id,
             ParentInvitation.status == "pending",
         )
         .with_for_update()
@@ -317,6 +353,15 @@ def decide(body: ParentDecision, current: Current, db: DB) -> ParentResult:
             invite.confirmed_role = decision
             invite.recipient_agreed_at = now
             invite.status = "accepted"
+            if not db.get(Membership, (home.family_id, recipient.person_id)):
+                db.add(
+                    Membership(
+                        family_id=home.family_id,
+                        person_id=recipient.person_id,
+                        manages_roster=False,
+                    )
+                )
+                db.flush()
             db.add(
                 ParentLink(
                     family_id=home.family_id,
@@ -324,6 +369,15 @@ def decide(body: ParentDecision, current: Current, db: DB) -> ParentResult:
                     parent_id=recipient.person_id,
                     role=decision,
                 )
+            )
+            db.execute(
+                update(ElderInvitation)
+                .where(
+                    ElderInvitation.family_id == home.family_id,
+                    ElderInvitation.recipient_id == recipient.account_id,
+                    ElderInvitation.status == "pending",
+                )
+                .values(status="stale")
             )
             home.roster_version += 1
         else:

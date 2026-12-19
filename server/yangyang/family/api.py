@@ -7,6 +7,7 @@ from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from yangyang.children.models import ParentLink, SoloStart
 from yangyang.children.summary import ChildSummary, children_for
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
@@ -175,7 +176,7 @@ class InvitationAction(Model):
 
 class FamilyMember(Model):
     profile: Profile
-    relation: Literal["me", "partner", "elder"]
+    relation: Literal["me", "partner", "elder", "parent"]
 
 
 class FamilyOverview(Model):
@@ -190,7 +191,26 @@ class FamilyList(Model):
     items: list[FamilyOverview]
 
 
-def overview(db: Session, home: Family, me: Profile, partner: Profile) -> FamilyOverview:
+def overview(db: Session, home: Family, me: Profile, partner: Profile | None) -> FamilyOverview:
+    adults = (
+        [FamilyMember(profile=partner, relation="partner")]
+        if partner
+        else [
+            FamilyMember(profile=profile(a, p), relation="parent")
+            for a, p in db.execute(
+                select(Account, Person)
+                .join(Person)
+                .where(
+                    Account.active,
+                    Account.public_id != me.yangyang_id,
+                    Person.person_id.in_(
+                        select(ParentLink.parent_id).where(ParentLink.family_id == home.family_id)
+                    ),
+                )
+                .order_by(Person.nickname, Person.person_id)
+            )
+        ]
+    )
     relatives = db.execute(
         select(Account, Person)
         .join(Person)
@@ -209,7 +229,7 @@ def overview(db: Session, home: Family, me: Profile, partner: Profile) -> Family
         name=home.name,
         members=[
             FamilyMember(profile=me, relation="me"),
-            FamilyMember(profile=partner, relation="partner"),
+            *adults,
             *(
                 FamilyMember(profile=profile(acct, person), relation="elder")
                 for acct, person in relatives
@@ -242,8 +262,20 @@ def families(current: Current, db: DB) -> FamilyList:
         .order_by(Family.created_at.desc())
     )
     me = profile(actor, person)
+    solo = (
+        select(Family)
+        .join(SoloStart)
+        .join(Membership, Membership.family_id == Family.family_id)
+        .where(
+            SoloStart.account_id == actor.account_id,
+            Membership.person_id == person.person_id,
+            Membership.manages_roster,
+        )
+        .order_by(Family.created_at.desc())
+    )
     return FamilyList(
         items=[overview(db, home, me, profile(a, p)) for home, a, p in db.execute(stmt)]
+        + [overview(db, home, me, None) for home in db.scalars(solo)]
     )
 
 

@@ -116,6 +116,14 @@ python -m pytest tests/test_parent_invitations.py -q
 
 运行 `python -m pytest tests/test_stop_care.py -q`。使用隔离数据库内的两个设备会话检查撤销、到期、旧请求和重新授权，核对并发撤销与代记的先后顺序、其他类别隔离及原署名。未使用真实照护数据。
 
+## 单独为孩子建家
+
+迁移至 `0013` 后，在测试库用未管理小家的虚构账号运行 `python -m tests.seed_registration_consent "$ID" --solo`。该工具与指定家庭的 `--family-id` 模式互斥。模拟同意仅供当前账号使用，30 分钟内限一次。客户端无法签发。
+
+- `GET /v1/solo-child-checks` 只核验本次同意。提交至 `POST /v1/solo-children` 的字段为同意号、请求号、孩子小名和本人的亲子身份。家庭由服务端创建。网络结果不明时用同一请求号和原内容重试。
+- `POST /v1/solo-parent-candidates` 按小家、名单版本、孩子引用和收件人秧秧 ID 核对家长。发送和处理沿用 `/v1/parent-invitations` 和 `/v1/parent-invitations/decisions`。收件人通过 `GET /v1/solo-parent-inbox` 核对本人的邀请和已确认关系。
+- 运行 `python -m pytest tests/test_solo.py -q` 检查并发建档、换人重试、同意过期、拒绝后重邀、复用成员、长辈与家长邀请冲突、共同代管另行审批和名单隔离。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

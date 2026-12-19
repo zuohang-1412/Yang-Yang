@@ -309,11 +309,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ),
     ),
     const SizedBox(height: 18),
-    const Text('家人可以用这个 ID 找到你。只有双方确认后，才会建立共同的小家。', style: _hint),
+    const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
     const SizedBox(height: 32),
     FilledButton(
       onPressed: _busy ? null : () => context.push('/invitations'),
       child: const Text('小家与邀请'),
+    ),
+    const SizedBox(height: 12),
+    OutlinedButton(
+      onPressed: _busy ? null : () => context.push('/parents'),
+      child: const Text('家长与孩子'),
     ),
     const SizedBox(height: 12),
     OutlinedButton(

@@ -70,6 +70,18 @@ class ChildOrigin(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SoloStart(Base):
+    """首次建家同意仅限本人。提交成功后绑定原家庭，供重试和权限核对。"""
+
+    __tablename__ = "solo_starts"
+    consent_id: Mapped[UUID] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    family_id: Mapped[UUID | None] = mapped_column(ForeignKey("families.family_id"), unique=True)
+
+
 class RegistrationConsent(Base):
     """本机模拟核验通过的单次建档授权，不能用于其他家庭或长期监护资格。"""
 

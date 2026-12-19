@@ -8,6 +8,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('模拟验证码注册、设备会话恢复和退出', (tester) async {
+    const nickname = String.fromEnvironment('YY_NICKNAME', defaultValue: '小禾');
     const phone = String.fromEnvironment('YY_PHONE');
     const returning = bool.fromEnvironment('YY_RETURNING');
     const partnerId = String.fromEnvironment('YY_PARTNER_ID');
@@ -47,10 +48,13 @@ void main() {
     await tap(find.text('获取验证码'));
     await tap(find.textContaining('填入模拟验证码'));
     if (!returning) {
-      await tester.enterText(find.byType(TextField).last, '小禾');
+      await tester.enterText(find.byType(TextField).last, nickname);
     }
     await tap(find.text('验证并进入'));
-    expect(find.text(returning ? '欢迎回来，小禾' : '你好，小禾'), findsOneWidget);
+    expect(
+      find.text(returning ? '欢迎回来，$nickname' : '你好，$nickname'),
+      findsOneWidget,
+    );
     final id = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
@@ -283,6 +287,62 @@ void main() {
       await tap(find.byType(BackButton));
       await tap(find.byType(BackButton));
     }
+    const soloId = String.fromEnvironment('YY_SOLO_PARENT');
+    if (soloId.isNotEmpty) {
+      expect(soloId, matches(r'^YY[0-9]{10}$'));
+      await tap(find.text('家长与孩子'));
+      if (find.text('为孩子建家').evaluate().isNotEmpty) {
+        await tap(find.text('为孩子建家'));
+        await tap(find.text('暂不建档'));
+        await tap(find.text('为孩子建家'));
+        await tap(find.text('核验建档同意'));
+        await tester.enterText(find.byType(TextField), '小满');
+        await tap(find.text('妈妈'));
+        expect(find.text('同时邀请另一位家长'), findsNothing);
+        await tap(find.text('预览档案'));
+        expect(find.text('确认建家并添加孩子'), findsOneWidget);
+        await capture('SOLOPREVIEW');
+        await tap(find.text('确认建档'));
+      }
+      await tap(find.text('查看我的小家'));
+      expect(find.text('小满'), findsOneWidget);
+      expect(find.text('伴侣'), findsNothing);
+      if (find.text('邀请另一位家长').evaluate().isNotEmpty) {
+        expect(find.text('2 位成员 · 1 个账号'), findsOneWidget);
+        await capture('SOLOHOME');
+        await tap(find.text('邀请另一位家长'));
+        await tester.enterText(find.byType(TextField).last, soloId);
+        await tap(find.text('核对家长'));
+        expect(find.textContaining('阿江'), findsOneWidget);
+        await capture('SOLOINVITE');
+        await tap(find.text('发送亲子邀请'));
+      }
+      if (find.text('等待阿江确认亲子邀请').evaluate().isNotEmpty) {
+        await capture('SOLOWAIT');
+        final deadline = DateTime.now().add(const Duration(minutes: 4));
+        while (find.text('阿江是爸爸').evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(seconds: 5));
+          await tap(find.byTooltip('刷新邀请'));
+        }
+      }
+      expect(find.text('阿江是爸爸'), findsOneWidget);
+      expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      expect(find.text('伴侣'), findsNothing);
+      expect(find.byType(FamilyCard), findsOneWidget);
+      await capture('SOLOTHREE');
+      await tap(find.text('家庭关系'));
+      expect(find.text('伴侣'), findsNothing);
+      await capture('SOLOTREE');
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+      await tap(find.text('孩子的档案'));
+      expect(find.text('小满'), findsOneWidget);
+      expect(find.textContaining('知夏（我） · 主要代管'), findsOneWidget);
+      expect(find.textContaining('阿江'), findsNothing);
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
@@ -386,7 +446,7 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tap(find.text('进入秧秧'));
-    expect(find.text('欢迎回来，小禾'), findsOneWidget);
+    expect(find.text('欢迎回来，$nickname'), findsOneWidget);
     expect(find.text(id), findsOneWidget);
     await tap(find.text('退出此设备'));
     expect(find.text('手机号登录或注册'), findsOneWidget);
