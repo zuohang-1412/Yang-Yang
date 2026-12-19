@@ -18,8 +18,9 @@ Future<void> tapText(WidgetTester tester, String text) async {
 
 Future<void> openFamily(
   WidgetTester tester,
-  Future<Response> Function(Request) handler,
-) async {
+  Future<Response> Function(Request) handler, {
+  String entry = '小家与邀请',
+}) async {
   FlutterSecureStorage.setMockInitialValues({
     'yangyang.development.session': 'demo',
   });
@@ -40,5 +41,5 @@ Future<void> openFamily(
   );
   await tester.pumpAndSettle();
   await tapText(tester, '进入秧秧');
-  await tapText(tester, '小家与邀请');
+  await tapText(tester, entry);
 }

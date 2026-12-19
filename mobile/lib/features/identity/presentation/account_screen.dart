@@ -317,6 +317,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     ),
     const SizedBox(height: 12),
     OutlinedButton(
+      onPressed: _busy ? null : () => context.push('/children'),
+      child: const Text('孩子的档案'),
+    ),
+    const SizedBox(height: 12),
+    OutlinedButton(
       onPressed: _busy
           ? null
           : () => _run((repository) async {

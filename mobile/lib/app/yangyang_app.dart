@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/children/presentation/child_roles_screen.dart';
 import '../features/family/presentation/invitations_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
 import '../features/startup/presentation/startup_screen.dart';
@@ -20,6 +21,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
         path: '/invitations',
         builder: (_, _) => const InvitationsScreen(),
       ),
+      GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
     ],
   );

@@ -1,6 +1,58 @@
 {
   "components": {
     "schemas": {
+      "ChildRoleList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChildRoles"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChildRoleList",
+        "type": "object"
+      },
+      "ChildRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "canConfirmAsGuardian": {
+            "title": "Canconfirmasguardian",
+            "type": "boolean"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "guardians": {
+            "items": {
+              "$ref": "#/components/schemas/GuardianSummary"
+            },
+            "title": "Guardians",
+            "type": "array"
+          },
+          "managers": {
+            "items": {
+              "$ref": "#/components/schemas/ManagerSummary"
+            },
+            "title": "Managers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "childName",
+          "canConfirmAsGuardian",
+          "guardians",
+          "managers"
+        ],
+        "title": "ChildRoles",
+        "type": "object"
+      },
       "FamilyList": {
         "additionalProperties": false,
         "properties": {
@@ -68,6 +120,25 @@
         "title": "FamilyOverview",
         "type": "object"
       },
+      "GuardianSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "isMe": {
+            "title": "Isme",
+            "type": "boolean"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "isMe"
+        ],
+        "title": "GuardianSummary",
+        "type": "object"
+      },
       "InvitationAction": {
         "additionalProperties": false,
         "properties": {
@@ -106,6 +177,34 @@
           "history"
         ],
         "title": "InvitationList",
+        "type": "object"
+      },
+      "ManagerSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "isMe": {
+            "title": "Isme",
+            "type": "boolean"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "primary",
+              "joint"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "isMe",
+          "role"
+        ],
+        "title": "ManagerSummary",
         "type": "object"
       },
       "PartnerInvitation": {
@@ -349,7 +448,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.3"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -409,6 +508,39 @@
           }
         },
         "summary": "Send Code"
+      }
+    },
+    "/v1/child-roles": {
+      "get": {
+        "operationId": "myChildRoles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildRoleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Child Roles"
       }
     },
     "/v1/families": {
