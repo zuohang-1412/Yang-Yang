@@ -127,6 +127,27 @@ final class ChildSummary {
   };
 }
 
+final class ConfirmedLink {
+  const ConfirmedLink({
+    required this.source,
+    required this.target,
+    required this.kind,
+  });
+  final String source;
+  final String target;
+  final String kind;
+  factory ConfirmedLink.fromJson(Map<String, dynamic> data) => ConfirmedLink(
+    source: data['source'] as String,
+    target: data['target'] as String,
+    kind: data['kind'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'source': source,
+    'target': target,
+    'kind': kind,
+  };
+}
+
 final class ConfirmedParent {
   const ConfirmedParent({required this.nickname, required this.role});
   final String nickname;
@@ -392,6 +413,14 @@ final class GuardianSummary {
   Map<String, dynamic> toJson() => {'nickname': nickname, 'isMe': isMe};
 }
 
+final class HouseholdSelection {
+  const HouseholdSelection({required this.familyId});
+  final String familyId;
+  factory HouseholdSelection.fromJson(Map<String, dynamic> data) =>
+      HouseholdSelection(familyId: data['familyId'] as String);
+  Map<String, dynamic> toJson() => {'familyId': familyId};
+}
+
 final class InvitationAction {
   const InvitationAction({required this.invitationId});
   final String invitationId;
@@ -416,6 +445,39 @@ final class InvitationList {
     'items': items.map((item) => item.toJson()).toList(),
     'history': history.map((item) => item.toJson()).toList(),
   };
+}
+
+final class LabelChange {
+  const LabelChange({
+    required this.familyId,
+    required this.memberRef,
+    required this.rosterVersion,
+    required this.label,
+  });
+  final String familyId;
+  final String memberRef;
+  final int rosterVersion;
+  final String label;
+  factory LabelChange.fromJson(Map<String, dynamic> data) => LabelChange(
+    familyId: data['familyId'] as String,
+    memberRef: data['memberRef'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    label: data['label'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'memberRef': memberRef,
+    'rosterVersion': rosterVersion,
+    'label': label,
+  };
+}
+
+final class LabelResult {
+  const LabelResult({required this.label});
+  final String label;
+  factory LabelResult.fromJson(Map<String, dynamic> data) =>
+      LabelResult(label: data['label'] as String);
+  Map<String, dynamic> toJson() => {'label': label};
 }
 
 final class ManagerSummary {
@@ -684,6 +746,68 @@ final class RegistrationResult {
   };
 }
 
+final class RelationMap {
+  const RelationMap({
+    required this.familyId,
+    required this.name,
+    required this.rosterVersion,
+    required this.members,
+    required this.links,
+  });
+  final String familyId;
+  final String name;
+  final int rosterVersion;
+  final List<RelationMember> members;
+  final List<ConfirmedLink> links;
+  factory RelationMap.fromJson(Map<String, dynamic> data) => RelationMap(
+    familyId: data['familyId'] as String,
+    name: data['name'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    members: (data['members'] as List)
+        .map((item) => RelationMember.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    links: (data['links'] as List)
+        .map((item) => ConfirmedLink.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'name': name,
+    'rosterVersion': rosterVersion,
+    'members': members.map((item) => item.toJson()).toList(),
+    'links': links.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class RelationMember {
+  const RelationMember({
+    required this.memberRef,
+    required this.nickname,
+    required this.personalLabel,
+    required this.isMe,
+    required this.kind,
+  });
+  final String memberRef;
+  final String nickname;
+  final String personalLabel;
+  final bool isMe;
+  final String kind;
+  factory RelationMember.fromJson(Map<String, dynamic> data) => RelationMember(
+    memberRef: data['memberRef'] as String,
+    nickname: data['nickname'] as String,
+    personalLabel: data['personalLabel'] as String,
+    isMe: data['isMe'] as bool,
+    kind: data['kind'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'memberRef': memberRef,
+    'nickname': nickname,
+    'personalLabel': personalLabel,
+    'isMe': isMe,
+    'kind': kind,
+  };
+}
+
 final class RosterCheck {
   const RosterCheck({required this.familyId, required this.rosterVersion});
   final String familyId;
@@ -928,6 +1052,31 @@ final class ApiClient {
   Future<ElderFamilies> myElderFamilies(String token) async {
     return ElderFamilies.fromJson(
       await transport.send('GET', '/v1/elder-families', token: token),
+    );
+  }
+
+  Future<RelationMap> familyRelations(
+    HouseholdSelection body,
+    String token,
+  ) async {
+    return RelationMap.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/family-relations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LabelResult> setMemberLabel(LabelChange body, String token) async {
+    return LabelResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/member-labels',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

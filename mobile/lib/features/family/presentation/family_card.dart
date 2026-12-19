@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
@@ -47,6 +48,14 @@ class FamilyCard extends StatelessWidget {
           home.children.isEmpty
               ? '${home.members.length} 位成员 · 已确认伴侣关系'
               : '${home.members.length + home.children.length} 位成员 · ${home.members.length} 个账号',
+        ),
+        const SizedBox(height: 10),
+        FilledButton.tonalIcon(
+          onPressed: refresh == null
+              ? null
+              : () => context.push('/family-relations', extra: home.familyId),
+          icon: const Icon(Icons.account_tree_outlined),
+          label: const Text('家庭关系'),
         ),
         for (final member in home.members) ...[
           const Divider(height: 30),

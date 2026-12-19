@@ -166,6 +166,41 @@
         "title": "ChildSummary",
         "type": "object"
       },
+      "ConfirmedLink": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "partner",
+              "mother",
+              "father",
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandfather",
+              "paternal_grandmother"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "format": "uuid",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind"
+        ],
+        "title": "ConfirmedLink",
+        "type": "object"
+      },
       "ConfirmedParent": {
         "additionalProperties": false,
         "properties": {
@@ -562,6 +597,21 @@
         "title": "GuardianSummary",
         "type": "object"
       },
+      "HouseholdSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId"
+        ],
+        "title": "HouseholdSelection",
+        "type": "object"
+      },
       "InvitationAction": {
         "additionalProperties": false,
         "properties": {
@@ -600,6 +650,53 @@
           "history"
         ],
         "title": "InvitationList",
+        "type": "object"
+      },
+      "LabelChange": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 24,
+            "title": "Label",
+            "type": "string"
+          },
+          "memberRef": {
+            "format": "uuid",
+            "title": "Memberref",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "memberRef",
+          "rosterVersion",
+          "label"
+        ],
+        "title": "LabelChange",
+        "type": "object"
+      },
+      "LabelResult": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "LabelResult",
         "type": "object"
       },
       "ManagerSummary": {
@@ -997,6 +1094,87 @@
         "title": "RegistrationResult",
         "type": "object"
       },
+      "RelationMap": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/RelationMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "name",
+          "rosterVersion",
+          "members",
+          "links"
+        ],
+        "title": "RelationMap",
+        "type": "object"
+      },
+      "RelationMember": {
+        "additionalProperties": false,
+        "properties": {
+          "isMe": {
+            "title": "Isme",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "adult",
+              "child",
+              "elder"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "memberRef": {
+            "format": "uuid",
+            "title": "Memberref",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "personalLabel": {
+            "title": "Personallabel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memberRef",
+          "nickname",
+          "personalLabel",
+          "isMe",
+          "kind"
+        ],
+        "title": "RelationMember",
+        "type": "object"
+      },
       "RosterCheck": {
         "additionalProperties": false,
         "properties": {
@@ -1141,7 +1319,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.7"
+    "version": "0.1.8"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1861,6 +2039,79 @@
         "summary": "Families"
       }
     },
+    "/v1/family-relations": {
+      "post": {
+        "operationId": "familyRelations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Family Relations"
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "myProfile",
@@ -1912,6 +2163,79 @@
           }
         ],
         "summary": "Me"
+      }
+    },
+    "/v1/member-labels": {
+      "post": {
+        "operationId": "setMemberLabel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Label"
       }
     },
     "/v1/parent-invitations": {

@@ -86,3 +86,25 @@ class Partnership(Base):
             ["family_id", "second_id"], ["memberships.family_id", "memberships.person_id"]
         ),
     )
+
+
+class PersonalLabel(Base):
+    __tablename__ = "member_labels"
+    family_id: Mapped[UUID] = mapped_column(primary_key=True)
+    viewer_id: Mapped[UUID] = mapped_column(primary_key=True)
+    target_id: Mapped[UUID] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(String(24))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["family_id", "viewer_id"],
+            ["memberships.family_id", "memberships.person_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["family_id", "target_id"],
+            ["memberships.family_id", "memberships.person_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("viewer_id <> target_id", name="label_for_another_member"),
+        CheckConstraint("length(trim(label))>0", name="nonempty_personal_label"),
+    )
