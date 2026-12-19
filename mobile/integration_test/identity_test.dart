@@ -10,6 +10,7 @@ void main() {
     const phone = String.fromEnvironment('YY_PHONE');
     const returning = bool.fromEnvironment('YY_RETURNING');
     const partnerId = String.fromEnvironment('YY_PARTNER_ID');
+    const familyPartner = String.fromEnvironment('YY_FAMILY_PARTNER');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
     expect(phone, matches(r'^1000000[0-9]{4}$'));
 
@@ -49,9 +50,24 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    if (familyPartner.isNotEmpty) {
+      expect(familyPartner, matches(r'^YY[0-9]{10}$'));
+      await tap(find.text('小家与邀请'));
+      expect(find.text('我们的小家'), findsOneWidget);
+      expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
+      expect(find.text('我'), findsOneWidget);
+      expect(find.text('伴侣'), findsOneWidget);
+      expect(find.text(familyPartner), findsOneWidget);
+      expect(find.text(id), findsOneWidget);
+      expect(find.text('等待对方确认'), findsNothing);
+      await capture('FAMILY');
+      await tap(find.byTooltip('刷新邀请'));
+      expect(find.text(familyPartner), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
     if (partnerId.isNotEmpty) {
       expect(partnerId, matches(r'^YY[0-9]{10}$'));
-      await tap(find.text('伴侣邀请'));
+      await tap(find.text('小家与邀请'));
       await tester.enterText(find.byType(TextField), partnerId);
       await tap(find.text('核对身份'));
       expect(find.text(partnerId), findsOneWidget);

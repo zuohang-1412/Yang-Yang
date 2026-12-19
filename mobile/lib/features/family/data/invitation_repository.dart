@@ -27,10 +27,26 @@ class InvitationRepository {
         ),
       );
 
-  Future<List<PartnerInvitation>> list() async {
-    final result = await _identity.authenticated(
-      (api, token) => api.myInvitations(token),
+  Future<FamilyOverview> accept(String invitationId) => _identity.authenticated(
+    (api, token) =>
+        api.acceptPartner(InvitationAction(invitationId: invitationId), token),
+  );
+
+  Future<({List<PartnerInvitation> invites, List<FamilyOverview> families})>
+  list() => _identity.authenticated((api, token) async {
+    final invites = await api.myInvitations(token);
+    final homes = await api.myFamilies(token);
+    // 两次读取之间另一台设备可能已接受邀请。已建家的伴侣不再显示为待确认。
+    final partners = {
+      for (final home in homes.items)
+        for (final member in home.members)
+          if (member.relation == 'partner') member.profile.yangyangId,
+    };
+    return (
+      invites: invites.items
+          .where((i) => !partners.contains(i.partner.yangyangId))
+          .toList(),
+      families: homes.items,
     );
-    return result.items;
-  }
+  });
 }

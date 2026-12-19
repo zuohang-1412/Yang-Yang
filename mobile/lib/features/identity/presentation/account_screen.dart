@@ -313,7 +313,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const SizedBox(height: 32),
     FilledButton(
       onPressed: _busy ? null : () => context.push('/invitations'),
-      child: const Text('伴侣邀请'),
+      child: const Text('小家与邀请'),
     ),
     const SizedBox(height: 12),
     OutlinedButton(

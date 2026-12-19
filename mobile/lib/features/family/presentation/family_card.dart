@@ -1,0 +1,88 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../api/client.g.dart';
+
+class FamilyCard extends StatelessWidget {
+  const FamilyCard({required this.home, super.key});
+  final FamilyOverview home;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 24),
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE6EEDC),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.home_outlined, color: Color(0xFF216545), size: 30),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                home.name,
+                style: const TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text('${home.members.length} 位成员 · 已确认伴侣关系'),
+        for (final member in home.members) ...[
+          const Divider(height: 30),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      member.profile.nickname,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      member.profile.yangyangId,
+                      style: const TextStyle(color: Color(0xFF526754)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBF1),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  child: Text(member.relation == 'me' ? '我' : '伴侣'),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 24),
+        const Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, size: 17),
+            SizedBox(width: 6),
+            Expanded(child: Text('彼此的私人记录仍仅本人可见。')),
+          ],
+        ),
+      ],
+    ),
+  );
+}

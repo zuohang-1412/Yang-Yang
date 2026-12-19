@@ -38,6 +38,8 @@ pytest 使用随机命名的临时 schema，检查迁移升级、模型差异、
 
 登录后，`POST /v1/partner-candidates` 用完整秧秧 ID 核对对方的昵称和 ID。`POST /v1/partner-invitations` 提交相同 ID、新建意图 `new_family` 和请求 UUID。超时重试沿用相同 UUID。`GET /v1/partner-invitations` 只列出当前账号参与的邀请。待确认期间不会建立家庭。
 
+受邀人通过 `POST /v1/partner-invitations/accept` 提交 `invitationId`，响应为双人小家。超时后仍使用原邀请号。通过 `GET /v1/families` 查看当前账号参与的小家，成员关系以当前查看者为准。已接受的邀请从待处理列表移除。此阶段只支持新建双人家庭。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

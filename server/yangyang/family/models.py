@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     UniqueConstraint,
@@ -34,5 +35,46 @@ class Invitation(Base):
             func.greatest(sender_id, recipient_id),
             unique=True,
             postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+
+class Family(Base):
+    __tablename__ = "families"
+    family_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(64), default="我们的小家")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    family_id: Mapped[UUID] = mapped_column(ForeignKey("families.family_id"), primary_key=True)
+    person_id: Mapped[UUID] = mapped_column(
+        ForeignKey("people.person_id"), primary_key=True, index=True
+    )
+    manages_roster: Mapped[bool] = mapped_column(default=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Partnership(Base):
+    """一条无序关系，双方都必须属于同一个家庭。"""
+
+    __tablename__ = "partnerships"
+    first_id: Mapped[UUID] = mapped_column(primary_key=True)
+    second_id: Mapped[UUID] = mapped_column(primary_key=True)
+    family_id: Mapped[UUID] = mapped_column(index=True)
+    invitation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("partner_invitations.invitation_id"), unique=True
+    )
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint("first_id < second_id", name="ordered_partners"),
+        ForeignKeyConstraint(
+            ["family_id", "first_id"], ["memberships.family_id", "memberships.person_id"]
+        ),
+        ForeignKeyConstraint(
+            ["family_id", "second_id"], ["memberships.family_id", "memberships.person_id"]
         ),
     )
