@@ -104,9 +104,36 @@
       "ChildSummary": {
         "additionalProperties": false,
         "properties": {
+          "canInviteJoint": {
+            "title": "Caninvitejoint",
+            "type": "boolean"
+          },
+          "canInviteParent": {
+            "title": "Caninviteparent",
+            "type": "boolean"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
           "nickname": {
             "title": "Nickname",
             "type": "string"
+          },
+          "otherParents": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedParent"
+            },
+            "title": "Otherparents",
+            "type": "array"
+          },
+          "parentInvitations": {
+            "items": {
+              "$ref": "#/components/schemas/ParentNotice"
+            },
+            "title": "Parentinvitations",
+            "type": "array"
           },
           "parentNickname": {
             "title": "Parentnickname",
@@ -114,19 +141,47 @@
           },
           "parentRole": {
             "enum": [
-              "father",
-              "mother"
+              "mother",
+              "father"
             ],
             "title": "Parentrole",
             "type": "string"
           }
         },
         "required": [
+          "childRef",
           "nickname",
           "parentNickname",
-          "parentRole"
+          "parentRole",
+          "otherParents",
+          "canInviteParent",
+          "canInviteJoint",
+          "parentInvitations"
         ],
         "title": "ChildSummary",
+        "type": "object"
+      },
+      "ConfirmedParent": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "mother",
+              "father"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "role"
+        ],
+        "title": "ConfirmedParent",
         "type": "object"
       },
       "FamilyList": {
@@ -294,6 +349,160 @@
           "role"
         ],
         "title": "ManagerSummary",
+        "type": "object"
+      },
+      "ParentDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "mother",
+              "father",
+              "withdraw",
+              "decline",
+              "accept_joint",
+              "approve",
+              "oppose"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "decision"
+        ],
+        "title": "ParentDecision",
+        "type": "object"
+      },
+      "ParentNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "canReview": {
+            "title": "Canreview",
+            "type": "boolean"
+          },
+          "direction": {
+            "enum": [
+              "sent",
+              "received"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "parent",
+              "joint_basic"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "recipientAgreed": {
+            "title": "Recipientagreed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invitationId",
+          "kind",
+          "direction",
+          "expiresAt",
+          "recipientAgreed",
+          "canReview"
+        ],
+        "title": "ParentNotice",
+        "type": "object"
+      },
+      "ParentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "parent",
+              "joint_basic"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "recipientId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Recipientid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "childRef",
+          "recipientId",
+          "requestId",
+          "kind"
+        ],
+        "title": "ParentRequest",
+        "type": "object"
+      },
+      "ParentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "withdrawn",
+              "expired",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "status"
+        ],
+        "title": "ParentResult",
         "type": "object"
       },
       "PartnerInvitation": {
@@ -588,6 +797,60 @@
         ],
         "title": "VerifyRequest",
         "type": "object"
+      },
+      "WithParentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consentId": {
+            "format": "uuid",
+            "title": "Consentid",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "nickname": {
+            "maxLength": 24,
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentRole": {
+            "enum": [
+              "mother",
+              "father"
+            ],
+            "title": "Parentrole",
+            "type": "string"
+          },
+          "recipientId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Recipientid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "consentId",
+          "requestId",
+          "nickname",
+          "parentRole",
+          "recipientId"
+        ],
+        "title": "WithParentRequest",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -599,7 +862,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.4"
+    "version": "0.1.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -807,6 +1070,79 @@
         "summary": "Register"
       }
     },
+    "/v1/child-registrations/with-parent": {
+      "post": {
+        "operationId": "registerAndInviteParent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithParentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register With Parent"
+      }
+    },
     "/v1/child-roles": {
       "get": {
         "operationId": "myChildRoles",
@@ -954,6 +1290,152 @@
           }
         ],
         "summary": "Me"
+      }
+    },
+    "/v1/parent-invitations": {
+      "post": {
+        "operationId": "inviteParent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send"
+      }
+    },
+    "/v1/parent-invitations/decisions": {
+      "post": {
+        "operationId": "decideParent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
       }
     },
     "/v1/partner-candidates": {

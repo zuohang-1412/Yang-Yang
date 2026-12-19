@@ -81,9 +81,13 @@ def test_register_one_child_no_implicit_guardian_or_partner_rights(client, engin
         current = families(client, viewer)[0]
         assert current["rosterVersion"] == 2
         assert len(current["members"]) == 2
-        assert current["children"] == [
-            {"nickname": "豆豆", "parentNickname": a["profile"]["nickname"], "parentRole": "mother"}
-        ]
+        (summary,) = current["children"]
+        assert summary["nickname"] == "豆豆"
+        assert summary["parentNickname"] == a["profile"]["nickname"]
+        assert summary["parentRole"] == "mother"
+        assert summary["otherParents"] == summary["parentInvitations"] == []
+        assert summary["canInviteParent"] is (viewer == a)
+        assert not summary["canInviteJoint"]
     assert not roles(client, b)
     assert roles(client, a) == [
         {

@@ -1,10 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
+import '../../children/presentation/parent_actions.dart';
 
 class FamilyCard extends StatelessWidget {
-  const FamilyCard({required this.home, required this.onAddChild, super.key});
+  const FamilyCard({
+    required this.home,
+    required this.onAddChild,
+    required this.refresh,
+    super.key,
+  });
   final VoidCallback? onAddChild;
+  final Future<void> Function()? refresh;
   final FamilyOverview home;
 
   @override
@@ -88,6 +95,12 @@ class FamilyCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '家长代管 · ${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
+          ),
+          ParentActions(
+            key: ValueKey(child.childRef),
+            home: home,
+            child: child,
+            refresh: refresh,
           ),
         ],
         const SizedBox(height: 22),

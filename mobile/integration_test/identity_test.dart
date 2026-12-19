@@ -54,6 +54,39 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    const inviteParent = bool.fromEnvironment('YY_INVITE_PARENT');
+    const inviteJoint = bool.fromEnvironment('YY_INVITE_JOINT');
+    const approveJoint = bool.fromEnvironment('YY_APPROVE_JOINT');
+    if (inviteParent || inviteJoint || approveJoint) {
+      await tap(find.text('小家与邀请'));
+      expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      expect(find.text('豆豆'), findsOneWidget);
+      if (inviteParent) {
+        await tap(find.text('邀请另一位家长'));
+        await capture('PARENTCHECK');
+        await tap(find.text('发送亲子邀请'));
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text('等待阿远确认亲子邀请'), findsOneWidget);
+        await capture('PARENTINVITE');
+      } else if (inviteJoint) {
+        expect(find.text('阿远是爸爸'), findsOneWidget);
+        await tap(find.text('邀请共同代管'));
+        await capture('JOINTCHECK');
+        await tap(find.text('发送代管邀请'));
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text('等待阿远确认代管邀请'), findsOneWidget);
+        await capture('JOINTINVITE');
+      }
+      if (approveJoint) {
+        await tap(find.text('同意代管'));
+        await capture('REVIEW');
+        await tap(find.text('确认同意'));
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text('同意代管'), findsNothing);
+        expect(find.text('阿远是爸爸'), findsOneWidget);
+      }
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);

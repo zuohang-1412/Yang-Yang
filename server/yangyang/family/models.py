@@ -58,6 +58,8 @@ class Membership(Base):
     person_id: Mapped[UUID] = mapped_column(
         ForeignKey("people.person_id"), primary_key=True, index=True
     )
+    __table_args__ = (UniqueConstraint("member_ref", name="uq_memberships_member_ref"),)
+    member_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
     manages_roster: Mapped[bool] = mapped_column(default=False)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
