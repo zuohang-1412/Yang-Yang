@@ -124,6 +124,14 @@ python -m pytest tests/test_parent_invitations.py -q
 - `POST /v1/solo-parent-candidates` 按小家、名单版本、孩子引用和收件人秧秧 ID 核对家长。发送和处理沿用 `/v1/parent-invitations` 和 `/v1/parent-invitations/decisions`。收件人通过 `GET /v1/solo-parent-inbox` 核对本人的邀请和已确认关系。
 - 运行 `python -m pytest tests/test_solo.py -q` 检查并发建档、换人重试、同意过期、拒绝后重邀、复用成员、长辈与家长邀请冲突、共同代管另行审批和名单隔离。
 
+## 核对已有孩子
+
+升级至 `0014` 后，`POST /v1/child-profile-checks` 接收 `familyId`、`rosterVersion` 和 `children`。每项只传本家 `childRef`，限一份或两份不同档案。名单变化后按最新名单重新选择。响应按所选顺序返回小名、建档人、亲属关系的确认人和时间。不会提交建档、变更权限或合并内容。
+
+如需验证同名同生日，准备一个只有两个同名无账号孩子的虚构家庭。用同一账号分两次建档，然后执行 `python -m tests.seed_twin_birthdays "$ID" --family-id "$FAMILY_ID"`。工具仅补入固定样本，不覆盖已有日期。核对页不接收或显示出生日期。两份档案的有效代管人相同且当前操作人为该代管人时，可以得到同日提示。未提示不能推断生日不同。
+
+用 `python -m pytest tests/test_profile_checks.py -q` 复核并发、身份和范围限制、同名同生日、撤权与取消核对的结果。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

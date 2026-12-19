@@ -242,6 +242,29 @@ final class CareView {
   };
 }
 
+final class CheckedChild {
+  const CheckedChild({
+    required this.childRef,
+    required this.nickname,
+    required this.sources,
+  });
+  final String childRef;
+  final String nickname;
+  final List<RelationSource> sources;
+  factory CheckedChild.fromJson(Map<String, dynamic> data) => CheckedChild(
+    childRef: data['childRef'] as String,
+    nickname: data['nickname'] as String,
+    sources: (data['sources'] as List)
+        .map((item) => RelationSource.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'childRef': childRef,
+    'nickname': nickname,
+    'sources': sources.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ChildRequest {
   const ChildRequest({
     required this.familyId,
@@ -315,6 +338,14 @@ final class ChildRoles {
     'guardians': guardians.map((item) => item.toJson()).toList(),
     'managers': managers.map((item) => item.toJson()).toList(),
   };
+}
+
+final class ChildSelection {
+  const ChildSelection({required this.childRef});
+  final String childRef;
+  factory ChildSelection.fromJson(Map<String, dynamic> data) =>
+      ChildSelection(childRef: data['childRef'] as String);
+  Map<String, dynamic> toJson() => {'childRef': childRef};
 }
 
 final class ChildSummary {
@@ -986,6 +1017,45 @@ final class Profile {
   };
 }
 
+final class ProfileCheck {
+  const ProfileCheck({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.children,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final List<ChildSelection> children;
+  factory ProfileCheck.fromJson(Map<String, dynamic> data) => ProfileCheck(
+    familyId: data['familyId'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    children: (data['children'] as List)
+        .map((item) => ChildSelection.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'children': children.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ProfileReview {
+  const ProfileReview({required this.items, required this.sameBirthday});
+  final List<CheckedChild> items;
+  final bool sameBirthday;
+  factory ProfileReview.fromJson(Map<String, dynamic> data) => ProfileReview(
+    items: (data['items'] as List)
+        .map((item) => CheckedChild.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    sameBirthday: data['sameBirthday'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'sameBirthday': sameBirthday,
+  };
+}
+
 final class RegistrationPermission {
   const RegistrationPermission({
     required this.consentId,
@@ -1078,6 +1148,27 @@ final class RelationMember {
     'personalLabel': personalLabel,
     'isMe': isMe,
     'kind': kind,
+  };
+}
+
+final class RelationSource {
+  const RelationSource({
+    required this.kind,
+    required this.actorNickname,
+    required this.recordedAt,
+  });
+  final String kind;
+  final String actorNickname;
+  final String recordedAt;
+  factory RelationSource.fromJson(Map<String, dynamic> data) => RelationSource(
+    kind: data['kind'] as String,
+    actorNickname: data['actorNickname'] as String,
+    recordedAt: data['recordedAt'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'actorNickname': actorNickname,
+    'recordedAt': recordedAt,
   };
 }
 
@@ -1480,6 +1571,20 @@ final class ApiClient {
   Future<ChildRoleList> myChildRoles(String token) async {
     return ChildRoleList.fromJson(
       await transport.send('GET', '/v1/child-roles', token: token),
+    );
+  }
+
+  Future<ProfileReview> checkChildProfiles(
+    ProfileCheck body,
+    String token,
+  ) async {
+    return ProfileReview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-profile-checks',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

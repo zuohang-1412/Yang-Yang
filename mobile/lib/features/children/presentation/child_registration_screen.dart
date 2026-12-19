@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/child_registration_repository.dart';
+import 'profile_review.dart';
 
 class ChildRegistrationScreen extends ConsumerStatefulWidget {
   const ChildRegistrationScreen({required this.home, super.key});
@@ -29,6 +30,8 @@ class _ChildRegistrationScreenState
   bool _changed = false;
   bool _uncertain = false;
   bool _invite = false;
+  final _selected = <String>{};
+  ProfileReview? _comparison;
   Profile get _partner =>
       _home!.members.singleWhere((m) => m.relation == 'partner').profile;
 
@@ -39,6 +42,8 @@ class _ChildRegistrationScreenState
   }
 
   void _reset() {
+    _comparison = null;
+    _selected.clear();
     _consent = null;
     _invite = false;
     _preview = null;
@@ -92,12 +97,43 @@ class _ChildRegistrationScreenState
     }
   }
 
-  void _check() => _run((repo) async {
-    final consent = await repo.check(_home);
-    if (!mounted) return;
-    _consent = consent;
-    _changed = false;
+  void _showProfiles(List<String> refs) => _run((repo) async {
+    final checked = await repo.review(_home!, refs);
+    if (mounted) _comparison = checked;
   });
+
+  Future<void> _check() async {
+    if (_children.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('确定是另一个孩子吗？'),
+          content: const Text(
+            '双胞胎即使同名、生日相同，也应分别建档。请确认名单中还没有这个孩子。新档案不会复制其他孩子的关系、权限或记录。',
+            style: _note,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('为另一个孩子建档'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    await _run((repo) async {
+      final consent = await repo.check(_home);
+      if (!mounted) return;
+      _consent = consent;
+      _changed = false;
+    });
+  }
 
   void _review() {
     FocusScope.of(context).unfocus();
@@ -150,7 +186,14 @@ class _ChildRegistrationScreenState
                 children: [
                   Text(_home?.name ?? '从个人空间建家', style: _note),
                   const SizedBox(height: 10),
-                  if (_consent == null)
+                  if (_comparison case final review?)
+                    ProfileReviewPanel(
+                      review: review,
+                      children: _children,
+                      cancel: () => setState(() => _comparison = null),
+                      reuse: (ref) => context.pop(ref),
+                    )
+                  else if (_consent == null)
                     ..._existing()
                   else if (preview == null)
                     ..._details()
@@ -188,14 +231,70 @@ class _ChildRegistrationScreenState
       const Text('确认建档时才会创建小家。你和孩子共用这份家庭名单，孩子暂不开通账号。', style: _note)
     else if (_children.isEmpty)
       const Text('当前家庭还没有孩子档案。', style: _note),
-    for (final child in _children)
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.person_outline),
-        title: Text(child.nickname),
-        subtitle: Text(
-          '${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
+    if (_children.length > 2) const Text('请勾选两份需要核对的档案。', style: _note),
+    for (final (index, child) in _children.indexed)
+      Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFE6EEDC),
+          borderRadius: BorderRadius.circular(18),
         ),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (_children.length > 2)
+                  Checkbox(
+                    value: _selected.contains(child.childRef),
+                    semanticLabel: '核对档案 ${index + 1}',
+                    onChanged:
+                        _busy ||
+                            (_selected.length >= 2 &&
+                                !_selected.contains(child.childRef))
+                        ? null
+                        : (value) => setState(() {
+                            if (value == true) {
+                              _selected.add(child.childRef);
+                            } else {
+                              _selected.remove(child.childRef);
+                            }
+                          }),
+                  ),
+                Expanded(
+                  child: Text(
+                    '${child.nickname} · 档案 ${index + 1}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
+              style: _note,
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => _showProfiles([child.childRef]),
+              child: Text('沿用档案 ${index + 1}'),
+            ),
+          ],
+        ),
+      ),
+    if (_children.length >= 2)
+      OutlinedButton(
+        onPressed: _busy || (_children.length > 2 && _selected.length != 2)
+            ? null
+            : () => _showProfiles([
+                for (final child in _children)
+                  if (_children.length == 2 ||
+                      _selected.contains(child.childRef))
+                    child.childRef,
+              ]),
+        child: const Text('核对两份档案'),
       ),
     const SizedBox(height: 22),
     const Text('仅为首次建档的孩子新建。先核验本次监护同意，再填写小名。开发版仅使用虚构数据。', style: _note),

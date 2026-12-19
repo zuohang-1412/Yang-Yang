@@ -7,6 +7,8 @@ import '../../children/presentation/parent_actions.dart';
 class FamilyCard extends StatelessWidget {
   const FamilyCard({
     required this.home,
+    this.selectedRef,
+    this.selectedKey,
     required this.onAddChild,
     required this.refresh,
     required this.onInviteElder,
@@ -16,6 +18,8 @@ class FamilyCard extends StatelessWidget {
   final ValueChanged<ChildSummary>? onInviteElder;
   final Future<void> Function()? refresh;
   final FamilyOverview home;
+  final String? selectedRef;
+  final GlobalKey? selectedKey;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -103,8 +107,25 @@ class FamilyCard extends StatelessWidget {
             ],
           ),
         ],
-        for (final child in home.children) ...[
+        for (final (index, child) in home.children.indexed) ...[
           const Divider(height: 30),
+          if (selectedRef == child.childRef)
+            Semantics(
+              key: selectedKey,
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '正在查看档案 ${index + 1}',
+                  style: const TextStyle(
+                    color: Color(0xFF175C3D),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            )
+          else if (home.children.length > 1)
+            Text('档案 ${index + 1}'),
           Text(
             child.nickname,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 19),

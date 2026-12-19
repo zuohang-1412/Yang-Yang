@@ -26,6 +26,18 @@ class ChildRegistrationRepository {
               ),
       );
 
+  Future<ProfileReview> review(FamilyOverview home, List<String> refs) =>
+      _identity.authenticated(
+        (api, token) => api.checkChildProfiles(
+          ProfileCheck(
+            familyId: home.familyId,
+            rosterVersion: home.rosterVersion,
+            children: [for (final ref in refs) ChildSelection(childRef: ref)],
+          ),
+          token,
+        ),
+      );
+
   Future<FamilyOverview> reload(String familyId) =>
       _identity.authenticated((api, token) async {
         final homes = await api.myFamilies(token);

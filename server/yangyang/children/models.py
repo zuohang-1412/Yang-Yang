@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -67,6 +67,8 @@ class ChildOrigin(Base):
     __tablename__ = "child_origins"
     child_id: Mapped[UUID] = mapped_column(ForeignKey("people.person_id"), primary_key=True)
     created_by: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    # 建档时若已知的出生日期。本轮只由虚构样本提供，不能用作档案标识或合并依据。
+    birth_date: Mapped[date | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

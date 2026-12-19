@@ -364,6 +364,34 @@
         "title": "CareView",
         "type": "object"
       },
+      "CheckedChild": {
+        "additionalProperties": false,
+        "properties": {
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/RelationSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "childRef",
+          "nickname",
+          "sources"
+        ],
+        "title": "CheckedChild",
+        "type": "object"
+      },
       "ChildRequest": {
         "additionalProperties": false,
         "properties": {
@@ -462,6 +490,21 @@
           "managers"
         ],
         "title": "ChildRoles",
+        "type": "object"
+      },
+      "ChildSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "childRef"
+        ],
+        "title": "ChildSelection",
         "type": "object"
       },
       "ChildSummary": {
@@ -1458,6 +1501,59 @@
         "title": "Profile",
         "type": "object"
       },
+      "ProfileCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ChildSelection"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Children",
+            "type": "array"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "children"
+        ],
+        "title": "ProfileCheck",
+        "type": "object"
+      },
+      "ProfileReview": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedChild"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sameBirthday": {
+            "title": "Samebirthday",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "sameBirthday"
+        ],
+        "title": "ProfileReview",
+        "type": "object"
+      },
       "RegistrationPermission": {
         "additionalProperties": false,
         "properties": {
@@ -1578,6 +1674,40 @@
           "kind"
         ],
         "title": "RelationMember",
+        "type": "object"
+      },
+      "RelationSource": {
+        "additionalProperties": false,
+        "properties": {
+          "actorNickname": {
+            "title": "Actornickname",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "registration",
+              "father",
+              "mother",
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandmother",
+              "paternal_grandfather"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "title": "Recordedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actorNickname",
+          "recordedAt"
+        ],
+        "title": "RelationSource",
         "type": "object"
       },
       "RosterCheck": {
@@ -1887,7 +2017,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.14"
+    "version": "0.2.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2506,6 +2636,79 @@
           }
         },
         "summary": "Send Code"
+      }
+    },
+    "/v1/child-profile-checks": {
+      "post": {
+        "operationId": "checkChildProfiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check"
       }
     },
     "/v1/child-registration-checks": {

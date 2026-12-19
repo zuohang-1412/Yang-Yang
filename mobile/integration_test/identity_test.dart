@@ -343,6 +343,54 @@ void main() {
       expect(find.textContaining('阿江'), findsNothing);
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_CHECK_PROFILES')) {
+      const twinsHold = int.fromEnvironment('YY_TWIN_HOLD');
+      await tap(find.text('小家与邀请'));
+      Future<void> create({required bool twin}) async {
+        await tap(find.text('添加孩子'));
+        if (twin) {
+          await tap(find.text('仍要新建'));
+          expect(find.textContaining('双胞胎'), findsWidgets);
+          await capture('TWINCHECK');
+          await tap(find.text('为另一个孩子建档'));
+        } else {
+          await tap(find.text('核验建档同意'));
+        }
+        await tester.enterText(find.byType(TextField), 'AnAn');
+        await tap(find.text('妈妈'));
+        await tap(find.text('预览档案'));
+        await tap(find.text('确认建档'));
+      }
+
+      if (find.text('AnAn').evaluate().isEmpty) {
+        await create(twin: false);
+      }
+      if (find.text('AnAn').evaluate().length == 1) {
+        expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+        await capture('FIRSTSAVED');
+        if (twinsHold > 0) {
+          await tester.pump(const Duration(seconds: twinsHold));
+        }
+        await create(twin: true);
+      }
+      expect(find.text('AnAn'), findsNWidgets(2));
+      expect(find.text('4 位成员 · 2 个账号'), findsOneWidget);
+      await capture('TWINSAVED');
+      await tap(find.text('添加孩子'));
+      await tap(find.text('核对两份档案'));
+      expect(find.textContaining('暂停合并'), findsOneWidget);
+      expect(find.textContaining('生日相同'), findsOneWidget);
+      expect(find.text('建档人 · $nickname'), findsNWidgets(2));
+      await capture('SOURCES');
+      await tap(find.text('取消核对'));
+      await tap(find.text('沿用档案 2'));
+      await capture('REVIEWTWO');
+      await tap(find.text('确认沿用'));
+      expect(find.text('正在查看档案 2'), findsOneWidget);
+      expect(find.text('AnAn'), findsNWidgets(2));
+      await capture('EXACTTWIN');
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
