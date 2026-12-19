@@ -47,7 +47,13 @@ def test_only_recipient_can_create_family(client):
     assert result.status_code == 200
     home = result.json()
     assert UUID(home["familyId"])
-    assert home == {"familyId": home["familyId"], "name": "我们的小家", "members": members(b, a)}
+    assert home == {
+        "familyId": home["familyId"],
+        "name": "我们的小家",
+        "members": members(b, a),
+        "children": [],
+        "rosterVersion": 1,
+    }
     assert families(client, b) == [home]
     assert families(client, a) == [home | {"members": members(a, b)}]
     assert families(client, stranger) == []

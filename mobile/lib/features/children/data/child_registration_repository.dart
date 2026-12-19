@@ -1,0 +1,38 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../api/client.g.dart';
+import '../../../api/transport.dart';
+import '../../identity/data/identity_repository.dart';
+
+final childRegistrationProvider =
+    Provider.autoDispose<ChildRegistrationRepository>(
+      (ref) => ChildRegistrationRepository(ref.watch(identityProvider)),
+    );
+
+class ChildRegistrationRepository {
+  ChildRegistrationRepository(this._identity);
+  final IdentityRepository _identity;
+
+  Future<RegistrationPermission> check(FamilyOverview home) =>
+      _identity.authenticated(
+        (api, token) => api.checkChildRegistration(
+          RosterCheck(
+            familyId: home.familyId,
+            rosterVersion: home.rosterVersion,
+          ),
+          token,
+        ),
+      );
+
+  Future<FamilyOverview> reload(String familyId) =>
+      _identity.authenticated((api, token) async {
+        final homes = await api.myFamilies(token);
+        return homes.items.firstWhere(
+          (item) => item.familyId == familyId,
+          orElse: () => throw const ApiFailure('family_unavailable'),
+        );
+      });
+
+  Future<RegistrationResult> register(ChildRequest request) => _identity
+      .authenticated((api, token) => api.registerChild(request, token));
+}

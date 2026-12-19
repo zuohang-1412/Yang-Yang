@@ -14,6 +14,7 @@ void main() {
     const checkWithdrawn = bool.fromEnvironment('YY_CHECK_WITHDRAWN');
     const withdrawAndResend = bool.fromEnvironment('YY_WITHDRAW_AND_RESEND');
     const checkRoles = bool.fromEnvironment('YY_CHECK_CHILD_ROLES');
+    const addChild = bool.fromEnvironment('YY_ADD_CHILD');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
     expect(phone, matches(r'^1000000[0-9]{4}$'));
 
@@ -53,6 +54,29 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    if (addChild) {
+      await tap(find.text('小家与邀请'));
+      expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
+      await tap(find.text('添加孩子'));
+      await tap(find.text('核验建档同意'));
+      await tester.enterText(find.byType(TextField), '豆豆');
+      await tap(find.text('妈妈'));
+      await tap(find.text('预览档案'));
+      expect(find.textContaining('主要代管人'), findsOneWidget);
+      await capture('PREVIEW');
+      await tap(find.text('确认建档'));
+      expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      await tap(find.byTooltip('刷新邀请'));
+      expect(find.text('豆豆'), findsOneWidget);
+      await capture('THREE');
+      await tap(find.byType(BackButton));
+      await tap(find.text('孩子的档案'));
+      expect(find.text('豆豆'), findsOneWidget);
+      expect(find.textContaining('主要代管'), findsOneWidget);
+      expect(find.text('你没有这份档案的监护确认资格'), findsOneWidget);
+      await capture('MANAGER');
+      await tap(find.byType(BackButton));
+    }
     if (checkRoles) {
       await tap(find.text('孩子的档案'));
       expect(find.text('豆豆'), findsOneWidget);
