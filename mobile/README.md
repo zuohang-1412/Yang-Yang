@@ -1,0 +1,40 @@
+# 秧秧客户端
+
+v0.0.1+1 仅提供本地启动页。打开应用后停留在「秧秧」，无需登录、联网或授权相册。插画和图标随应用打包。没有账号、短信、存储或服务端功能。
+
+`lib/main.dart` 创建 Riverpod 作用域，`lib/app` 管理路由，`lib/features/startup/presentation` 负责首屏。双端开发标识暂用 `io.github.zuohang1412.yangyang`，上架前核对归属与签名。
+
+## 本地运行
+
+在仓库根目录进入 `mobile`。使用开发盘的 Mac 可先在盘内启动 `Environment/yangyang`。其他电脑使用本机 SDK。首次下载依赖和构建工具需要网络。安装后的应用可离线启动。
+
+```sh
+cd mobile
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed lib test tool
+flutter analyze --no-pub
+flutter test --no-pub
+flutter devices
+flutter run -d "模拟器标识"
+```
+
+将最后一行的占位符换成已启动的设备标识。可用 `flutter build apk --debug --no-pub` 和 Mac 上的 `flutter build ios --simulator --debug --no-pub` 单独构建。PR 运行仓库检查、Flutter 检查和 Android 构建。iOS 由 Mac 本地验证。
+
+## v0.0.1 验收记录
+
+2026-12-19，Apple Silicon、Flutter 3.50.3 stable、Dart 3.14.3。所有运行均为调试构建，未使用真实资料。
+
+| 平台 | 操作与结果 |
+| --- | --- |
+| Android 16 API 36，Pixel 6a 模拟器，JDK 17，Build Tools 36.0.0 | 开启飞行模式、关闭 Wi-Fi，核对系统无默认网络。在此状态下安装 APK 并冷启动，竖屏和横屏均显示名称、标语和插画，无登录和权限弹窗。APK 不含相册读取权限。Flutter 调试服务使用网络权限。 |
+| iOS 26.2，iPhone 17 模拟器，Xcode 26.3 | 拒绝相册权限，用 `flutter run -d "模拟器标识" -t tool/offline_start.dart` 可复测应用层断网。该入口阻止 Dart 创建 HTTP 客户端与发起 TCP 连接，调用同一 `main()`。本次用该入口构建、安装并冷启动，核对日志和画面。随后用默认入口重新构建、安装并启动，均显示相同首屏。未断开 Mac 网络，原生网络和真机飞行模式未覆盖。 |
+| 自动化 | Flutter 覆盖不创建 HTTP 客户端、等待后仍停留首屏、小屏双倍字号旋转、宽屏插画贴底。Xcode 的 RunnerTests 检查中文应用名称及相册权限声明。 |
+
+本机 iOS SDK 构建号为 23C57，已安装的 26.2 模拟器运行时为 23C52。仅在 `xcrun simctl runtime match list` 确认相同组合、原本无自定义匹配且 Xcode 找不到目标时，临时执行以下第一条命令。验证结束后执行第二条恢复默认匹配。
+
+```sh
+xcrun simctl runtime match set iphoneos26.2 23C52 --sdkBuild 23C57
+xcrun simctl runtime match set iphoneos26.2 --default --sdkBuild 23C57
+```
+
+真机、发布签名、上架和独立试用反馈另行核验。下一阶段授权见[交接记录](../docs/HANDOFF.md)。
