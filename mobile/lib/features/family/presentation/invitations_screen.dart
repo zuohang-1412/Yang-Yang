@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/invitation_repository.dart';
+import 'family_card.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
   const InvitationsScreen({super.key});
@@ -18,6 +19,8 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   final _id = TextEditingController();
   List<PartnerInvitation> _items = [];
+  List<FamilyOverview> _homes = [];
+  bool _showForm = false;
   Profile? _candidate;
   late String _requestId;
   bool _busy = false;
@@ -31,6 +34,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _id.dispose();
     super.dispose();
   }
@@ -51,6 +55,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       }
       _error = switch (failure.code) {
         'self_invitation' => '不能邀请自己，请核对对方的秧秧 ID。',
+        'already_partners' => '你们已是伴侣，请刷新查看小家。',
+        'invitation_unavailable' => '这份邀请已失效，请刷新列表。',
         'already_invited' => '你已发送过邀请，请等待对方确认。',
         'partner_unavailable' => '暂时无法邀请这个账号，请核对完整 ID。',
         'network' => '暂时无法连接。可稍后重试或刷新列表核对结果。',
@@ -64,7 +70,71 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   }
 
   Future<void> _refresh() => _run((repo) async {
-    _items = await repo.list();
+    await _load(repo);
+  });
+
+  Future<void> _load(InvitationRepository repo) async {
+    final result = await repo.list();
+    _items = result.invites;
+    _homes = result.families;
+  }
+
+  Future<void> _review(PartnerInvitation item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('一起建立小家？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PartnerCard(partner: item.partner),
+            const SizedBox(height: 16),
+            const Text(
+              '接受后，你们将成为伴侣，共同管理新家的名称和成员名单。已有家庭不会合并，私人记录不会自动共享。',
+              style: _note,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('暂不处理'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('接受并建家'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run((repo) async {
+      final home = await repo.accept(item.invitationId);
+      if (!mounted) return;
+      _items.removeWhere((i) => i.invitationId == item.invitationId);
+      _homes = [home, ..._homes.where((h) => h.familyId != home.familyId)];
+      _showForm = false;
+      _id.clear();
+      _scrollToTop();
+    });
+  }
+
+  void _scrollToTop() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  final _scroll = ScrollController();
+
+  Future<void> _reloadAfterSend(InvitationRepository repo) async {
+    _candidate = null;
+    _id.clear();
+    await _load(repo);
+    if (mounted) _scrollToTop();
+  }
+
+  void _openForm() => setState(() {
+    _showForm = true;
   });
 
   void _lookup() {
@@ -86,6 +156,10 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _run((repo) async {
       final result = await repo.send(candidate.yangyangId, _requestId);
       if (!mounted) return;
+      if (result.status != 'pending') {
+        await _reloadAfterSend(repo);
+        return;
+      }
       _items = [
         result,
         ..._items.where((i) => i.invitationId != result.invitationId),
@@ -108,7 +182,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     final candidate = _candidate;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('伴侣邀请'),
+        title: const Text('小家与邀请'),
         backgroundColor: Colors.transparent,
         scrolledUnderElevation: 0,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
@@ -123,6 +197,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 40),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Center(
@@ -132,30 +207,38 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (candidate == null) ...[
-                    const Text('邀请伴侣一起建家', style: _title),
-                    const SizedBox(height: 10),
-                    const Text(
-                      '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',
-                      style: _note,
-                    ),
-                    const SizedBox(height: 20),
-                    TextField(
-                      controller: _id,
-                      enabled: !_busy,
-                      textCapitalization: TextCapitalization.characters,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onSubmitted: (_) => _lookup(),
-                      decoration: const InputDecoration(
-                        labelText: '对方的秧秧 ID',
-                        hintText: 'YY + 10 位数字',
+                    for (final home in _homes) FamilyCard(home: home),
+                    if (_homes.isNotEmpty && !_showForm)
+                      OutlinedButton(
+                        onPressed: _busy ? null : _openForm,
+                        child: const Text('邀请伴侣'),
+                      )
+                    else ...[
+                      const Text('邀请伴侣一起建家', style: _title),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',
+                        style: _note,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _busy ? null : _lookup,
-                      child: const Text('核对身份'),
-                    ),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _id,
+                        enabled: !_busy,
+                        textCapitalization: TextCapitalization.characters,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        onSubmitted: (_) => _lookup(),
+                        decoration: const InputDecoration(
+                          labelText: '对方的秧秧 ID',
+                          hintText: 'YY + 10 位数字',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _busy ? null : _lookup,
+                        child: const Text('核对身份'),
+                      ),
+                    ],
                   ] else ...[
                     const Text('确认邀请这位伴侣？', style: _title),
                     const SizedBox(height: 16),
@@ -199,7 +282,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       ),
                     ),
                   if (candidate == null && !_busy) ...[
-                    if (_items.isEmpty && _error == null)
+                    if (_items.isEmpty && _homes.isEmpty && _error == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 42),
                         child: Text(
@@ -234,6 +317,13 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
         partner: item.partner,
         status: direction == 'sent' ? '等待对方确认' : '等待你确认',
       );
+      if (item.direction == 'received') {
+        yield const SizedBox(height: 10);
+        yield FilledButton(
+          onPressed: _busy ? null : () => _review(item),
+          child: const Text('查看邀请'),
+        );
+      }
     }
   }
 }
