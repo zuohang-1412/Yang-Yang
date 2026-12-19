@@ -48,6 +48,15 @@ class ChildRolesScreen extends ConsumerWidget {
                     style: _note,
                   ),
                   const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await context.push('/guardian-reviews');
+                      if (context.mounted) refresh();
+                    },
+                    icon: const Icon(Icons.how_to_reg_outlined),
+                    label: const Text('重大变更'),
+                  ),
+                  const SizedBox(height: 14),
                   roles.when(
                     skipLoadingOnRefresh: false,
                     loading: () => const LinearProgressIndicator(),

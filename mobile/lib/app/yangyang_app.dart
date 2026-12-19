@@ -6,6 +6,7 @@ import '../api/client.g.dart';
 import '../features/care/presentation/care_screen.dart';
 import '../features/children/presentation/child_registration_screen.dart';
 import '../features/children/presentation/child_roles_screen.dart';
+import '../features/children/presentation/guardian_reviews_screen.dart';
 import '../features/children/presentation/parent_space.dart';
 import '../features/family/presentation/invitations_screen.dart';
 import '../features/family/presentation/relations_screen.dart';
@@ -54,6 +55,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const ChildRegistrationScreen(home: null),
       ),
       GoRoute(path: '/care', builder: (_, _) => const CareScreen()),
+      GoRoute(
+        path: '/guardian-reviews',
+        builder: (_, _) => const GuardianReviewsScreen(),
+      ),
       GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
     ],

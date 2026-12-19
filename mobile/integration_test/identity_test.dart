@@ -456,6 +456,61 @@ void main() {
       expect(find.textContaining('照护中'), findsOneWidget);
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_GUARDIANS')) {
+      Future<void> waitFor(Finder finder) async {
+        final deadline = DateTime.now().add(const Duration(minutes: 4));
+        while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(seconds: 5));
+          await tap(find.byTooltip('刷新重大变更'));
+        }
+        expect(finder, findsOneWidget);
+      }
+
+      await tap(find.text('小家与邀请'));
+      await tap(find.byTooltip('刷新邀请'));
+      expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      expect(find.text('小满'), findsOneWidget);
+      expect(find.text('阿江是爸爸'), findsOneWidget);
+      if (find.text('邀请共同代管').evaluate().isNotEmpty) {
+        await tap(find.text('邀请共同代管'));
+        await tap(find.text('发送代管邀请'));
+        await tap(find.byTooltip('刷新邀请'));
+      }
+      expect(find.text('撤回代管邀请'), findsOneWidget);
+      await tap(find.byType(BackButton));
+      await tap(find.text('孩子的档案'));
+      expect(find.textContaining('阿江 · 共同代管'), findsNothing);
+      await tap(find.text('重大变更'));
+      if (find.textContaining('0 / 2').evaluate().isNotEmpty) {
+        expect(find.text('阿江 · 待确认'), findsOneWidget);
+        await capture('NOVOTES');
+        await tap(find.text('我同意'));
+        await tap(find.text('取消'));
+        expect(find.textContaining('0 / 2'), findsOneWidget);
+        await tap(find.text('我同意'));
+        await tap(find.text('确认同意'));
+      }
+      expect(find.textContaining('1 / 2'), findsOneWidget);
+      expect(find.text('我同意'), findsNothing);
+      await capture('ONEVOTE');
+      await waitFor(find.text('受邀人已接受'));
+      expect(find.text('阿江 · 待确认'), findsOneWidget);
+      expect(find.textContaining('1 / 2'), findsOneWidget);
+      await tap(find.byType(BackButton));
+      await tap(find.byTooltip('刷新孩子档案'));
+      expect(find.textContaining('阿江 · 共同代管'), findsNothing);
+      await capture('STILLONE');
+      await tap(find.text('重大变更'));
+      expect(find.text('受邀人已接受'), findsOneWidget);
+      await capture('BOTHSTEPS');
+      await waitFor(find.text('暂无待确认的重大变更。'));
+      await tap(find.byType(BackButton));
+      await tap(find.byTooltip('刷新孩子档案'));
+      expect(find.textContaining('阿江 · 共同代管'), findsOneWidget);
+      expect(find.textContaining('知夏（我） · 主要代管'), findsOneWidget);
+      await capture('JOINTDONE');
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);

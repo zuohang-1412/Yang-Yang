@@ -8,7 +8,8 @@ from yangyang.family.models import Family, Membership
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Profile
 
-from .models import ChildManager, ChildOrigin, JointReviewer, ParentInvitation, ParentLink
+from .guardian_reviews import reviewable_ids
+from .models import ChildManager, ChildOrigin, ParentInvitation, ParentLink
 from .parents import ParentNotice, Role, valid_manager
 
 
@@ -105,7 +106,6 @@ def children_for(db: Session, home: Family, me: Profile):
             other.role,
             joint,
             pending,
-            JointReviewer,
             viewer.account_id,
             identity.public_id,
             contact.nickname,
@@ -151,11 +151,6 @@ def children_for(db: Session, home: Family, me: Profile):
             & identity.active,
         )
         .outerjoin(contact, contact.account_id == identity.account_id)
-        .outerjoin(
-            JointReviewer,
-            (JointReviewer.invitation_id == pending.invitation_id)
-            & (JointReviewer.account_id == viewer.account_id),
-        )
         .where(ParentLink.family_id == home.family_id, ChildOrigin.created_by == parent.account_id)
         .order_by(ChildOrigin.created_at, child.person_id)
     )
@@ -175,6 +170,7 @@ def children_for(db: Session, home: Family, me: Profile):
     ):
         sent.setdefault(child_id, []).append(PendingElderInvitation(invitation_id=invitation_id))
     result = []
+    reviewable = None
     for (
         child_id,
         name,
@@ -186,7 +182,6 @@ def children_for(db: Session, home: Family, me: Profile):
         relation,
         co,
         invite,
-        reviewer,
         viewer_id,
         public_id,
         contact_name,
@@ -200,6 +195,8 @@ def children_for(db: Session, home: Family, me: Profile):
         )
         notices = []
         if invite:
+            if invite.kind == "joint_basic" and reviewable is None:
+                reviewable = reviewable_ids(db, viewer_id)
             notices.append(
                 ParentNotice(
                     invitation_id=invite.invitation_id,
@@ -207,7 +204,7 @@ def children_for(db: Session, home: Family, me: Profile):
                     direction="sent" if invite.sender_id == viewer_id else "received",
                     expires_at=invite.expires_at,
                     recipient_agreed=invite.recipient_agreed_at is not None,
-                    can_review=reviewer is not None and reviewer.reviewed_at is None,
+                    can_review=reviewable is not None and invite.invitation_id in reviewable,
                 )
             )
         result.append(
