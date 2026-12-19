@@ -62,6 +62,15 @@ async function dataFor(name) {
   return JSON.parse(html.match(/<script [^>]*type="application\/json"[^>]*>(.*?)<\/script>/s)[1]);
 }
 
+test('board counts only versions recorded in the changelog', async () => {
+  const changelog = await source('CHANGELOG.md');
+  const tags = [...changelog.matchAll(/^## (v\d+\.\d+\.\d+) /gm)].map(m => m[1]);
+  const stages = await dataFor('versions');
+  const rows = stages.flatMap(s => s.branches.flatMap(b => b.rows));
+  assert.deepEqual(rows.filter(r => r.accepted).map(r => r.tag).sort(), tags.sort());
+  assert.ok((await source('docs/versions.html')).includes('正式验收 <b>' + tags.length + '</b> 项'));
+});
+
 test('every product with usable notes links to existing planned features', async () => {
   const stages = await dataFor('versions');
   const rows = stages.flatMap(s => s.branches.flatMap(b => b.rows));

@@ -321,9 +321,9 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
    <path d="M242 176Q267 167 253 147h12q35 20 13 29" fill="#efdbae"/>
    <g fill="#507e55"><path d="M186 163q-25-3-22-24 18 1 22 24m2 0q-2-31 22-36-1 26-22 36m258 3q-22 1-28-22 18-2 28 22m2 0q1-30 20-34 0 25-20 34"/></g>
   </svg>
-  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">__BASELINE__ · 未开发</span></div>
+  <div class="flex"><h1>家庭成长路线图</h1><span class="flag">__BASELINE__ · __STATUS__</span></div>
   <p>围绕每个人的一生，连接不同阶段的家庭关系，成为陪伴每个人成长的智能生活助手。</p>
-  <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span><span>正式验收 <b>0</b> 项</span></div>
+  <div class="total"><span><b>__N__</b> 个成长阶段</span><span><b>__B__</b> 个功能分组</span><span><b>__M__</b> 项计划</span><span>正式验收 <b>__DONE__</b> 项</span></div>
  </div>
  <div class="policy">
   <p><a href="prototype.html">体验秧秧交互原型 →</a>从向阳小家开始，试一试记一笔、安排周末、邀请家人和迁移文件。<a href="prototype.html#review">六项交互已确认</a> · <a href="prototype.html#storage">体验备份与换机</a></p>
@@ -364,7 +364,7 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
   </div>
  </div>
 </main>
-<footer><span>规划中，尚未发布。美柚等其他 App 的历史数据迁入暂缓。</span><button id="top">回到顶部 ↑</button></footer>
+<footer><span>验收范围见版本记录。美柚等其他 App 的历史数据迁入暂缓。</span><button id="top">回到顶部 ↑</button></footer>
 <noscript>请在浏览器中允许脚本运行，以查看离线版本列表。</noscript>
 <script type="application/json" id="data">__PLAN__</script>
 <script type="application/json" id="dates">__DATES__</script>
@@ -414,7 +414,7 @@ function group(p){
   '<p class="goal">'+esc(p.goal)+'</p>'+onward+choices+displayGroups(p).map(b=>
    '<h3 class="branchTitle"><span class="code">'+highlight(b.id)+'</span>'+highlight(b.name)+'<small>'+b.rows.length+' 项</small></h3>'+
    '<div class="column"><span>计划版本</span><span>本次增加</span><span>验收条件</span></div>'+
-   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+'<a class="when" href="#'+assigned.get(r.tag)+'">'+assigned.get(r.tag)+' · 查看排期</a></h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
+   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+(r.accepted?' · 已验收':'')+'<a class="when" href="#'+assigned.get(r.tag)+'">'+assigned.get(r.tag)+' · 查看排期</a></h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
   ).join('')+'</section>';
 }
 function render(){
@@ -536,9 +536,17 @@ if __name__ == "__main__":
     dates = json.dumps(batches, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     branches = [b for s in stages for b in s["branches"]]
     count = sum(len(b["rows"]) for b in branches)
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    accepted = re.findall(r"^## (v[0-9]+\.[0-9]+\.[0-9]+) ", changelog, re.MULTILINE)
+    rows = {r["tag"]: r for b in branches for r in b["rows"]}
+    if len(accepted) != len(set(accepted)) or set(accepted) - rows.keys():
+        raise ValueError("版本记录中有重复编号或未列入路线图的版本")
+    for tag in accepted:
+        rows[tag]["accepted"] = True
     data = json.dumps(stages, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     mapping = traceability((ROOT / "docs/PRD.md").read_text(encoding="utf-8"), review_text, branches)
     values = {
+        "DONE": len(accepted), "STATUS": "开发中" if accepted else "规划中",
         "BASELINE": escape(version), "REVIEW_DATE": escape(date),
         "DECISIONS": decision_panel(decisions, mapping), "DECISION_COUNT": len(decisions), "CASES": case_count,
         "N": len(stages) - 1, "B": len(branches), "M": count,
