@@ -182,6 +182,35 @@ final class ElderDecision {
   };
 }
 
+final class ElderFamilies {
+  const ElderFamilies({required this.items});
+  final List<ElderFamily> items;
+  factory ElderFamilies.fromJson(Map<String, dynamic> data) => ElderFamilies(
+    items: (data['items'] as List)
+        .map((item) => ElderFamily.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ElderFamily {
+  const ElderFamily({required this.familyName, required this.ties});
+  final String familyName;
+  final List<ElderTie> ties;
+  factory ElderFamily.fromJson(Map<String, dynamic> data) => ElderFamily(
+    familyName: data['familyName'] as String,
+    ties: (data['ties'] as List)
+        .map((item) => ElderTie.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'familyName': familyName,
+    'ties': ties.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ElderInvitation {
   const ElderInvitation({
     required this.invitationId,
@@ -267,6 +296,27 @@ final class ElderRequest {
     'yangyangId': yangyangId,
     'role': role,
     'requestId': requestId,
+  };
+}
+
+final class ElderTie {
+  const ElderTie({
+    required this.childName,
+    required this.role,
+    required this.inviterNickname,
+  });
+  final String childName;
+  final String role;
+  final String inviterNickname;
+  factory ElderTie.fromJson(Map<String, dynamic> data) => ElderTie(
+    childName: data['childName'] as String,
+    role: data['role'] as String,
+    inviterNickname: data['inviterNickname'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'childName': childName,
+    'role': role,
+    'inviterNickname': inviterNickname,
   };
 }
 
@@ -872,6 +922,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<ElderFamilies> myElderFamilies(String token) async {
+    return ElderFamilies.fromJson(
+      await transport.send('GET', '/v1/elder-families', token: token),
     );
   }
 

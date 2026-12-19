@@ -258,6 +258,45 @@
         "title": "ElderDecision",
         "type": "object"
       },
+      "ElderFamilies": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ElderFamily"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElderFamilies",
+        "type": "object"
+      },
+      "ElderFamily": {
+        "additionalProperties": false,
+        "properties": {
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          },
+          "ties": {
+            "items": {
+              "$ref": "#/components/schemas/ElderTie"
+            },
+            "title": "Ties",
+            "type": "array"
+          }
+        },
+        "required": [
+          "familyName",
+          "ties"
+        ],
+        "title": "ElderFamily",
+        "type": "object"
+      },
       "ElderInvitation": {
         "additionalProperties": false,
         "properties": {
@@ -391,6 +430,36 @@
           "requestId"
         ],
         "title": "ElderRequest",
+        "type": "object"
+      },
+      "ElderTie": {
+        "additionalProperties": false,
+        "properties": {
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "inviterNickname": {
+            "title": "Inviternickname",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandfather",
+              "paternal_grandmother"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "childName",
+          "role",
+          "inviterNickname"
+        ],
+        "title": "ElderTie",
         "type": "object"
       },
       "FamilyList": {
@@ -1072,7 +1141,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.6"
+    "version": "0.1.7"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1457,6 +1526,69 @@
           }
         ],
         "summary": "Lookup"
+      }
+    },
+    "/v1/elder-families": {
+      "get": {
+        "operationId": "myElderFamilies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElderFamilies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Elder Families"
       }
     },
     "/v1/elder-invitations": {

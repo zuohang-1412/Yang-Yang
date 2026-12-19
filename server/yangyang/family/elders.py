@@ -281,3 +281,55 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
     result = view(invite, actor, profile(*(recipient if withdrawing else sender)), family, kid, now)
     db.commit()
     return result
+
+
+class ElderTie(Model):
+    child_name: str
+    role: Role
+    inviter_nickname: str
+
+
+class ElderFamily(Model):
+    family_name: str
+    ties: list[ElderTie]
+
+
+class ElderFamilies(Model):
+    items: list[ElderFamily]
+
+
+@router.get("/elder-families", operation_id="myElderFamilies")
+def my_elder_families(current: Current, db: DB) -> ElderFamilies:
+    _, actor, person = current
+    # 只读本人已确认的关系，用内部家庭键分组。同名家庭不能按名称合并。
+    child, inviter = aliased(Person), aliased(Person)
+    rows = db.execute(
+        select(Family.family_id, Family.name, child.nickname, Invite.role, inviter.nickname)
+        .select_from(ElderLink)
+        .join(
+            Invite,
+            (Invite.invitation_id == ElderLink.invitation_id)
+            & (Invite.family_id == ElderLink.family_id)
+            & (Invite.child_id == ElderLink.child_id),
+        )
+        .join(Family, Family.family_id == ElderLink.family_id)
+        .join(child, child.person_id == ElderLink.child_id)
+        .join(inviter, inviter.account_id == Invite.sender_id)
+        .where(
+            ElderLink.elder_id == person.person_id,
+            Invite.recipient_id == actor.account_id,
+            Invite.status == "accepted",
+        )
+        .order_by(
+            Family.created_at.desc(),
+            Family.family_id,
+            ElderLink.confirmed_at,
+            ElderLink.invitation_id,
+        )
+    )
+    groups: dict[UUID, ElderFamily] = {}
+    for family_id, name, kid, role, sender in rows:
+        if family_id not in groups:
+            groups[family_id] = ElderFamily(family_name=name, ties=[])
+        groups[family_id].ties.append(ElderTie(child_name=kid, role=role, inviter_nickname=sender))
+    return ElderFamilies(items=list(groups.values()))

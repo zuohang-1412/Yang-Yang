@@ -37,6 +37,22 @@ void main() {
           switch (request.url.path) {
             case '/v1/me':
               return ok(sending ? a : g);
+            case '/v1/elder-families':
+              return ok({
+                'items': [
+                  if (confirmed)
+                    {
+                      'familyName': '我们的小家',
+                      'ties': [
+                        {
+                          'childName': '豆豆',
+                          'role': 'maternal_grandmother',
+                          'inviterNickname': '小禾',
+                        },
+                      ],
+                    },
+                ],
+              });
             case '/v1/partner-invitations':
               return ok({'items': [], 'history': []});
             case '/v1/families':
@@ -146,6 +162,9 @@ void main() {
           await tapText(tester, '查看长辈邀请');
           await tapText(tester, '确认加入');
           expect(confirmed, true);
+          expect(find.text('我是豆豆的姥姥'), findsOneWidget);
+          expect(find.text('邀请人 · 小禾'), findsOneWidget);
+          expect(find.textContaining('来自小禾的长辈邀请'), findsNothing);
           expect(find.text('查看长辈邀请'), findsNothing);
         }
       },

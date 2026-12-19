@@ -20,6 +20,8 @@ void main() {
           return Response('{"nickname":"B","yangyangId":"YY0000000002"}', 200);
         case '/v1/elder-invitations':
           return Response('{"items":[]}', 200);
+        case '/v1/elder-families':
+          return Response('{"items":[]}', 200);
         case '/v1/partner-invitations':
           if (request.method == 'GET') {
             return Response('{"items":[],"history":[]}', 200);
