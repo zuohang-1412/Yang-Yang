@@ -87,6 +87,48 @@ void main() {
       }
       await tap(find.byType(BackButton));
     }
+    const elderIds = String.fromEnvironment('YY_ELDER_IDS');
+    if (elderIds.isNotEmpty) {
+      final targets = elderIds.split(',');
+      expect(targets.toSet(), hasLength(4));
+      expect(targets, hasLength(4));
+      const titles = ['姥姥', '姥爷', '爷爷', '奶奶'];
+      await tap(find.text('小家与邀请'));
+      expect(find.text('豆豆'), findsOneWidget);
+      expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        expect(targets[i], matches(r'^YY[0-9]{10}$'));
+        if (find.text(targets[i]).evaluate().isNotEmpty) continue;
+        await tap(find.text('邀请长辈'));
+        await tap(find.text(titles[i]));
+        await tester.enterText(find.byType(TextField), targets[i]);
+        await tap(find.text('核对长辈身份'));
+        expect(find.textContaining('以豆豆的${titles[i]}身份'), findsOneWidget);
+        if (i == 0) await capture('ELDERCHECK');
+        await tap(find.text('发送长辈邀请'));
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text(targets[i]), findsOneWidget);
+        expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
+      }
+      expect(find.text('撤回长辈邀请'), findsNWidgets(4));
+      await tester.ensureVisible(find.text(targets.last));
+      await tester.pumpAndSettle();
+      await capture('ELDERS');
+      await tap(find.byType(BackButton));
+    }
+    if (const bool.fromEnvironment('YY_CHECK_ELDER')) {
+      await tap(find.text('小家与邀请'));
+      expect(find.text('4 位成员 · 3 个账号'), findsOneWidget);
+      expect(find.text('云姨'), findsOneWidget);
+      expect(find.text('撤回长辈邀请'), findsNWidgets(3));
+      expect(find.textContaining('云姨的长辈邀请 · 已加入'), findsOneWidget);
+      await capture('FOUR');
+      await tap(find.text('邀请长辈'));
+      expect(find.text('邀请豆豆的哪位长辈？'), findsOneWidget);
+      await capture('ELDERFORM');
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);

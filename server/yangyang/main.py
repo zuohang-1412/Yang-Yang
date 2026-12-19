@@ -11,6 +11,7 @@ from .children.parents import router as parent_router
 from .children.registration import router as registration_router
 from .config import Settings
 from .family.api import router as family_router
+from .family.elders import router as elder_router
 from .identity.api import router
 
 
@@ -24,11 +25,12 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.1.5", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.1.6", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
     app.include_router(family_router)
+    app.include_router(elder_router)
     app.include_router(child_router)
     app.include_router(registration_router)
     app.include_router(parent_router)

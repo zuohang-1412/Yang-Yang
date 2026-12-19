@@ -12,6 +12,7 @@ from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
+from .elder_models import ElderLink
 from .models import Family, Invitation, Membership, Partnership
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
@@ -174,7 +175,7 @@ class InvitationAction(Model):
 
 class FamilyMember(Model):
     profile: Profile
-    relation: Literal["me", "partner"]
+    relation: Literal["me", "partner", "elder"]
 
 
 class FamilyOverview(Model):
@@ -190,6 +191,17 @@ class FamilyList(Model):
 
 
 def overview(db: Session, home: Family, me: Profile, partner: Profile) -> FamilyOverview:
+    relatives = db.execute(
+        select(Account, Person)
+        .join(Person)
+        .where(
+            Account.active,
+            Person.person_id.in_(
+                select(ElderLink.elder_id).where(ElderLink.family_id == home.family_id)
+            ),
+        )
+        .order_by(Person.nickname, Person.person_id)
+    ).all()
     return FamilyOverview(
         roster_version=home.roster_version,
         children=children_for(db, home, me),
@@ -198,6 +210,10 @@ def overview(db: Session, home: Family, me: Profile, partner: Profile) -> Family
         members=[
             FamilyMember(profile=me, relation="me"),
             FamilyMember(profile=partner, relation="partner"),
+            *(
+                FamilyMember(profile=profile(acct, person), relation="elder")
+                for acct, person in relatives
+            ),
         ],
     )
 

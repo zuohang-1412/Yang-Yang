@@ -35,6 +35,8 @@ void main() {
             return ok(a);
           case '/v1/families':
             return ok({'items': []});
+          case '/v1/elder-invitations':
+            return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({
               'items': [if (calls == 0) entry()],
@@ -77,6 +79,8 @@ void main() {
           return ok({'nickname': '小禾', 'yangyangId': 'YY0000000001'});
         case '/v1/families':
           return ok({'items': []});
+        case '/v1/elder-invitations':
+          return Response('{"items":[]}', 200);
         case '/v1/partner-invitations':
           final item = {
             'invitationId': 'stale',

@@ -22,6 +22,8 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(sending ? a : b);
+          case '/v1/elder-invitations':
+            return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({'items': [], 'history': []});
           case '/v1/families':
@@ -46,6 +48,7 @@ void main() {
                       ],
                       'canInviteParent': sending && !pending,
                       'canInviteJoint': false,
+                      'canInviteElder': true,
                       'parentInvitations': [
                         if (pending)
                           {
@@ -125,6 +128,8 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(b);
+          case '/v1/elder-invitations':
+            return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({'items': [], 'history': []});
           case '/v1/families':
@@ -149,6 +154,7 @@ void main() {
                       ],
                       'canInviteParent': false,
                       'canInviteJoint': false,
+                      'canInviteElder': true,
                       'parentInvitations': [
                         if (decisions.length < 2)
                           {
