@@ -11,6 +11,18 @@ cd Yang-Yang
 
 > 继续秧秧。先读 AGENTS.md 和 docs/HANDOFF.md，核对本地和远端进度，按现有授权继续。需要我决定时，一次只问一个问题。
 
+## 插盘后打开哪个目录
+
+| 电脑 | 工作区 | 已安装 Codex CLI 时的入口 |
+| --- | --- | --- |
+| Mac | `YangYang` 开发区的 `Projects/Yang-Yang` | 双击开发区的「继续秧秧.command」 |
+| Windows | `YYSHARE` 交接区的 `Projects/Yang-Yang` | 双击交接区的 `Start-Windows.cmd` |
+| 支持 exFAT 的 Linux | `YYSHARE` 交接区的 `Projects/Yang-Yang` | 在交接区根目录运行 `sh Start-Linux.sh` |
+
+同一时间只编辑一份工作区。离开 Mac 前和回到 Mac 后，在 Mac 开发区运行「同步交接.command」。它只在两区均为干净的 `dev` 分支时将落后的一侧快进到较新的提交。两边有分叉时保留原状。它不推送至 GitHub。功能分支按 [PR 流程](delivery.md)另行同步。
+
+遇到无法识别的分区，请取消初始化或格式化提示。交接区的 `Backup/Yang-Yang-dev.bundle` 是配置时的离线快照，恢复到新目录后再核对远端。两区都在同一块盘上，重要进展还要按授权同步到远端或独立设备。
+
 ## 当前交接 · 2026-12-19
 
 | 事项 | 状态 |
