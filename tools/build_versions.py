@@ -339,7 +339,7 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
  </details>
  <details class="calendar" id="schedule">
   <summary>项目排期与验收顺序<small>M00 · 主线 __MAIN__ 批 · 扩展 __EXTRA__ 批</small></summary>
-  <p class="note">__START__ 至 __END__　按每周净交付 __CAP__ 人日估算，含准备与扩展共 __WEEKS__ 周，日期可调整。__CASES__ 个验收案例待实测。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
+  <p class="note">当前按里程碑交付，无预设完成日期。下列日期仅为 2.1 历史测算（__START__ 至 __END__，每周净交付 __CAP__ 人日，含准备与扩展共 __WEEKS__ 周）。__CASES__ 个验收案例待实测。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
   <div class="choices" aria-label="排期节点">
    <a href="#schedule">排期总览</a><a href="#M00">开工准备</a><a href="#M01">P0 · 首次试用 __P0__ 项</a>
    <a href="#M08">P1 · 完善核心 __P1__ 项</a><a href="#X01">P2 · 扩展 __P2__ 项，从亲友空间开始</a><a href="#X04">最后开放生活社区</a>
