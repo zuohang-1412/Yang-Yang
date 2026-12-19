@@ -1,0 +1,29 @@
+# 秧秧 · 换机接续
+
+在新电脑上安装并登录 Codex，打开包含 `AGENTS.md` 和 `.git` 的项目根目录。如果电脑不能读取开发盘，可用 Git 从 [GitHub 的 dev 分支](https://github.com/zuohang-1412/Yang-Yang/tree/dev) 取得已推送的工作。
+
+```sh
+git clone --branch dev https://github.com/zuohang-1412/Yang-Yang.git
+cd Yang-Yang
+```
+
+在已打开的项目中发一句话即可接续。
+
+> 继续秧秧。先读 AGENTS.md 和 docs/HANDOFF.md，核对本地和远端进度，按现有授权继续。需要我决定时，一次只问一个问题。
+
+## 当前交接 · 2026-12-19
+
+| 事项 | 状态 |
+| --- | --- |
+| 授权 | 当前为 M00 工程准备，基线分支 `dev`。仅准备环境、核对方案、维护交接和已确认文档。负责人尚未授权 M01、正式应用工程、业务代码或应用标签。 |
+| 已确认 | 18 项产品决定、六个入口交互、29 项特色功能。工程选型和先后顺序见 [M00](M00.md)。按里程碑分阶段授权，逐版本交付。应用验收 0 / 374，案例实测 0 / 58。 |
+| 主开发机 | Apple Silicon Mac 已验证 Flutter、Android 模拟器、iOS 双 SDK 编译链接及本地 Python、PostgreSQL 工具链。专用盘上的 Android 模拟器已冷启动并由 Flutter 识别。11 项仓库检查通过。未验证真机与应用签名。 |
+| 尚待核对 | 主开发机正在安装 iOS 26.2 运行时。安装进程不会随盘迁移。回到主机先用 `xcrun simctl list runtimes` 核实，再检查模拟 iPhone 和 Android 同时在线时的 `flutter devices` 与 `flutter doctor -v`。在其他电脑上接续时保留此项，避免重复启动主机下载。 |
+| 后续 | 按 [进入 M01 前的证据](M00.md#进入-m01-前的证据) 核实原型走查、失败路径与专项开放条件，记录缺项。M01 第一项为 v0.0.1 双端离线启动，待负责人明确授权。 |
+
+## 换机检查
+
+- 先确认分支、最近提交和未提交改动。已检出的仓库不要重复克隆。联网时核对 `origin`，运行 `git fetch origin` 和 `git status -sb`。确认分支正确且工作区干净、仅落后时，可运行 `git pull --ff-only`。如有分叉，保留两边提交，先核实差异。
+- 编辑文档只需项目文件。运行现有预览检查需要 Git 和 Node.js，主机已用 Node.js 22 验证。运行 `npm test` 可检查文档与预览，`npm run dev` 可启动本地预览。
+- 仅在兼容的 Mac 上使用盘内的 Apple Silicon 工具。其他系统使用对应平台的 SDK。iOS 构建和模拟器验证在配好 Xcode 的 Mac 上完成。不要把原机的用户目录、工具缓存或密钥当作跨电脑依赖。
+- 换机前记录未完成的任务和所在分支。仅 Git 已推送的提交可通过 GitHub 恢复。未提交文件、暂存区和本机后台任务不会自动随远端同步。退出模拟器和使用该盘的应用后安全推出。
