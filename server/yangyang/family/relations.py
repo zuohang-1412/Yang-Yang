@@ -1,0 +1,200 @@
+import unicodedata
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from yangyang.children.models import ParentLink
+from yangyang.identity.api import DB, Current
+from yangyang.identity.models import Account, Person
+from yangyang.identity.schema import Model, Problem
+
+from .elder_models import ElderInvitation, ElderLink
+from .models import Family, Membership, Partnership, PersonalLabel
+
+router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
+
+
+class HouseholdSelection(Model):
+    family_id: UUID
+
+
+class RelationMember(Model):
+    member_ref: UUID
+    nickname: str
+    personal_label: str
+    is_me: bool
+    kind: Literal["adult", "child", "elder"]
+
+
+class ConfirmedLink(Model):
+    source: UUID
+    target: UUID
+    kind: Literal[
+        "partner",
+        "mother",
+        "father",
+        "maternal_grandmother",
+        "maternal_grandfather",
+        "paternal_grandfather",
+        "paternal_grandmother",
+    ]
+
+
+class RelationMap(Model):
+    family_id: UUID
+    name: str
+    roster_version: int
+    members: list[RelationMember]
+    links: list[ConfirmedLink]
+
+
+class LabelChange(HouseholdSelection):
+    member_ref: UUID
+    roster_version: int = Field(ge=1)
+    label: str = Field(max_length=24)
+
+    @field_validator("label")
+    @classmethod
+    def clean(cls, value):
+        if any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
+            raise ValueError("请核对个人备注")
+        return value.strip()
+
+
+class LabelResult(Model):
+    label: str
+
+
+def participant(db: Session, viewer: UUID, home_id: UUID):
+    # 首轮完整关系视图沿用建家双方可见范围。长辈只读本人的受限家庭卡片。
+    home = db.scalar(select(Family).where(Family.family_id == home_id).with_for_update(read=True))
+    pair = db.scalar(
+        select(Partnership)
+        .join(
+            Person,
+            (Partnership.first_id == Person.person_id)
+            | (Partnership.second_id == Person.person_id),
+        )
+        .join(Account, Account.account_id == Person.account_id)
+        .where(
+            Person.person_id != viewer,
+            Account.active,
+            Partnership.family_id == home_id,
+            (Partnership.first_id == viewer) | (Partnership.second_id == viewer),
+        )
+        .with_for_update(read=True, of=Partnership)
+    )
+    if not home or not pair:
+        raise HTTPException(404, "family_unavailable")
+    return home, pair
+
+
+@router.post("/family-relations", operation_id="familyRelations")
+def family_relations(body: HouseholdSelection, current: Current, db: DB) -> RelationMap:
+    viewer = current[2].person_id
+    home, pair = participant(db, viewer, body.family_id)
+    members = db.execute(
+        select(Membership, Person.nickname, PersonalLabel.label)
+        .join_from(Membership, Person, Person.person_id == Membership.person_id)
+        .outerjoin(Account, Account.account_id == Person.account_id)
+        .outerjoin(
+            PersonalLabel,
+            (PersonalLabel.family_id == Membership.family_id)
+            & (PersonalLabel.viewer_id == viewer)
+            & (PersonalLabel.target_id == Membership.person_id),
+        )
+        .where(Membership.family_id == home.family_id, Person.account_id.is_(None) | Account.active)
+        .order_by(Membership.joined_at, Membership.member_ref)
+    ).all()
+    refs = {m.person_id: m.member_ref for m, _, _ in members}
+    if viewer not in refs:
+        raise HTTPException(404, "family_unavailable")
+    group = {pair.first_id: "adult", pair.second_id: "adult"}
+    links = []
+
+    def add(source, target, kind):
+        if source in refs and target in refs:
+            links.append(ConfirmedLink(source=refs[source], target=refs[target], kind=kind))
+
+    add(pair.first_id, pair.second_id, "partner")
+    for edge in db.scalars(
+        select(ParentLink)
+        .where(ParentLink.family_id == home.family_id)
+        .order_by(ParentLink.child_id, ParentLink.parent_id)
+    ):
+        group[edge.child_id] = "child"
+        group[edge.parent_id] = "adult"
+        add(edge.child_id, edge.parent_id, edge.role)
+    for edge, role in db.execute(
+        select(ElderLink, ElderInvitation.role)
+        .join(ElderInvitation, ElderInvitation.invitation_id == ElderLink.invitation_id)
+        .where(
+            ElderLink.family_id == home.family_id,
+            ElderInvitation.status == "accepted",
+            ElderInvitation.family_id == home.family_id,
+            ElderInvitation.child_id == ElderLink.child_id,
+        )
+        .order_by(ElderLink.child_id, ElderLink.elder_id)
+    ):
+        group[edge.elder_id] = "elder"
+        add(edge.child_id, edge.elder_id, role)
+    return RelationMap(
+        family_id=home.family_id,
+        name=home.name,
+        roster_version=home.roster_version,
+        members=[
+            RelationMember(
+                member_ref=m.member_ref,
+                nickname=name,
+                personal_label=label or "",
+                is_me=m.person_id == viewer,
+                kind=group[m.person_id],
+            )
+            for m, name, label in members
+            if m.person_id in group
+        ],
+        links=links,
+    )
+
+
+@router.post("/member-labels", operation_id="setMemberLabel")
+def set_label(body: LabelChange, current: Current, db: DB) -> LabelResult:
+    viewer = current[2].person_id
+    home, _ = participant(db, viewer, body.family_id)
+    if home.roster_version != body.roster_version:
+        raise HTTPException(409, "roster_changed")
+    target = db.scalar(
+        select(Membership)
+        .join(Person, Person.person_id == Membership.person_id)
+        .outerjoin(Account, Account.account_id == Person.account_id)
+        .where(
+            Person.account_id.is_(None) | Account.active,
+            Membership.family_id == home.family_id,
+            Membership.member_ref == body.member_ref,
+            Membership.person_id != viewer,
+        )
+        .with_for_update(of=Membership)
+    )
+    if not target:
+        raise HTTPException(404, "member_unavailable")
+    previous = db.get(PersonalLabel, (home.family_id, viewer, target.person_id))
+    if previous:
+        if body.label:
+            previous.label = body.label
+        else:
+            db.delete(previous)
+    elif body.label:
+        db.add(
+            PersonalLabel(
+                family_id=home.family_id,
+                viewer_id=viewer,
+                target_id=target.person_id,
+                label=body.label,
+            )
+        )
+    db.commit()
+    return LabelResult(label=body.label)

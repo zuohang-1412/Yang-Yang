@@ -6,6 +6,7 @@ import '../api/client.g.dart';
 import '../features/children/presentation/child_registration_screen.dart';
 import '../features/children/presentation/child_roles_screen.dart';
 import '../features/family/presentation/invitations_screen.dart';
+import '../features/family/presentation/relations_screen.dart';
 import '../features/family/presentation/elder_invitation_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
 import '../features/startup/presentation/startup_screen.dart';
@@ -23,6 +24,13 @@ final _routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/invitations',
         builder: (_, _) => const InvitationsScreen(),
+      ),
+      GoRoute(
+        path: '/family-relations',
+        redirect: (context, state) =>
+            state.extra is String ? null : '/invitations',
+        builder: (_, state) =>
+            RelationsScreen(familyId: state.extra! as String),
       ),
       GoRoute(
         path: '/invite-elder',

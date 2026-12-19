@@ -95,6 +95,12 @@ python -m pytest tests/test_parent_invitations.py -q
 
 运行 `python -m pytest tests/test_elder_families.py -q` 验证从三人两账号到七人六账号、家长与长辈的不同可见范围、多孩和同名家庭隔离。原有 `GET /v1/families` 继续仅供建家双方获取本家成员卡片。
 
+## 家庭关系与个人备注
+
+- 建家双方使用 `POST /v1/family-relations`，只传 `familyId`。返回当前家庭的名单版本、有效成员和已确认关系。祖孙与亲子关系从孩子指向对应成员，伴侣关系双向共用一条记录。长辈只能读取上节的受限视图。
+- `POST /v1/member-labels` 接收 `familyId`、`rosterVersion`、`memberRef` 和 `label`。目标须是同一家庭的其他有效成员。备注最多 24 个字符，传空串清除。名单变化后先刷新再核对，不自动重试。
+- 升级迁移至 `0010` 后，运行 `python -m pytest tests/test_family_relations.py -q` 核对待确认邀请、跨家与跨账号隔离、名单变化、账号停用及备注清除。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。
