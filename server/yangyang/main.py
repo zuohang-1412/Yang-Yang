@@ -1,0 +1,42 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from .config import Settings
+from .identity.api import router
+
+
+def create_app(*, engine=None):
+    settings = Settings.local()
+    db = engine or create_engine(settings.database, hide_parameters=True, pool_pre_ping=True)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if engine is None:
+            db.dispose()
+
+    app = FastAPI(title="秧秧开发服务", version="0.1.0", lifespan=lifespan)
+    app.state.sessions = sessionmaker(db)
+    app.state.key = settings.key
+    app.include_router(router)
+
+    @app.middleware("http")
+    async def no_cache(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, error):
+        return JSONResponse({"code": "invalid_input"}, status_code=422)
+
+    @app.exception_handler(HTTPException)
+    async def error_response(request, error):
+        return JSONResponse({"code": error.detail}, status_code=error.status_code)
+
+    return app

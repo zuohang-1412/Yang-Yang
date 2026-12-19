@@ -1,0 +1,20 @@
+from alembic import context
+from sqlalchemy import create_engine
+
+from yangyang.config import Settings
+from yangyang.database import Base
+from yangyang.identity import models  # noqa: F401
+
+
+def migrate(connection):
+    context.configure(connection=connection, target_metadata=Base.metadata)
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+connection = context.config.attributes.get("connection")
+if connection is not None:
+    migrate(connection)
+else:
+    with create_engine(Settings.local().database).connect() as connection:
+        migrate(connection)

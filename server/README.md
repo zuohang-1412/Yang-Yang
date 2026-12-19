@@ -1,0 +1,41 @@
+# 秧秧本地身份服务
+
+在仓库根目录执行。使用 Python 3.11、Docker Compose 和 PostgreSQL 17。只接受 `1000000` 开头的 11 位虚构号码。接口返回模拟验证码，不连接短信供应商。容器和 API 的端口均只绑定本机回环地址。
+
+```sh
+cd server
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+test -f .env || python dev_env.py
+docker compose up -d --wait postgres
+set -a
+source .env
+set +a
+alembic upgrade head
+python -m uvicorn yangyang.main:create_app --factory --host 127.0.0.1 --port 18742 --no-access-log
+```
+
+首次配置在本地生成随机数据库密码和身份密钥。`.env` 不入库，不要用其他机器的配置覆盖现有环境。换机后用独立的本地数据库与虚构账号。服务关闭时按 Ctrl+C，运行 `docker compose stop postgres` 可保留数据卷。
+
+## 验证
+
+在已激活上述环境的 `server` 目录执行。生成客户端时需先在 `mobile` 运行 `flutter pub get --enforce-lockfile`，并将 Dart 加入 PATH。
+
+```sh
+ruff check .
+ruff format --check .
+python -m pip check
+alembic check
+python -m pytest -q
+python generate_client.py
+git diff --exit-code -- openapi.json ../mobile/lib/api/client.g.dart
+```
+
+pytest 使用随机命名的临时 schema，检查迁移升级、模型差异、回滚及重新升级。测试退出时删除该临时 schema。FastAPI 输出 [OpenAPI](openapi.json)，生成器据此生成 Dart 请求和传输模型，认证状态由客户端数据仓库管理。变更接口时同时提交契约、生成结果和对应的测试。
+
+## 当前边界
+
+- 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。
+- 每个设备会话有效期 30 天。退出只使当前凭证失效。服务器保存手机号、验证码和会话令牌的带密钥摘要。对外只返回昵称与秧秧 ID，内部账号和档案编号不提供查询入口。
+- 本地明文 HTTP 只用于模拟器调试。后端需要显式指定开发或测试环境与模拟通道，其他配置拒绝启动。正式短信、生产传输与存储保护、号码回收和换绑等仍需对应阶段验证。不要用真实资料或向局域网开放端口。

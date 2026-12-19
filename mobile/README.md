@@ -1,6 +1,6 @@
 # 秧秧客户端
 
-v0.0.1+1 仅提供本地启动页。打开应用后停留在「秧秧」，无需登录、联网或授权相册。插画和图标随应用打包。没有账号、短信、存储或服务端功能。
+v0.1.0+2 保留本地启动页。点「进入秧秧」可用虚构测试手机号注册或恢复登录。启用登录时需连接[本地身份服务](../server/README.md)。
 
 `lib/main.dart` 创建 Riverpod 作用域，`lib/app` 管理路由，`lib/features/startup/presentation` 负责首屏。双端开发标识暂用 `io.github.zuohang1412.yangyang`，上架前核对归属与签名。
 
@@ -11,7 +11,7 @@ v0.0.1+1 仅提供本地启动页。打开应用后停留在「秧秧」，无�
 ```sh
 cd mobile
 flutter pub get --enforce-lockfile
-dart format --output=none --set-exit-if-changed lib test tool
+dart format --output=none --set-exit-if-changed lib test tool integration_test
 flutter analyze --no-pub
 flutter test --no-pub
 flutter devices
@@ -19,6 +19,15 @@ flutter run -d "模拟器标识"
 ```
 
 将最后一行的占位符换成已启动的设备标识。可用 `flutter build apk --debug --no-pub` 和 Mac 上的 `flutter build ios --simulator --debug --no-pub` 单独构建。PR 运行仓库检查、Flutter 检查和 Android 构建。iOS 由 Mac 本地验证。
+
+## v0.1.0 本地联调
+
+启动服务后，iOS 模拟器直接连接本机，Android 模拟器先执行 `adb -s "模拟器标识" reverse tcp:18742 tcp:18742`。结束后执行同一路径的 `adb -s "模拟器标识" reverse --remove tcp:18742`。只在调试构建使用模拟服务。
+
+1. 点「进入秧秧」，输入 `1000000` 开头的 11 位虚构测试号，点「获取验证码」。
+2. 填入模拟验证码，首次注册填写昵称。核对秧秧 ID。返回首页再进入，确认会话可恢复。
+3. 至少间隔 60 秒再在另一台模拟器验证同一号码，确认昵称和 ID 相同。退出此设备后重新进入应要求登录。
+4. 在独立测试模拟器上可用 `flutter test integration_test/identity_test.dart -d "模拟器标识" --dart-define=YY_PHONE=10000000001` 验证。首次使用未注册的测试号，重复登录同一号码再加 `--dart-define=YY_RETURNING=true`。脚本会退出测试设备的既有模拟会话。
 
 ## v0.0.1 验收记录
 
@@ -37,4 +46,4 @@ xcrun simctl runtime match set iphoneos26.2 23C52 --sdkBuild 23C57
 xcrun simctl runtime match set iphoneos26.2 --default --sdkBuild 23C57
 ```
 
-真机、发布签名、上架和独立试用反馈另行核验。下一阶段授权见[交接记录](../docs/HANDOFF.md)。
+真机、发布签名、上架和独立试用反馈另行核验。当前授权见[交接记录](../docs/HANDOFF.md)。
