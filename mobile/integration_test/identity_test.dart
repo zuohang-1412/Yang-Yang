@@ -254,6 +254,35 @@ void main() {
       }
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_STOP_CARE')) {
+      await tap(find.text('照护权限'));
+      if (find.textContaining('已撤销').evaluate().isEmpty) {
+        expect(find.textContaining('云姨 · 姥姥'), findsOneWidget);
+        expect(find.textContaining('豆豆 · 睡眠 · 查看和代记'), findsOneWidget);
+        await tap(find.text('查看照护示例'));
+        expect(find.textContaining('记录人 · 云姨'), findsOneWidget);
+        await tap(find.text('撤销照护'));
+        await tap(find.text('取消'));
+        expect(find.textContaining('记录人 · 云姨'), findsOneWidget);
+        await tap(find.text('撤销照护'));
+        await capture('REVOCATION');
+        await tap(find.text('确认撤销'));
+      }
+      await tap(find.byTooltip('刷新照护权限'));
+      expect(find.textContaining('已撤销'), findsOneWidget);
+      expect(find.textContaining('撤销时间'), findsOneWidget);
+      expect(find.text('查看照护示例'), findsNothing);
+      await capture('REVOKED');
+      await tap(find.byType(BackButton));
+      await tap(find.text('小家与邀请'));
+      expect(find.text('7 位成员 · 6 个账号'), findsOneWidget);
+      await tap(find.text('家庭关系'));
+      expect(find.text('云姨'), findsOneWidget);
+      expect(find.text('外婆'), findsOneWidget);
+      await capture('UNCHANGED');
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);

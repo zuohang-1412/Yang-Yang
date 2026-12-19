@@ -61,6 +61,11 @@ class CareInvitation(Model):
     starts_at: datetime
     ends_at: datetime
     status: Literal["pending", "accepted", "declined", "stale", "expired", "revoked"]
+    revoked_at: str
+
+
+class CareRevocation(Model):
+    grant_id: UUID
 
 
 class CareInvitations(Model):
