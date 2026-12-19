@@ -13,6 +13,7 @@ void main() {
     const familyPartner = String.fromEnvironment('YY_FAMILY_PARTNER');
     const checkWithdrawn = bool.fromEnvironment('YY_CHECK_WITHDRAWN');
     const withdrawAndResend = bool.fromEnvironment('YY_WITHDRAW_AND_RESEND');
+    const checkRoles = bool.fromEnvironment('YY_CHECK_CHILD_ROLES');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
     expect(phone, matches(r'^1000000[0-9]{4}$'));
 
@@ -52,6 +53,19 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    if (checkRoles) {
+      await tap(find.text('孩子的档案'));
+      expect(find.text('豆豆'), findsOneWidget);
+      expect(find.text('暖暖'), findsOneWidget);
+      expect(find.text('有效监护人'), findsNWidgets(2));
+      expect(find.text('日常代管人'), findsNWidgets(2));
+      expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
+      expect(find.text('你没有这份档案的监护确认资格'), findsOneWidget);
+      await capture('ROLES');
+      await tap(find.byTooltip('刷新孩子档案'));
+      expect(find.text('豆豆'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
     if (checkWithdrawn) {
       await tap(find.text('小家与邀请'));
       await tap(find.byTooltip('刷新邀请'));
