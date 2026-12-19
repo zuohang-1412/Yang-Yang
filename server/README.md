@@ -101,6 +101,15 @@ python -m pytest tests/test_parent_invitations.py -q
 - `POST /v1/member-labels` 接收 `familyId`、`rosterVersion`、`memberRef` 和 `label`。目标须是同一家庭的其他有效成员。备注最多 24 个字符，传空串清除。名单变化后先刷新再核对，不自动重试。
 - 升级迁移至 `0010` 后，运行 `python -m pytest tests/test_family_relations.py -q` 核对待确认邀请、跨家与跨账号隔离、名单变化、账号停用及备注清除。
 
+## 照护授权联调
+
+迁移至 `0011` 后运行 `python -m pytest tests/test_care_grants.py -q`。全部数据为本地虚构样本。
+
+- `GET /v1/care-options` 列出当前主要代管人可邀请的长辈。按家庭和孩子分组，需先在同一孩子下确认祖孙关系。
+- `POST /v1/care-grants` 提交家庭、名单版本、孩子和长辈在本家的引用、`sleep` 或 `food`、`view` 或 `record`、带时区的开始与截止时间和请求号。`record` 表示查看和代记。本轮样本最长一天，同一发起人对同一孩子和长辈的同类待处理或生效授权时段不可重叠。
+- `GET /v1/care-grants` 返回本人发出或收到且资格仍有效的照护邀请。仅受邀人可用 `POST /v1/care-grants/decisions` 接受或拒绝。
+- `POST /v1/care-views` 按授权号和类别查询本次授权的样本。仅有代记权的接收人可额外提供请求号调用 `POST /v1/care-samples`。不得传入署名、孩子或其他家庭资料。正式喂养、睡眠和交班数据留到各自里程碑。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

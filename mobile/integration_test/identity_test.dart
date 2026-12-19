@@ -216,6 +216,44 @@ void main() {
       await tap(find.byType(BackButton));
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_INVITE_CARE')) {
+      await tap(find.text('照护权限'));
+      if (find.textContaining('等待对方接受').evaluate().isEmpty &&
+          find.textContaining('照护中').evaluate().isEmpty) {
+        await tap(find.text('为豆豆安排照护'));
+        await tap(find.text('云姨 · 姥姥'));
+        expect(find.textContaining('接收人 ID · YY'), findsOneWidget);
+        await tap(find.text('查看和代记'));
+        await tap(find.text('2 小时'));
+        await capture('CAREPLAN');
+        await tap(find.text('预览照护范围'));
+        expect(find.textContaining('豆豆的睡眠'), findsOneWidget);
+        await capture('CARECHECK');
+        await tap(find.text('发送照护邀请'));
+      }
+      await tap(find.byTooltip('刷新照护权限'));
+      expect(find.textContaining('豆豆 · 睡眠 · 查看和代记'), findsOneWidget);
+      if (find.textContaining('等待对方接受').evaluate().isNotEmpty) {
+        expect(find.text('查看照护示例'), findsNothing);
+        await capture('CAREWAIT');
+      }
+      if (const bool.fromEnvironment('YY_WAIT_CARE')) {
+        final deadline = DateTime.now().add(const Duration(minutes: 4));
+        while (find.textContaining('记录人 · 云姨').evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(seconds: 6));
+          await tap(find.byTooltip('刷新照护权限'));
+          if (find.text('查看照护示例').evaluate().isNotEmpty) {
+            await tap(find.text('查看照护示例'));
+          }
+        }
+        expect(find.textContaining('豆豆 · 午睡（模拟）'), findsOneWidget);
+        expect(find.textContaining('记录人 · 云姨'), findsOneWidget);
+        expect(find.text('代记一次午睡'), findsNothing);
+        await capture('CARERESULT');
+      }
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);

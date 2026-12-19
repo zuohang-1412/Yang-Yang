@@ -90,6 +90,13 @@ flutter run -d "模拟器标识"
 3. 在另一台模拟器登录阿远，进入同一家，核对云姨在本人和豆豆视角下的称呼，两个视图均没有小禾的备注。长辈端沿用原来的受限卡片。
 4. 小禾的集成测试附加 `--dart-define=YY_RETURNING=true --dart-define=YY_CHECK_RELATIONS=true`。该用例会改写虚构家庭中小禾对云姨的个人备注。使用 `flutter test test/kinship_test.dart test/family_relations_test.dart` 可独立复测称呼和视图切换。
 
+## v0.1.9 单独授权照护
+
+1. 继续使用七人家庭，云姨以本人的虚构账号打开「照护权限」。没有邀请时，加入家庭不提供任何样本。
+2. 小禾进入「照护权限」，选择「为豆豆安排照护」，选云姨并核对 ID。默认仅查看。本轮选择睡眠、查看和代记、2 小时。核对预览再发出。联调可选择 1、2 或 4 小时，按预览时所在分钟起算，确认前检查具体截止时间。
+3. 云姨刷新后核对孩子、范围和时间。接受前看不到示例。确认接受后查看示例并点「代记一次午睡」。双方核对对象为豆豆、记录人为云姨。仅查看的邀请没有代记按钮。
+4. 可为小禾的集成用例附加 `--dart-define=YY_RETURNING=true --dart-define=YY_INVITE_CARE=true`。附加 `--dart-define=YY_WAIT_CARE=true` 时，用另一台模拟器在 4 分钟内完成第 3 步。测试使用一个没有其他待处理或生效照护邀请的小家。运行 `flutter test test/care_grants_test.dart` 单独复测预览、接受和操作范围。
+
 ## v0.0.1 验收记录
 
 2026-12-19，Apple Silicon、Flutter 3.50.3 stable、Dart 3.14.3。所有运行均为调试构建，未使用真实资料。

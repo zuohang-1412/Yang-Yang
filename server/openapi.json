@@ -1,6 +1,349 @@
 {
   "components": {
     "schemas": {
+      "CareDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "accept",
+              "decline"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId",
+          "decision"
+        ],
+        "title": "CareDecision",
+        "type": "object"
+      },
+      "CareInvitation": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "view",
+              "record"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "sent",
+              "received"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "title": "Endsat",
+            "type": "string"
+          },
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          },
+          "recipientName": {
+            "title": "Recipientname",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "senderName": {
+            "title": "Sendername",
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "title": "Startsat",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "stale",
+              "expired",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId",
+          "direction",
+          "familyName",
+          "childName",
+          "senderName",
+          "recipientName",
+          "role",
+          "category",
+          "access",
+          "startsAt",
+          "endsAt",
+          "status"
+        ],
+        "title": "CareInvitation",
+        "type": "object"
+      },
+      "CareInvitations": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CareInvitation"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CareInvitations",
+        "type": "object"
+      },
+      "CareOption": {
+        "additionalProperties": false,
+        "properties": {
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/CareRecipient"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "familyName",
+          "rosterVersion",
+          "childRef",
+          "childName",
+          "recipients"
+        ],
+        "title": "CareOption",
+        "type": "object"
+      },
+      "CareOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CareOption"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CareOptions",
+        "type": "object"
+      },
+      "CareRecipient": {
+        "additionalProperties": false,
+        "properties": {
+          "memberRef": {
+            "format": "uuid",
+            "title": "Memberref",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "yangyangId": {
+            "title": "Yangyangid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memberRef",
+          "nickname",
+          "yangyangId",
+          "role"
+        ],
+        "title": "CareRecipient",
+        "type": "object"
+      },
+      "CareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "view",
+              "record"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "title": "Endsat",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "recipientRef": {
+            "format": "uuid",
+            "title": "Recipientref",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "title": "Startsat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "childRef",
+          "recipientRef",
+          "category",
+          "access",
+          "startsAt",
+          "endsAt",
+          "requestId"
+        ],
+        "title": "CareRequest",
+        "type": "object"
+      },
+      "CareScope": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId",
+          "category"
+        ],
+        "title": "CareScope",
+        "type": "object"
+      },
+      "CareView": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/SampleReceipt"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "category",
+          "samples"
+        ],
+        "title": "CareView",
+        "type": "object"
+      },
       "ChildRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1196,6 +1539,70 @@
         "title": "RosterCheck",
         "type": "object"
       },
+      "SampleReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "authorName": {
+            "title": "Authorname",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "title": "Recordedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "childName",
+          "category",
+          "authorName",
+          "recordedAt"
+        ],
+        "title": "SampleReceipt",
+        "type": "object"
+      },
+      "SampleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId",
+          "category",
+          "requestId"
+        ],
+        "title": "SampleRequest",
+        "type": "object"
+      },
       "SignIn": {
         "additionalProperties": false,
         "properties": {
@@ -1319,10 +1726,486 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.8"
+    "version": "0.1.9"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/care-grants": {
+      "get": {
+        "operationId": "careGrants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Care Grants"
+      },
+      "post": {
+        "operationId": "inviteCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Invite Care"
+      }
+    },
+    "/v1/care-grants/decisions": {
+      "post": {
+        "operationId": "decideCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Care"
+      }
+    },
+    "/v1/care-options": {
+      "get": {
+        "operationId": "careOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Care Options"
+      }
+    },
+    "/v1/care-samples": {
+      "post": {
+        "operationId": "recordSample",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record Sample"
+      }
+    },
+    "/v1/care-views": {
+      "post": {
+        "operationId": "viewCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "View Care"
+      }
+    },
     "/v1/challenges": {
       "post": {
         "operationId": "sendCode",

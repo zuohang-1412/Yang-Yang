@@ -1,6 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine
 
+from yangyang.care import models as care_models  # noqa: F401
 from yangyang.children import models as child_models  # noqa: F401
 from yangyang.config import Settings
 from yangyang.database import Base

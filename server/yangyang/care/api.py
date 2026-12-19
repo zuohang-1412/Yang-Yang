@@ -1,0 +1,236 @@
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import func, select
+
+from yangyang.family.elder_models import ElderInvitation
+from yangyang.family.models import Membership
+from yangyang.identity.api import DB, Current
+from yangyang.identity.models import Person
+from yangyang.identity.schema import Problem
+
+from .models import CareGrant, CareSample
+from .schema import (
+    CareDecision,
+    CareInvitation,
+    CareInvitations,
+    CareOption,
+    CareOptions,
+    CareRecipient,
+    CareRequest,
+    CareScope,
+    CareView,
+    SampleReceipt,
+    SampleRequest,
+)
+from .scope import current_grant, eligible, lock_scope
+
+router = APIRouter(
+    prefix="/v1", responses={s: {"model": Problem} for s in (401, 403, 404, 409, 422)}
+)
+
+
+@router.get("/care-options", operation_id="careOptions")
+def care_options(current: Current, db: DB) -> CareOptions:
+    children = {}
+    for source in db.execute(eligible(current[1].account_id)):
+        option = children.setdefault(
+            source.child_ref,
+            CareOption(
+                family_id=source.family_id,
+                family_name=source.family_name,
+                roster_version=source.roster_version,
+                child_ref=source.child_ref,
+                child_name=source.child_name,
+                recipients=[],
+            ),
+        )
+        option.recipients.append(
+            CareRecipient(
+                member_ref=source.recipient_ref,
+                nickname=source.recipient_name,
+                role=source.role,
+                yangyang_id=source.yangyang_id,
+            )
+        )
+    return CareOptions(items=list(children.values()))
+
+
+def present(grant, source, actor, now):
+    status = grant.status
+    if status in ("pending", "accepted") and grant.ends_at <= now:
+        status = "expired"
+    return CareInvitation(
+        grant_id=grant.grant_id,
+        direction="sent" if grant.sender_id == actor else "received",
+        family_name=source.family_name,
+        child_name=source.child_name,
+        sender_name=source.sender_name,
+        recipient_name=source.recipient_name,
+        role=source.role,
+        category=grant.category,
+        access=grant.access,
+        starts_at=grant.starts_at,
+        ends_at=grant.ends_at,
+        status=status,
+    )
+
+
+@router.get("/care-grants", operation_id="careGrants")
+def care_grants(current: Current, db: DB) -> CareInvitations:
+    actor = current[1].account_id
+    grants = db.scalars(
+        select(CareGrant)
+        .where((CareGrant.sender_id == actor) | (CareGrant.recipient_id == actor))
+        .order_by(CareGrant.created_at.desc(), CareGrant.grant_id)
+    ).all()
+    # 已失去关系或管理权限的记录不再返回家庭资料。
+    sources = {}
+    for sender in {g.sender_id for g in grants}:
+        statement = eligible(sender)
+        if sender != actor:
+            statement = statement.where(ElderInvitation.recipient_id == actor)
+        for source in db.execute(statement):
+            sources[(sender, source.invitation_id)] = source
+    now = db.scalar(select(func.clock_timestamp()))
+    return CareInvitations(
+        items=[
+            present(g, source, actor, now)
+            for g in grants
+            if (source := sources.get((g.sender_id, g.link_invitation_id))) is not None
+            and (source.family_id, source.child_id, source.recipient_id)
+            == (g.family_id, g.child_id, g.recipient_id)
+        ]
+    )
+
+
+@router.post("/care-grants", operation_id="inviteCare")
+def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
+    actor = current[1].account_id
+    recipient = db.scalar(
+        select(Person.account_id)
+        .join(Membership)
+        .where(Membership.family_id == body.family_id, Membership.member_ref == body.recipient_ref)
+    )
+    if not recipient or recipient == actor:
+        raise HTTPException(404, "care_unavailable")
+    statement = lock_scope(db, actor, recipient, body.family_id)
+    source = next(
+        (
+            row
+            for row in db.execute(statement)
+            if row.child_ref == body.child_ref and row.recipient_ref == body.recipient_ref
+        ),
+        None,
+    )
+    if source is None:
+        raise HTTPException(404, "care_unavailable")
+    now = db.scalar(select(func.clock_timestamp()))
+    fields = {
+        "sender_id": actor,
+        "recipient_id": recipient,
+        "family_id": body.family_id,
+        "child_id": source.child_id,
+        "elder_id": source.elder_id,
+        "link_invitation_id": source.invitation_id,
+        "category": body.category,
+        "access": body.access,
+        "starts_at": body.starts_at,
+        "ends_at": body.ends_at,
+        "request_id": body.request_id,
+    }
+    existing = db.scalar(
+        select(CareGrant).where(
+            CareGrant.sender_id == actor, CareGrant.request_id == body.request_id
+        )
+    )
+    if existing:
+        if any(getattr(existing, k) != v for k, v in fields.items()):
+            raise HTTPException(409, "request_mismatch")
+        return present(existing, source, actor, now)
+    if source.roster_version != body.roster_version:
+        raise HTTPException(409, "roster_changed")
+    if body.ends_at <= now:
+        raise HTTPException(409, "care_expired")
+    overlapping = db.scalar(
+        select(CareGrant).where(
+            CareGrant.link_invitation_id == source.invitation_id,
+            CareGrant.sender_id == actor,
+            CareGrant.category == body.category,
+            CareGrant.status.in_(("pending", "accepted")),
+            CareGrant.ends_at > now,
+            CareGrant.starts_at < body.ends_at,
+            CareGrant.ends_at > body.starts_at,
+        )
+    )
+    if overlapping:
+        raise HTTPException(409, "care_overlap")
+    grant = CareGrant(**fields)
+    db.add(grant)
+    db.flush()
+    result = present(grant, source, actor, now)
+    db.commit()
+    return result
+
+
+@router.post("/care-grants/decisions", operation_id="decideCare")
+def decide_care(body: CareDecision, current: Current, db: DB) -> CareInvitation:
+    actor = current[1].account_id
+    grant, source, now = current_grant(db, body.grant_id, actor, recipient_only=True)
+    target = "accepted" if body.decision == "accept" else "declined"
+    if grant.status not in ("pending", target):
+        raise HTTPException(409, "care_unavailable")
+    grant.status = target
+    result = present(grant, source, actor, now)
+    db.commit()
+    return result
+
+
+def use_scope(db, body, actor, *, write):
+    grant, source, now = current_grant(db, body.grant_id, actor, recipient_only=write)
+    if grant.category != body.category:
+        raise HTTPException(404, "care_unavailable")
+    if grant.status != "accepted" or now < grant.starts_at:
+        raise HTTPException(409, "care_inactive")
+    if write and grant.access != "record":
+        raise HTTPException(403, "care_read_only")
+    return grant, source, now
+
+
+def receipt(grant, source, sample):
+    return SampleReceipt(
+        child_name=source.child_name,
+        author_name=source.recipient_name,
+        category=grant.category,
+        recorded_at=sample.recorded_at,
+    )
+
+
+@router.post("/care-views", operation_id="viewCare")
+def view_care(body: CareScope, current: Current, db: DB) -> CareView:
+    grant, source, _ = use_scope(db, body, current[1].account_id, write=False)
+    samples = db.scalars(
+        select(CareSample)
+        .where(CareSample.grant_id == grant.grant_id, CareSample.author_id == grant.recipient_id)
+        .order_by(CareSample.recorded_at.desc(), CareSample.sample_id)
+    )
+    return CareView(category=grant.category, samples=[receipt(grant, source, s) for s in samples])
+
+
+@router.post("/care-samples", operation_id="recordSample")
+def record_sample(body: SampleRequest, current: Current, db: DB) -> SampleReceipt:
+    actor = current[1].account_id
+    grant, source, now = use_scope(db, body, actor, write=True)
+    sample = db.scalar(
+        select(CareSample).where(
+            CareSample.author_id == actor, CareSample.request_id == body.request_id
+        )
+    )
+    if sample and sample.grant_id != grant.grant_id:
+        raise HTTPException(409, "request_mismatch")
+    if not sample:
+        sample = CareSample(
+            grant_id=grant.grant_id, author_id=actor, request_id=body.request_id, recorded_at=now
+        )
+        db.add(sample)
+    result = receipt(grant, source, sample)
+    db.commit()
+    return result

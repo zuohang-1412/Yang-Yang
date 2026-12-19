@@ -1,0 +1,158 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'family_support.dart';
+
+void main() {
+  Response ok(Object data) =>
+      Response.bytes(utf8.encode(jsonEncode(data)), 200);
+  const me = {'nickname': '小禾', 'yangyangId': 'YY0000000001'};
+  final begin = DateTime.now().toUtc().subtract(const Duration(minutes: 3));
+  final end = begin.add(const Duration(hours: 2));
+  final grant = {
+    'grantId': 'grant',
+    'direction': 'received',
+    'childName': '豆豆',
+    'familyName': '我们的小家',
+    'senderName': '小禾',
+    'recipientName': '云姨',
+    'role': 'maternal_grandmother',
+    'category': 'sleep',
+    'access': 'record',
+    'startsAt': begin.toIso8601String(),
+    'endsAt': end.toIso8601String(),
+    'status': 'pending',
+  };
+  testWidgets('小禾单独邀请姥姥照护，预览后才发送，默认仅查看', (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    await openFamily(tester, (request) async {
+      switch (request.url.path) {
+        case '/v1/me':
+          return ok(me);
+        case '/v1/care-options':
+          return ok({
+            'items': [
+              {
+                'familyId': 'home',
+                'familyName': '我们的小家',
+                'rosterVersion': 7,
+                'childRef': 'c',
+                'childName': '豆豆',
+                'recipients': [
+                  {
+                    'memberRef': 'g',
+                    'yangyangId': 'YY0000000003',
+                    'nickname': '云姨',
+                    'role': 'maternal_grandmother',
+                  },
+                ],
+              },
+            ],
+          });
+        case '/v1/care-grants':
+          if (request.method == 'GET') return ok({'items': sent});
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['access'], 'record');
+          expect(body['category'], 'sleep');
+          expect(body['childRef'], 'c');
+          expect(body['recipientRef'], 'g');
+          expect(body['familyId'], 'home');
+          expect(body['rosterVersion'], 7);
+          expect(body['requestId'], isNotEmpty);
+          expect(
+            DateTime.parse(body['endsAt'])
+                .difference(DateTime.parse(body['startsAt'])),
+            const Duration(hours: 2),
+          );
+          expect(body.containsKey('author'), isFalse);
+          sent.add({...grant, 'direction': 'sent'});
+          return ok(sent.single);
+        default:
+          throw StateError(request.url.path);
+      }
+    }, entry: '照护权限');
+    await tapText(tester, '为豆豆安排照护');
+    await tapText(tester, '云姨 · 姥姥');
+    for (final choice in ['睡眠', '仅查看']) {
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, choice))
+            .selected,
+        isTrue,
+      );
+    }
+    await tapText(tester, '查看和代记');
+    await tapText(tester, '2 小时');
+    await tapText(tester, '预览照护范围');
+    expect(sent, isEmpty);
+    expect(find.textContaining('YY0000000003'), findsOneWidget);
+    expect(find.textContaining('豆豆的睡眠'), findsOneWidget);
+    await tapText(tester, '发送照护邀请');
+    expect(sent, hasLength(1));
+    expect(find.textContaining('等待对方接受'), findsOneWidget);
+  });
+
+  for (final access in ['record', 'view']) {
+    testWidgets('明确接受后按 $access 权限核对睡眠，客户端不指定作者', (tester) async {
+      var state = 'pending';
+      final samples = <Map<String, dynamic>>[];
+      await openFamily(tester, (request) async {
+        final invitation = {...grant, 'access': access, 'status': state};
+        switch (request.url.path) {
+          case '/v1/me':
+            return ok({'nickname': '云姨', 'yangyangId': 'YY0000000003'});
+          case '/v1/care-options':
+            return ok({'items': []});
+          case '/v1/care-grants':
+            return ok({
+              'items': [invitation],
+            });
+          case '/v1/care-grants/decisions':
+            expect(jsonDecode(request.body), {
+              'grantId': 'grant',
+              'decision': 'accept',
+            });
+            state = 'accepted';
+            return ok({...invitation, 'status': state});
+          case '/v1/care-views':
+            expect(state, 'accepted');
+            expect(jsonDecode(request.body), {
+              'grantId': 'grant',
+              'category': 'sleep',
+            });
+            return ok({'category': 'sleep', 'samples': samples});
+          case '/v1/care-samples':
+            expect(access, 'record');
+            expect(
+              (jsonDecode(request.body) as Map).keys,
+              unorderedEquals(['grantId', 'category', 'requestId']),
+            );
+            samples.add({
+              'childName': '豆豆',
+              'category': 'sleep',
+              'authorName': '云姨',
+              'recordedAt': begin.toIso8601String(),
+            });
+            return ok(samples.single);
+          default:
+            throw StateError(request.url.path);
+        }
+      }, entry: '照护权限');
+      expect(find.text('代记一次午睡'), findsNothing);
+      await tapText(tester, '接受照护');
+      expect(state, 'pending');
+      await tapText(tester, '确认接受');
+      await tapText(tester, '查看照护示例');
+      if (access == 'view') {
+        expect(find.text('代记一次午睡'), findsNothing);
+      } else {
+        await tapText(tester, '代记一次午睡');
+        expect(find.textContaining('记录人 · 云姨'), findsOneWidget);
+        expect(samples, hasLength(1));
+      }
+    });
+  }
+}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/client.g.dart';
+import '../features/care/presentation/care_screen.dart';
 import '../features/children/presentation/child_registration_screen.dart';
 import '../features/children/presentation/child_roles_screen.dart';
 import '../features/family/presentation/invitations_screen.dart';
@@ -46,6 +47,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) =>
             ChildRegistrationScreen(home: state.extra! as FamilyOverview),
       ),
+      GoRoute(path: '/care', builder: (_, _) => const CareScreen()),
       GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
     ],
