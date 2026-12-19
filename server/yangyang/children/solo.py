@@ -11,7 +11,8 @@ from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
-from .models import JointReviewer, ParentInvitation, RegistrationConsent, SoloStart
+from .guardian_reviews import reviewable_ids
+from .models import ParentInvitation, RegistrationConsent, SoloStart
 from .parents import ParentCandidate, ParentNotice, adults, check_relationship, lock_child
 from .registration import (
     ChildRequest,
@@ -130,7 +131,7 @@ def inbox(current: Current, db: DB) -> SoloParentInbox:
     kid = aliased(Person)
     i = ParentInvitation
     query = (
-        select(i, Account, Person, kid.nickname, Family.name, JointReviewer)
+        select(i, Account, Person, kid.nickname, Family.name)
         .select_from(i)
         .join(
             SoloStart, (SoloStart.family_id == i.family_id) & (SoloStart.account_id == i.sender_id)
@@ -139,11 +140,6 @@ def inbox(current: Current, db: DB) -> SoloParentInbox:
         .join(kid, kid.person_id == i.child_id)
         .join(Account, Account.account_id == i.sender_id)
         .join(Person, Person.account_id == i.sender_id)
-        .outerjoin(
-            JointReviewer,
-            (JointReviewer.invitation_id == i.invitation_id)
-            & (JointReviewer.account_id == actor.account_id),
-        )
         .where(
             i.recipient_id == actor.account_id,
             Account.active,
@@ -151,6 +147,12 @@ def inbox(current: Current, db: DB) -> SoloParentInbox:
             | ((i.status == "pending") & (i.expires_at > func.statement_timestamp())),
         )
         .order_by(i.created_at.desc())
+    )
+    rows = db.execute(query).all()
+    reviewable = (
+        reviewable_ids(db, actor.account_id)
+        if any(row[0].kind == "joint_basic" for row in rows)
+        else set()
     )
     items = [
         SoloParentItem(
@@ -165,9 +167,9 @@ def inbox(current: Current, db: DB) -> SoloParentInbox:
                 direction="received",
                 expires_at=entry.expires_at,
                 recipient_agreed=entry.recipient_agreed_at is not None,
-                can_review=reviewer is not None and reviewer.reviewed_at is None,
+                can_review=entry.invitation_id in reviewable,
             ),
         )
-        for entry, a, p, child, name, reviewer in db.execute(query)
+        for entry, a, p, child, name in rows
     ]
     return SoloParentInbox(has_home=has_home(db, viewer), items=items)

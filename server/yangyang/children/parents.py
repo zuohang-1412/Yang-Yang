@@ -167,6 +167,16 @@ def check_relationship(db, home, kid, sender, recipient, kind):
     )
 
 
+def valid_guardian(proof, active, now):
+    return (
+        proof is not None
+        and active
+        and proof.state == "verified"
+        and proof.verified_at <= now
+        and (proof.valid_until is None or proof.valid_until > now)
+    )
+
+
 def guardian_versions(db, kid):
     # 孩子档案行已加锁，新增资格的外键检查须等待。已有资格与账号也要在等待后重新核验。
     rows = db.execute(
@@ -181,12 +191,7 @@ def guardian_versions(db, kid):
     for g, active in rows:
         if g.state == "revoked":
             continue
-        if (
-            g.state != "verified"
-            or not active
-            or g.verified_at > now
-            or (g.valid_until and g.valid_until <= now)
-        ):
+        if not valid_guardian(g, active, now):
             return {}
         versions[g.account_id] = g.version
     return versions

@@ -47,10 +47,20 @@ class ParentRepository {
     ),
   );
 
+  Future<List<GuardianReview>> reviews() async {
+    final data = await _identity.authenticated(
+      (api, token) => api.myGuardianReviews(token),
+    );
+    return data.items;
+  }
+
   Future<ParentResult> decide(ParentNotice notice, String decision) =>
+      review(notice.invitationId, decision);
+
+  Future<ParentResult> review(String invitationId, String decision) =>
       _identity.authenticated(
         (api, token) => api.decideParent(
-          ParentDecision(invitationId: notice.invitationId, decision: decision),
+          ParentDecision(invitationId: invitationId, decision: decision),
           token,
         ),
       );

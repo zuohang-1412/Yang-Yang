@@ -73,7 +73,7 @@ python -m tests.seed_registration_consent 建档人的秧秧ID
 
 `POST /v1/child-registrations/with-parent` 在建档参数之外接收本家另一位成人的公开 ID（`recipientId`）。不邀请时仍用原建档接口。已有档案从 `GET /v1/families` 取该家范围内的 `childRef`、家庭编号和名单版本。使用 `POST /v1/parent-invitations` 分别邀请确认亲子关系（`parent`）或共同维护基础资料（`joint_basic`）。每次新操作用新请求号，传输重试保留原号。邀请在本地模拟环境有效 7 天。
 
-`POST /v1/parent-invitations/decisions` 接收 `invitationId` 和 `decision`。发送人可撤回，接收人可拒绝，确认亲子关系时由受邀人选自己的称呼。代管邀请需要接收人接受以及每位有效监护人逐人确认。当前模拟器只演练两位家长均在同一小家的情形，家庭外的监护人不能被跳过。
+`POST /v1/parent-invitations/decisions` 接收 `invitationId` 和 `decision`。发送人可撤回，接收人可拒绝，确认亲子关系时由受邀人选自己的称呼。代管邀请需要接收人接受以及每位有效监护人逐人确认。家庭外的有效监护人也需要分别答复。
 
 在虚构家庭完成亲子确认后，可以用本地开发库中的已接受亲子邀请号模拟双方均通过核验。以下工具拒绝覆盖已有资格。它不写入同意或代管身份，客户端也没有签发资格的接口。
 
@@ -82,6 +82,13 @@ docker compose exec postgres psql -U yangyang -d yangyang -c "SELECT invitation_
 python -m tests.seed_parent_guardians 虚构亲子邀请号
 python -m pytest tests/test_parent_invitations.py -q
 ```
+
+## 逐人确认重大变更
+
+- `GET /v1/guardian-reviews` 返回本人的待处理申请。当前支持共同维护孩子基础资料。发起人、受邀人和邀请中仍有资格的监护人可以核对自己的申请。单凭受邀身份不能看监护人名单。
+- `recipientAgreed` 是受邀人接受的结果。`reviewers` 分列有效监护人本人、昵称与是否已同意。`canReview` 只允许本人在资格有效、名单未变化且未表态时答复。名单或资格版本变化时，`needsRecheck` 提示重新核对，旧意见不再展示。
+- 沿用 `POST /v1/parent-invitations/decisions`。受邀人接受传 `accept_joint`。监护人单独传 `approve` 或 `oppose`。不接收代签人的身份字段。资格发生变化时，发起人可撤回待处理邀请后重发。若提交时发现资格不一致，服务端停止原申请并返回 `guardians_changed`，重发后每个人都要重新确认。
+- 用 `python -m pytest tests/test_guardian_reviews.py tests/test_parent_invitations.py tests/test_solo.py -q` 复测唯一监护人、家庭外监护人、多人并发、资格变化及不同入口的可操作范围。仅适用本地模拟核验，不签发真实资格。
 
 ## 长辈邀请
 

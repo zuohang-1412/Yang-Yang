@@ -712,6 +712,95 @@ final class FamilyOverview {
   };
 }
 
+final class GuardianProgress {
+  const GuardianProgress({
+    required this.nickname,
+    required this.isMe,
+    required this.approved,
+  });
+  final String nickname;
+  final bool isMe;
+  final bool approved;
+  factory GuardianProgress.fromJson(Map<String, dynamic> data) =>
+      GuardianProgress(
+        nickname: data['nickname'] as String,
+        isMe: data['isMe'] as bool,
+        approved: data['approved'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'nickname': nickname,
+    'isMe': isMe,
+    'approved': approved,
+  };
+}
+
+final class GuardianReview {
+  const GuardianReview({
+    required this.invitationId,
+    required this.kind,
+    required this.childName,
+    required this.senderName,
+    required this.recipientName,
+    required this.recipientAgreed,
+    required this.expiresAt,
+    required this.canReview,
+    required this.needsRecheck,
+    required this.reviewers,
+  });
+  final String invitationId;
+  final String kind;
+  final String childName;
+  final String senderName;
+  final String recipientName;
+  final bool recipientAgreed;
+  final String expiresAt;
+  final bool canReview;
+  final bool needsRecheck;
+  final List<GuardianProgress> reviewers;
+  factory GuardianReview.fromJson(Map<String, dynamic> data) => GuardianReview(
+    invitationId: data['invitationId'] as String,
+    kind: data['kind'] as String,
+    childName: data['childName'] as String,
+    senderName: data['senderName'] as String,
+    recipientName: data['recipientName'] as String,
+    recipientAgreed: data['recipientAgreed'] as bool,
+    expiresAt: data['expiresAt'] as String,
+    canReview: data['canReview'] as bool,
+    needsRecheck: data['needsRecheck'] as bool,
+    reviewers: (data['reviewers'] as List)
+        .map((item) => GuardianProgress.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'invitationId': invitationId,
+    'kind': kind,
+    'childName': childName,
+    'senderName': senderName,
+    'recipientName': recipientName,
+    'recipientAgreed': recipientAgreed,
+    'expiresAt': expiresAt,
+    'canReview': canReview,
+    'needsRecheck': needsRecheck,
+    'reviewers': reviewers.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GuardianReviews {
+  const GuardianReviews({required this.items});
+  final List<GuardianReview> items;
+  factory GuardianReviews.fromJson(Map<String, dynamic> data) =>
+      GuardianReviews(
+        items: (data['items'] as List)
+            .map(
+              (item) => GuardianReview.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class GuardianSummary {
   const GuardianSummary({required this.nickname, required this.isMe});
   final String nickname;
@@ -1711,6 +1800,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<GuardianReviews> myGuardianReviews(String token) async {
+    return GuardianReviews.fromJson(
+      await transport.send('GET', '/v1/guardian-reviews', token: token),
     );
   }
 

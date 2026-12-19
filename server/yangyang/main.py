@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .care.api import router as care_router
 from .children.api import router as child_router
+from .children.guardian_reviews import router as reviews_router
 from .children.parents import router as parent_router
 from .children.profile_checks import router as checks_router
 from .children.registration import router as registration_router
@@ -29,7 +30,7 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.2.3", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.4.1", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
@@ -40,6 +41,7 @@ def create_app(*, engine=None):
     app.include_router(checks_router)
     app.include_router(registration_router)
     app.include_router(parent_router)
+    app.include_router(reviews_router)
     app.include_router(solo_router)
     app.include_router(care_router)
 

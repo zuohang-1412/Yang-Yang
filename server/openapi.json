@@ -1029,6 +1029,112 @@
         "title": "FamilyOverview",
         "type": "object"
       },
+      "GuardianProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "isMe": {
+            "title": "Isme",
+            "type": "boolean"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "isMe",
+          "approved"
+        ],
+        "title": "GuardianProgress",
+        "type": "object"
+      },
+      "GuardianReview": {
+        "additionalProperties": false,
+        "properties": {
+          "canReview": {
+            "title": "Canreview",
+            "type": "boolean"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "kind": {
+            "const": "joint_basic",
+            "title": "Kind",
+            "type": "string"
+          },
+          "needsRecheck": {
+            "title": "Needsrecheck",
+            "type": "boolean"
+          },
+          "recipientAgreed": {
+            "title": "Recipientagreed",
+            "type": "boolean"
+          },
+          "recipientName": {
+            "title": "Recipientname",
+            "type": "string"
+          },
+          "reviewers": {
+            "items": {
+              "$ref": "#/components/schemas/GuardianProgress"
+            },
+            "title": "Reviewers",
+            "type": "array"
+          },
+          "senderName": {
+            "title": "Sendername",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "kind",
+          "childName",
+          "senderName",
+          "recipientName",
+          "recipientAgreed",
+          "expiresAt",
+          "canReview",
+          "needsRecheck",
+          "reviewers"
+        ],
+        "title": "GuardianReview",
+        "type": "object"
+      },
+      "GuardianReviews": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GuardianReview"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GuardianReviews",
+        "type": "object"
+      },
       "GuardianSummary": {
         "additionalProperties": false,
         "properties": {
@@ -2091,7 +2197,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.2.3"
+    "version": "0.4.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3514,6 +3620,39 @@
           }
         ],
         "summary": "Family Relations"
+      }
+    },
+    "/v1/guardian-reviews": {
+      "get": {
+        "operationId": "myGuardianReviews",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardianReviews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reviews"
       }
     },
     "/v1/me": {
