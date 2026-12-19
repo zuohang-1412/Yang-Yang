@@ -12,7 +12,7 @@
 
 [**家庭成长路线图**](ROADMAP.md) · [**竞品分析**](research/README.md) · [**技术架构**](docs/architecture.md) · [九阶段设计](docs/lifecycle.md) · [已验收版本](CHANGELOG.md)
 
-**当前处于 [M00 开工准备](docs/M00.md)。** 六个核心入口交互已确认，[29 项特色功能](docs/interaction-scope.md)随各自里程碑交付。[家庭数据中心](docs/prototype.html#storage)默认先看安全与备份，可切至容量管理。工具链正在安装验证，正式应用尚未授权开工。
+**当前处于 [M00 开工准备](docs/M00.md)。** 六个核心入口交互已确认，[29 项特色功能](docs/interaction-scope.md)随各自里程碑交付。[家庭数据中心](docs/prototype.html#storage)默认先看安全与备份，可切至容量管理。主开发机的双端模拟器与 Flutter 联合检查已通过。已完成[竞品逐条复审](research/competitor-review.md)，补充建议待确认。正式应用尚未授权开工。
 
 ## 产品基线 2.1
 
@@ -34,7 +34,7 @@
 
 ## 打开网页预览
 
-- **离线打开**　将仓库下载并解压，双击根目录的 `index.html`。也可以把 [版本看板](docs/versions.html)、[成员与身份](docs/members.html)、[家庭演示](docs/journey.html)、[竞品对比](docs/competitors.html) 和 [交互原型](docs/prototype.html) 下载到同一文件夹，直接打开其中一页。GitHub 文件页显示源码。
+- **离线打开**　将仓库下载并解压，双击根目录的 `index.html`。也可以把 [版本看板](docs/versions.html)、[成员与身份](docs/members.html)、[家庭演示](docs/journey.html)、[竞品对比](docs/competitors.html)、[竞品复审](docs/competitor-review.html) 和 [交互原型](docs/prototype.html) 下载到同一文件夹，直接打开其中一页。GitHub 文件页显示源码。
 - **本机预览**　在仓库根目录运行 `npm run dev`，打开 [本机首页](http://127.0.0.1:4173/)。需要 Node.js，无须安装依赖。保持终端运行，用 Ctrl+C 关闭。端口占用时可用 `npm run dev -- --port 4174`，按终端输出打开。
 - **直达示例**　[宝宝出生与照护](http://127.0.0.1:4173/#v4) → [家人换班](http://127.0.0.1:4173/#v4.2) → [体验外婆的视角](http://127.0.0.1:4173/journey.html#v4)。在演示中点「外婆」，用顶部的「v4 路线图」回到同一阶段。
 

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const source = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
-test('preview opens the same five pages from the project root and docs', {timeout: 10000}, async t => {
+test('preview opens the same six pages from the project root and docs', {timeout: 10000}, async t => {
   const child = spawn(process.execPath, ['tools/preview.mjs', '--port', '0'], {
     cwd: new URL('../', import.meta.url),
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -22,7 +22,7 @@ test('preview opens the same five pages from the project root and docs', {timeou
     assert.equal(await response.text(), board, path);
   }
   const index = await source('index.html');
-  for (const name of ['versions.html', 'members.html', 'journey.html', 'competitors.html', 'prototype.html']) {
+  for (const name of ['versions.html', 'members.html', 'journey.html', 'competitors.html', 'competitor-review.html', 'prototype.html']) {
     assert.ok(index.includes('./docs/' + name));
     const expected = await source('docs/' + name);
     for (const prefix of ['/', '/docs/']) {
@@ -85,6 +85,36 @@ test('every product with usable notes links to existing planned features', async
   assert.deepEqual(leads.filter(r => !r.features.length).map(r => r.name), ['美芽（名称待核）']);
 });
 
+test('review preserves every source description and resolves all merged items and proposals', async () => {
+  const {leads, features, proposals, roadmap} = await dataFor('competitor-review');
+  const original = await dataFor('competitors');
+  assert.equal(Object.keys(leads).length, original.length);
+  const byLead = new Map();
+  for (const row of features) {
+    if (!byLead.has(row[1])) byLead.set(row[1], []);
+    byLead.get(row[1]).push(row);
+  }
+  for (const [[id, , group, name, status], idea, note, sources] of Object.values(leads)) {
+    const r = original.find(item => item.name === name);
+    assert.deepEqual([group, status, idea, note, sources], [r.group, r.status, r.idea, r.note, r.sources]);
+    assert.deepEqual((byLead.get(id) || []).map(row => row[3]), r.features, name);
+  }
+  const items = new Map(features.map(row => [row[0], row]));
+  assert.equal(items.size, 3070);
+  const used = new Set();
+  for (const [id, , , , status, result, base, parent, tags, , proposal] of features) {
+    assert.equal(status !== '公开资料', result === '资料不足待核实', id);
+    if (parent !== '—') {
+      assert.equal(result, '重复能力合并', id);
+      assert.equal(items.get(parent)[5], base, id);
+      assert.equal(items.get(parent)[8], tags, id);
+    }
+    if (tags !== '—') for (const tag of tags.split(' ')) assert.ok(roadmap[tag], id);
+    if (proposal !== '—') used.add(proposal);
+  }
+  assert.deepEqual(used, new Set(proposals.map(row => row[0])));
+});
+
 test('flow index, progress and PRD agree on stage, group and feature counts', async () => {
   const stages = await dataFor('versions');
   const groups = stages.flatMap(s => s.branches);
@@ -105,7 +135,7 @@ test('flow index, progress and PRD agree on stage, group and feature counts', as
 });
 
 test('all offline preview scripts parse as JavaScript', async () => {
-  for (const page of ['index', 'docs/members', 'docs/journey', 'docs/competitors', 'docs/versions', 'docs/prototype']) {
+  for (const page of ['index', 'docs/members', 'docs/journey', 'docs/competitors', 'docs/competitor-review', 'docs/versions', 'docs/prototype']) {
     const html = await source(page + '.html');
     const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)];
     assert.ok(scripts.length, page);
