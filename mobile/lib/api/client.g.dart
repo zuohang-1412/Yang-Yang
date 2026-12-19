@@ -60,15 +60,20 @@ final class InvitationAction {
 }
 
 final class InvitationList {
-  const InvitationList({required this.items});
+  const InvitationList({required this.items, required this.history});
   final List<PartnerInvitation> items;
+  final List<PartnerInvitation> history;
   factory InvitationList.fromJson(Map<String, dynamic> data) => InvitationList(
     items: (data['items'] as List)
+        .map((item) => PartnerInvitation.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    history: (data['history'] as List)
         .map((item) => PartnerInvitation.fromJson(item as Map<String, dynamic>))
         .toList(),
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+    'history': history.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -79,12 +84,14 @@ final class PartnerInvitation {
     required this.partner,
     required this.intent,
     required this.status,
+    required this.expiresAt,
   });
   final String invitationId;
   final String direction;
   final Profile partner;
   final String intent;
   final String status;
+  final String expiresAt;
   factory PartnerInvitation.fromJson(Map<String, dynamic> data) =>
       PartnerInvitation(
         invitationId: data['invitationId'] as String,
@@ -92,6 +99,7 @@ final class PartnerInvitation {
         partner: Profile.fromJson(data['partner'] as Map<String, dynamic>),
         intent: data['intent'] as String,
         status: data['status'] as String,
+        expiresAt: data['expiresAt'] as String,
       );
   Map<String, dynamic> toJson() => {
     'invitationId': invitationId,
@@ -99,6 +107,7 @@ final class PartnerInvitation {
     'partner': partner.toJson(),
     'intent': intent,
     'status': status,
+    'expiresAt': expiresAt,
   };
 }
 
@@ -291,6 +300,34 @@ final class ApiClient {
   Future<FamilyList> myFamilies(String token) async {
     return FamilyList.fromJson(
       await transport.send('GET', '/v1/families', token: token),
+    );
+  }
+
+  Future<PartnerInvitation> declinePartner(
+    InvitationAction body,
+    String token,
+  ) async {
+    return PartnerInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/partner-invitations/decline',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PartnerInvitation> withdrawPartner(
+    InvitationAction body,
+    String token,
+  ) async {
+    return PartnerInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/partner-invitations/withdraw',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

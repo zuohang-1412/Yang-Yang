@@ -11,6 +11,8 @@ void main() {
     const returning = bool.fromEnvironment('YY_RETURNING');
     const partnerId = String.fromEnvironment('YY_PARTNER_ID');
     const familyPartner = String.fromEnvironment('YY_FAMILY_PARTNER');
+    const checkWithdrawn = bool.fromEnvironment('YY_CHECK_WITHDRAWN');
+    const withdrawAndResend = bool.fromEnvironment('YY_WITHDRAW_AND_RESEND');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
     expect(phone, matches(r'^1000000[0-9]{4}$'));
 
@@ -50,6 +52,16 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    if (checkWithdrawn) {
+      await tap(find.text('小家与邀请'));
+      await tap(find.byTooltip('刷新邀请'));
+      expect(find.text('已撤回'), findsWidgets);
+      expect(find.text('已拒绝'), findsOneWidget);
+      expect(find.text('我们的小家'), findsNothing);
+      expect(find.textContaining('等待'), findsNothing);
+      await capture('RESOLVED');
+      await tap(find.byType(BackButton));
+    }
     if (familyPartner.isNotEmpty) {
       expect(familyPartner, matches(r'^YY[0-9]{10}$'));
       await tap(find.text('小家与邀请'));
@@ -81,6 +93,26 @@ void main() {
       await tap(find.byTooltip('刷新邀请'));
       expect(find.text(partnerId), findsOneWidget);
       expect(find.text('等待对方确认'), findsOneWidget);
+      if (withdrawAndResend) {
+        await tap(find.text('撤回邀请'));
+        await tap(find.text('取消'));
+        expect(find.text('等待对方确认'), findsOneWidget);
+        await tap(find.text('撤回邀请'));
+        await tap(find.text('确认撤回'));
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text('已撤回'), findsOneWidget);
+        expect(find.text('等待对方确认'), findsNothing);
+        await capture('WITHDRAWN');
+        await tester.enterText(find.byType(TextField), partnerId);
+        await tap(find.text('核对身份'));
+        await tap(find.text('确认发送'));
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tap(find.byTooltip('刷新邀请'));
+        expect(find.text('等待对方确认'), findsOneWidget);
+        expect(find.text('已撤回'), findsOneWidget);
+        await capture('RESENT');
+      }
       await tap(find.byType(BackButton));
     }
 

@@ -40,6 +40,12 @@ pytest 使用随机命名的临时 schema，检查迁移升级、模型差异、
 
 受邀人通过 `POST /v1/partner-invitations/accept` 提交 `invitationId`，响应为双人小家。超时后仍使用原邀请号。通过 `GET /v1/families` 查看当前账号参与的小家，成员关系以当前查看者为准。已接受的邀请从待处理列表移除。此阶段只支持新建双人家庭。
 
+### 处理邀请
+
+- `POST /v1/partner-invitations/decline` 只接受受邀人的请求。`POST /v1/partner-invitations/withdraw` 只接受发起人的请求。两者均提交 `invitationId`。重复同一决定返回已提交的结果，冲突决定返回 409，并由客户端重新查询。
+- `GET /v1/partner-invitations` 的 `items` 保留待确认列表，`history` 包含已接受、已拒绝、已撤回或已到期的记录。每项均提供 `expiresAt`。本地联调暂按发出后 7 天计算，旧邀请也从创建时间起算。
+- `python -m pytest -q tests/test_invitations.py tests/test_invitation_decisions.py` 使用独立的 PostgreSQL 测试 schema 验证双向并发邀请、重试、越权、过期后反向重发和接受与撤回的竞争。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

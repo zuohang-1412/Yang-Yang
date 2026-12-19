@@ -32,7 +32,23 @@ class InvitationRepository {
         api.acceptPartner(InvitationAction(invitationId: invitationId), token),
   );
 
-  Future<({List<PartnerInvitation> invites, List<FamilyOverview> families})>
+  Future<PartnerInvitation> decline(String id) => _identity.authenticated(
+    (api, token) =>
+        api.declinePartner(InvitationAction(invitationId: id), token),
+  );
+
+  Future<PartnerInvitation> withdraw(String id) => _identity.authenticated(
+    (api, token) =>
+        api.withdrawPartner(InvitationAction(invitationId: id), token),
+  );
+
+  Future<
+    ({
+      List<PartnerInvitation> invites,
+      List<PartnerInvitation> history,
+      List<FamilyOverview> families,
+    })
+  >
   list() => _identity.authenticated((api, token) async {
     final invites = await api.myInvitations(token);
     final homes = await api.myFamilies(token);
@@ -46,6 +62,7 @@ class InvitationRepository {
       invites: invites.items
           .where((i) => !partners.contains(i.partner.yangyangId))
           .toList(),
+      history: invites.history.where((i) => i.status != 'accepted').toList(),
       families: homes.items,
     );
   });

@@ -86,6 +86,13 @@
       "InvitationList": {
         "additionalProperties": false,
         "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerInvitation"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PartnerInvitation"
@@ -95,7 +102,8 @@
           }
         },
         "required": [
-          "items"
+          "items",
+          "history"
         ],
         "title": "InvitationList",
         "type": "object"
@@ -109,6 +117,11 @@
               "received"
             ],
             "title": "Direction",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
             "type": "string"
           },
           "intent": {
@@ -127,7 +140,10 @@
           "status": {
             "enum": [
               "pending",
-              "accepted"
+              "accepted",
+              "declined",
+              "withdrawn",
+              "expired"
             ],
             "title": "Status",
             "type": "string"
@@ -138,7 +154,8 @@
           "direction",
           "partner",
           "intent",
-          "status"
+          "status",
+          "expiresAt"
         ],
         "title": "PartnerInvitation",
         "type": "object"
@@ -332,7 +349,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -788,6 +805,152 @@
           }
         ],
         "summary": "Accept"
+      }
+    },
+    "/v1/partner-invitations/decline": {
+      "post": {
+        "operationId": "declinePartner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decline"
+      }
+    },
+    "/v1/partner-invitations/withdraw": {
+      "post": {
+        "operationId": "withdrawPartner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw"
       }
     },
     "/v1/session": {

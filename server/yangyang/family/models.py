@@ -25,9 +25,14 @@ class Invitation(Base):
     recipient_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
     intent: Mapped[str] = mapped_column(String(24))
     status: Mapped[str] = mapped_column(String(16), default="pending")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (
         CheckConstraint("sender_id <> recipient_id", name="different_partners"),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'withdrawn', 'declined', 'expired')",
+            name="partner_invitation_status",
+        ),
         UniqueConstraint("sender_id", "request_id", name="unique_partner_request"),
         Index(
             "one_pending_pair",

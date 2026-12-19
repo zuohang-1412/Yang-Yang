@@ -19,12 +19,14 @@ void main() {
           lookups++;
           return Response('{"nickname":"B","yangyangId":"YY0000000002"}', 200);
         case '/v1/partner-invitations':
-          if (request.method == 'GET') return Response('{"items":[]}', 200);
+          if (request.method == 'GET') {
+            return Response('{"items":[],"history":[]}', 200);
+          }
           sends++;
           expect(request.body, contains('"intent":"new_family"'));
           expect(request.body, contains('"yangyangId":"YY0000000002"'));
           return Response(
-            '{"invitationId":"abc","partner":{"nickname":"B","yangyangId":"YY0000000002"},"direction":"sent","status":"pending","intent":"new_family"}',
+            '{"invitationId":"abc","partner":{"nickname":"B","yangyangId":"YY0000000002"},"direction":"sent","status":"pending","expiresAt":"2030-01-02T04:00:00Z","intent":"new_family"}',
             200,
           );
         default:

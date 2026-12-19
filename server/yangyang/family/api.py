@@ -1,9 +1,10 @@
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from yangyang.identity.api import DB, Current, profile
@@ -13,6 +14,10 @@ from yangyang.identity.schema import Model, Problem, Profile
 from .models import Family, Invitation, Membership, Partnership
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
+
+
+# 开发环境的试用期限，按服务端时间计算。
+INVITATION_LIFETIME = timedelta(days=7)
 
 
 class PartnerLookup(Model):
@@ -29,11 +34,13 @@ class PartnerInvitation(Model):
     direction: Literal["sent", "received"]
     partner: Profile
     intent: Literal["new_family"]
-    status: Literal["pending", "accepted"]
+    status: Literal["pending", "accepted", "declined", "withdrawn", "expired"]
+    expires_at: datetime
 
 
 class InvitationList(Model):
     items: list[PartnerInvitation]
+    history: list[PartnerInvitation]
 
 
 def target(db, actor, public_id, *, lock=False):
@@ -55,13 +62,18 @@ def lookup(body: PartnerLookup, current: Current, db: DB) -> Profile:
     return profile(*target(db, current[1], body.yangyang_id))
 
 
-def view(invite, actor_id, partner):
+def expired(invite: Invitation, now: datetime) -> bool:
+    return invite.status == "pending" and invite.expires_at <= now
+
+
+def view(invite: Invitation, actor_id: UUID, partner: Profile, now: datetime):
     return PartnerInvitation(
         invitation_id=invite.invitation_id,
         direction="sent" if invite.sender_id == actor_id else "received",
         partner=partner,
         intent=invite.intent,
-        status=invite.status,
+        status="expired" if expired(invite, now) else invite.status,
+        expires_at=invite.expires_at,
     )
 
 
@@ -85,10 +97,11 @@ def invite_partner(body: PartnerRequest, current: Current, db: DB) -> PartnerInv
             Invitation.sender_id == actor.account_id, Invitation.request_id == body.request_id
         )
     )
+    now = db.scalar(select(func.clock_timestamp()))
     if prior:
         if prior.recipient_id != other.account_id or prior.intent != body.intent:
             raise HTTPException(409, "request_conflict")
-        return view(prior, actor.account_id, partner)
+        return view(prior, actor.account_id, partner, now)
     if db.get(Partnership, tuple(sorted((current[2].person_id, person.person_id)))):
         raise HTTPException(409, "already_partners")
     ids = [account.account_id for account in pair]
@@ -99,19 +112,25 @@ def invite_partner(body: PartnerRequest, current: Current, db: DB) -> PartnerInv
             Invitation.status == "pending",
         )
     )
-    if pending:
+    if pending and expired(pending, now):
+        # 旧记录保留，先释放同一对账号的待处理唯一索引。
+        pending.status = "expired"
+        db.flush()
+    elif pending:
         if pending.sender_id == actor.account_id:
             raise HTTPException(409, "already_invited")
-        return view(pending, actor.account_id, partner)
+        return view(pending, actor.account_id, partner, now)
     invite = Invitation(
         sender_id=actor.account_id,
         recipient_id=other.account_id,
         request_id=body.request_id,
         intent=body.intent,
+        created_at=now,
+        expires_at=now + INVITATION_LIFETIME,
     )
     db.add(invite)
     db.flush()
-    result = view(invite, actor.account_id, partner)
+    result = view(invite, actor.account_id, partner, now)
     db.commit()
     return result
 
@@ -120,7 +139,7 @@ def invite_partner(body: PartnerRequest, current: Current, db: DB) -> PartnerInv
 def invitations(current: Current, db: DB) -> InvitationList:
     actor = current[1].account_id
     query = (
-        select(Invitation, Account, Person)
+        select(Invitation, Account, Person, func.statement_timestamp())
         .select_from(Invitation)
         .join(
             Account,
@@ -133,12 +152,19 @@ def invitations(current: Current, db: DB) -> InvitationList:
         .where(
             or_(Invitation.sender_id == actor, Invitation.recipient_id == actor),
             Account.account_id != actor,
-            Invitation.status == "pending",
             Account.active,
         )
         .order_by(Invitation.created_at.desc())
     )
-    return InvitationList(items=[view(i, actor, profile(a, p)) for i, a, p in db.execute(query)])
+    # 只读时直接依据数据库时钟展示过期结果，旧客户端仍只读 items。
+    result = InvitationList(items=[], history=[])
+    for invite, account, person, now in db.execute(query):
+        item = view(invite, actor, profile(account, person), now)
+        if item.status == "pending":
+            result.items.append(item)
+        else:
+            result.history.append(item)
+    return result
 
 
 class InvitationAction(Model):
@@ -198,19 +224,20 @@ def families(current: Current, db: DB) -> FamilyList:
     return FamilyList(items=[overview(home, me, profile(a, p)) for home, a, p in db.execute(stmt)])
 
 
-def lock_invitation(db: Session, invitation_id: UUID, actor: Account):
+def lock_invitation(db: Session, invitation_id: UUID, actor: Account, *, as_sender: bool = False):
     # 先确定参与人，再按与发起邀请一致的顺序锁定账号，最后锁定邀请、重新读取状态。
-    sender_id = db.scalar(
-        select(Invitation.sender_id).where(
-            Invitation.invitation_id == invitation_id, Invitation.recipient_id == actor.account_id
-        )
+    own, other = Invitation.recipient_id, Invitation.sender_id
+    if as_sender:
+        own, other = other, own
+    other_id = db.scalar(
+        select(other).where(Invitation.invitation_id == invitation_id, own == actor.account_id)
     )
-    if sender_id is None:
+    if other_id is None:
         raise HTTPException(404, "invitation_unavailable")
     accounts = db.execute(
         select(Account, Person)
         .join(Person)
-        .where(Account.account_id.in_([sender_id, actor.account_id]))
+        .where(Account.account_id.in_([other_id, actor.account_id]))
         .order_by(Account.account_id)
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -223,20 +250,51 @@ def lock_invitation(db: Session, invitation_id: UUID, actor: Account):
         select(Invitation)
         .where(
             Invitation.invitation_id == invitation_id,
-            Invitation.sender_id == sender_id,
-            Invitation.recipient_id == actor.account_id,
+            other == other_id,
+            own == actor.account_id,
         )
         .with_for_update()
     )
     if invite is None:
         raise HTTPException(404, "invitation_unavailable")
-    return invite, {a.account_id: (a, p) for a, p in accounts}
+    now = db.scalar(select(func.clock_timestamp()))
+    if expired(invite, now):
+        invite.status = "expired"
+        db.commit()
+        raise HTTPException(409, "invitation_expired")
+    if invite.status == "expired":
+        raise HTTPException(409, "invitation_expired")
+    return invite, {a.account_id: (a, p) for a, p in accounts}, now
+
+
+def close_invitation(
+    db: Session, actor: Account, invitation_id: UUID, decision: Literal["declined", "withdrawn"]
+) -> PartnerInvitation:
+    withdrawing = decision == "withdrawn"
+    invite, accounts, now = lock_invitation(db, invitation_id, actor, as_sender=withdrawing)
+    if invite.status not in ("pending", decision):
+        raise HTTPException(409, "invitation_unavailable")
+    invite.status = decision
+    other_id = invite.recipient_id if withdrawing else invite.sender_id
+    result = view(invite, actor.account_id, profile(*accounts[other_id]), now)
+    db.commit()
+    return result
+
+
+@router.post("/partner-invitations/decline", operation_id="declinePartner")
+def decline(body: InvitationAction, current: Current, db: DB) -> PartnerInvitation:
+    return close_invitation(db, current[1], body.invitation_id, "declined")
+
+
+@router.post("/partner-invitations/withdraw", operation_id="withdrawPartner")
+def withdraw(body: InvitationAction, current: Current, db: DB) -> PartnerInvitation:
+    return close_invitation(db, current[1], body.invitation_id, "withdrawn")
 
 
 @router.post("/partner-invitations/accept", operation_id="acceptPartner")
 def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     actor = current[1]
-    invite, accounts = lock_invitation(db, body.invitation_id, actor)
+    invite, accounts, _ = lock_invitation(db, body.invitation_id, actor)
     me = profile(*accounts[actor.account_id])
     other = profile(*accounts[invite.sender_id])
     first, second = sorted(p.person_id for _, p in accounts.values())
