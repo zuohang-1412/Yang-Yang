@@ -34,6 +34,10 @@ git diff --exit-code -- openapi.json ../mobile/lib/api/client.g.dart
 
 pytest 使用随机命名的临时 schema，检查迁移升级、模型差异、回滚及重新升级。测试退出时删除该临时 schema。FastAPI 输出 [OpenAPI](openapi.json)，生成器据此生成 Dart 请求和传输模型，认证状态由客户端数据仓库管理。变更接口时同时提交契约、生成结果和对应的测试。
 
+## 伴侣邀请
+
+登录后，`POST /v1/partner-candidates` 用完整秧秧 ID 核对对方的昵称和 ID。`POST /v1/partner-invitations` 提交相同 ID、新建意图 `new_family` 和请求 UUID。超时重试沿用相同 UUID。`GET /v1/partner-invitations` 只列出当前账号参与的邀请。待确认期间不会建立家庭。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

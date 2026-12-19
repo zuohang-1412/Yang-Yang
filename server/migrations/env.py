@@ -3,6 +3,7 @@ from sqlalchemy import create_engine
 
 from yangyang.config import Settings
 from yangyang.database import Base
+from yangyang.family import models as family_models  # noqa: F401
 from yangyang.identity import models  # noqa: F401
 
 

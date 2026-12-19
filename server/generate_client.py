@@ -13,6 +13,8 @@ TYPES = {"integer": "int", "string": "String", "boolean": "bool", "number": "dou
 def name(schema):
     if "$ref" in schema:
         return schema["$ref"].split("/")[-1]
+    if schema["type"] == "array" and "$ref" in schema["items"]:
+        return f"List<{name(schema['items'])}>"
     return TYPES[schema["type"]]
 
 
@@ -28,7 +30,10 @@ def model(title, schema):
     for key, field in fields.items():
         expr = f"data['{key}']"
         type_name = name(field)
-        if "$ref" in field:
+        if field.get("type") == "array":
+            inner = name(field["items"])
+            expr = f"({expr} as List).map((item)=>{inner}.fromJson(item as Map<String,dynamic>)).toList()"
+        elif "$ref" in field:
             expr = f"{type_name}.fromJson({expr} as Map<String,dynamic>)"
         else:
             expr = f"{expr} as {type_name}"
@@ -36,6 +41,8 @@ def model(title, schema):
     yield "); Map<String,dynamic> toJson() => {"
     for key, field in fields.items():
         suffix = ".toJson()" if "$ref" in field else ""
+        if field.get("type") == "array":
+            suffix = ".map((item)=>item.toJson()).toList()"
         yield f"'{key}':{key}{suffix},"
     yield "}; }"
 

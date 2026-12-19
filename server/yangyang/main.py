@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
+from .family.api import router as family_router
 from .identity.api import router
 
 
@@ -20,10 +21,11 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.1.1", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
+    app.include_router(family_router)
 
     @app.middleware("http")
     async def no_cache(request, call_next):

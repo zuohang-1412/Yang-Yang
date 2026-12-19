@@ -5,23 +5,7 @@ from sqlalchemy import text
 
 from yangyang.main import create_app
 
-
-def request_code(client, suffix):
-    result = client.post("/v1/challenges", json={"phone": f"1000000{suffix:04d}"})
-    assert result.status_code == 200
-    body = result.json()
-    assert body["retryAfter"] == 60 and body["expiresIn"] == 300
-    assert len(body["developmentCode"]) == 6
-    return {
-        "challengeId": body["challengeId"],
-        "code": body["developmentCode"],
-        "nickname": "小禾",
-        "device": "ios",
-    }
-
-
-def bearer(session):
-    return {"Authorization": "Bearer " + session["token"]}
+from .support import bearer, request_code
 
 
 def test_registration_and_returning_on_another_device(client, engine):
