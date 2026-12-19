@@ -4,6 +4,8 @@
 
 ## 工程与接口
 
+应用业务使用两种主要语言。Dart 编写 iOS 和 Android 共用的 Flutter 客户端，Python 编写服务端。Android 的 [Gradle 构建需要 JDK](https://developer.android.com/build/jdks)，当前没有单独维护 Java 业务层的计划。
+
 - 单仓库按交付需要建立 `mobile/` 和 `server/`。Flutter 按功能模块分层，Riverpod 管理状态与依赖，GoRouter 负责导航。页面从数据仓库读取本地状态，切换账号或家庭后拒绝旧请求回写。
 - Python 与 FastAPI 按业务模块组织为单体服务。RESTful API 使用 JSON，统一版本、错误码与幂等约定。从 OpenAPI 定义生成 Dart 请求代码与传输模型，单独手写数据仓库和业务逻辑。接口变更验证旧端兼容性。
 - 开发机原生运行 Flutter 和 Python 虚拟环境，Docker Compose 运行 PostgreSQL。生产使用自主部署的 FastAPI、托管 PostgreSQL 和对象存储。SQLAlchemy 2.x 映射数据模型，Alembic 管理迁移。接口模型独立校验，避免暴露内部字段。
