@@ -21,6 +21,8 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   final _id = TextEditingController();
+  final _selectedKey = GlobalKey();
+  String? _selectedRef;
   List<PartnerInvitation> _items = [];
   List<PartnerInvitation> _history = [];
   List<FamilyOverview> _homes = [];
@@ -218,6 +220,35 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     });
   }
 
+  Future<void> _addChild(FamilyOverview home) async {
+    final result = await context.push<Object>('/register-child', extra: home);
+    if (!mounted || result == null) return;
+    setState(() => _selectedRef = null);
+    await _refresh();
+    if (!mounted) return;
+    if (result is! String || _error != null) {
+      _scrollToTop();
+      return;
+    }
+    // 按服务端的成员引用重新定位，禁止通过同名或列表位置猜测。
+    final found = _homes.any(
+      (item) =>
+          item.familyId == home.familyId &&
+          item.children.any((c) => c.childRef == result),
+    );
+    if (!found) {
+      setState(() => _error = '这份档案已不在当前名单中，请重新核对。');
+      return;
+    }
+    setState(() => _selectedRef = result);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _selectedKey.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(target, alignment: .25);
+      }
+    });
+  }
+
   void _send(Profile candidate) {
     _run((repo) async {
       final result = await repo.send(candidate.yangyangId, _requestId);
@@ -281,6 +312,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                     for (final home in _homes)
                       FamilyCard(
                         key: ValueKey(home.familyId),
+                        selectedKey: _selectedKey,
+                        selectedRef: _selectedRef,
                         home: home,
                         refresh: _busy ? null : _refresh,
                         onInviteElder: _busy
@@ -301,18 +334,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                   );
                                 }
                               },
-                        onAddChild: _busy
-                            ? null
-                            : () async {
-                                final refresh = await context.push<bool>(
-                                  '/register-child',
-                                  extra: home,
-                                );
-                                if (mounted && refresh == true) {
-                                  await _refresh();
-                                  if (mounted) _scrollToTop();
-                                }
-                              },
+                        onAddChild: _busy ? null : () => _addChild(home),
                       ),
                     for (final item in _elders.where(
                       (i) => i.direction == 'sent',
