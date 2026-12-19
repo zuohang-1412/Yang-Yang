@@ -16,6 +16,7 @@ from .schema import (
     CareOptions,
     CareRecipient,
     CareRequest,
+    CareRevocation,
     CareScope,
     CareView,
     SampleReceipt,
@@ -71,6 +72,7 @@ def present(grant, source, actor, now):
         starts_at=grant.starts_at,
         ends_at=grant.ends_at,
         status=status,
+        revoked_at=grant.revoked_at.isoformat() if grant.revoked_at else "",
     )
 
 
@@ -174,7 +176,7 @@ def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
 @router.post("/care-grants/decisions", operation_id="decideCare")
 def decide_care(body: CareDecision, current: Current, db: DB) -> CareInvitation:
     actor = current[1].account_id
-    grant, source, now = current_grant(db, body.grant_id, actor, recipient_only=True)
+    grant, source, now = current_grant(db, body.grant_id, actor, side="recipient")
     target = "accepted" if body.decision == "accept" else "declined"
     if grant.status not in ("pending", target):
         raise HTTPException(409, "care_unavailable")
@@ -184,8 +186,25 @@ def decide_care(body: CareDecision, current: Current, db: DB) -> CareInvitation:
     return result
 
 
+@router.post("/care-grants/revocations", operation_id="revokeCare")
+def revoke_care(body: CareRevocation, current: Current, db: DB) -> CareInvitation:
+    actor = current[1].account_id
+    grant, source, now = current_grant(db, body.grant_id, actor, side="sender")
+    if grant.status == "revoked":
+        return present(grant, source, actor, now)
+    if grant.status not in ("pending", "accepted"):
+        raise HTTPException(409, "care_unavailable")
+    grant.status = "revoked"
+    grant.revoked_at = now
+    result = present(grant, source, actor, now)
+    db.commit()
+    return result
+
+
 def use_scope(db, body, actor, *, write):
-    grant, source, now = current_grant(db, body.grant_id, actor, recipient_only=write)
+    grant, source, now = current_grant(
+        db, body.grant_id, actor, side="recipient" if write else "either"
+    )
     if grant.category != body.category:
         raise HTTPException(404, "care_unavailable")
     if grant.status != "accepted" or now < grant.starts_at:

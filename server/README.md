@@ -110,6 +110,12 @@ python -m pytest tests/test_parent_invitations.py -q
 - `GET /v1/care-grants` 返回本人发出或收到且资格仍有效的照护邀请。仅受邀人可用 `POST /v1/care-grants/decisions` 接受或拒绝。
 - `POST /v1/care-views` 按授权号和类别查询本次授权的样本。仅有代记权的接收人可额外提供请求号调用 `POST /v1/care-samples`。不得传入署名、孩子或其他家庭资料。正式喂养、睡眠和交班数据留到各自里程碑。
 
+## 停止照护
+
+迁移至 `0012` 后，发起人使用 `POST /v1/care-grants/revocations`，只传 `grantId`。待处理和已接受的授权均可撤销，重复撤销保留原时间。`revokedAt` 返回带时区的时间字符串，未撤销时为空串。到期状态按数据库时间判断，授权截止后不能再接受、读取或补记。
+
+运行 `python -m pytest tests/test_stop_care.py -q`。使用隔离数据库内的两个设备会话检查撤销、到期、旧请求和重新授权，核对并发撤销与代记的先后顺序、其他类别隔离及原署名。未使用真实照护数据。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

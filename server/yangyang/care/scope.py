@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -104,10 +105,14 @@ def lock_scope(db: Session, sender: UUID, recipient: UUID, family_id: UUID):
     )
 
 
-def current_grant(db: Session, grant_id: UUID, actor: UUID, *, recipient_only: bool):
-    permission = CareGrant.recipient_id == actor
-    if not recipient_only:
-        permission = permission | (CareGrant.sender_id == actor)
+def current_grant(
+    db: Session, grant_id: UUID, actor: UUID, *, side: Literal["sender", "recipient", "either"]
+):
+    permission = {
+        "recipient": CareGrant.recipient_id == actor,
+        "sender": CareGrant.sender_id == actor,
+        "either": (CareGrant.sender_id == actor) | (CareGrant.recipient_id == actor),
+    }[side]
     ids = db.execute(
         select(CareGrant.sender_id, CareGrant.recipient_id, CareGrant.family_id).where(
             CareGrant.grant_id == grant_id, permission

@@ -74,6 +74,10 @@
             "title": "Recipientname",
             "type": "string"
           },
+          "revokedAt": {
+            "title": "Revokedat",
+            "type": "string"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -112,7 +116,8 @@
           "access",
           "startsAt",
           "endsAt",
-          "status"
+          "status",
+          "revokedAt"
         ],
         "title": "CareInvitation",
         "type": "object"
@@ -292,6 +297,21 @@
           "requestId"
         ],
         "title": "CareRequest",
+        "type": "object"
+      },
+      "CareRevocation": {
+        "additionalProperties": false,
+        "properties": {
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId"
+        ],
+        "title": "CareRevocation",
         "type": "object"
       },
       "CareScope": {
@@ -1726,7 +1746,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.9"
+    "version": "0.1.10"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1965,6 +1985,89 @@
           }
         ],
         "summary": "Decide Care"
+      }
+    },
+    "/v1/care-grants/revocations": {
+      "post": {
+        "operationId": "revokeCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareRevocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Care"
       }
     },
     "/v1/care-options": {

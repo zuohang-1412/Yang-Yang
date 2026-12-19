@@ -24,9 +24,131 @@ class _CareScreenState extends ConsumerState<CareScreen>
   CareView? _view;
   String? _visible, _message;
   bool _busy = false;
-  Timer? _timer;
   int _revision = 0;
   final _scroll = ScrollController();
+  Timer? _timer;
+  Timer? _watch;
+  ({String grantId, String category, String requestId})? _draft;
+
+  bool _live(CareInvitation g) {
+    final now = DateTime.now();
+    return g.status == 'accepted' &&
+        !now.isBefore(DateTime.parse(g.startsAt)) &&
+        now.isBefore(DateTime.parse(g.endsAt));
+  }
+
+  // 本轮联调只在照护页面前台且仍有有效邀请时检查变更。
+  void _watchAccess() {
+    _watch?.cancel();
+    if (!_grants.any((g) => g.status == 'accepted' || g.status == 'pending')) {
+      return;
+    }
+    _watch = Timer(const Duration(seconds: 5), () async {
+      if (!mounted || _busy) return;
+      final revision = _revision;
+      try {
+        final result = await ref.read(careProvider).grants();
+        if (!mounted || revision != _revision) return;
+        setState(() {
+          _grants = result.items;
+          if (!_grants.any((g) => g.grantId == _visible && _live(g))) {
+            _view = null;
+            _visible = null;
+          }
+        });
+        _schedule();
+      } on ApiFailure catch (error) {
+        if (!mounted || revision != _revision) return;
+        if (error.code == 'sign_in_required') {
+          context.go('/');
+          return;
+        }
+        _hideAccess();
+      } on PlatformException {
+        if (mounted && revision == _revision) _hideAccess();
+      }
+    });
+  }
+
+  void _hideAccess() {
+    _timer?.cancel();
+    setState(() {
+      _view = null;
+      _visible = null;
+      _grants = [];
+      _options = [];
+      _message = '暂时无法核对照护权限。已隐藏示例，请联网后刷新。';
+    });
+  }
+
+  Future<void> _revoke(CareInvitation grant) async {
+    final agreement = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(grant.status == 'pending' ? '撤回这份邀请？' : '停止这份照护？'),
+        scrollable: true,
+        content: Text(
+          '${grant.familyName} · ${grant.recipientName}\n${_summary(grant)}\n\n停止后，对方不能再使用这份授权。亲属关系和原记录署名不变，已另存的副本无法收回。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(grant.status == 'pending' ? '确认撤回' : '确认撤销'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && agreement == true) {
+      await _load(action: (repo) => repo.revoke(grant));
+    }
+  }
+
+  Future<void> _record(CareInvitation grant) async {
+    if (_busy || _draft != null) return;
+    final id = const Uuid().v4();
+    _draft = (grantId: grant.grantId, category: grant.category, requestId: id);
+    await _load(
+      action: (repo) async {
+        final result = await repo.record(grant, id);
+        if (_draft?.requestId == id) _draft = null;
+        return result;
+      },
+      inspect: grant,
+      writing: true,
+    );
+  }
+
+  Future<void> _resubmit() async {
+    final draft = _draft;
+    if (_busy || draft == null) return;
+    await _load(
+      action: (repo) async {
+        final revision = _revision;
+        final fresh = await repo.grants();
+        if (!mounted || revision != _revision) {
+          throw const ApiFailure('network');
+        }
+        for (final g in fresh.items) {
+          if (g.grantId != draft.grantId ||
+              g.category != draft.category ||
+              g.direction != 'received' ||
+              g.access != 'record' ||
+              !_live(g)) {
+            continue;
+          }
+          final result = await repo.record(g, draft.requestId);
+          if (_draft == draft) _draft = null;
+          return result;
+        }
+        throw const ApiFailure('draft_unavailable');
+      },
+      writing: true,
+    );
+  }
 
   @override
   void initState() {
@@ -38,6 +160,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _watch?.cancel();
     _timer?.cancel();
     _scroll.dispose();
     super.dispose();
@@ -50,6 +173,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _revision++;
+      _watch?.cancel();
       setState(() {
         _view = null;
         _visible = null;
@@ -62,6 +186,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   }
 
   void _schedule() {
+    _watchAccess();
     _timer?.cancel();
     final now = DateTime.now();
     final times = [
@@ -82,9 +207,11 @@ class _CareScreenState extends ConsumerState<CareScreen>
   Future<void> _load({
     Future<Object> Function(CareRepository)? action,
     CareInvitation? inspect,
+    bool writing = false,
   }) async {
     if (_busy) return;
     final revision = ++_revision;
+    _watch?.cancel();
     final repo = ref.read(careProvider);
     setState(() {
       _busy = true;
@@ -101,7 +228,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
       _options = options.items;
       _grants = grants.items;
       if (inspect != null &&
-          DateTime.now().isBefore(DateTime.parse(inspect.endsAt))) {
+          _grants.any((g) => g.grantId == inspect.grantId && _live(g))) {
         _view = view;
         _visible = inspect.grantId;
       }
@@ -112,7 +239,9 @@ class _CareScreenState extends ConsumerState<CareScreen>
         context.go('/');
         return;
       }
+      if (writing && failure.code != 'network') _draft = null;
       _message = switch (failure.code) {
+        'draft_unavailable' => '原授权已失效，未补交。请刷新核对。',
         'network' => '网络连接中断，请刷新核对最新结果。',
         'care_expired' || 'care_inactive' => '不在授权时段内，请刷新确认。',
         'care_overlap' => '这一时段已有同类照护邀请，请刷新核对。',
@@ -125,6 +254,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     } finally {
       if (mounted && revision == _revision) {
         if (_message != null) {
+          _timer?.cancel();
           _options = [];
           _grants = [];
           if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -223,6 +353,12 @@ class _CareScreenState extends ConsumerState<CareScreen>
       const SizedBox(height: 6),
       Text(_summary(g), style: const TextStyle(height: 1.7, fontSize: 15)),
       const SizedBox(height: 10),
+      if (g.revokedAt.isNotEmpty) Text('撤销时间 · ${careTime(g.revokedAt)}'),
+      if (mine && !elapsed && (g.status == 'pending' || g.status == 'accepted'))
+        TextButton(
+          onPressed: _busy ? null : () => _revoke(g),
+          child: Text(g.status == 'pending' ? '撤回照护邀请' : '撤销照护'),
+        ),
       if (!mine && g.status == 'pending' && !elapsed) ...[
         FilledButton(
           onPressed: _busy ? null : () => _decide(g, true),
@@ -253,12 +389,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
           ),
         if (!mine && g.access == 'record')
           FilledButton(
-            onPressed: _busy
-                ? null
-                : () {
-                    final id = const Uuid().v4();
-                    _load(action: (repo) => repo.record(g, id), inspect: g);
-                  },
+            onPressed: _busy || _draft != null ? null : () => _record(g),
             child: Text(sleep ? '代记一次午睡' : '代记一次午餐'),
           ),
         TextButton(
@@ -323,6 +454,18 @@ class _CareScreenState extends ConsumerState<CareScreen>
                       _grants.isEmpty &&
                       _options.isEmpty)
                     const Text('目前没有可安排的照护或收到的邀请。'),
+                  if (_draft != null && !_busy)
+                    _panel([
+                      const Text('有一条模拟代记待核对。补交前会重新检查原授权。离开此页将清除这条临时请求。'),
+                      FilledButton(
+                        onPressed: _resubmit,
+                        child: const Text('核对后补交'),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() => _draft = null),
+                        child: const Text('放弃补交'),
+                      ),
+                    ]),
                   for (final child in _options)
                     _panel([
                       Text(child.familyName),

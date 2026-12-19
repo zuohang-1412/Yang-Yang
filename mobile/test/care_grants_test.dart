@@ -25,6 +25,7 @@ void main() {
     'startsAt': begin.toIso8601String(),
     'endsAt': end.toIso8601String(),
     'status': 'pending',
+    'revokedAt': '',
   };
   testWidgets('小禾单独邀请姥姥照护，预览后才发送，默认仅查看', (tester) async {
     final sent = <Map<String, dynamic>>[];

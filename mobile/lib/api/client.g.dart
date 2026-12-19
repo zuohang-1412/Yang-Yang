@@ -26,6 +26,7 @@ final class CareInvitation {
     required this.startsAt,
     required this.endsAt,
     required this.status,
+    required this.revokedAt,
   });
   final String grantId;
   final String direction;
@@ -39,6 +40,7 @@ final class CareInvitation {
   final String startsAt;
   final String endsAt;
   final String status;
+  final String revokedAt;
   factory CareInvitation.fromJson(Map<String, dynamic> data) => CareInvitation(
     grantId: data['grantId'] as String,
     direction: data['direction'] as String,
@@ -52,6 +54,7 @@ final class CareInvitation {
     startsAt: data['startsAt'] as String,
     endsAt: data['endsAt'] as String,
     status: data['status'] as String,
+    revokedAt: data['revokedAt'] as String,
   );
   Map<String, dynamic> toJson() => {
     'grantId': grantId,
@@ -66,6 +69,7 @@ final class CareInvitation {
     'startsAt': startsAt,
     'endsAt': endsAt,
     'status': status,
+    'revokedAt': revokedAt,
   };
 }
 
@@ -201,6 +205,14 @@ final class CareRequest {
     'endsAt': endsAt,
     'requestId': requestId,
   };
+}
+
+final class CareRevocation {
+  const CareRevocation({required this.grantId});
+  final String grantId;
+  factory CareRevocation.fromJson(Map<String, dynamic> data) =>
+      CareRevocation(grantId: data['grantId'] as String);
+  Map<String, dynamic> toJson() => {'grantId': grantId};
 }
 
 final class CareScope {
@@ -1453,6 +1465,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/care-grants/decisions',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CareInvitation> revokeCare(CareRevocation body, String token) async {
+    return CareInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-grants/revocations',
         body: body.toJson(),
         token: token,
       ),

@@ -27,6 +27,11 @@ class CareRepository {
           token,
         ),
       );
+  Future<CareInvitation> revoke(CareInvitation grant) =>
+      _identity.authenticated(
+        (api, token) =>
+            api.revokeCare(CareRevocation(grantId: grant.grantId), token),
+      );
   Future<CareView> view(CareInvitation grant) => _identity.authenticated(
     (api, token) => api.viewCare(
       CareScope(grantId: grant.grantId, category: grant.category),
