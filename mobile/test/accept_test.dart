@@ -31,6 +31,7 @@ void main() {
           });
         case '/v1/partner-invitations':
           return ok({
+            'history': [],
             'items': [
               if (accepts == 0)
                 {
@@ -38,6 +39,7 @@ void main() {
                   'partner': partner,
                   'direction': 'received',
                   'status': 'pending',
+                  'expiresAt': '2030-01-02T04:00:00Z',
                   'intent': 'new_family',
                 },
             ],

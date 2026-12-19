@@ -48,6 +48,7 @@ def test_exact_lookup_and_privacy(client):
     item = sent.json()
     assert item == {
         "invitationId": item["invitationId"],
+        "expiresAt": item["expiresAt"],
         "intent": "new_family",
         "direction": "sent",
         "partner": b["profile"],

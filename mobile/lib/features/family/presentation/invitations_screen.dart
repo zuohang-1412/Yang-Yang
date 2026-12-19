@@ -8,6 +8,7 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/invitation_repository.dart';
 import 'family_card.dart';
+import 'invitation_history.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
   const InvitationsScreen({super.key});
@@ -19,6 +20,7 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   final _id = TextEditingController();
   List<PartnerInvitation> _items = [];
+  List<PartnerInvitation> _history = [];
   List<FamilyOverview> _homes = [];
   bool _showForm = false;
   Profile? _candidate;
@@ -46,7 +48,23 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       _error = null;
     });
     try {
-      await work(ref.read(invitationProvider));
+      final repo = ref.read(invitationProvider);
+      try {
+        await work(repo);
+      } on ApiFailure catch (failure) {
+        if (!mounted) return;
+        if (failure.code == 'invitation_unavailable' ||
+            failure.code == 'invitation_expired') {
+          await _load(repo);
+          if (!mounted) return;
+          _error = failure.code == 'invitation_expired'
+              ? '邀请已过期，可以重新发起。'
+              : '邀请已有新结果，已为你刷新。';
+          _scrollToTop();
+          return;
+        }
+        rethrow;
+      }
     } on ApiFailure catch (failure) {
       if (!mounted) return;
       if (failure.code == 'sign_in_required') {
@@ -56,7 +74,6 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       _error = switch (failure.code) {
         'self_invitation' => '不能邀请自己，请核对对方的秧秧 ID。',
         'already_partners' => '你们已是伴侣，请刷新查看小家。',
-        'invitation_unavailable' => '这份邀请已失效，请刷新列表。',
         'already_invited' => '你已发送过邀请，请等待对方确认。',
         'partner_unavailable' => '暂时无法邀请这个账号，请核对完整 ID。',
         'network' => '暂时无法连接。可稍后重试或刷新列表核对结果。',
@@ -76,7 +93,50 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   Future<void> _load(InvitationRepository repo) async {
     final result = await repo.list();
     _items = result.invites;
+    _history = result.history;
     _homes = result.families;
+  }
+
+  Future<void> _close(PartnerInvitation item) async {
+    final sent = item.direction == 'sent';
+    final action = sent ? '撤回' : '拒绝';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('$action这份邀请？'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PartnerCard(partner: item.partner),
+            const SizedBox(height: 16),
+            const Text('这份邀请将失效，双方不会建家。以后可以重新发起邀请。', style: _note),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('确认$action'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await _run((repo) async {
+      final result = sent
+          ? await repo.withdraw(item.invitationId)
+          : await repo.decline(item.invitationId);
+      if (!mounted) return;
+      _items.removeWhere((i) => i.invitationId == item.invitationId);
+      _history = [
+        result,
+        ..._history.where((i) => i.invitationId != result.invitationId),
+      ];
+    });
   }
 
   Future<void> _review(PartnerInvitation item) async {
@@ -282,7 +342,10 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       ),
                     ),
                   if (candidate == null && !_busy) ...[
-                    if (_items.isEmpty && _homes.isEmpty && _error == null)
+                    if (_items.isEmpty &&
+                        _homes.isEmpty &&
+                        _history.isEmpty &&
+                        _error == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 42),
                         child: Text(
@@ -293,6 +356,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       ),
                     ..._section('received', '收到的邀请'),
                     ..._section('sent', '发出的邀请'),
+                    if (_history.isNotEmpty) InvitationHistory(items: _history),
                   ],
                 ],
               ),
@@ -315,15 +379,27 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       yield const SizedBox(height: 12);
       yield _PartnerCard(
         partner: item.partner,
+        expiresAt: item.expiresAt,
         status: direction == 'sent' ? '等待对方确认' : '等待你确认',
       );
-      if (item.direction == 'received') {
-        yield const SizedBox(height: 10);
-        yield FilledButton(
-          onPressed: _busy ? null : () => _review(item),
-          child: const Text('查看邀请'),
-        );
-      }
+      final received = item.direction == 'received';
+      yield const SizedBox(height: 10);
+      yield Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: _busy ? null : () => _close(item),
+            child: Text(received ? '拒绝邀请' : '撤回邀请'),
+          ),
+          if (received)
+            FilledButton(
+              onPressed: _busy ? null : () => _review(item),
+              child: const Text('查看邀请'),
+            ),
+        ],
+      );
     }
   }
 }
@@ -332,7 +408,15 @@ const _title = TextStyle(fontSize: 24, fontWeight: FontWeight.w700);
 const _note = TextStyle(fontSize: 15, height: 1.6, color: Color(0xFF526754));
 
 class _PartnerCard extends StatelessWidget {
-  const _PartnerCard({required this.partner, this.status});
+  const _PartnerCard({required this.partner, this.status, this.expiresAt});
+  final String? expiresAt;
+
+  String _deadline(String iso) {
+    final date = DateTime.parse(iso).toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '有效至 ${date.year} 年 ${date.month} 月 ${date.day} 日 ${two(date.hour)}:${two(date.minute)}';
+  }
+
   final Profile partner;
   final String? status;
 
@@ -378,6 +462,7 @@ class _PartnerCard extends StatelessWidget {
           if (status != null) ...[
             const Divider(height: 26),
             const Text('成为伴侣 · 新建小家', style: _note),
+            if (expiresAt case final end?) Text(_deadline(end), style: _note),
             Text(
               status!,
               style: const TextStyle(fontWeight: FontWeight.w700, height: 1.7),
