@@ -26,6 +26,14 @@ class IdentityRepository {
   final FlutterSecureStorage _store;
   static const _sessionKey = 'yangyang.development.session';
 
+  Future<T> authenticated<T>(
+    Future<T> Function(ApiClient, String) request,
+  ) async {
+    final token = await _store.read(key: _sessionKey);
+    if (token == null) throw const ApiFailure('sign_in_required');
+    return request(_api, token);
+  }
+
   Future<Profile?> restore() async {
     final token = await _store.read(key: _sessionKey);
     if (token == null) return null;

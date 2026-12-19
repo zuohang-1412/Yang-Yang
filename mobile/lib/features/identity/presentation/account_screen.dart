@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
@@ -310,6 +311,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const SizedBox(height: 18),
     const Text('家人可以用这个 ID 找到你。只有双方确认后，才会建立共同的小家。', style: _hint),
     const SizedBox(height: 32),
+    FilledButton(
+      onPressed: _busy ? null : () => context.push('/invitations'),
+      child: const Text('伴侣邀请'),
+    ),
+    const SizedBox(height: 12),
     OutlinedButton(
       onPressed: _busy
           ? null

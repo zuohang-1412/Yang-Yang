@@ -9,6 +9,7 @@ void main() {
   testWidgets('模拟验证码注册、设备会话恢复和退出', (tester) async {
     const phone = String.fromEnvironment('YY_PHONE');
     const returning = bool.fromEnvironment('YY_RETURNING');
+    const partnerId = String.fromEnvironment('YY_PARTNER_ID');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
     expect(phone, matches(r'^1000000[0-9]{4}$'));
 
@@ -48,6 +49,24 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    if (partnerId.isNotEmpty) {
+      expect(partnerId, matches(r'^YY[0-9]{10}$'));
+      await tap(find.text('伴侣邀请'));
+      await tester.enterText(find.byType(TextField), partnerId);
+      await tap(find.text('核对身份'));
+      expect(find.text(partnerId), findsOneWidget);
+      expect(find.textContaining('新建一个小家'), findsOneWidget);
+      await capture('CHECK');
+      await tap(find.text('确认发送'));
+      expect(find.text('等待对方确认'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await capture('SENT');
+      await tap(find.byTooltip('刷新邀请'));
+      expect(find.text(partnerId), findsOneWidget);
+      expect(find.text('等待对方确认'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
