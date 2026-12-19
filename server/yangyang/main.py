@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from .care.api import router as care_router
 from .children.api import router as child_router
 from .children.parents import router as parent_router
 from .children.registration import router as registration_router
@@ -26,7 +27,7 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.1.8", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.1.9", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
@@ -36,6 +37,7 @@ def create_app(*, engine=None):
     app.include_router(child_router)
     app.include_router(registration_router)
     app.include_router(parent_router)
+    app.include_router(care_router)
 
     @app.middleware("http")
     async def no_cache(request, call_next):

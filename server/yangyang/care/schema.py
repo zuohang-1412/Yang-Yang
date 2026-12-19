@@ -1,0 +1,93 @@
+from datetime import datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, model_validator
+
+from yangyang.identity.schema import Model
+
+Category = Literal["sleep", "food"]
+Access = Literal["view", "record"]
+
+
+class CareRecipient(Model):
+    member_ref: UUID
+    nickname: str
+    yangyang_id: str
+    role: str
+
+
+class CareOption(Model):
+    family_id: UUID
+    family_name: str
+    roster_version: int
+    child_ref: UUID
+    child_name: str
+    recipients: list[CareRecipient]
+
+
+class CareOptions(Model):
+    items: list[CareOption]
+
+
+class CareRequest(Model):
+    family_id: UUID
+    roster_version: int = Field(ge=1)
+    child_ref: UUID
+    recipient_ref: UUID
+    category: Category
+    access: Access
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    request_id: UUID
+
+    @model_validator(mode="after")
+    def check_period(self):
+        if not timedelta(0) < self.ends_at - self.starts_at <= timedelta(days=1):
+            raise ValueError("请核对照护时段")
+        return self
+
+
+class CareInvitation(Model):
+    grant_id: UUID
+    direction: Literal["sent", "received"]
+    family_name: str
+    child_name: str
+    sender_name: str
+    recipient_name: str
+    role: str
+    category: Category
+    access: Access
+    starts_at: datetime
+    ends_at: datetime
+    status: Literal["pending", "accepted", "declined", "stale", "expired", "revoked"]
+
+
+class CareInvitations(Model):
+    items: list[CareInvitation]
+
+
+class CareDecision(Model):
+    grant_id: UUID
+    decision: Literal["accept", "decline"]
+
+
+class CareScope(Model):
+    grant_id: UUID
+    category: Category
+
+
+class SampleRequest(CareScope):
+    request_id: UUID
+
+
+class SampleReceipt(Model):
+    child_name: str
+    category: Category
+    author_name: str
+    recorded_at: datetime
+
+
+class CareView(Model):
+    category: Category
+    samples: list[SampleReceipt]

@@ -1,0 +1,47 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../api/client.g.dart';
+import '../../identity/data/identity_repository.dart';
+
+final careProvider = Provider.autoDispose<CareRepository>(
+  (ref) => CareRepository(ref.watch(identityProvider)),
+);
+
+class CareRepository {
+  CareRepository(this._identity);
+  final IdentityRepository _identity;
+
+  Future<CareOptions> options() =>
+      _identity.authenticated((api, token) => api.careOptions(token));
+  Future<CareInvitations> grants() =>
+      _identity.authenticated((api, token) => api.careGrants(token));
+  Future<CareInvitation> invite(CareRequest request) =>
+      _identity.authenticated((api, token) => api.inviteCare(request, token));
+  Future<CareInvitation> decide(CareInvitation grant, bool accept) =>
+      _identity.authenticated(
+        (api, token) => api.decideCare(
+          CareDecision(
+            grantId: grant.grantId,
+            decision: accept ? 'accept' : 'decline',
+          ),
+          token,
+        ),
+      );
+  Future<CareView> view(CareInvitation grant) => _identity.authenticated(
+    (api, token) => api.viewCare(
+      CareScope(grantId: grant.grantId, category: grant.category),
+      token,
+    ),
+  );
+  Future<SampleReceipt> record(CareInvitation grant, String requestId) =>
+      _identity.authenticated(
+        (api, token) => api.recordSample(
+          SampleRequest(
+            grantId: grant.grantId,
+            category: grant.category,
+            requestId: requestId,
+          ),
+          token,
+        ),
+      );
+}

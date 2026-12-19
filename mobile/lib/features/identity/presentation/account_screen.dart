@@ -322,6 +322,11 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     ),
     const SizedBox(height: 12),
     OutlinedButton(
+      onPressed: _busy ? null : () => context.push('/care'),
+      child: const Text('照护权限'),
+    ),
+    const SizedBox(height: 12),
+    OutlinedButton(
       onPressed: _busy
           ? null
           : () => _run((repository) async {
