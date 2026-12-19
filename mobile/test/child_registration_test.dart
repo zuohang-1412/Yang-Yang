@@ -22,6 +22,8 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(a);
+          case '/v1/elder-invitations':
+            return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({'items': [], 'history': []});
           case '/v1/families':
@@ -41,6 +43,7 @@ void main() {
                         'otherParents': [],
                         'canInviteParent': !competing,
                         'canInviteJoint': false,
+                        'canInviteElder': true,
                         'parentInvitations': [],
                         'nickname': '豆豆',
                         'parentNickname': competing ? '阿远' : '小禾',

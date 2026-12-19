@@ -22,6 +22,7 @@ class ChildSummary(Model):
     parent_nickname: str
     parent_role: Role
     other_parents: list[ConfirmedParent]
+    can_invite_elder: bool
     can_invite_parent: bool
     can_invite_joint: bool
     parent_invitations: list[ParentNotice]
@@ -33,6 +34,15 @@ def children_for(db: Session, home: Family, me: Profile):
     other, adult = aliased(ParentLink), aliased(Person)
     pending = ParentInvitation
     viewer = aliased(Account)
+    can_invite_elder = (
+        db.scalar(
+            select(Membership.manages_roster)
+            .join(Person)
+            .join(Account)
+            .where(Membership.family_id == home.family_id, Account.public_id == me.yangyang_id)
+        )
+        is True
+    )
     stmt = (
         select(
             child.nickname,
@@ -130,6 +140,7 @@ def children_for(db: Session, home: Family, me: Profile):
                 parent_nickname=owner,
                 parent_role=role,
                 other_parents=[ConfirmedParent(nickname=second, role=relation)] if relation else [],
+                can_invite_elder=can_invite_elder,
                 can_invite_parent=can_send and not relation,
                 can_invite_joint=can_send and bool(relation) and co is None,
                 parent_invitations=notices,

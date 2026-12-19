@@ -31,6 +31,8 @@ void main() {
           return ok({
             'items': [if (accepts > 0) home],
           });
+        case '/v1/elder-invitations':
+          return Response('{"items":[]}', 200);
         case '/v1/partner-invitations':
           return ok({
             'history': [],

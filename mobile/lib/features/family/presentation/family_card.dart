@@ -8,9 +8,11 @@ class FamilyCard extends StatelessWidget {
     required this.home,
     required this.onAddChild,
     required this.refresh,
+    required this.onInviteElder,
     super.key,
   });
   final VoidCallback? onAddChild;
+  final ValueChanged<ChildSummary>? onInviteElder;
   final Future<void> Function()? refresh;
   final FamilyOverview home;
 
@@ -80,7 +82,12 @@ class FamilyCard extends StatelessWidget {
                     horizontal: 14,
                     vertical: 7,
                   ),
-                  child: Text(member.relation == 'me' ? '我' : '伴侣'),
+                  child: Text(switch (member.relation) {
+                    'me' => '我',
+                    'partner' => '伴侣',
+                    'elder' => '长辈',
+                    _ => '家人',
+                  }),
                 ),
               ),
             ],
@@ -102,6 +109,14 @@ class FamilyCard extends StatelessWidget {
             child: child,
             refresh: refresh,
           ),
+          if (child.canInviteElder)
+            OutlinedButton.icon(
+              onPressed: onInviteElder == null
+                  ? null
+                  : () => onInviteElder!(child),
+              icon: const Icon(Icons.people_outline),
+              label: const Text('邀请长辈'),
+            ),
         ],
         const SizedBox(height: 22),
         OutlinedButton.icon(

@@ -104,6 +104,10 @@
       "ChildSummary": {
         "additionalProperties": false,
         "properties": {
+          "canInviteElder": {
+            "title": "Caninviteelder",
+            "type": "boolean"
+          },
           "canInviteJoint": {
             "title": "Caninvitejoint",
             "type": "boolean"
@@ -154,6 +158,7 @@
           "parentNickname",
           "parentRole",
           "otherParents",
+          "canInviteElder",
           "canInviteParent",
           "canInviteJoint",
           "parentInvitations"
@@ -184,6 +189,210 @@
         "title": "ConfirmedParent",
         "type": "object"
       },
+      "ElderCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandfather",
+              "paternal_grandmother"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "yangyangId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Yangyangid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "childRef",
+          "rosterVersion",
+          "yangyangId",
+          "role"
+        ],
+        "title": "ElderCandidate",
+        "type": "object"
+      },
+      "ElderDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "accept",
+              "withdraw",
+              "decline"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "decision"
+        ],
+        "title": "ElderDecision",
+        "type": "object"
+      },
+      "ElderInvitation": {
+        "additionalProperties": false,
+        "properties": {
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "sent",
+              "received"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "other": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "role": {
+            "enum": [
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandfather",
+              "paternal_grandmother"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "withdrawn",
+              "expired",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "direction",
+          "other",
+          "familyName",
+          "childName",
+          "role",
+          "status",
+          "expiresAt"
+        ],
+        "title": "ElderInvitation",
+        "type": "object"
+      },
+      "ElderList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ElderInvitation"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElderList",
+        "type": "object"
+      },
+      "ElderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "maternal_grandmother",
+              "maternal_grandfather",
+              "paternal_grandfather",
+              "paternal_grandmother"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "yangyangId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Yangyangid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "childRef",
+          "rosterVersion",
+          "yangyangId",
+          "role",
+          "requestId"
+        ],
+        "title": "ElderRequest",
+        "type": "object"
+      },
       "FamilyList": {
         "additionalProperties": false,
         "properties": {
@@ -210,7 +419,8 @@
           "relation": {
             "enum": [
               "me",
-              "partner"
+              "partner",
+              "elder"
             ],
             "title": "Relation",
             "type": "string"
@@ -862,7 +1072,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.1.5"
+    "version": "0.1.6"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1174,6 +1384,286 @@
           }
         ],
         "summary": "Child Roles"
+      }
+    },
+    "/v1/elder-candidates": {
+      "post": {
+        "operationId": "lookupElder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElderCandidate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lookup"
+      }
+    },
+    "/v1/elder-invitations": {
+      "get": {
+        "operationId": "myElderInvitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inbox"
+      },
+      "post": {
+        "operationId": "inviteElder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElderInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send"
+      }
+    },
+    "/v1/elder-invitations/decisions": {
+      "post": {
+        "operationId": "decideElder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElderDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElderInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
       }
     },
     "/v1/families": {

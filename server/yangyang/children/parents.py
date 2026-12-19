@@ -7,7 +7,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from yangyang.family.models import Family, Membership
+from yangyang.family.models import Family, Membership, Partnership
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
@@ -85,7 +85,10 @@ def adults(db: Session, family_id: UUID, sender_id: UUID, recipient: str | UUID)
         .order_by(Membership.person_id)
         .with_for_update()
     ).all()
-    if not home or len(locked) != 2:
+    pair = db.get(
+        Partnership, tuple(sorted(p.person_id for p in people.values())), with_for_update=True
+    )
+    if not home or len(locked) != 2 or not pair or pair.family_id != family_id:
         raise HTTPException(404, "family_unavailable")
     return home, people[sender_id], next(p for aid, p in people.items() if aid != sender_id)
 

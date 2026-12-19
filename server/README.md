@@ -83,6 +83,12 @@ python -m tests.seed_parent_guardians 虚构亲子邀请号
 python -m pytest tests/test_parent_invitations.py -q
 ```
 
+## 长辈邀请
+
+- `POST /v1/elder-candidates` 核对名单管理权限、家庭、家庭内孩子引用、名单版本、祖辈称呼与目标账号。角色为 `maternal_grandmother`、`maternal_grandfather`、`paternal_grandfather` 或 `paternal_grandmother`。在相同参数上增加请求号后用 `POST /v1/elder-invitations` 发送。联调有效期为 7 天。
+- `GET /v1/elder-invitations` 只返回本人参与的邀请。受邀人看不到其他家庭成员或其他孩子的信息。被拒绝、被撤回、过期或失效的邀请不再对受邀人显示家庭名与孩子小名。
+- `POST /v1/elder-invitations/decisions` 接收邀请号与动作。仅收件人可以 `accept`、`decline`，仅发件人可以 `withdraw`。用 `python -m pytest tests/test_elder_invitations.py -q` 检查四人分别接收、两孩邀请同一人、并发撤回、过期、权限变化和越权请求。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

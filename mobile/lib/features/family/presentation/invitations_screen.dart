@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/invitation_repository.dart';
+import 'elder_invitation_card.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
 
@@ -22,6 +23,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   List<PartnerInvitation> _items = [];
   List<PartnerInvitation> _history = [];
   List<FamilyOverview> _homes = [];
+  List<ElderInvitation> _elders = [];
   bool _showForm = false;
   Profile? _candidate;
   late String _requestId;
@@ -95,6 +97,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _items = result.invites;
     _history = result.history;
     _homes = result.families;
+    _elders = result.elders;
   }
 
   Future<void> _close(PartnerInvitation item) async {
@@ -267,11 +270,33 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (candidate == null) ...[
+                    for (final item in _elders.where(
+                      (i) => i.direction == 'received',
+                    ))
+                      _elder(item),
                     for (final home in _homes)
                       FamilyCard(
                         key: ValueKey(home.familyId),
                         home: home,
                         refresh: _busy ? null : _refresh,
+                        onInviteElder: _busy
+                            ? null
+                            : (child) async {
+                                final sent = await context.push<bool>(
+                                  '/invite-elder',
+                                  extra: (home: home, child: child),
+                                );
+                                if (mounted && sent == true) {
+                                  await _refresh();
+                                  if (!context.mounted) return;
+                                  _scrollToTop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('已提交长辈邀请，请查看确认状态。'),
+                                    ),
+                                  );
+                                }
+                              },
                         onAddChild: _busy
                             ? null
                             : () async {
@@ -285,7 +310,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                 }
                               },
                       ),
-                    if (_homes.isNotEmpty && !_showForm)
+                    for (final item in _elders.where(
+                      (i) => i.direction == 'sent',
+                    ))
+                      _elder(item),
+                    if ((_homes.isNotEmpty || _elders.isNotEmpty) && !_showForm)
                       OutlinedButton(
                         onPressed: _busy ? null : _openForm,
                         child: const Text('邀请伴侣'),
@@ -362,6 +391,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                     if (_items.isEmpty &&
                         _homes.isEmpty &&
                         _history.isEmpty &&
+                        _elders.isEmpty &&
                         _error == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 42),
@@ -383,6 +413,18 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       ),
     );
   }
+
+  Widget _elder(ElderInvitation item) => ElderInvitationCard(
+    key: ValueKey(item.invitationId),
+    item: item,
+    onDecision: _busy
+        ? null
+        : (action) => _run((repo) async {
+            await repo.decideElder(item, action);
+            await _load(repo);
+            if (mounted) _scrollToTop();
+          }),
+  );
 
   Iterable<Widget> _section(String direction, String title) sync* {
     final group = _items.where((i) => i.direction == direction);

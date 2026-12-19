@@ -83,6 +83,7 @@ final class ChildSummary {
     required this.parentNickname,
     required this.parentRole,
     required this.otherParents,
+    required this.canInviteElder,
     required this.canInviteParent,
     required this.canInviteJoint,
     required this.parentInvitations,
@@ -92,6 +93,7 @@ final class ChildSummary {
   final String parentNickname;
   final String parentRole;
   final List<ConfirmedParent> otherParents;
+  final bool canInviteElder;
   final bool canInviteParent;
   final bool canInviteJoint;
   final List<ParentNotice> parentInvitations;
@@ -103,6 +105,7 @@ final class ChildSummary {
     otherParents: (data['otherParents'] as List)
         .map((item) => ConfirmedParent.fromJson(item as Map<String, dynamic>))
         .toList(),
+    canInviteElder: data['canInviteElder'] as bool,
     canInviteParent: data['canInviteParent'] as bool,
     canInviteJoint: data['canInviteJoint'] as bool,
     parentInvitations: (data['parentInvitations'] as List)
@@ -115,6 +118,7 @@ final class ChildSummary {
     'parentNickname': parentNickname,
     'parentRole': parentRole,
     'otherParents': otherParents.map((item) => item.toJson()).toList(),
+    'canInviteElder': canInviteElder,
     'canInviteParent': canInviteParent,
     'canInviteJoint': canInviteJoint,
     'parentInvitations': parentInvitations
@@ -133,6 +137,137 @@ final class ConfirmedParent {
         role: data['role'] as String,
       );
   Map<String, dynamic> toJson() => {'nickname': nickname, 'role': role};
+}
+
+final class ElderCandidate {
+  const ElderCandidate({
+    required this.familyId,
+    required this.childRef,
+    required this.rosterVersion,
+    required this.yangyangId,
+    required this.role,
+  });
+  final String familyId;
+  final String childRef;
+  final int rosterVersion;
+  final String yangyangId;
+  final String role;
+  factory ElderCandidate.fromJson(Map<String, dynamic> data) => ElderCandidate(
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    yangyangId: data['yangyangId'] as String,
+    role: data['role'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'childRef': childRef,
+    'rosterVersion': rosterVersion,
+    'yangyangId': yangyangId,
+    'role': role,
+  };
+}
+
+final class ElderDecision {
+  const ElderDecision({required this.invitationId, required this.decision});
+  final String invitationId;
+  final String decision;
+  factory ElderDecision.fromJson(Map<String, dynamic> data) => ElderDecision(
+    invitationId: data['invitationId'] as String,
+    decision: data['decision'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'invitationId': invitationId,
+    'decision': decision,
+  };
+}
+
+final class ElderInvitation {
+  const ElderInvitation({
+    required this.invitationId,
+    required this.direction,
+    required this.other,
+    required this.familyName,
+    required this.childName,
+    required this.role,
+    required this.status,
+    required this.expiresAt,
+  });
+  final String invitationId;
+  final String direction;
+  final Profile other;
+  final String familyName;
+  final String childName;
+  final String role;
+  final String status;
+  final String expiresAt;
+  factory ElderInvitation.fromJson(Map<String, dynamic> data) =>
+      ElderInvitation(
+        invitationId: data['invitationId'] as String,
+        direction: data['direction'] as String,
+        other: Profile.fromJson(data['other'] as Map<String, dynamic>),
+        familyName: data['familyName'] as String,
+        childName: data['childName'] as String,
+        role: data['role'] as String,
+        status: data['status'] as String,
+        expiresAt: data['expiresAt'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'invitationId': invitationId,
+    'direction': direction,
+    'other': other.toJson(),
+    'familyName': familyName,
+    'childName': childName,
+    'role': role,
+    'status': status,
+    'expiresAt': expiresAt,
+  };
+}
+
+final class ElderList {
+  const ElderList({required this.items});
+  final List<ElderInvitation> items;
+  factory ElderList.fromJson(Map<String, dynamic> data) => ElderList(
+    items: (data['items'] as List)
+        .map((item) => ElderInvitation.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ElderRequest {
+  const ElderRequest({
+    required this.familyId,
+    required this.childRef,
+    required this.rosterVersion,
+    required this.yangyangId,
+    required this.role,
+    required this.requestId,
+  });
+  final String familyId;
+  final String childRef;
+  final int rosterVersion;
+  final String yangyangId;
+  final String role;
+  final String requestId;
+  factory ElderRequest.fromJson(Map<String, dynamic> data) => ElderRequest(
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    yangyangId: data['yangyangId'] as String,
+    role: data['role'] as String,
+    requestId: data['requestId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'childRef': childRef,
+    'rosterVersion': rosterVersion,
+    'yangyangId': yangyangId,
+    'role': role,
+    'requestId': requestId,
+  };
 }
 
 final class FamilyList {
@@ -695,6 +830,45 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/partner-invitations/accept',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ElderList> myElderInvitations(String token) async {
+    return ElderList.fromJson(
+      await transport.send('GET', '/v1/elder-invitations', token: token),
+    );
+  }
+
+  Future<ElderInvitation> inviteElder(ElderRequest body, String token) async {
+    return ElderInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/elder-invitations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Profile> lookupElder(ElderCandidate body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/elder-candidates',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ElderInvitation> decideElder(ElderDecision body, String token) async {
+    return ElderInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/elder-invitations/decisions',
         body: body.toJson(),
         token: token,
       ),
