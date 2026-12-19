@@ -23,6 +23,7 @@ void main() {
       'familyName': '小家',
       'childName': '豆豆',
       'senderName': '小禾',
+      'invitationTail': 'ABC123',
       'recipientName': '云姨',
       'role': 'maternal_grandmother',
       'category': 'sleep',

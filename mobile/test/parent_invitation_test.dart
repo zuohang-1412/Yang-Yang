@@ -45,6 +45,8 @@ void main() {
                       'nickname': '豆豆',
                       'parentNickname': '小禾',
                       'parentRole': 'mother',
+                      'linkedElders': [],
+                      'pendingElderInvitations': [],
                       'parentContacts': [],
                       'otherParents': [
                         if (confirmed) {'nickname': '阿远', 'role': 'father'},
@@ -154,6 +156,8 @@ void main() {
                       'nickname': '豆豆',
                       'parentNickname': '小禾',
                       'parentRole': 'mother',
+                      'linkedElders': [],
+                      'pendingElderInvitations': [],
                       'parentContacts': [],
                       'otherParents': [
                         {'nickname': '阿远', 'role': 'father'},

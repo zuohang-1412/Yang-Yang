@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, select
 
-from yangyang.family.elder_models import ElderInvitation
-from yangyang.family.models import Membership
+from yangyang.children.models import ChildOrigin
+from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
+from yangyang.family.models import Family, Membership
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Problem
@@ -32,7 +33,41 @@ router = APIRouter(
 @router.get("/care-options", operation_id="careOptions")
 def care_options(current: Current, db: DB) -> CareOptions:
     children = {}
-    for source in db.execute(eligible(current[1].account_id)):
+    # 先按小家内的建档顺序编号，再筛选有已确认长辈的孩子，避免第二份档案被误标为第一份。
+    homes = select(Membership.family_id).where(Membership.person_id == current[2].person_id)
+    positions = (
+        select(
+            Membership.family_id,
+            Membership.person_id,
+            func.row_number()
+            .over(
+                partition_by=Membership.family_id,
+                order_by=(ChildOrigin.created_at, Membership.person_id),
+            )
+            .label("child_number"),
+        )
+        .join(ChildOrigin, ChildOrigin.child_id == Membership.person_id)
+        .where(Membership.family_id.in_(homes))
+        .subquery()
+    )
+    options = (
+        eligible(current[1].account_id)
+        .join(
+            positions,
+            (positions.c.family_id == ElderLink.family_id)
+            & (positions.c.person_id == ElderLink.child_id),
+        )
+        .add_columns(positions.c.child_number)
+        .order_by(None)
+        .order_by(
+            Family.created_at,
+            Family.family_id,
+            positions.c.child_number,
+            ElderLink.confirmed_at,
+            ElderLink.elder_id,
+        )
+    )
+    for source in db.execute(options):
         option = children.setdefault(
             source.child_ref,
             CareOption(
@@ -40,6 +75,7 @@ def care_options(current: Current, db: DB) -> CareOptions:
                 family_name=source.family_name,
                 roster_version=source.roster_version,
                 child_ref=source.child_ref,
+                child_number=source.child_number,
                 child_name=source.child_name,
                 recipients=[],
             ),
@@ -47,6 +83,7 @@ def care_options(current: Current, db: DB) -> CareOptions:
         option.recipients.append(
             CareRecipient(
                 member_ref=source.recipient_ref,
+                invitation_tail=invitation_tail(source.invitation_id),
                 nickname=source.recipient_name,
                 role=source.role,
                 yangyang_id=source.yangyang_id,
@@ -61,6 +98,7 @@ def present(grant, source, actor, now):
         status = "expired"
     return CareInvitation(
         grant_id=grant.grant_id,
+        invitation_tail=invitation_tail(source.invitation_id),
         direction="sent" if grant.sender_id == actor else "received",
         family_name=source.family_name,
         child_name=source.child_name,

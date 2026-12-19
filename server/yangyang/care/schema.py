@@ -15,6 +15,7 @@ class CareRecipient(Model):
     nickname: str
     yangyang_id: str
     role: str
+    invitation_tail: str
 
 
 class CareOption(Model):
@@ -23,6 +24,7 @@ class CareOption(Model):
     roster_version: int
     child_ref: UUID
     child_name: str
+    child_number: int
     recipients: list[CareRecipient]
 
 
@@ -55,6 +57,7 @@ class CareInvitation(Model):
     child_name: str
     sender_name: str
     recipient_name: str
+    invitation_tail: str
     role: str
     category: Category
     access: Access

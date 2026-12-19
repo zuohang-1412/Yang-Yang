@@ -91,7 +91,7 @@ python -m pytest tests/test_parent_invitations.py -q
 
 ## 长辈的家庭视图
 
-`GET /v1/elder-families` 按当前登录人的受邀账号和本人档案核对已经成立的祖孙关系。返回的 `items` 只含家庭名称与本人已确认的 `ties`。每个关系只包含孩子小名、称呼、邀请人昵称。参与另一个家庭的记录独立，家庭重名不合并。长辈确认一份邀请不会把另一个孩子的待处理邀请算为已加入。
+`GET /v1/elder-families` 按当前登录人的受邀账号和本人档案核对已经成立的祖孙关系。返回的 `items` 只含家庭名称与本人已确认的 `ties`。每条关系包含孩子小名、称呼、邀请人昵称和原长辈邀请的六位尾号。参与另一个家庭的记录独立，家庭重名不合并。长辈确认一份邀请不会把另一个孩子的待处理邀请算为已加入。
 
 运行 `python -m pytest tests/test_elder_families.py -q` 验证从三人两账号到七人六账号、家长与长辈的不同可见范围、多孩和同名家庭隔离。原有 `GET /v1/families` 继续仅供建家双方获取本家成员卡片。
 
@@ -131,6 +131,13 @@ python -m pytest tests/test_parent_invitations.py -q
 如需验证同名同生日，准备一个只有两个同名无账号孩子的虚构家庭。用同一账号分两次建档，然后执行 `python -m tests.seed_twin_birthdays "$ID" --family-id "$FAMILY_ID"`。工具仅补入固定样本，不覆盖已有日期。核对页不接收或显示出生日期。两份档案的有效代管人相同且当前操作人为该代管人时，可以得到同日提示。未提示不能推断生日不同。
 
 用 `python -m pytest tests/test_profile_checks.py -q` 复核并发、身份和范围限制、同名同生日、撤权与取消核对的结果。
+
+## 一位家人关联多个孩子
+
+1. 用 `GET /v1/families` 核对每份档案的 `linkedElders`。本人发出且未过期的长辈邀请号在相应孩子的 `pendingElderInvitations` 下。长辈端仍按本人身份查收和决定邀请。
+2. 已在家的长辈继续用原秧秧 ID，通过长辈邀请接口逐个孩子核对。接受时沿用原成员，在指定孩子下新增一条关系。拒绝、取消或超时不改变原关系。
+3. `GET /v1/care-options` 的 `childNumber` 按本家建档顺序显示。长辈关系、照护候选人和照护邀请的 `invitationTail` 用于人工核对。请求仍用原成员引用、邀请号或授权号，不能用序号或尾号指定孩子。
+4. 运行 `python -m pytest tests/test_link_another_child.py -q` 检查重复接受、同名孩子、仅第二份可安排照护、分别授权和代记样本隔离。
 
 ## 当前边界
 

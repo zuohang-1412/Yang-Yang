@@ -444,7 +444,24 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     );
   }
 
+  int? _pendingChildNumber(ElderInvitation item) {
+    if (item.direction == 'sent' && item.status == 'pending') {
+      for (final home in _homes) {
+        if (home.children.length < 2) continue;
+        for (final (index, child) in home.children.indexed) {
+          if (child.pendingElderInvitations.any(
+            (e) => e.invitationId == item.invitationId,
+          )) {
+            return index + 1;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   Widget _elder(ElderInvitation item) => ElderInvitationCard(
+    childNumber: _pendingChildNumber(item),
     key: ValueKey(item.invitationId),
     item: item,
     onDecision: _busy

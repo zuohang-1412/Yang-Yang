@@ -17,6 +17,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yangyang.database import Base
 
 
+def invitation_tail(invitation_id: UUID) -> str:
+    """仅供双方核对邀请，不用作身份标识或授权凭据。"""
+    return invitation_id.hex[-6:].upper()
+
+
 class ElderInvitation(Base):
     __tablename__ = "elder_invitations"
     invitation_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

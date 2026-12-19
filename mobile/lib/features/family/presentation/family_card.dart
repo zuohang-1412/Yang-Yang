@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../children/presentation/parent_actions.dart';
+import 'elder_invitation_card.dart';
 
 class FamilyCard extends StatelessWidget {
   const FamilyCard({
@@ -140,6 +141,14 @@ class FamilyCard extends StatelessWidget {
             child: child,
             refresh: refresh,
           ),
+          for (final link in child.linkedElders)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Text(
+                '${link.profile.nickname} · ${elderRoles[link.role]} · 邀请尾号 ${link.invitationTail}',
+                style: const TextStyle(height: 1.5, color: Color(0xFF27583D)),
+              ),
+            ),
           if (child.canInviteElder)
             OutlinedButton.icon(
               onPressed: onInviteElder == null

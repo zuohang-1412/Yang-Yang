@@ -139,6 +139,8 @@ void main() {
                     'childRef': 'kid',
                     'parentNickname': '小禾',
                     'parentRole': 'mother',
+                    'linkedElders': [],
+                    'pendingElderInvitations': [],
                     'parentContacts': [if (sent > 0) sender],
                     'otherParents': [],
                     'canInviteParent': sent == 0,

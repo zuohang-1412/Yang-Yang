@@ -70,6 +70,10 @@
             "title": "Grantid",
             "type": "string"
           },
+          "invitationTail": {
+            "title": "Invitationtail",
+            "type": "string"
+          },
           "recipientName": {
             "title": "Recipientname",
             "type": "string"
@@ -111,6 +115,7 @@
           "childName",
           "senderName",
           "recipientName",
+          "invitationTail",
           "role",
           "category",
           "access",
@@ -146,6 +151,10 @@
             "title": "Childname",
             "type": "string"
           },
+          "childNumber": {
+            "title": "Childnumber",
+            "type": "integer"
+          },
           "childRef": {
             "format": "uuid",
             "title": "Childref",
@@ -178,6 +187,7 @@
           "rosterVersion",
           "childRef",
           "childName",
+          "childNumber",
           "recipients"
         ],
         "title": "CareOption",
@@ -203,6 +213,10 @@
       "CareRecipient": {
         "additionalProperties": false,
         "properties": {
+          "invitationTail": {
+            "title": "Invitationtail",
+            "type": "string"
+          },
           "memberRef": {
             "format": "uuid",
             "title": "Memberref",
@@ -225,7 +239,8 @@
           "memberRef",
           "nickname",
           "yangyangId",
-          "role"
+          "role",
+          "invitationTail"
         ],
         "title": "CareRecipient",
         "type": "object"
@@ -527,6 +542,13 @@
             "title": "Childref",
             "type": "string"
           },
+          "linkedElders": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedElder"
+            },
+            "title": "Linkedelders",
+            "type": "array"
+          },
           "nickname": {
             "title": "Nickname",
             "type": "string"
@@ -563,6 +585,13 @@
             ],
             "title": "Parentrole",
             "type": "string"
+          },
+          "pendingElderInvitations": {
+            "items": {
+              "$ref": "#/components/schemas/PendingElderInvitation"
+            },
+            "title": "Pendingelderinvitations",
+            "type": "array"
           }
         },
         "required": [
@@ -572,6 +601,8 @@
           "parentRole",
           "otherParents",
           "parentContacts",
+          "linkedElders",
+          "pendingElderInvitations",
           "canInviteElder",
           "canInviteParent",
           "canInviteJoint",
@@ -888,6 +919,10 @@
             "title": "Childname",
             "type": "string"
           },
+          "invitationTail": {
+            "title": "Invitationtail",
+            "type": "string"
+          },
           "inviterNickname": {
             "title": "Inviternickname",
             "type": "string"
@@ -906,7 +941,8 @@
         "required": [
           "childName",
           "role",
-          "inviterNickname"
+          "inviterNickname",
+          "invitationTail"
         ],
         "title": "ElderTie",
         "type": "object"
@@ -1112,6 +1148,29 @@
           "label"
         ],
         "title": "LabelResult",
+        "type": "object"
+      },
+      "LinkedElder": {
+        "additionalProperties": false,
+        "properties": {
+          "invitationTail": {
+            "title": "Invitationtail",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "role",
+          "invitationTail"
+        ],
+        "title": "LinkedElder",
         "type": "object"
       },
       "ManagerSummary": {
@@ -1421,6 +1480,21 @@
           "intent"
         ],
         "title": "PartnerRequest",
+        "type": "object"
+      },
+      "PendingElderInvitation": {
+        "additionalProperties": false,
+        "properties": {
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId"
+        ],
+        "title": "PendingElderInvitation",
         "type": "object"
       },
       "PhoneChallenge": {
@@ -2017,7 +2091,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.2.2"
+    "version": "0.2.3"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -391,6 +391,71 @@ void main() {
       await capture('EXACTTWIN');
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_LINK_ELDER')) {
+      await tap(find.text('小家与邀请'));
+      await tap(find.byTooltip('刷新邀请'));
+      final counts = find.text('5 位成员 · 3 个账号');
+      final ties = find.textContaining('安姨 · 姥姥 · 邀请尾号');
+      expect(counts, findsOneWidget);
+      expect(find.text('AnAn'), findsNWidgets(2));
+      if (ties.evaluate().length == 1) {
+        if (find.text('撤回长辈邀请').evaluate().isEmpty) {
+          await tap(find.text('邀请长辈').last);
+          expect(find.textContaining('档案 2'), findsWidgets);
+          await capture('ALREADY');
+          await tap(find.text('选择安姨'));
+          await tap(find.text('姥姥'));
+          await tap(find.text('核对长辈身份'));
+          expect(find.textContaining('不沿用其他孩子的照护权限'), findsOneWidget);
+          await tester.ensureVisible(find.text('发送长辈邀请'));
+          await tester.pumpAndSettle();
+          await capture('NEWCHECK');
+          await tap(find.text('发送长辈邀请'));
+          await tap(find.byTooltip('刷新邀请'));
+        }
+        expect(ties, findsOneWidget);
+        expect(find.textContaining('档案 2 · 邀请尾号'), findsOneWidget);
+        await tester.ensureVisible(find.text('撤回长辈邀请'));
+        await tester.pumpAndSettle();
+        await capture('WAITAN');
+        final deadline = DateTime.now().add(const Duration(minutes: 4));
+        while (ties.evaluate().length < 2 &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(seconds: 5));
+          await tap(find.byTooltip('刷新邀请'));
+        }
+      }
+      expect(counts, findsOneWidget);
+      expect(ties, findsNWidgets(2));
+      expect(find.text('撤回长辈邀请'), findsNothing);
+      final tails = tester
+          .widgetList<Text>(ties)
+          .map((label) => label.data!.split(' ').last)
+          .toList();
+      expect(tails.toSet(), hasLength(2));
+      await tester.ensureVisible(ties.last);
+      await tester.pumpAndSettle();
+      await capture('BOTHKIDS');
+      await tap(find.byType(BackButton));
+      await tap(find.text('照护权限'));
+      expect(find.text('为AnAn安排照护'), findsNWidgets(2));
+      expect(find.textContaining('照护中'), findsOneWidget);
+      expect(find.textContaining(tails.first), findsOneWidget);
+      expect(find.textContaining(tails.last), findsNothing);
+      await capture('CARESINGLE');
+      await tap(find.text('为AnAn安排照护').last);
+      expect(find.text('我们的小家 · 档案 2'), findsOneWidget);
+      await tap(find.text('安姨 · 姥姥'));
+      await tap(find.text('预览照护范围'));
+      expect(find.textContaining(tails.last), findsOneWidget);
+      expect(find.textContaining(tails.first), findsNothing);
+      await capture('NEWPREVIEW');
+      await tap(find.byType(BackButton));
+      await tap(find.byTooltip('刷新照护权限'));
+      expect(find.textContaining('等待对方接受'), findsNothing);
+      expect(find.textContaining('照护中'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
     if (addChild) {
       await tap(find.text('小家与邀请'));
       expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
