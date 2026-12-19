@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../api/client.g.dart';
+import '../features/children/presentation/child_registration_screen.dart';
 import '../features/children/presentation/child_roles_screen.dart';
 import '../features/family/presentation/invitations_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
@@ -20,6 +22,13 @@ final _routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/invitations',
         builder: (_, _) => const InvitationsScreen(),
+      ),
+      GoRoute(
+        path: '/register-child',
+        redirect: (context, state) =>
+            state.extra is FamilyOverview ? null : '/invitations',
+        builder: (_, state) =>
+            ChildRegistrationScreen(home: state.extra! as FamilyOverview),
       ),
       GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),

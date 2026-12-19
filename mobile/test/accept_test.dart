@@ -11,6 +11,8 @@ void main() {
     const partner = {'nickname': '阿远', 'yangyangId': 'YY0000000002'};
     const home = {
       'familyId': 'home',
+      'rosterVersion': 1,
+      'children': <Object>[],
       'name': '我们的小家',
       'members': [
         {'profile': me, 'relation': 'me'},

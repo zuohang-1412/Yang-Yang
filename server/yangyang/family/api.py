@@ -5,8 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from yangyang.children.models import ChildOrigin, ParentLink
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
@@ -176,18 +177,41 @@ class FamilyMember(Model):
     relation: Literal["me", "partner"]
 
 
+class ChildSummary(Model):
+    nickname: str
+    parent_nickname: str
+    parent_role: Literal["father", "mother"]
+
+
 class FamilyOverview(Model):
     family_id: UUID
     name: str
     members: list[FamilyMember]
+    roster_version: int
+    children: list[ChildSummary]
 
 
 class FamilyList(Model):
     items: list[FamilyOverview]
 
 
-def overview(home: Family, me: Profile, partner: Profile) -> FamilyOverview:
+def overview(db: Session, home: Family, me: Profile, partner: Profile) -> FamilyOverview:
+    child, parent = aliased(Person), aliased(Person)
+    rows = db.execute(
+        select(child.nickname, parent.nickname, ParentLink.role)
+        .select_from(ParentLink)
+        .join(child, child.person_id == ParentLink.child_id)
+        .join(parent, parent.person_id == ParentLink.parent_id)
+        .join(ChildOrigin, ChildOrigin.child_id == child.person_id)
+        .where(ParentLink.family_id == home.family_id, ChildOrigin.created_by == parent.account_id)
+        .order_by(ChildOrigin.created_at, child.person_id)
+    )
     return FamilyOverview(
+        roster_version=home.roster_version,
+        children=[
+            ChildSummary(nickname=name, parent_nickname=owner, parent_role=role)
+            for name, owner, role in rows
+        ],
         family_id=home.family_id,
         name=home.name,
         members=[
@@ -221,7 +245,9 @@ def families(current: Current, db: DB) -> FamilyList:
         .order_by(Family.created_at.desc())
     )
     me = profile(actor, person)
-    return FamilyList(items=[overview(home, me, profile(a, p)) for home, a, p in db.execute(stmt)])
+    return FamilyList(
+        items=[overview(db, home, me, profile(a, p)) for home, a, p in db.execute(stmt)]
+    )
 
 
 def lock_invitation(db: Session, invitation_id: UUID, actor: Account, *, as_sender: bool = False):
@@ -300,7 +326,7 @@ def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     first, second = sorted(p.person_id for _, p in accounts.values())
     link = db.get(Partnership, (first, second))
     if invite.status == "accepted" and link and link.invitation_id == invite.invitation_id:
-        return overview(db.get(Family, link.family_id), me, other)
+        return overview(db, db.get(Family, link.family_id), me, other)
     if invite.status != "pending" or invite.intent != "new_family" or link:
         raise HTTPException(409, "invitation_unavailable")
 
@@ -321,6 +347,6 @@ def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
         )
     )
     invite.status = "accepted"
-    result = overview(home, me, other)
+    result = overview(db, home, me, other)
     db.commit()
     return result

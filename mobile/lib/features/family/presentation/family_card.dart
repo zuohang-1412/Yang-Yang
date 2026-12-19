@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 
 class FamilyCard extends StatelessWidget {
-  const FamilyCard({required this.home, super.key});
+  const FamilyCard({required this.home, required this.onAddChild, super.key});
+  final VoidCallback? onAddChild;
   final FamilyOverview home;
 
   @override
@@ -33,7 +34,11 @@ class FamilyCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Text('${home.members.length} 位成员 · 已确认伴侣关系'),
+        Text(
+          home.children.isEmpty
+              ? '${home.members.length} 位成员 · 已确认伴侣关系'
+              : '${home.members.length + home.children.length} 位成员 · ${home.members.length} 个账号',
+        ),
         for (final member in home.members) ...[
           const Divider(height: 30),
           Row(
@@ -74,7 +79,24 @@ class FamilyCard extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: 24),
+        for (final child in home.children) ...[
+          const Divider(height: 30),
+          Text(
+            child.nickname,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '家长代管 · ${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
+          ),
+        ],
+        const SizedBox(height: 22),
+        OutlinedButton.icon(
+          onPressed: onAddChild,
+          icon: const Icon(Icons.person_add_alt_1_outlined),
+          label: const Text('添加孩子'),
+        ),
+        const SizedBox(height: 18),
         const Row(
           children: [
             Icon(Icons.lock_outline_rounded, size: 17),

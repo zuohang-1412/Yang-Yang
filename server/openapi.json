@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "ChildRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consentId": {
+            "format": "uuid",
+            "title": "Consentid",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "nickname": {
+            "maxLength": 24,
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentRole": {
+            "enum": [
+              "mother",
+              "father"
+            ],
+            "title": "Parentrole",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "consentId",
+          "requestId",
+          "nickname",
+          "parentRole"
+        ],
+        "title": "ChildRequest",
+        "type": "object"
+      },
       "ChildRoleList": {
         "additionalProperties": false,
         "properties": {
@@ -53,6 +101,34 @@
         "title": "ChildRoles",
         "type": "object"
       },
+      "ChildSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentNickname": {
+            "title": "Parentnickname",
+            "type": "string"
+          },
+          "parentRole": {
+            "enum": [
+              "father",
+              "mother"
+            ],
+            "title": "Parentrole",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "parentNickname",
+          "parentRole"
+        ],
+        "title": "ChildSummary",
+        "type": "object"
+      },
       "FamilyList": {
         "additionalProperties": false,
         "properties": {
@@ -95,6 +171,13 @@
       "FamilyOverview": {
         "additionalProperties": false,
         "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ChildSummary"
+            },
+            "title": "Children",
+            "type": "array"
+          },
           "familyId": {
             "format": "uuid",
             "title": "Familyid",
@@ -110,12 +193,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
           }
         },
         "required": [
           "familyId",
           "name",
-          "members"
+          "members",
+          "rosterVersion",
+          "children"
         ],
         "title": "FamilyOverview",
         "type": "object"
@@ -379,6 +468,68 @@
         "title": "Profile",
         "type": "object"
       },
+      "RegistrationPermission": {
+        "additionalProperties": false,
+        "properties": {
+          "consentId": {
+            "format": "uuid",
+            "title": "Consentid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "expiresAt"
+        ],
+        "title": "RegistrationPermission",
+        "type": "object"
+      },
+      "RegistrationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "nickname"
+        ],
+        "title": "RegistrationResult",
+        "type": "object"
+      },
+      "RosterCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion"
+        ],
+        "title": "RosterCheck",
+        "type": "object"
+      },
       "SignIn": {
         "additionalProperties": false,
         "properties": {
@@ -448,7 +599,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.4.0"
+    "version": "0.1.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -508,6 +659,152 @@
           }
         },
         "summary": "Send Code"
+      }
+    },
+    "/v1/child-registration-checks": {
+      "post": {
+        "operationId": "checkChildRegistration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationPermission"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check"
+      }
+    },
+    "/v1/child-registrations": {
+      "post": {
+        "operationId": "registerChild",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register"
       }
     },
     "/v1/child-roles": {

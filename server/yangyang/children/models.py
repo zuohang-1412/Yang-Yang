@@ -1,7 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -58,3 +68,46 @@ class ChildOrigin(Base):
     child_id: Mapped[UUID] = mapped_column(ForeignKey("people.person_id"), primary_key=True)
     created_by: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RegistrationConsent(Base):
+    """本机模拟核验通过的单次建档授权，不能用于其他家庭或长期监护资格。"""
+
+    __tablename__ = "child_registration_consents"
+    consent_id: Mapped[UUID] = mapped_column(primary_key=True)
+    family_id: Mapped[UUID] = mapped_column(ForeignKey("families.family_id"), index=True)
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    request_id: Mapped[UUID | None]
+    child_id: Mapped[UUID | None] = mapped_column(ForeignKey("people.person_id"), unique=True)
+    __table_args__ = (
+        UniqueConstraint("account_id", "request_id", name="unique_child_registration_request"),
+        CheckConstraint(
+            "(request_id IS NULL AND used_at IS NULL AND child_id IS NULL) OR (request_id IS NOT NULL AND used_at IS NOT NULL AND child_id IS NOT NULL)",
+            name="child_registration_consumed",
+        ),
+    )
+
+
+class ParentLink(Base):
+    __tablename__ = "parent_links"
+    family_id: Mapped[UUID] = mapped_column(primary_key=True)
+    child_id: Mapped[UUID] = mapped_column(primary_key=True)
+    parent_id: Mapped[UUID] = mapped_column(primary_key=True)
+    role: Mapped[str] = mapped_column(String(8))
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint("child_id <> parent_id", name="distinct_child_and_parent"),
+        CheckConstraint("role IN ('father','mother')", name="parent_role"),
+        ForeignKeyConstraint(
+            ["family_id", "child_id"], ["memberships.family_id", "memberships.person_id"]
+        ),
+        ForeignKeyConstraint(
+            ["family_id", "parent_id"], ["memberships.family_id", "memberships.person_id"]
+        ),
+    )

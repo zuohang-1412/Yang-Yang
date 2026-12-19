@@ -267,7 +267,22 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (candidate == null) ...[
-                    for (final home in _homes) FamilyCard(home: home),
+                    for (final home in _homes)
+                      FamilyCard(
+                        home: home,
+                        onAddChild: _busy
+                            ? null
+                            : () async {
+                                final refresh = await context.push<bool>(
+                                  '/register-child',
+                                  extra: home,
+                                );
+                                if (mounted && refresh == true) {
+                                  await _refresh();
+                                  if (mounted) _scrollToTop();
+                                }
+                              },
+                      ),
                     if (_homes.isNotEmpty && !_showForm)
                       OutlinedButton(
                         onPressed: _busy ? null : _openForm,
