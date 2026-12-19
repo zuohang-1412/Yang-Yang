@@ -116,6 +116,22 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
     ref.watch(invitationProvider);
     final target = widget.target;
     final editable = !_busy && !_uncertain;
+    final home = target.home;
+    final number =
+        1 +
+        home.children.indexWhere((c) => c.childRef == target.child.childRef);
+    final subject = home.children.length > 1
+        ? '档案 $number · ${target.child.nickname}'
+        : target.child.nickname;
+    final linked = target.child.linkedElders
+        .map((e) => e.profile.yangyangId)
+        .toSet();
+    final relatives = [
+      for (final member in home.members)
+        if (member.relation == 'elder' &&
+            !linked.contains(member.profile.yangyangId))
+          member.profile,
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('邀请长辈'),
@@ -135,12 +151,50 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    target.home.name,
+                    home.children.length > 1
+                        ? '${home.name} · 档案 $number'
+                        : home.name,
                     style: const TextStyle(
                       fontSize: 16,
                       color: Color(0xFF526754),
                     ),
                   ),
+                  if (relatives.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      '选择家中已有的长辈',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '只为这个孩子确认关系，不增加成员。每个孩子的照护都要单独授权。',
+                      style: TextStyle(height: 1.5),
+                    ),
+                    for (final person in relatives)
+                      OutlinedButton.icon(
+                        onPressed: editable
+                            ? () {
+                                FocusScope.of(context).unfocus();
+                                _id.text = person.yangyangId;
+                                _change(null);
+                              }
+                            : null,
+                        icon: const Icon(Icons.person_outline),
+                        label: Column(
+                          children: [
+                            Text('选择${person.nickname}'),
+                            Text(
+                              person.yangyangId,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const Divider(height: 24),
+                  ],
                   const SizedBox(height: 10),
                   Text(
                     '邀请${target.child.nickname}的哪位长辈？',
@@ -197,7 +251,11 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '邀请对方以${target.child.nickname}的${elderRoles[_role]}身份加入「${target.home.name}」。',
+                            relatives.any(
+                                  (p) => p.yangyangId == person.yangyangId,
+                                )
+                                ? '请对方确认是「$subject」的${elderRoles[_role]}。不增加成员，也不沿用其他孩子的照护权限。'
+                                : '邀请对方以$subject的${elderRoles[_role]}身份加入「${home.name}」。',
                             style: const TextStyle(height: 1.6),
                           ),
                         ],

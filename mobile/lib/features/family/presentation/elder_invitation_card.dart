@@ -12,12 +12,20 @@ const elderRoles = {
 class ElderInvitationCard extends StatelessWidget {
   const ElderInvitationCard({
     required this.item,
+    required this.childNumber,
     required this.onDecision,
     super.key,
   });
   final ElderInvitation item;
+  final int? childNumber;
   final ValueChanged<String>? onDecision;
   bool get sent => item.direction == 'sent';
+  String get verification {
+    final id = item.invitationId.toUpperCase();
+    final prefix = childNumber == null ? '' : '档案 $childNumber · ';
+    return '$prefix邀请尾号 ${id.length > 6 ? id.substring(id.length - 6) : id}';
+  }
+
   String get about =>
       '${item.familyName} · ${item.childName}的${elderRoles[item.role]}';
 
@@ -43,6 +51,7 @@ class ElderInvitationCard extends StatelessWidget {
               about,
               style: const TextStyle(fontWeight: FontWeight.w700, height: 1.6),
             ),
+            Text(verification),
             const SizedBox(height: 8),
             Text(
               '${sent ? '受邀人' : '邀请人'}  ${item.other.nickname}\n${item.other.yangyangId}',
@@ -104,6 +113,7 @@ class ElderInvitationCard extends StatelessWidget {
             item.other.yangyangId,
             style: const TextStyle(color: Color(0xFF526754)),
           ),
+          Text(verification),
           if (pending) ...[
             const SizedBox(height: 8),
             Text(

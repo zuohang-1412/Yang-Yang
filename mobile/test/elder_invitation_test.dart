@@ -47,6 +47,7 @@ void main() {
                         {
                           'childName': '豆豆',
                           'role': 'maternal_grandmother',
+                          'invitationTail': 'ABC123',
                           'inviterNickname': '小禾',
                         },
                       ],
@@ -73,6 +74,8 @@ void main() {
                           'childRef': 'kid',
                           'parentNickname': '小禾',
                           'parentRole': 'mother',
+                          'linkedElders': [],
+                          'pendingElderInvitations': [],
                           'parentContacts': [],
                           'otherParents': [],
                           'canInviteParent': true,

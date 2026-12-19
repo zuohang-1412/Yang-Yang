@@ -13,7 +13,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
 from .elder_models import ElderInvitation as Invite
-from .elder_models import ElderLink
+from .elder_models import ElderLink, invitation_tail
 from .models import Family, Membership
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
@@ -298,6 +298,7 @@ class ElderTie(Model):
     child_name: str
     role: Role
     inviter_nickname: str
+    invitation_tail: str
 
 
 class ElderFamily(Model):
@@ -315,7 +316,14 @@ def my_elder_families(current: Current, db: DB) -> ElderFamilies:
     # 只读本人已确认的关系，用内部家庭键分组。同名家庭不能按名称合并。
     child, inviter = aliased(Person), aliased(Person)
     rows = db.execute(
-        select(Family.family_id, Family.name, child.nickname, Invite.role, inviter.nickname)
+        select(
+            Family.family_id,
+            Family.name,
+            child.nickname,
+            Invite.role,
+            inviter.nickname,
+            ElderLink.invitation_id,
+        )
         .select_from(ElderLink)
         .join(
             Invite,
@@ -339,8 +347,15 @@ def my_elder_families(current: Current, db: DB) -> ElderFamilies:
         )
     )
     groups: dict[UUID, ElderFamily] = {}
-    for family_id, name, kid, role, sender in rows:
+    for family_id, name, kid, role, sender, invitation in rows:
         if family_id not in groups:
             groups[family_id] = ElderFamily(family_name=name, ties=[])
-        groups[family_id].ties.append(ElderTie(child_name=kid, role=role, inviter_nickname=sender))
+        groups[family_id].ties.append(
+            ElderTie(
+                child_name=kid,
+                role=role,
+                inviter_nickname=sender,
+                invitation_tail=invitation_tail(invitation),
+            )
+        )
     return ElderFamilies(items=list(groups.values()))

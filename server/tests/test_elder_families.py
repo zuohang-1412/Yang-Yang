@@ -35,12 +35,17 @@ def test_elders_see_only_own_confirmed_relationships(client, engine):
         assert len(home(client, b)["children"]) == 1
         for unused in people[i + 1 :]:
             assert not joined(client, unused)
-    for person, kind in zip(people, KINDS, strict=True):
+    for person, kind, invite in zip(people, KINDS, invites, strict=True):
         assert joined(client, person) == [
             {
                 "familyName": "我们的小家",
                 "ties": [
-                    {"childName": "豆豆", "role": kind, "inviterNickname": a["profile"]["nickname"]}
+                    {
+                        "childName": "豆豆",
+                        "role": kind,
+                        "invitationTail": invite["invitationId"][-6:].upper(),
+                        "inviterNickname": a["profile"]["nickname"],
+                    }
                 ],
             }
         ]
@@ -101,7 +106,12 @@ def test_own_family_management_and_another_homes_elder_rights_are_independent(cl
     assert [row["childName"] for row in roles(client, elder)] == ["小芽"]
     (limited,) = joined(client, elder)
     assert limited["ties"] == [
-        {"childName": "豆豆", "role": KINDS[0], "inviterNickname": sender["profile"]["nickname"]}
+        {
+            "childName": "豆豆",
+            "role": KINDS[0],
+            "invitationTail": invitation["invitationId"][-6:].upper(),
+            "inviterNickname": sender["profile"]["nickname"],
+        }
     ]
     assert not joined(client, partner)
     assert len(families(client, partner)) == 1

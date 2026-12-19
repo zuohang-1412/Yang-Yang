@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
+from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
 from yangyang.family.models import Family, Membership
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Profile
@@ -16,6 +17,51 @@ class ConfirmedParent(Model):
     role: Role
 
 
+class LinkedElder(Model):
+    profile: Profile
+    role: str
+    invitation_tail: str
+
+
+def elders_by_child(db: Session, family_id: UUID):
+    rows = db.execute(
+        select(
+            ElderLink.child_id,
+            ElderInvitation.role,
+            ElderLink.invitation_id,
+            Person.nickname,
+            Account.public_id,
+        )
+        .select_from(ElderLink)
+        .join(ElderInvitation, ElderInvitation.invitation_id == ElderLink.invitation_id)
+        .join(Person, Person.person_id == ElderLink.elder_id)
+        .join(Account, Account.account_id == Person.account_id)
+        .where(
+            ElderLink.family_id == family_id,
+            ElderInvitation.family_id == family_id,
+            ElderInvitation.child_id == ElderLink.child_id,
+            ElderInvitation.recipient_id == Account.account_id,
+            ElderInvitation.status == "accepted",
+            Account.active,
+        )
+        .order_by(ElderLink.confirmed_at, ElderLink.elder_id)
+    )
+    result: dict[UUID, list[LinkedElder]] = {}
+    for child_id, role, invitation, name, public_id in rows:
+        result.setdefault(child_id, []).append(
+            LinkedElder(
+                profile=Profile(nickname=name, yangyang_id=public_id),
+                role=role,
+                invitation_tail=invitation_tail(invitation),
+            )
+        )
+    return result
+
+
+class PendingElderInvitation(Model):
+    invitation_id: UUID
+
+
 class ChildSummary(Model):
     child_ref: UUID
     nickname: str
@@ -23,6 +69,8 @@ class ChildSummary(Model):
     parent_role: Role
     other_parents: list[ConfirmedParent]
     parent_contacts: list[Profile]
+    linked_elders: list[LinkedElder]
+    pending_elder_invitations: list[PendingElderInvitation]
     can_invite_elder: bool
     can_invite_parent: bool
     can_invite_joint: bool
@@ -47,6 +95,7 @@ def children_for(db: Session, home: Family, me: Profile):
     )
     stmt = (
         select(
+            child.person_id,
             child.nickname,
             Membership.member_ref,
             parent.nickname,
@@ -110,8 +159,24 @@ def children_for(db: Session, home: Family, me: Profile):
         .where(ParentLink.family_id == home.family_id, ChildOrigin.created_by == parent.account_id)
         .order_by(ChildOrigin.created_at, child.person_id)
     )
+    elders = elders_by_child(db, home.family_id)
+    # 仅发送人能将自己的待确认邀请与档案对应，不向收件人暴露本家其他孩子。
+    sent: dict[UUID, list[PendingElderInvitation]] = {}
+    for child_id, invitation_id in db.execute(
+        select(ElderInvitation.child_id, ElderInvitation.invitation_id)
+        .join(Account, Account.account_id == ElderInvitation.sender_id)
+        .where(
+            ElderInvitation.family_id == home.family_id,
+            Account.public_id == me.yangyang_id,
+            ElderInvitation.status == "pending",
+            ElderInvitation.expires_at > func.statement_timestamp(),
+        )
+        .order_by(ElderInvitation.invitation_id)
+    ):
+        sent.setdefault(child_id, []).append(PendingElderInvitation(invitation_id=invitation_id))
     result = []
     for (
+        child_id,
         name,
         ref,
         owner,
@@ -155,6 +220,8 @@ def children_for(db: Session, home: Family, me: Profile):
                 parent_contacts=[Profile(yangyang_id=public_id, nickname=contact_name)]
                 if public_id and can_invite_elder and manager and manager.account_id == viewer_id
                 else [],
+                linked_elders=elders.get(child_id, []),
+                pending_elder_invitations=sent.get(child_id, []),
                 can_invite_elder=can_invite_elder,
                 can_invite_parent=can_send and not relation,
                 can_invite_joint=can_send and bool(relation and public_id) and co is None,

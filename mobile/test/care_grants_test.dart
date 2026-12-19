@@ -18,6 +18,7 @@ void main() {
     'childName': '豆豆',
     'familyName': '我们的小家',
     'senderName': '小禾',
+    'invitationTail': 'ABC123',
     'recipientName': '云姨',
     'role': 'maternal_grandmother',
     'category': 'sleep',
@@ -42,9 +43,11 @@ void main() {
                 'rosterVersion': 7,
                 'childRef': 'c',
                 'childName': '豆豆',
+                'childNumber': 1,
                 'recipients': [
                   {
                     'memberRef': 'g',
+                    'invitationTail': 'ABC123',
                     'yangyangId': 'YY0000000003',
                     'nickname': '云姨',
                     'role': 'maternal_grandmother',

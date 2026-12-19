@@ -20,6 +20,7 @@ final class CareInvitation {
     required this.childName,
     required this.senderName,
     required this.recipientName,
+    required this.invitationTail,
     required this.role,
     required this.category,
     required this.access,
@@ -34,6 +35,7 @@ final class CareInvitation {
   final String childName;
   final String senderName;
   final String recipientName;
+  final String invitationTail;
   final String role;
   final String category;
   final String access;
@@ -48,6 +50,7 @@ final class CareInvitation {
     childName: data['childName'] as String,
     senderName: data['senderName'] as String,
     recipientName: data['recipientName'] as String,
+    invitationTail: data['invitationTail'] as String,
     role: data['role'] as String,
     category: data['category'] as String,
     access: data['access'] as String,
@@ -63,6 +66,7 @@ final class CareInvitation {
     'childName': childName,
     'senderName': senderName,
     'recipientName': recipientName,
+    'invitationTail': invitationTail,
     'role': role,
     'category': category,
     'access': access,
@@ -96,6 +100,7 @@ final class CareOption {
     required this.rosterVersion,
     required this.childRef,
     required this.childName,
+    required this.childNumber,
     required this.recipients,
   });
   final String familyId;
@@ -103,6 +108,7 @@ final class CareOption {
   final int rosterVersion;
   final String childRef;
   final String childName;
+  final int childNumber;
   final List<CareRecipient> recipients;
   factory CareOption.fromJson(Map<String, dynamic> data) => CareOption(
     familyId: data['familyId'] as String,
@@ -110,6 +116,7 @@ final class CareOption {
     rosterVersion: data['rosterVersion'] as int,
     childRef: data['childRef'] as String,
     childName: data['childName'] as String,
+    childNumber: data['childNumber'] as int,
     recipients: (data['recipients'] as List)
         .map((item) => CareRecipient.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -120,6 +127,7 @@ final class CareOption {
     'rosterVersion': rosterVersion,
     'childRef': childRef,
     'childName': childName,
+    'childNumber': childNumber,
     'recipients': recipients.map((item) => item.toJson()).toList(),
   };
 }
@@ -143,22 +151,26 @@ final class CareRecipient {
     required this.nickname,
     required this.yangyangId,
     required this.role,
+    required this.invitationTail,
   });
   final String memberRef;
   final String nickname;
   final String yangyangId;
   final String role;
+  final String invitationTail;
   factory CareRecipient.fromJson(Map<String, dynamic> data) => CareRecipient(
     memberRef: data['memberRef'] as String,
     nickname: data['nickname'] as String,
     yangyangId: data['yangyangId'] as String,
     role: data['role'] as String,
+    invitationTail: data['invitationTail'] as String,
   );
   Map<String, dynamic> toJson() => {
     'memberRef': memberRef,
     'nickname': nickname,
     'yangyangId': yangyangId,
     'role': role,
+    'invitationTail': invitationTail,
   };
 }
 
@@ -356,6 +368,8 @@ final class ChildSummary {
     required this.parentRole,
     required this.otherParents,
     required this.parentContacts,
+    required this.linkedElders,
+    required this.pendingElderInvitations,
     required this.canInviteElder,
     required this.canInviteParent,
     required this.canInviteJoint,
@@ -367,6 +381,8 @@ final class ChildSummary {
   final String parentRole;
   final List<ConfirmedParent> otherParents;
   final List<Profile> parentContacts;
+  final List<LinkedElder> linkedElders;
+  final List<PendingElderInvitation> pendingElderInvitations;
   final bool canInviteElder;
   final bool canInviteParent;
   final bool canInviteJoint;
@@ -382,6 +398,15 @@ final class ChildSummary {
     parentContacts: (data['parentContacts'] as List)
         .map((item) => Profile.fromJson(item as Map<String, dynamic>))
         .toList(),
+    linkedElders: (data['linkedElders'] as List)
+        .map((item) => LinkedElder.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    pendingElderInvitations: (data['pendingElderInvitations'] as List)
+        .map(
+          (item) =>
+              PendingElderInvitation.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
     canInviteElder: data['canInviteElder'] as bool,
     canInviteParent: data['canInviteParent'] as bool,
     canInviteJoint: data['canInviteJoint'] as bool,
@@ -396,6 +421,10 @@ final class ChildSummary {
     'parentRole': parentRole,
     'otherParents': otherParents.map((item) => item.toJson()).toList(),
     'parentContacts': parentContacts.map((item) => item.toJson()).toList(),
+    'linkedElders': linkedElders.map((item) => item.toJson()).toList(),
+    'pendingElderInvitations': pendingElderInvitations
+        .map((item) => item.toJson())
+        .toList(),
     'canInviteElder': canInviteElder,
     'canInviteParent': canInviteParent,
     'canInviteJoint': canInviteJoint,
@@ -603,19 +632,23 @@ final class ElderTie {
     required this.childName,
     required this.role,
     required this.inviterNickname,
+    required this.invitationTail,
   });
   final String childName;
   final String role;
   final String inviterNickname;
+  final String invitationTail;
   factory ElderTie.fromJson(Map<String, dynamic> data) => ElderTie(
     childName: data['childName'] as String,
     role: data['role'] as String,
     inviterNickname: data['inviterNickname'] as String,
+    invitationTail: data['invitationTail'] as String,
   );
   Map<String, dynamic> toJson() => {
     'childName': childName,
     'role': role,
     'inviterNickname': inviterNickname,
+    'invitationTail': invitationTail,
   };
 }
 
@@ -756,6 +789,27 @@ final class LabelResult {
   factory LabelResult.fromJson(Map<String, dynamic> data) =>
       LabelResult(label: data['label'] as String);
   Map<String, dynamic> toJson() => {'label': label};
+}
+
+final class LinkedElder {
+  const LinkedElder({
+    required this.profile,
+    required this.role,
+    required this.invitationTail,
+  });
+  final Profile profile;
+  final String role;
+  final String invitationTail;
+  factory LinkedElder.fromJson(Map<String, dynamic> data) => LinkedElder(
+    profile: Profile.fromJson(data['profile'] as Map<String, dynamic>),
+    role: data['role'] as String,
+    invitationTail: data['invitationTail'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'profile': profile.toJson(),
+    'role': role,
+    'invitationTail': invitationTail,
+  };
 }
 
 final class ManagerSummary {
@@ -960,6 +1014,14 @@ final class PartnerRequest {
     'requestId': requestId,
     'intent': intent,
   };
+}
+
+final class PendingElderInvitation {
+  const PendingElderInvitation({required this.invitationId});
+  final String invitationId;
+  factory PendingElderInvitation.fromJson(Map<String, dynamic> data) =>
+      PendingElderInvitation(invitationId: data['invitationId'] as String);
+  Map<String, dynamic> toJson() => {'invitationId': invitationId};
 }
 
 final class PhoneChallenge {

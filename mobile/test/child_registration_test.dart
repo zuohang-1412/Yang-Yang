@@ -42,6 +42,8 @@ void main() {
                     if (submitted > 0)
                       {
                         'childRef': 'kid',
+                        'linkedElders': [],
+                        'pendingElderInvitations': [],
                         'parentContacts': [],
                         'otherParents': [],
                         'canInviteParent': !competing,

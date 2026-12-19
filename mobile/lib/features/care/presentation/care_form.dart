@@ -71,9 +71,17 @@ class _CareFormState extends State<CareForm> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(child.familyName, style: heading),
+              Text(
+                '${child.familyName} · 档案 ${child.childNumber}',
+                style: heading,
+              ),
               const SizedBox(height: 8),
               Text('照护对象 · ${child.childName}'),
+              if (person != null)
+                Text(
+                  '长辈邀请尾号 ${person.invitationTail}',
+                  style: const TextStyle(height: 1.6),
+                ),
               const SizedBox(height: 22),
               if (preview == null) ...[
                 const Text('邀请谁来照护？', style: heading),

@@ -44,11 +44,13 @@ void main() {
                   {
                     'childName': '豆豆',
                     'role': 'maternal_grandmother',
+                    'invitationTail': 'ABC123',
                     'inviterNickname': '小禾',
                   },
                   {
                     'childName': '暖暖',
                     'role': 'maternal_grandmother',
+                    'invitationTail': 'ABC123',
                     'inviterNickname': '阿远',
                   },
                 ],

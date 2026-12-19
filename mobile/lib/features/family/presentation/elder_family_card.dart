@@ -41,6 +41,10 @@ class ElderFamilyCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
+            '邀请尾号 ${tie.invitationTail}',
+            style: const TextStyle(height: 1.6),
+          ),
+          Text(
             '邀请人 · ${tie.inviterNickname}',
             style: const TextStyle(color: Color(0xFF526754), fontSize: 16),
           ),

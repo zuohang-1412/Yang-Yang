@@ -301,7 +301,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   }
 
   String _summary(CareInvitation g) =>
-      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}';
+      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}\n长辈邀请尾号 ${g.invitationTail}';
 
   Widget _panel(List<Widget> children) => Container(
     margin: const EdgeInsets.only(bottom: 16),
@@ -468,7 +468,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
                     ]),
                   for (final child in _options)
                     _panel([
-                      Text(child.familyName),
+                      Text('${child.familyName} · 档案 ${child.childNumber}'),
                       const SizedBox(height: 8),
                       FilledButton(
                         onPressed: _busy ? null : () => _invite(child),
