@@ -277,6 +277,53 @@ final class CheckedChild {
   };
 }
 
+final class ChildAuthorization {
+  const ChildAuthorization({
+    required this.authorizationRef,
+    required this.childName,
+    required this.managerName,
+    required this.scope,
+    required this.startsAt,
+  });
+  final String authorizationRef;
+  final String childName;
+  final String managerName;
+  final String scope;
+  final String startsAt;
+  factory ChildAuthorization.fromJson(Map<String, dynamic> data) =>
+      ChildAuthorization(
+        authorizationRef: data['authorizationRef'] as String,
+        childName: data['childName'] as String,
+        managerName: data['managerName'] as String,
+        scope: data['scope'] as String,
+        startsAt: data['startsAt'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'authorizationRef': authorizationRef,
+    'childName': childName,
+    'managerName': managerName,
+    'scope': scope,
+    'startsAt': startsAt,
+  };
+}
+
+final class ChildAuthorizations {
+  const ChildAuthorizations({required this.items});
+  final List<ChildAuthorization> items;
+  factory ChildAuthorizations.fromJson(Map<String, dynamic> data) =>
+      ChildAuthorizations(
+        items: (data['items'] as List)
+            .map(
+              (item) =>
+                  ChildAuthorization.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ChildRequest {
   const ChildRequest({
     required this.familyId,
@@ -307,6 +354,24 @@ final class ChildRequest {
     'requestId': requestId,
     'nickname': nickname,
     'parentRole': parentRole,
+  };
+}
+
+final class ChildReviews {
+  const ChildReviews({required this.proposals, required this.cases});
+  final List<ReviewProposal> proposals;
+  final List<ReviewProgress> cases;
+  factory ChildReviews.fromJson(Map<String, dynamic> data) => ChildReviews(
+    proposals: (data['proposals'] as List)
+        .map((item) => ReviewProposal.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    cases: (data['cases'] as List)
+        .map((item) => ReviewProgress.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'proposals': proposals.map((item) => item.toJson()).toList(),
+    'cases': cases.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -1323,6 +1388,131 @@ final class RelationSource {
   };
 }
 
+final class ReviewAction {
+  const ReviewAction({
+    required this.requestId,
+    required this.caseId,
+    required this.version,
+    required this.action,
+  });
+  final String requestId;
+  final String caseId;
+  final int version;
+  final String action;
+  factory ReviewAction.fromJson(Map<String, dynamic> data) => ReviewAction(
+    requestId: data['requestId'] as String,
+    caseId: data['caseId'] as String,
+    version: data['version'] as int,
+    action: data['action'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'caseId': caseId,
+    'version': version,
+    'action': action,
+  };
+}
+
+final class ReviewMoment {
+  const ReviewMoment({required this.status, required this.recordedAt});
+  final String status;
+  final String recordedAt;
+  factory ReviewMoment.fromJson(Map<String, dynamic> data) => ReviewMoment(
+    status: data['status'] as String,
+    recordedAt: data['recordedAt'] as String,
+  );
+  Map<String, dynamic> toJson() => {'status': status, 'recordedAt': recordedAt};
+}
+
+final class ReviewProgress {
+  const ReviewProgress({
+    required this.caseId,
+    required this.childName,
+    required this.managerName,
+    required this.reason,
+    required this.status,
+    required this.version,
+    required this.history,
+  });
+  final String caseId;
+  final String childName;
+  final String managerName;
+  final String reason;
+  final String status;
+  final int version;
+  final List<ReviewMoment> history;
+  factory ReviewProgress.fromJson(Map<String, dynamic> data) => ReviewProgress(
+    caseId: data['caseId'] as String,
+    childName: data['childName'] as String,
+    managerName: data['managerName'] as String,
+    reason: data['reason'] as String,
+    status: data['status'] as String,
+    version: data['version'] as int,
+    history: (data['history'] as List)
+        .map((item) => ReviewMoment.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'caseId': caseId,
+    'childName': childName,
+    'managerName': managerName,
+    'reason': reason,
+    'status': status,
+    'version': version,
+    'history': history.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ReviewProposal {
+  const ReviewProposal({
+    required this.invitationId,
+    required this.childName,
+    required this.managerName,
+    required this.createdAt,
+    required this.status,
+  });
+  final String invitationId;
+  final String childName;
+  final String managerName;
+  final String createdAt;
+  final String status;
+  factory ReviewProposal.fromJson(Map<String, dynamic> data) => ReviewProposal(
+    invitationId: data['invitationId'] as String,
+    childName: data['childName'] as String,
+    managerName: data['managerName'] as String,
+    createdAt: data['createdAt'] as String,
+    status: data['status'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'invitationId': invitationId,
+    'childName': childName,
+    'managerName': managerName,
+    'createdAt': createdAt,
+    'status': status,
+  };
+}
+
+final class ReviewRequest {
+  const ReviewRequest({
+    required this.requestId,
+    required this.invitationId,
+    required this.reason,
+  });
+  final String requestId;
+  final String invitationId;
+  final String reason;
+  factory ReviewRequest.fromJson(Map<String, dynamic> data) => ReviewRequest(
+    requestId: data['requestId'] as String,
+    invitationId: data['invitationId'] as String,
+    reason: data['reason'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'invitationId': invitationId,
+    'reason': reason,
+  };
+}
+
 final class RosterCheck {
   const RosterCheck({required this.familyId, required this.rosterVersion});
   final String familyId;
@@ -1722,6 +1912,46 @@ final class ApiClient {
   Future<ChildRoleList> myChildRoles(String token) async {
     return ChildRoleList.fromJson(
       await transport.send('GET', '/v1/child-roles', token: token),
+    );
+  }
+
+  Future<ChildAuthorizations> myChildAuthorizations(String token) async {
+    return ChildAuthorizations.fromJson(
+      await transport.send('GET', '/v1/child-authorizations', token: token),
+    );
+  }
+
+  Future<ChildReviews> myChildReviews(String token) async {
+    return ChildReviews.fromJson(
+      await transport.send('GET', '/v1/child-reviews', token: token),
+    );
+  }
+
+  Future<ReviewProgress> requestChildReview(
+    ReviewRequest body,
+    String token,
+  ) async {
+    return ReviewProgress.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-reviews',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReviewProgress> respondChildReview(
+    ReviewAction body,
+    String token,
+  ) async {
+    return ReviewProgress.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-reviews/actions',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

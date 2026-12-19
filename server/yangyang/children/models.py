@@ -42,6 +42,7 @@ class GuardianVerification(Base):
 
 class ChildManager(Base):
     __tablename__ = "child_managers"
+    authorization_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
     child_id: Mapped[UUID] = mapped_column(ForeignKey("people.person_id"), primary_key=True)
     account_id: Mapped[UUID] = mapped_column(
         ForeignKey("accounts.account_id"), primary_key=True, index=True
@@ -50,6 +51,7 @@ class ChildManager(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
+        UniqueConstraint("authorization_ref", name="unique_management_authorization"),
         CheckConstraint("role IN ('primary','joint')", name="manager_role"),
         CheckConstraint("ends_at IS NULL OR ends_at >= starts_at", name="valid_management_period"),
         Index(
@@ -180,4 +182,51 @@ class JointReviewer(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         CheckConstraint("(approved IS NULL) = (reviewed_at IS NULL)", name="joint_decision_time"),
+    )
+
+
+class ChildReviewCase(Base):
+    """本次只受理尚未生效的一份共同代管变更。结案不重放旧的同意。"""
+
+    __tablename__ = "child_review_cases"
+    case_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    invitation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("parent_invitations.invitation_id"), unique=True
+    )
+    requester_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    request_id: Mapped[UUID]
+    reason: Mapped[str] = mapped_column(String(16))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("requester_id", "request_id", name="unique_child_review_request"),
+        CheckConstraint(
+            "reason IN ('unreachable','qualification','declined')", name="review_reason"
+        ),
+    )
+
+
+class ChildReviewEvent(Base):
+    """顺序号也是客户端提交时核对的版本。仅记录步骤，不收真实材料。"""
+
+    __tablename__ = "child_review_events"
+    case_id: Mapped[UUID] = mapped_column(
+        ForeignKey("child_review_cases.case_id"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[UUID | None]
+    status: Mapped[str] = mapped_column(String(16))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    __table_args__ = (
+        UniqueConstraint("case_id", "request_id", name="unique_child_review_step"),
+        CheckConstraint("version > 0", name="positive_review_version"),
+        CheckConstraint(
+            "status IN ('submitted','needs_info','supplemented','returned','appealed','closed')",
+            name="review_step",
+        ),
+        CheckConstraint(
+            "(request_id IS NOT NULL) = (status IN ('submitted','supplemented','appealed'))",
+            name="review_event_origin",
+        ),
     )

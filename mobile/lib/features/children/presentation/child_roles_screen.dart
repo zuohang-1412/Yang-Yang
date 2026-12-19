@@ -56,6 +56,15 @@ class ChildRolesScreen extends ConsumerWidget {
                     icon: const Icon(Icons.how_to_reg_outlined),
                     label: const Text('重大变更'),
                   ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await context.push('/child-reviews');
+                      if (context.mounted) refresh();
+                    },
+                    icon: const Icon(Icons.policy_outlined),
+                    label: const Text('授权与复核'),
+                  ),
                   const SizedBox(height: 14),
                   roles.when(
                     skipLoadingOnRefresh: false,

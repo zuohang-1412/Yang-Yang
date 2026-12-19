@@ -15,6 +15,7 @@ from yangyang.identity.schema import Model, Problem
 
 from .models import (
     ChildManager,
+    ChildReviewCase,
     GuardianVerification,
     JointReviewer,
     ParentInvitation,
@@ -215,6 +216,16 @@ def issue(db, home, kid, sender, recipient, request_id, kind, *, combined=False)
         db.flush()
     versions = {}
     if kind == "joint_basic":
+        if db.scalar(
+            select(ChildReviewCase.case_id)
+            .join(ParentInvitation)
+            .where(
+                ParentInvitation.child_id == kid,
+                ParentInvitation.recipient_id == recipient.account_id,
+                ChildReviewCase.closed_at.is_(None),
+            )
+        ):
+            raise HTTPException(409, "review_pending")
         versions = guardian_versions(db, kid)
         if not versions:
             raise HTTPException(409, "guardians_required")

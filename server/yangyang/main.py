@@ -8,6 +8,8 @@ from sqlalchemy.orm import sessionmaker
 
 from .care.api import router as care_router
 from .children.api import router as child_router
+from .children.authorizations import router as authorizations_router
+from .children.child_reviews import router as child_reviews_router
 from .children.guardian_reviews import router as reviews_router
 from .children.parents import router as parent_router
 from .children.profile_checks import router as checks_router
@@ -38,6 +40,8 @@ def create_app(*, engine=None):
     app.include_router(elder_router)
     app.include_router(relations_router)
     app.include_router(child_router)
+    app.include_router(authorizations_router)
+    app.include_router(child_reviews_router)
     app.include_router(checks_router)
     app.include_router(registration_router)
     app.include_router(parent_router)
