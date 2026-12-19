@@ -1,0 +1,343 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../api/client.g.dart';
+import '../../../api/transport.dart';
+import '../data/identity_repository.dart';
+
+class AccountScreen extends ConsumerStatefulWidget {
+  const AccountScreen({super.key});
+
+  @override
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends ConsumerState<AccountScreen> {
+  final _phone = TextEditingController();
+  final _nickname = TextEditingController();
+  final _code = TextEditingController();
+  PhoneChallenge? _challenge;
+  Profile? _profile;
+  bool _created = false;
+  bool _busy = false;
+  bool _restoring = true;
+  String? _error;
+  Timer? _timer;
+  int _wait = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _phone.dispose();
+    _code.dispose();
+    _nickname.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function(IdentityRepository) action) async {
+    if (_busy) return;
+    if (!_restoring) FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action(ref.read(identityProvider));
+    } on ApiFailure catch (e) {
+      _error = switch (e.code) {
+        'network' => '暂时连不上服务，请检查连接后重试。',
+        'resend_later' => '验证码刚刚发过，请稍后再试。',
+        'code_expired' => '验证码已失效，请重新获取。',
+        'wrong_code' => '验证码不对，请重新输入。',
+        'nickname_required' => '首次注册，请填一个昵称。',
+        'disabled' => '当前版本尚未开放注册。',
+        'invalid_input' => '请检查号码、验证码和昵称。',
+        _ => '暂时无法完成，请稍后重试。',
+      };
+    } on PlatformException {
+      _error = '无法访问设备的安全存储，请解锁后重试。';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restore() => _run((repository) async {
+    _profile = await repository.restore();
+    _restoring = false;
+  });
+
+  void _send() {
+    if (!RegExp(r'^1000000[0-9]{4}$').hasMatch(_phone.text)) {
+      setState(() => _error = '请输入 11 位测试手机号');
+      return;
+    }
+    _run((repository) async {
+      final challenge = await repository.sendCode(_phone.text);
+      if (!mounted) return;
+      _code.clear();
+      _challenge = challenge;
+      _wait = challenge.retryAfter;
+      final deadline = DateTime.now().add(Duration(seconds: _wait));
+      _timer?.cancel();
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        final remaining =
+            (deadline.difference(DateTime.now()).inMilliseconds / 1000).ceil();
+        setState(() => _wait = remaining.clamp(0, challenge.retryAfter));
+        if (_wait == 0) timer.cancel();
+      });
+    });
+  }
+
+  void _verify() {
+    if (_code.text.length != 6) {
+      setState(() => _error = '请输入 6 位验证码');
+      return;
+    }
+    _run((repository) async {
+      final result = await repository.verify(
+        _challenge!,
+        _code.text,
+        _nickname.text,
+      );
+      if (!mounted) return;
+      _timer?.cancel();
+      _profile = result.profile;
+      _created = result.created;
+      _challenge = null;
+      _phone.clear();
+      _code.clear();
+      _nickname.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 当前页面独占客户端，退出后销毁，避免跨账号复用页面状态。
+    ref.watch(identityProvider);
+    return PopScope(
+      canPop: !_busy || _restoring,
+      child: Scaffold(
+        appBar: AppBar(
+          systemOverlayStyle: SystemUiOverlayStyle.dark,
+          backgroundColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+        ),
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(26, 12, 26, 28),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 430),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Image.asset(
+                        'assets/sprout.png',
+                        width: 54,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    if (_restoring) ...[
+                      if (!_busy)
+                        FilledButton(
+                          onPressed: _restore,
+                          child: const Text('重新连接'),
+                        ),
+                    ] else if (_profile case final profile?)
+                      ..._signedIn(profile)
+                    else
+                      ..._form(),
+                    if (_busy)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (_error case final error?)
+                      Semantics(
+                        liveRegion: true,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: Text(
+                            error,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _form() {
+    final challenge = _challenge;
+    return [
+      const _Title('手机号登录或注册'),
+      const SizedBox(height: 10),
+      const Text('首次验证后领取你的秧秧 ID。已有账号会沿用原来的档案。', style: _hint),
+      const SizedBox(height: 28),
+      TextField(
+        controller: _phone,
+        onSubmitted: (_) => _send(),
+        keyboardType: TextInputType.phone,
+        enabled: !_busy && challenge == null,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(11),
+        ],
+        decoration: const InputDecoration(
+          labelText: '手机号',
+          prefixText: '+86  ',
+        ),
+      ),
+      if (challenge == null) ...[
+        const SizedBox(height: 12),
+        const Text(
+          '本地模拟短信 · 请用 1000000 开头的 11 位号码，例如 10000000001。不会发送真实短信。',
+          style: _hint,
+        ),
+        const SizedBox(height: 26),
+        FilledButton(
+          onPressed: _busy ? null : _send,
+          child: const Text('获取验证码'),
+        ),
+      ] else ...[
+        Wrap(
+          alignment: WrapAlignment.end,
+          children: [
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _timer?.cancel();
+                      _challenge = null;
+                      _error = null;
+                      _code.clear();
+                      _nickname.clear();
+                    }),
+              child: const Text('更换号码'),
+            ),
+            TextButton(
+              onPressed: _busy || _wait > 0 ? null : _send,
+              child: Text(_wait > 0 ? '$_wait 秒后重发' : '重新获取'),
+            ),
+          ],
+        ),
+        TextField(
+          controller: _code,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          decoration: const InputDecoration(labelText: '6 位验证码'),
+        ),
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () => _code.text = challenge.developmentCode,
+          child: Text('填入模拟验证码 ${challenge.developmentCode}'),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _nickname,
+          onSubmitted: (_) => _verify(),
+          enabled: !_busy,
+          maxLength: 24,
+          decoration: const InputDecoration(
+            labelText: '昵称',
+            hintText: '仅首次注册时填写',
+          ),
+        ),
+        const Text('登录已有账号时，昵称保持不变。', style: _hint),
+        const SizedBox(height: 24),
+        FilledButton(
+          onPressed: _busy ? null : _verify,
+          child: const Text('验证并进入'),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _signedIn(Profile profile) => [
+    _Title(_created ? '你好，${profile.nickname}' : '欢迎回来，${profile.nickname}'),
+    const SizedBox(height: 24),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFFE4EEDC),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('我的秧秧 ID', style: _hint),
+            const SizedBox(height: 8),
+            SelectableText(
+              profile.yangyangId,
+              style: const TextStyle(
+                fontSize: 25,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    const SizedBox(height: 18),
+    const Text('家人可以用这个 ID 找到你。只有双方确认后，才会建立共同的小家。', style: _hint),
+    const SizedBox(height: 32),
+    OutlinedButton(
+      onPressed: _busy
+          ? null
+          : () => _run((repository) async {
+              await repository.signOut();
+              _profile = null;
+              _created = false;
+            }),
+      child: const Text('退出此设备'),
+    ),
+  ];
+}
+
+const _hint = TextStyle(fontSize: 15, height: 1.65, color: Color(0xFF536955));
+
+class _Title extends StatelessWidget {
+  const _Title(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 27,
+        fontWeight: FontWeight.w700,
+        height: 1.35,
+      ),
+    ),
+  );
+}

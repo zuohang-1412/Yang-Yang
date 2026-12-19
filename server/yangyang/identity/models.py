@@ -1,0 +1,44 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from yangyang.database import Base
+
+
+class Challenge(Base):
+    __tablename__ = "sms_challenges"
+
+    phone_key: Mapped[bytes] = mapped_column(primary_key=True)
+    challenge_id: Mapped[UUID] = mapped_column(unique=True)
+    code_key: Mapped[bytes]
+    attempts: Mapped[int]
+    retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    account_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    public_id: Mapped[str] = mapped_column(String(16), unique=True)
+    phone_key: Mapped[bytes | None] = mapped_column(unique=True)
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class Person(Base):
+    __tablename__ = "people"
+
+    person_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    account_id: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.account_id"), unique=True)
+    nickname: Mapped[str] = mapped_column(String(24))
+
+
+class DeviceSession(Base):
+    __tablename__ = "device_sessions"
+
+    token_key: Mapped[bytes] = mapped_column(primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    device: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

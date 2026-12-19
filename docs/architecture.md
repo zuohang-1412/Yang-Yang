@@ -1,6 +1,6 @@
 # 秧秧 · 技术架构
 
-**[M00 核心技术选型](M00.md)已确认。** [Flutter 客户端](../mobile/README.md)以 Riverpod 管理 GoRouter 生命周期，启动功能位于 `lib/features/startup`。当前只有本地首屏，以下为后续能力的设计。 注册、查询秧秧 ID、确认关系和绑定孩子需要身份服务在线确认。已登录的家人可离线记录，生活内容同步由用户单独开启。自托管时每个服务有自己的 ID 空间，跨服务邀请暂不支持。范围以[产品设计](superpowers/specs/2026-12-15-family-design.md)和[路线图](../ROADMAP.md)为准。
+**[M00 核心技术选型](M00.md)已确认。** [Flutter 客户端](../mobile/README.md)以 Riverpod 管理 GoRouter 生命周期，启动功能位于 `lib/features/startup`。已接入本地模拟注册与设备会话。其余能力按路线图推进。注册、查询秧秧 ID、确认关系和绑定孩子需要身份服务在线确认。已登录的家人可离线记录，生活内容同步由用户单独开启。自托管时每个服务有自己的 ID 空间，跨服务邀请暂不支持。范围以[产品设计](superpowers/specs/2026-12-15-family-design.md)和[路线图](../ROADMAP.md)为准。
 
 ## 工程与接口
 
@@ -9,6 +9,12 @@
 - 单仓库按交付需要建立 `mobile/` 和 `server/`。Flutter 按功能模块分层，Riverpod 管理状态与依赖，GoRouter 负责导航。页面从数据仓库读取本地状态，切换账号或家庭后拒绝旧请求回写。
 - Python 与 FastAPI 按业务模块组织为单体服务。RESTful API 使用 JSON，统一版本、错误码与幂等约定。从 OpenAPI 定义生成 Dart 请求代码与传输模型，单独手写数据仓库和业务逻辑。接口变更验证旧端兼容性。
 - 开发机原生运行 Flutter 和 Python 虚拟环境，Docker Compose 运行 PostgreSQL。生产使用自主部署的 FastAPI、托管 PostgreSQL 和对象存储。SQLAlchemy 2.x 映射数据模型，Alembic 管理迁移。接口模型独立校验，避免暴露内部字段。
+
+### v0.1.0 本地身份服务
+
+[FastAPI](../server/README.md) 按 `/v1` 提供验证码、验证登录、本人资料与退出接口。手机号摘要唯一，事务锁定验证码后复用已有账号或同时创建账号与档案，并消费验证码。内部档案号不作为客户端查找条件。公开 ID 随机分配，独立于账号主键。仅给当前设备发放会话凭证。客户端只将设备凭证写入 Keychain 或 Android 安全存储，不缓存明文手机号、验证码及个人资料。读取本人资料需通过服务端校验。
+
+[OpenAPI 契约](../server/openapi.json)生成 [Dart 类型与接口](../mobile/lib/api/client.g.dart)，由手写的数据仓库处理凭证、过期和断网。开发期只接收虚构测试号。首次登录不建立家庭或关系。
 
 ## 六个入口共用的状态与权限
 

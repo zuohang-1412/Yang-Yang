@@ -1,65 +1,70 @@
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 class StartupScreen extends StatelessWidget {
   const StartupScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
-        systemNavigationBarColor: const Color(0x00000000),
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
-      child: ColoredBox(
-        color: const Color(0xFFFFFBF1),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const brand = Expanded(
-              child: SafeArea(
-                minimum: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Center(child: _Brand()),
-              ),
-            );
-            final landscape = constraints.maxWidth > constraints.maxHeight;
-            final fields = Image.asset(
-              'assets/fields.png',
-              width: double.infinity,
-              fit: landscape ? BoxFit.contain : BoxFit.cover,
-              alignment: Alignment.bottomCenter,
-              excludeFromSemantics: true,
-            );
-            final scene = ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => LinearGradient(
-                begin: landscape ? Alignment.centerLeft : Alignment.topCenter,
-                end: landscape ? Alignment.centerRight : Alignment.bottomCenter,
-                colors: const [Color(0x00000000), Color(0xFF000000)],
-                stops: const [0, 0.20],
-              ).createShader(bounds),
-              child: fields,
-            );
-            if (landscape) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Scaffold(
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(
+          systemNavigationBarColor: const Color(0x00000000),
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+        child: ColoredBox(
+          color: const Color(0xFFFFFBF1),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const brand = Expanded(
+                child: SafeArea(
+                  minimum: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Center(child: _Brand()),
+                ),
+              );
+              final landscape = constraints.maxWidth > constraints.maxHeight;
+              final fields = Image.asset(
+                'assets/fields.png',
+                width: double.infinity,
+                fit: landscape ? BoxFit.contain : BoxFit.cover,
+                alignment: Alignment.bottomCenter,
+                excludeFromSemantics: true,
+              );
+              final scene = ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => LinearGradient(
+                  begin: landscape ? Alignment.centerLeft : Alignment.topCenter,
+                  end: landscape
+                      ? Alignment.centerRight
+                      : Alignment.bottomCenter,
+                  colors: const [Color(0x00000000), Color(0xFF000000)],
+                  stops: const [0, 0.20],
+                ).createShader(bounds),
+                child: fields,
+              );
+              if (landscape) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    brand,
+                    Expanded(child: scene),
+                  ],
+                );
+              }
+              // 按插画比例预留首帧空间，避免图片解码后文字移位。
+              final sceneHeight = (constraints.maxWidth * 360 / 440).clamp(
+                0.0,
+                constraints.maxHeight * 0.46,
+              );
+              return Column(
                 children: [
                   brand,
-                  Expanded(child: scene),
+                  SizedBox(height: sceneHeight, child: scene),
                 ],
               );
-            }
-            // 按插画比例预留首帧空间，避免图片解码后文字移位。
-            final sceneHeight = (constraints.maxWidth * 360 / 440).clamp(
-              0.0,
-              constraints.maxHeight * 0.46,
-            );
-            return Column(
-              children: [
-                brand,
-                SizedBox(height: sceneHeight, child: scene),
-              ],
-            );
-          },
+            },
+          ),
         ),
       ),
     );
@@ -109,6 +114,11 @@ class _Brand extends StatelessWidget {
                   letterSpacing: 1,
                   height: 1.65,
                 ),
+              ),
+              SizedBox(height: compact ? 16 : 32),
+              FilledButton(
+                onPressed: () => context.push('/account'),
+                child: const Text('进入秧秧'),
               ),
             ],
           ),

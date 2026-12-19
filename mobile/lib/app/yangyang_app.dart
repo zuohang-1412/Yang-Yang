@@ -1,8 +1,8 @@
-import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/identity/presentation/account_screen.dart';
 import '../features/startup/presentation/startup_screen.dart';
 
 final _routerProvider = Provider<GoRouter>((ref) {
@@ -15,6 +15,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
           child: const StartupScreen(),
         ),
       ),
+      GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
     ],
   );
   ref.onDispose(router.dispose);
@@ -26,12 +27,34 @@ class YangYangApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return WidgetsApp.router(
+    return MaterialApp.router(
       title: '秧秧',
       debugShowCheckedModeBanner: false,
-      color: const Color(0xFF246749),
+      theme: ThemeData(
+        scaffoldBackgroundColor: const Color(0xFFFFFBF1),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF246749))
+            .copyWith(
+              primary: const Color(0xFF226747),
+              onPrimary: const Color(0xFFFFFFFF),
+              onSurface: const Color(0xFF203F31),
+            ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(168, 52),
+            textStyle: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationThemeData(
+          filled: true,
+          fillColor: const Color(0xFFFFFFFF),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
       supportedLocales: const [Locale('zh', 'CN')],
-      localizationsDelegates: const [GlobalWidgetsLocalizations.delegate],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(_routerProvider),
     );
   }
