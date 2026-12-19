@@ -12,7 +12,7 @@
 
 [**家庭成长路线图**](ROADMAP.md) · [**竞品分析**](research/README.md) · [**技术架构**](docs/architecture.md) · [九阶段设计](docs/lifecycle.md) · [已验收版本](CHANGELOG.md)
 
-**当前处于 [M00 开工准备](docs/M00.md)。** 六个核心入口交互已确认，[29 项特色功能](docs/interaction-scope.md)随各自里程碑交付。[家庭数据中心](docs/prototype.html#storage)默认先看安全与备份，可切至容量管理。主开发机的双端模拟器与 Flutter 联合检查已通过。已完成[竞品逐条复审](research/competitor-review.md)，补充建议待确认。正式应用尚未授权开工。
+**当前处于 [M00 开工准备](docs/M00.md)。** 六个核心入口交互已确认，[29 项特色功能](docs/interaction-scope.md)随各自里程碑交付。[家庭数据中心](docs/prototype.html#storage)默认先看安全与备份，可切至容量管理。主开发机的双端模拟器与 Flutter 联合检查已通过。已完成[竞品逐条复审](research/competitor-review.md)，[19 组补充已写入验收条件，3 组保留后评](docs/PRD.md#竞品复审补充)。正式应用尚未授权开工。
 
 ## 产品基线 2.1
 

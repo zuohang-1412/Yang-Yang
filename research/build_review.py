@@ -34,7 +34,7 @@ def read_table(name, headers):
 def read_review():
     leads = read_table('lead-review.tsv', '线索号 文件 类别 竞品 资料 描述数 原关联版本 借鉴场景判断 场景对照版本 复审建议')
     rows = read_table('feature-review.tsv', '条目号 线索号 竞品 功能原文 资料 复审结果 主项判断 归并到 对照版本 对照能力 提案 依据或建议')
-    plans = read_table('review-proposals.tsv', '提案 建议顺序 提议补项 对照版本 建议验收条件')
+    plans = read_table('review-proposals.tsv', '提案 建议顺序 提议补项 对照版本 建议验收条件 本轮处理 验收版本 执行说明')
     roadmap = {}
     for line in (ROOT / 'ROADMAP.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('| v'):
@@ -42,6 +42,19 @@ def read_review():
             require(tag not in roadmap, tag)
             roadmap[tag] = [title, check]
     require(len(roadmap) == 374, '路线图基线')
+
+    prd = (ROOT / 'docs/PRD.md').read_text(encoding='utf-8').splitlines()
+    require(set(plans) == {f'R{i:02}' for i in range(1, 23)}, '复审编号')
+    for key, (_, priority, title, refs, check, status, versions, note) in plans.items():
+        later = priority == '后评'
+        expected = '保留后评' if later else ('已确认 A' if key == 'R01' else '按推荐纳入')
+        require(status == expected and (versions == '—') == later, key + ' 处理状态')
+        tags = set() if later else set(versions.split())
+        marked = {tag for tag, (_, rule) in roadmap.items() if '【' + key + '】' in rule}
+        require(tags == marked and tags <= set(refs.split()), key + ' 验收版本')
+        entries = [line for line in prd if line.startswith(f'| {key} {title} |')]
+        suffix = f"| {versions.replace(' ', '、')} | {note if later else check} |"
+        require(len(entries) == 1 and entries[0].endswith(suffix), key + ' PRD 补充')
 
     originals = {r['name']: r for r in load_records()}
     require(len(originals) == len(leads) == 121 and len(rows) == 3070, '本轮样本数量')
@@ -77,7 +90,7 @@ def read_review():
                 else:
                     require(set(tags.split()) <= roadmap.keys(), key + ' 对照版本')
                     if base == '值得新增':
-                        require(plans[proposal][2:] == [title, tags, reason], key + ' 提案')
+                        require(plans[proposal][2:5] == [title, tags, reason], key + ' 提案')
                         used.add(proposal)
                     else:
                         require(proposal == '—' and roadmap[tags][0] == title, key + ' 版本名称')
@@ -148,7 +161,7 @@ blockquote{margin:10px 0 14px;padding:10px 15px;border-left:3px solid #9aaa89;ba
 <header><b>秧秧　/　M00</b><a href="competitors.html">查看原始调研与来源 ↗</a></header>
 <h1>竞品功能复审</h1>
 <p>对照 PRD 2.1 和 374 项路线图验收条件。展开一行可核对原文、取舍和关联版本。</p>
-<p class="muted">资料截至 2026 年 12 月 16 日。复审只判断设计覆盖程度。补充建议均待确认，正式应用尚未开工。</p>
+<p class="muted">资料截至 2026 年 12 月 16 日。原文保留复审时的设计判断。19 组已纳入验收条件，3 组保留后评。应用尚未开工。</p>
 <nav id="tabs" aria-label="复审视图"></nav>
 <div class="filters">
 <input id="q" type="search" aria-label="搜索" placeholder="搜索竞品、原文、版本或编号">
@@ -167,7 +180,7 @@ const $ = id => document.getElementById(id);
 const {leads,features,proposals,roadmap} = JSON.parse($('data').textContent);
 const byProposal = Object.fromEntries(proposals.map(p => [p[0],features.filter(f=>f[10]===p[0])]));
 const modes = [proposals,features,Object.values(leads).map(e=>e[0])];
-const labels = ['待确认提案','功能原文','竞品线索'];
+const labels = ['处理结果','功能原文','竞品线索'];
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const jump = (mode,q,title) => '<button data-mode="'+mode+'" data-q="'+esc(q)+'">'+esc(title)+'</button>';
 function checks(tags) {
@@ -182,12 +195,14 @@ function source(id){
 function item(r,mode){
   let status,title,ref,sub,body,group='';
   if(mode===0){
-    const [id,priority,name,tags,rule]=r;
+    const [id,priority,name,tags,rule,decision,versions,note]=r;
     const matches=byProposal[id];
-    status=priority;title=name;ref=id+' · '+matches.length+' 条原文';
+    status=decision;title=name;ref=id+' · '+priority+' · '+matches.length+' 条原文';
     sub=rule;
-    body='<p><b>原始线索</b></p>'+matches.map(f=>'<p>'+jump(1,f[0],f[0])+' '+esc(f[2]+' · '+f[3])+'</p>').join('')+
-      '<div class="links">'+jump(1,id,'查看全部关联描述')+'</div><p><b>现有验收条件</b></p>'+checks(tags);
+    body='<p><b>'+esc(decision)+'</b>　'+esc(note)+'</p>'+
+      (versions==='—'?'':'<p>验收版本　'+esc(versions)+'</p>')+
+      '<p><b>原始线索</b></p>'+matches.map(f=>'<p>'+jump(1,f[0],f[0])+' '+esc(f[2]+' · '+f[3])+'</p>').join('')+
+      '<div class="links">'+jump(1,id,'查看全部关联描述')+'</div><p><b>对照版本与现有条件</b></p>'+checks(tags);
   } else if(mode===1){
     const [id,lid,brand,text,evidence,result,base,parent,tags,name,plan,why]=r;
     status=result;title=text;ref=id;group=leads[lid][0][2];
@@ -202,7 +217,7 @@ function item(r,mode){
     body='<p><b>原借鉴场景</b></p><p>'+esc(leads[id][1])+'</p><p class="muted">原关联版本　'+esc(original)+'</p>'+
       (n==='0'?'':'<div class="links">'+jump(1,id,'逐条查看 '+n+' 条描述')+'</div>')+checks(tags)+source(id);
   }
-  const warm=['优先','值得新增','资料不足待核实','资料待核','补查场景'].includes(status);
+  const warm=['保留后评','值得新增','资料不足待核实','资料待核','补查场景'].includes(status);
   const head='<summary><div class="entry"><mark class="'+(warm?'warm':'')+'">'+esc(status)+'</mark><strong>'+esc(title)+'</strong><small>'+esc(ref)+'</small></div><div class="sub">'+esc(sub)+'</div></summary>';
   return {id:r[0].toLowerCase(),status,group,head,body,terms:[...r,sub,group,...(mode===0?byProposal[r[0]].flatMap(f=>f.slice(0,4)):[])].join(' ').toLowerCase()};
 }
@@ -233,7 +248,7 @@ function switchTo(m,q=''){
   $('tabs').innerHTML=labels.map((t,i)=>'<button data-mode="'+i+'" aria-pressed="'+(m===i)+'">'+t+' '+modes[i].length.toLocaleString('en-US')+'</button>').join('');
   $('group').hidden=m===0;
   options($('group'),'全部类别',m===0?[]:pages[m].map(r=>r.group));
-  options($('status'),m===0?'全部顺序':'全部结果',pages[m].map(r=>r.status));
+  options($('status'),m===0?'全部处理状态':'全部结果',pages[m].map(r=>r.status));
   render();
   if(q && filtered.length===1)$('list').firstElementChild.open=true;
 }

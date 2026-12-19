@@ -6,9 +6,9 @@
 
 ## M00 逐条复审
 
-[复审结论与 PRD 补充建议](competitor-review.md) · [离线检索](../docs/competitor-review.html) · [121 条线索与场景](lead-review.tsv) · [3,070 条原文与判断](feature-review.tsv) · [22 组待确认提案](review-proposals.tsv)
+[复审结论与 PRD 补充建议](competitor-review.md) · [离线检索](../docs/competitor-review.html) · [121 条线索与场景](lead-review.tsv) · [3,070 条原文与判断](feature-review.tsv) · [22 组处理结果](review-proposals.tsv)
 
-本轮对照原有产品计划，未改变 PRD 或开发顺序。查一条描述可从离线页选择「功能原文」，输入产品名、版本或编号，再展开查看判断与验收依据。
+[PRD 补充](../docs/PRD.md#竞品复审补充)区分 R01 明确选择、18 组按推荐纳入和 3 组保留后评。开发顺序不变。查一条描述可从离线页选择「功能原文」，输入产品名、版本或编号，再展开查看判断与验收依据。
 
 ## 每个产品对应什么计划
 
