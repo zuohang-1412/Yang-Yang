@@ -24,6 +24,8 @@ void main() {
             return ok(sending ? a : b);
           case '/v1/elder-invitations':
             return Response('{"items":[]}', 200);
+          case '/v1/elder-families':
+            return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({'items': [], 'history': []});
           case '/v1/families':
@@ -129,6 +131,8 @@ void main() {
           case '/v1/me':
             return ok(b);
           case '/v1/elder-invitations':
+            return Response('{"items":[]}', 200);
+          case '/v1/elder-families':
             return Response('{"items":[]}', 200);
           case '/v1/partner-invitations':
             return ok({'items': [], 'history': []});

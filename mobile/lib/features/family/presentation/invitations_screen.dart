@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/invitation_repository.dart';
+import 'elder_family_card.dart';
 import 'elder_invitation_card.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
@@ -24,6 +25,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   List<PartnerInvitation> _history = [];
   List<FamilyOverview> _homes = [];
   List<ElderInvitation> _elders = [];
+  List<ElderFamily> _joined = [];
   bool _showForm = false;
   Profile? _candidate;
   late String _requestId;
@@ -98,6 +100,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _history = result.history;
     _homes = result.families;
     _elders = result.elders;
+    _joined = result.elderFamilies;
   }
 
   Future<void> _close(PartnerInvitation item) async {
@@ -274,6 +277,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       (i) => i.direction == 'received',
                     ))
                       _elder(item),
+                    for (final home in _joined) ElderFamilyCard(home: home),
                     for (final home in _homes)
                       FamilyCard(
                         key: ValueKey(home.familyId),
@@ -314,7 +318,10 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       (i) => i.direction == 'sent',
                     ))
                       _elder(item),
-                    if ((_homes.isNotEmpty || _elders.isNotEmpty) && !_showForm)
+                    if ((_homes.isNotEmpty ||
+                            _elders.isNotEmpty ||
+                            _joined.isNotEmpty) &&
+                        !_showForm)
                       OutlinedButton(
                         onPressed: _busy ? null : _openForm,
                         child: const Text('邀请伴侣'),
@@ -392,6 +399,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                         _homes.isEmpty &&
                         _history.isEmpty &&
                         _elders.isEmpty &&
+                        _joined.isEmpty &&
                         _error == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 42),

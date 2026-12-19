@@ -60,12 +60,14 @@ class InvitationRepository {
       List<PartnerInvitation> history,
       List<FamilyOverview> families,
       List<ElderInvitation> elders,
+      List<ElderFamily> elderFamilies,
     })
   >
   list() => _identity.authenticated((api, token) async {
     final invites = await api.myInvitations(token);
     final elders = await api.myElderInvitations(token);
     final homes = await api.myFamilies(token);
+    final joined = await api.myElderFamilies(token);
     // 两次读取之间另一台设备可能已接受邀请。已建家的伴侣不再显示为待确认。
     final partners = {
       for (final home in homes.items)
@@ -78,7 +80,12 @@ class InvitationRepository {
           .toList(),
       history: invites.history.where((i) => i.status != 'accepted').toList(),
       families: homes.items,
-      elders: elders.items,
+      elders: elders.items
+          .where(
+            (item) => item.direction == 'sent' || item.status != 'accepted',
+          )
+          .toList(),
+      elderFamilies: joined.items,
     );
   });
 }

@@ -25,7 +25,7 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.1.6", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.1.7", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)

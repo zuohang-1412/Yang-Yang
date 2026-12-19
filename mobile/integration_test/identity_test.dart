@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/features/family/presentation/family_card.dart';
 import 'package:yangyang/main.dart' as client;
 
 void main() {
@@ -127,6 +128,33 @@ void main() {
       expect(find.text('邀请豆豆的哪位长辈？'), findsOneWidget);
       await capture('ELDERFORM');
       await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
+    if (const bool.fromEnvironment('YY_CHECK_SEVEN')) {
+      await tap(find.text('小家与邀请'));
+      await tap(find.byTooltip('刷新邀请'));
+      final card = find.byType(FamilyCard);
+      expect(card, findsOneWidget);
+      Finder inFamily(String label) =>
+          find.descendant(of: card, matching: find.text(label));
+      expect(inFamily('7 位成员 · 6 个账号'), findsOneWidget);
+      for (final name in ['小禾', '阿远', '云姨', '明叔', '林伯', '桂姨', '豆豆']) {
+        expect(inFamily(name), findsOneWidget);
+      }
+      expect(inFamily('长辈'), findsNWidgets(4));
+      expect(find.text('撤回长辈邀请'), findsNothing);
+      await capture('SEVEN');
+      await tester.ensureVisible(inFamily('豆豆'));
+      await tester.pumpAndSettle();
+      await capture('RELATIVES');
+      await tap(find.byType(BackButton));
+      await tap(find.text('孩子的档案'));
+      expect(find.textContaining('小禾（我） · 主要代管'), findsOneWidget);
+      expect(find.textContaining('阿远 · 共同代管'), findsOneWidget);
+      for (final name in ['云姨', '明叔', '林伯', '桂姨']) {
+        expect(find.textContaining(name), findsNothing);
+      }
+      await capture('PARENTS');
       await tap(find.byType(BackButton));
     }
     if (addChild) {

@@ -89,6 +89,12 @@ python -m pytest tests/test_parent_invitations.py -q
 - `GET /v1/elder-invitations` 只返回本人参与的邀请。受邀人看不到其他家庭成员或其他孩子的信息。被拒绝、被撤回、过期或失效的邀请不再对受邀人显示家庭名与孩子小名。
 - `POST /v1/elder-invitations/decisions` 接收邀请号与动作。仅收件人可以 `accept`、`decline`，仅发件人可以 `withdraw`。用 `python -m pytest tests/test_elder_invitations.py -q` 检查四人分别接收、两孩邀请同一人、并发撤回、过期、权限变化和越权请求。
 
+## 长辈的家庭视图
+
+`GET /v1/elder-families` 按当前登录人的受邀账号和本人档案核对已经成立的祖孙关系。返回的 `items` 只含家庭名称与本人已确认的 `ties`。每个关系只包含孩子小名、称呼、邀请人昵称。参与另一个家庭的记录独立，家庭重名不合并。长辈确认一份邀请不会把另一个孩子的待处理邀请算为已加入。
+
+运行 `python -m pytest tests/test_elder_families.py -q` 验证从三人两账号到七人六账号、家长与长辈的不同可见范围、多孩和同名家庭隔离。原有 `GET /v1/families` 继续仅供建家双方获取本家成员卡片。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。
