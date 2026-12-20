@@ -1,6 +1,7 @@
 """每个成年成员在本家拥有一条虚构春游记录，授权绑定本次入家身份。"""
 
 import json
+from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
@@ -47,6 +48,8 @@ class Pending(Selection):
 
 
 class ContentRow(Selection):
+    record_text: str
+    record_version: int
     album: str
     home: str
     name: str
@@ -99,6 +102,14 @@ def content_list(current: Current, db: DB) -> ContentList:
                                 creator=owner.member_ref,
                                 recipient=target.member_ref,
                                 asset=asset,
+                                record_text=data.get(
+                                    "description", "一起阅读" if asset == "home" else "一起出游"
+                                )
+                                if owner == me or "view" in rights
+                                else "",
+                                record_version=data.get("record_version", 0)
+                                if owner == me or "view" in rights
+                                else 0,
                                 album="居家" if asset == "home" else "出游",
                                 home=db.get(Family, me.family_id).name,
                                 name=db.get(Person, other.person_id).nickname,
@@ -184,7 +195,31 @@ def send_pending(body: Pending, current: Current, db: DB) -> ContentResult:
     return ContentResult(result=result)
 
 
-def apply_action(body, current, db, asset, mode=None, expected=None):
+class RecordEdit(Selection):
+    operation: UUID
+    text: str = Field(min_length=1, max_length=500)
+    version: int
+    edit_revision: int
+    view_revision: int
+
+
+@router.post("/content/edit", operation_id="editRecord")
+def edit_record(body: RecordEdit, current: Current, db: DB) -> ContentResult:
+    if not body.text.strip():
+        raise HTTPException(422, "empty_record")
+    action = ContentAction(
+        family_id=body.family_id,
+        creator=body.creator,
+        recipient=body.recipient,
+        key="edit",
+        mode="use",
+    )
+    result = apply_action(action, current, db, body.asset, expected=body.edit_revision, edit=body)
+    db.commit()
+    return ContentResult(result=result)
+
+
+def apply_action(body, current, db, asset, mode=None, expected=None, edit=None):
     mode = mode or body.mode
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
@@ -243,6 +278,30 @@ def apply_action(body, current, db, asset, mode=None, expected=None):
         elif key == "react":
             data["likes"] = data.get("likes", 0) + 1
             result = f"已点赞 · {data['likes']}"
+        elif edit is not None:
+            if "view" not in rights or revision(data, ref, "view") != edit.view_revision:
+                raise unavailable
+            # Membership is locked and scoped to the authenticated actor and family.
+            operation = f"operation:{current[0].account_id}:{edit.operation}"
+            fingerprint = sha256(edit.model_dump_json().encode()).hexdigest()
+            previous = target.sample.get(operation)
+            if previous:
+                if previous["hash"] != fingerprint:
+                    raise unavailable
+                return previous["result"]
+            if data.get("record_version", 0) != edit.version:
+                raise unavailable
+            data["description"] = edit.text.strip()
+            data["record_version"] = edit.version + 1
+            result = "共同记录已修改"
+            target.sample = target.sample | {
+                operation: {
+                    "hash": fingerprint,
+                    "result": result,
+                    "device": current[0].device,
+                    "version": edit.version + 1,
+                }
+            }
         elif key == "edit":
             data["title"] = {"group": "春日合影", "spring": "春日出游", "home": "亲子阅读"}[asset]
             result = "已改名为" + data["title"]

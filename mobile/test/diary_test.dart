@@ -72,10 +72,41 @@ void main() {
     );
     final db = sqlite3.open(file.path);
     db.execute("PRAGMA key = '${values[slot]}'");
-    db.execute(
+    db.execute('DROP TABLE drafts');
+    db.execute('PRAGMA user_version=1');
+    db.close();
+    final original = rows.first;
+    Future<List<Map<String, dynamic>>> edit(
+      String text, {
+      String owner = '禾',
+      bool active = true,
+      int version = 0,
+    }) => diaryRows(
+      owner,
+      edit: (
+        id: original['id'] as String,
+        text: text,
+        version: version,
+        active: () => active,
+      ),
+    );
+    expect(await diaryRows('禾'), rows);
+    await expectLater(edit('拒绝', active: false), throwsStateError);
+    final changed = await edit('修改后');
+    expect(changed.first, {...original, 'body': '修改后', 'version': 1});
+    await edit('另一端');
+    expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
+    final blocked = sqlite3.open(file.path);
+    blocked.execute("PRAGMA key = '${values[slot]}'");
+    blocked.execute(
+      "CREATE TRIGGER noedit BEFORE UPDATE ON diary BEGIN SELECT RAISE(ABORT,'failed'); END",
+    );
+    blocked.execute(
       "CREATE TRIGGER block BEFORE INSERT ON diary BEGIN SELECT RAISE(ABORT,'failed'); END",
     );
-    db.close();
+    blocked.close();
+    await expectLater(edit('失败', version: 1), throwsA(anything));
+    expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
     await t.enterText(find.byType(TextField).last, '保留输入');
     await t.ensureVisible(find.text('保存到本机'));
     await t.tap(find.text('保存到本机'));
@@ -90,6 +121,7 @@ void main() {
     expect(file.readAsBytesSync(), saved);
     expect(await vault.read(key: slot), isNull);
     expect(await diaryRows('雨'), isEmpty);
+    await expectLater(edit('越权', owner: '雨'), throwsStateError);
     expect(rows.map((e) => e['backup']), [true, false]);
     expect(rows.last['subject'], '自己');
     expect(rows.last['author'], '禾');

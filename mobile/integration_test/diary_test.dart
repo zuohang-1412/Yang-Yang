@@ -1,4 +1,11 @@
 import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/features/family/presentation/roster_screen.dart';
+
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -28,7 +35,7 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.diary.611';
+    const marker = 'test.diary.700';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
     if (!cold) {
@@ -72,16 +79,46 @@ void main() {
       }
       expect(find.text('已加密保存在本机'), findsOneWidget);
     }
-    for (int i = 0; i < 60 && find.text('虚构湖畔初见').evaluate().isEmpty; i++) {
+    for (
+      int i = 0;
+      i < 60 && find.text(cold ? '虚构湖畔重逢' : '虚构湖畔初见').evaluate().isEmpty;
+      i++
+    ) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('虚构湖畔初见'), findsWidgets);
+    if (!cold) {
+      final first = (await diaryRows(owner)).first;
+      await t.ensureVisible(find.byKey(ValueKey(first['id'])));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(ValueKey(first['id'])));
+      await t.pumpAndSettle();
+      expect(find.text('保存修改'), findsOneWidget);
+      final field = find.byType(TextField).last;
+      await t.tap(field);
+      await t.pumpAndSettle();
+      await t.enterText(field, '虚构湖畔重逢');
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(field).controller!.text, '虚构湖畔重逢');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(field).controller!.text, '虚构湖畔重逢');
+      await tap('保存修改');
+      for (int i = 0; i < 100 && find.text('保存修改').evaluate().isNotEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      final updated = (await diaryRows(owner)).first;
+      expect(updated['id'], first['id']);
+      expect(updated['version'], 1);
+      expect(updated['body'], '虚构湖畔重逢');
+      await t.pumpAndSettle();
+    }
+    expect(find.text('虚构湖畔重逢'), findsWidgets);
     expect(find.textContaining('约会 · 小雨'), findsWidgets);
     final rows = await diaryRows(owner);
     expect(rows.length, prior.length + (cold ? 0 : 1));
     final row = rows.first;
     expect(row['author'], owner);
-    expect(row['body'], '虚构湖畔初见');
+    expect(row['body'], '虚构湖畔重逢');
     expect(row['backup'], false);
     expect(await vault.read(key: pref), before);
     final fingerprint = sha256
@@ -91,6 +128,90 @@ void main() {
       expect(fingerprint, previous);
       await vault.delete(key: marker);
     } else {
+      final client = http.Client();
+      addTearDown(client.close);
+      final api = ApiClient(Transport(client));
+      final sms = await api.sendCode(
+        PhoneRequest(phone: Platform.isIOS ? '10000007003' : '10000007004'),
+      );
+      final author = await api.verifyCode(
+        VerifyRequest(
+          challengeId: sms.challengeId,
+          code: sms.developmentCode,
+          nickname: '虚构小雨',
+          device: Platform.isIOS ? 'ios' : 'android',
+        ),
+      );
+      if ((await api.myFamilies(author.token)).items.isEmpty) {
+        final invitation = await api.invitePartner(
+          PartnerRequest(
+            yangyangId: owner,
+            requestId: const Uuid().v4(),
+            intent: 'new_family',
+          ),
+          author.token,
+        );
+        await repo.authenticated(
+          (a, t) => a.acceptPartner(
+            InvitationAction(invitationId: invitation.invitationId),
+            t,
+          ),
+        );
+      }
+      Future<ContentRow> shared() async =>
+          (await api.contentList(author.token)).items
+              .firstWhere((r) => r.outgoing && r.asset == 'spring');
+      final original = await shared();
+      Future<void> grant(String key, String mode) async {
+        await api.contentAction(
+          ContentAction(
+            familyId: original.familyId,
+            creator: original.creator,
+            recipient: original.recipient,
+            key: key,
+            mode: mode,
+          ),
+          author.token,
+        );
+      }
+
+      await grant('view', 'allow');
+      await grant('edit', 'allow');
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: RosterScreen()),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap('内容权限');
+      Future<void> waitFor(String label) async {
+        for (int i = 0; i < 100 && find.text(label).evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text(label), findsWidgets);
+      }
+
+      await waitFor('修改共同记录');
+      await tap('修改共同记录');
+      final field = find.byType(TextField).first;
+      await t.ensureVisible(field);
+      await t.tap(field);
+      await t.pumpAndSettle();
+      final changed = '虚构同行${original.recordVersion + 1}';
+      await t.enterText(field, changed);
+      await t.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await tap('保存共同记录');
+      await waitFor('共同记录 · $changed');
+      final after = await shared();
+      expect(after.recordVersion, original.recordVersion + 1);
+      expect(after.recordText, changed);
+      expect(after.creator, original.creator);
+      await grant('edit', 'deny');
+      await grant('view', 'deny');
+      debugPrint('FAMILY_EDIT_OK');
       await vault.write(key: marker, value: fingerprint);
     }
     await t.pumpWidget(const SizedBox.shrink());

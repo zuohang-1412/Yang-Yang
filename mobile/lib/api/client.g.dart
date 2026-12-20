@@ -772,6 +772,8 @@ final class ContentRow {
     required this.creator,
     required this.recipient,
     required this.asset,
+    required this.recordText,
+    required this.recordVersion,
     required this.album,
     required this.home,
     required this.name,
@@ -784,6 +786,8 @@ final class ContentRow {
   final String creator;
   final String recipient;
   final String asset;
+  final String recordText;
+  final int recordVersion;
   final String album;
   final String home;
   final String name;
@@ -796,6 +800,8 @@ final class ContentRow {
     creator: data['creator'] as String,
     recipient: data['recipient'] as String,
     asset: data['asset'] as String,
+    recordText: data['recordText'] as String,
+    recordVersion: data['recordVersion'] as int,
     album: data['album'] as String,
     home: data['home'] as String,
     name: data['name'] as String,
@@ -811,6 +817,8 @@ final class ContentRow {
     'creator': creator,
     'recipient': recipient,
     'asset': asset,
+    'recordText': recordText,
+    'recordVersion': recordVersion,
     'album': album,
     'home': home,
     'name': name,
@@ -2133,6 +2141,51 @@ final class Receipt {
   Map<String, dynamic> toJson() => {'submitted': submitted};
 }
 
+final class RecordEdit {
+  const RecordEdit({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.asset,
+    required this.operation,
+    required this.text,
+    required this.version,
+    required this.editRevision,
+    required this.viewRevision,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String asset;
+  final String operation;
+  final String text;
+  final int version;
+  final int editRevision;
+  final int viewRevision;
+  factory RecordEdit.fromJson(Map<String, dynamic> data) => RecordEdit(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    asset: data['asset'] as String,
+    operation: data['operation'] as String,
+    text: data['text'] as String,
+    version: data['version'] as int,
+    editRevision: data['editRevision'] as int,
+    viewRevision: data['viewRevision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'asset': asset,
+    'operation': operation,
+    'text': text,
+    'version': version,
+    'editRevision': editRevision,
+    'viewRevision': viewRevision,
+  };
+}
+
 final class RegistrationPermission {
   const RegistrationPermission({
     required this.consentId,
@@ -3328,6 +3381,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/pending',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> editRecord(RecordEdit body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/edit',
         body: body.toJson(),
         token: token,
       ),

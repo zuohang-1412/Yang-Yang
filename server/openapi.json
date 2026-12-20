@@ -1160,6 +1160,14 @@
             "format": "uuid",
             "title": "Recipient",
             "type": "string"
+          },
+          "recordText": {
+            "title": "Recordtext",
+            "type": "string"
+          },
+          "recordVersion": {
+            "title": "Recordversion",
+            "type": "integer"
           }
         },
         "required": [
@@ -1167,6 +1175,8 @@
           "creator",
           "recipient",
           "asset",
+          "recordText",
+          "recordVersion",
           "album",
           "home",
           "name",
@@ -3069,6 +3079,71 @@
           "submitted"
         ],
         "title": "Receipt",
+        "type": "object"
+      },
+      "RecordEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group",
+              "home"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "editRevision": {
+            "title": "Editrevision",
+            "type": "integer"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "viewRevision": {
+            "title": "Viewrevision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "recipient",
+          "asset",
+          "operation",
+          "text",
+          "version",
+          "editRevision",
+          "viewRevision"
+        ],
+        "title": "RecordEdit",
         "type": "object"
       },
       "RegistrationPermission": {
@@ -6190,6 +6265,69 @@
           }
         ],
         "summary": "Batch Content"
+      }
+    },
+    "/v1/content/edit": {
+      "post": {
+        "operationId": "editRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Record"
       }
     },
     "/v1/content/pending": {
