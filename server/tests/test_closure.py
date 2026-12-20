@@ -104,6 +104,23 @@ def test_export_and_cancel(client, engine):
         assert "湖边野餐" not in data and "甲乙合影" not in data
         return [r["来源"] for r in json.loads(data)["内容"]]
 
+    def own_titles():
+        content = json.loads(post("export", ticket).json()["data"])["内容"]
+        return {r["标题"] for r in content if r["来源"] == "本人"}
+
+    assert own_titles() == {"春游", "居家阅读"}
+    spring = next(r for r in rows(b) if r["outgoing"] and r["asset"] == "spring")
+    deletion = {k: spring[k] for k in ("familyId", "creator", "recipient", "asset", "scope")}
+    assert (
+        client.post(
+            "/v1/content/delete",
+            headers=bearer(b),
+            json=deletion
+            | {"localOnly": False, "version": spring["recordVersion"], "viewRevision": 0},
+        ).status_code
+        == 200
+    )
+    assert own_titles() == {"居家阅读"}
     assert exported().count("获准导出") == 1
     grant("deny")
     assert "获准导出" not in exported()

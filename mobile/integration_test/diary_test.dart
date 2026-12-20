@@ -35,12 +35,12 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.diary.700';
+    const marker = 'test.diary.701';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000006113' : '10000006114',
+        Platform.isIOS ? '10000007113' : '10000007114',
       );
       await repo.verify(sms, sms.developmentCode, '禾');
     }
@@ -79,11 +79,33 @@ void main() {
       }
       expect(find.text('已加密保存在本机'), findsOneWidget);
     }
-    for (
-      int i = 0;
-      i < 60 && find.text(cold ? '虚构湖畔重逢' : '虚构湖畔初见').evaluate().isEmpty;
-      i++
-    ) {
+    if (cold) {
+      expect(
+        prior.any(
+          (r) =>
+              sha256.convert(utf8.encode("$owner/${r['id']}")).toString() ==
+              previous,
+        ),
+        isFalse,
+      );
+      final deleted = (await diaryRows(owner, includeTrash: true)).firstWhere(
+        (r) =>
+            sha256.convert(utf8.encode("$owner/${r['id']}")).toString() ==
+            previous,
+      );
+      expect(deleted['version'], 2);
+      expect(
+        DateTime.parse(deleted['expiresAt'])
+            .difference(DateTime.parse(deleted['trashedAt'])),
+        const Duration(days: 30),
+      );
+      await tap('本机回收站');
+      expect(find.textContaining('到期'), findsWidgets);
+      await vault.delete(key: marker);
+      debugPrint('DIARY_COLD_OK');
+      return;
+    }
+    for (int i = 0; i < 60 && find.text('虚构湖畔初见').evaluate().isEmpty; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
     if (!cold) {
@@ -115,7 +137,7 @@ void main() {
     expect(find.text('虚构湖畔重逢'), findsWidgets);
     expect(find.textContaining('约会 · 小雨'), findsWidgets);
     final rows = await diaryRows(owner);
-    expect(rows.length, prior.length + (cold ? 0 : 1));
+    expect(rows.length, prior.length + 1);
     final row = rows.first;
     expect(row['author'], owner);
     expect(row['body'], '虚构湖畔重逢');
@@ -124,15 +146,19 @@ void main() {
     final fingerprint = sha256
         .convert(utf8.encode("$owner/${row['id']}"))
         .toString();
-    if (cold) {
-      expect(fingerprint, previous);
-      await vault.delete(key: marker);
-    } else {
+    {
+      await tap('删除记录');
+      await tap('取消');
+      expect((await diaryRows(owner)).first['id'], row['id']);
+      await tap('删除记录');
+      await tap('确认删除');
+      await t.pumpAndSettle();
+      expect((await diaryRows(owner)).length, prior.length);
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000007003' : '10000007004'),
+        PhoneRequest(phone: Platform.isIOS ? '10000007103' : '10000007104'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -209,6 +235,16 @@ void main() {
       expect(after.recordVersion, original.recordVersion + 1);
       expect(after.recordText, changed);
       expect(after.creator, original.creator);
+      await tap('从我这里移除');
+      await tap('确认移除');
+      await waitFor('已从我这里移除');
+      expect((await shared()).recordText, changed);
+      await tap('删除共同记录');
+      await tap('确认删除');
+      await waitFor('共同记录已移入回收站');
+      await waitFor('家庭记录回收站');
+      await tap('家庭记录回收站');
+      expect(find.textContaining('到期'), findsWidgets);
       await grant('edit', 'deny');
       await grant('view', 'deny');
       debugPrint('FAMILY_EDIT_OK');
@@ -217,6 +253,6 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
     debugPrint('DIARY_MATCH $fingerprint');
-    debugPrint(cold ? 'DIARY_COLD_OK' : 'DIARY_SAVE_OK');
+    debugPrint('DIARY_SAVE_OK');
   });
 }

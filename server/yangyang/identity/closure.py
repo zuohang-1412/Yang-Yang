@@ -196,6 +196,8 @@ def export(body: ExportRequest, request: Request, db: DB, current: Current) -> A
     items = []
 
     def add(home, data, default, source):
+        if "trashed_at" in data:
+            return
         items.append(
             {
                 "家庭": home,
