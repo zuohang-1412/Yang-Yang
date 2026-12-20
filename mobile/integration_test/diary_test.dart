@@ -35,18 +35,39 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.diary.701';
+    const marker = 'test.diary.702c';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000007113' : '10000007114',
+        Platform.isIOS ? '10000007413' : '10000007414',
       );
       await repo.verify(sms, sms.developmentCode, '禾');
     }
     final owner = (await repo.diaryOwner())!;
     final pref = 'yangyang.development.preference.$owner.personal';
     final before = await vault.read(key: pref);
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final old = DateTime(
+      yesterday.year,
+      yesterday.month,
+      yesterday.day == 1 ? 3 : 1,
+    );
+    String title(DateTime d) => '回看 · ${d.toIso8601String().substring(0, 10)}';
+    if (!cold) {
+      await diaryRows(
+        owner,
+        append: {
+          'author': owner,
+          'subject': '自己',
+          'body': '旧日散步',
+          'time': old.toIso8601String(),
+          'backup': false,
+          'date': false,
+        },
+      );
+    }
     final prior = await diaryRows(owner);
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
@@ -79,7 +100,25 @@ void main() {
       }
       expect(find.text('已加密保存在本机'), findsOneWidget);
     }
+    await tap('昨天');
+    expect(find.text('这一天还没有记录'), findsOneWidget);
+    expect(find.text('虚构湖畔初见'), findsNothing);
+    await tap('具体日期');
+    await tap(old.day.toString());
+    await tap('确定');
+    expect(find.text(title(old)), findsOneWidget);
+    expect(find.text('旧日散步'), findsOneWidget);
+    expect(find.text('虚构湖畔初见'), findsNothing);
+    await tap('具体日期');
+    await tap(yesterday.day.toString());
+    await tap('取消');
+    expect(find.text(title(old)), findsOneWidget);
+    expect(find.text('旧日散步'), findsOneWidget);
+    await tap('今天');
+    expect(find.text(title(now)), findsOneWidget);
+    expect(find.text('旧日散步'), findsNothing);
     if (cold) {
+      expect(find.text('虚构湖畔重逢'), findsNothing);
       expect(
         prior.any(
           (r) =>
@@ -115,6 +154,14 @@ void main() {
       await t.tap(find.byKey(ValueKey(first['id'])));
       await t.pumpAndSettle();
       expect(find.text('保存修改'), findsOneWidget);
+      for (final label in ['全部', '昨天', '今天', '具体日期']) {
+        expect(
+          t
+              .widget<TextButton>(find.widgetWithText(TextButton, label))
+              .onPressed,
+          isNull,
+        );
+      }
       final field = find.byType(TextField).last;
       await t.tap(field);
       await t.pumpAndSettle();
@@ -158,7 +205,7 @@ void main() {
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000007103' : '10000007104'),
+        PhoneRequest(phone: Platform.isIOS ? '10000007403' : '10000007404'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
