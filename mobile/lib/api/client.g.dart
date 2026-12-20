@@ -2586,6 +2586,33 @@ final class Selection {
   };
 }
 
+final class SentDetail {
+  const SentDetail({required this.yangyangId, required this.invitationId});
+  final String yangyangId;
+  final String invitationId;
+  factory SentDetail.fromJson(Map<String, dynamic> data) => SentDetail(
+    yangyangId: data['yangyangId'] as String,
+    invitationId: data['invitationId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'yangyangId': yangyangId,
+    'invitationId': invitationId,
+  };
+}
+
+final class SentMatch {
+  const SentMatch({required this.items});
+  final List<PartnerInvitation> items;
+  factory SentMatch.fromJson(Map<String, dynamic> data) => SentMatch(
+    items: (data['items'] as List)
+        .map((item) => PartnerInvitation.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class SignIn {
   const SignIn({
     required this.token,
@@ -3070,6 +3097,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/partner-invitations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SentMatch> findSent(PartnerLookup body, String token) async {
+    return SentMatch.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/partner-invitations/sent',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SentMatch> sentDetail(SentDetail body, String token) async {
+    return SentMatch.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/partner-invitations/sent/detail',
         body: body.toJson(),
         token: token,
       ),

@@ -67,6 +67,22 @@ class _AssistantState extends ConsumerState<_Assistant> {
             }
             return AssistantPanel(
               profile: value.profile,
+              invitations: (id, original) => repo.authenticated((
+                api,
+                token,
+              ) async {
+                if ((await api.myProfile(token)).yangyangId !=
+                    value.profile.yangyangId) {
+                  throw StateError('session');
+                }
+                final response = original == null
+                    ? await api.findSent(PartnerLookup(yangyangId: id), token)
+                    : await api.sentDetail(
+                        SentDetail(yangyangId: id, invitationId: original),
+                        token,
+                      );
+                return response.items;
+              }),
               homes: value.homes,
               fromFamily: widget.fromFamily,
               lookup: (id) => repo.authenticated((api, token) async {
@@ -93,12 +109,14 @@ class AssistantPanel extends StatefulWidget {
     required this.profile,
     required this.homes,
     required this.lookup,
+    this.invitations,
     this.fromFamily = false,
     super.key,
   });
   final Profile profile;
   final Map<String, String> homes;
   final Future<String> Function(String?) lookup;
+  final Future<List<PartnerInvitation>> Function(String, String?)? invitations;
   final bool fromFamily;
   @override
   State<AssistantPanel> createState() => _PanelState();
@@ -176,9 +194,91 @@ class _PanelState extends State<AssistantPanel> {
                 ),
               if (target != null) Text('待办对象：$target'),
             ],
+            if (selected == null && widget.invitations != null)
+              SentInvitationCheck(widget.invitations!),
           ],
         ),
       ),
     );
   }
+}
+
+class SentInvitationCheck extends StatefulWidget {
+  const SentInvitationCheck(this.load, {super.key});
+  final Future<List<PartnerInvitation>> Function(String, String?) load;
+  @override
+  State<SentInvitationCheck> createState() => _SentState();
+}
+
+class _SentState extends State<SentInvitationCheck> {
+  String input = '', message = '';
+  PartnerInvitation? match;
+  int generation = 0;
+
+  Future<void> check([String? original]) async {
+    final id = input.trim().toUpperCase();
+    final ticket = ++generation;
+    final valid = RegExp(r'^YY[0-9]{10}$').hasMatch(id);
+    setState(() {
+      match = null;
+      message = valid ? '正在核对…' : '请输入 YY 开头、后接 10 位数字的完整 ID。';
+    });
+    if (!valid) return;
+    try {
+      final items = await widget.load(id, original);
+      if (!mounted || ticket != generation) return;
+      final item = items
+          .where(
+            (i) =>
+                i.direction == 'sent' &&
+                i.status == 'pending' &&
+                i.partner.yangyangId == id &&
+                (original == null || original == i.invitationId) &&
+                DateTime.parse(i.expiresAt).isAfter(DateTime.now()),
+          )
+          .firstOrNull;
+      setState(() {
+        if (item == null) {
+          message = original == null ? '未找到你发出的有效邀请。' : '这条邀请已失效，请重新核对。';
+        } else if (original == null) {
+          match = item;
+          message = '已发给 $id，等待对方回应。';
+        } else {
+          message =
+              '待回应 · ${item.partner.nickname} · $id\n伴侣邀请将于 ${DateTime.parse(item.expiresAt).toLocal().toString().substring(0, 16)} 到期。';
+        }
+      });
+    } catch (_) {
+      if (mounted && ticket == generation) {
+        setState(() => message = '无法核对邀请，请重试。');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Divider(),
+      const Text('核对我发出的伴侣邀请，仅查询，不会发送。'),
+      TextField(
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: const InputDecoration(labelText: '对方的完整秧秧 ID'),
+        onChanged: (value) => setState(() {
+          generation++;
+          input = value;
+          match = null;
+          message = '';
+        }),
+      ),
+      OutlinedButton(onPressed: () => check(), child: const Text('核对邀请')),
+      if (message.isNotEmpty) Text(message),
+      if (match case final item?)
+        FilledButton(
+          onPressed: () => check(item.invitationId),
+          child: const Text('查看待回应邀请'),
+        ),
+    ],
+  );
 }

@@ -138,6 +138,48 @@ def invite_partner(body: PartnerRequest, current: Current, db: DB) -> PartnerInv
     return result
 
 
+class SentMatch(Model):
+    items: list[PartnerInvitation]
+
+
+class SentDetail(PartnerLookup):
+    invitation_id: UUID
+
+
+@router.post("/partner-invitations/sent", operation_id="findSent")
+def find_sent(body: PartnerLookup, current: Current, db: DB) -> SentMatch:
+    return sent_match(db, current[1].account_id, body.yangyang_id)
+
+
+@router.post("/partner-invitations/sent/detail", operation_id="sentDetail")
+def sent_detail(body: SentDetail, current: Current, db: DB) -> SentMatch:
+    return sent_match(db, current[1].account_id, body.yangyang_id, body.invitation_id)
+
+
+def sent_match(db: Session, actor: UUID, public_id: str, original: UUID | None = None):
+    query = (
+        select(Invitation, Account, Person, func.statement_timestamp())
+        .select_from(Invitation)
+        .join(Account, Invitation.recipient_id == Account.account_id)
+        .join(Person, Person.account_id == Account.account_id)
+        .where(
+            Invitation.sender_id == actor,
+            Invitation.status == "pending",
+            Invitation.expires_at > func.statement_timestamp(),
+            Account.active,
+            Account.public_id == public_id,
+        )
+    )
+    if original is not None:
+        query = query.where(Invitation.invitation_id == original)
+    return SentMatch(
+        items=[
+            view(invite, actor, profile(account, person), now)
+            for invite, account, person, now in db.execute(query)
+        ]
+    )
+
+
 @router.get("/partner-invitations", operation_id="myInvitations")
 def invitations(current: Current, db: DB) -> InvitationList:
     actor = current[1].account_id
