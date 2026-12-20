@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/identity_repository.dart';
+import 'closure_screen.dart';
 import 'independent_screen.dart';
 import 'primary_screen.dart';
 import 'recovery_screen.dart';
@@ -343,6 +344,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     ProfileEditor(
       key: ValueKey('edit-${profile.yangyangId}'),
       onSaved: (updated) => setState(() => _profile = updated),
+    ),
+    OutlinedButton(
+      onPressed: _busy
+          ? null
+          : () async {
+              final submitted = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(builder: (_) => const ClosureScreen()),
+              );
+              if (submitted == true && mounted) {
+                setState(() {
+                  _profile = null;
+                  _created = false;
+                });
+              }
+            },
+      child: const Text('申请注销'),
     ),
     ChildPhoneForm(key: ValueKey(profile.yangyangId)),
     OutlinedButton(

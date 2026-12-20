@@ -29,6 +29,7 @@ from .family.content import router as content_router
 from .family.elders import router as elder_router
 from .family.relations import router as relations_router
 from .identity.api import router
+from .identity.closure import router as closure_router
 
 
 def create_app(*, engine=None):
@@ -45,6 +46,7 @@ def create_app(*, engine=None):
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
+    app.include_router(closure_router)
     app.include_router(binding_router)
     app.include_router(independent_router)
     app.include_router(primary_router)

@@ -47,8 +47,8 @@ def send_code(body: PhoneRequest, request: Request, db: DB) -> PhoneChallenge:
     return challenge_for(body, request, db, "")
 
 
-def challenge_for(body, request, db, scope):
-    phone_key = digest(request, "phone", body.phone)
+def challenge_for(body, request, db, scope, purpose="phone"):
+    phone_key = digest(request, purpose, body.phone)
     challenge_id = uuid4()
     code = f"{secrets.randbelow(1000000):06d}"
     now = db.scalar(select(func.clock_timestamp()))

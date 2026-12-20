@@ -59,6 +59,14 @@ final class AddChildPhone {
   };
 }
 
+final class Archive {
+  const Archive({required this.data});
+  final String data;
+  factory Archive.fromJson(Map<String, dynamic> data) =>
+      Archive(data: data['data'] as String);
+  Map<String, dynamic> toJson() => {'data': data};
+}
+
 final class Batch {
   const Batch({required this.items, required this.key, required this.mode});
   final List<Selection> items;
@@ -813,6 +821,17 @@ final class ContentRow {
   };
 }
 
+final class Decision {
+  const Decision({required this.ticket, required this.confirmed});
+  final String ticket;
+  final bool confirmed;
+  factory Decision.fromJson(Map<String, dynamic> data) => Decision(
+    ticket: data['ticket'] as String,
+    confirmed: data['confirmed'] as bool,
+  );
+  Map<String, dynamic> toJson() => {'ticket': ticket, 'confirmed': confirmed};
+}
+
 final class Departure {
   const Departure({
     required this.familyId,
@@ -1038,6 +1057,14 @@ final class ElderTie {
     'inviterNickname': inviterNickname,
     'invitationTail': invitationTail,
   };
+}
+
+final class ExportRequest {
+  const ExportRequest({required this.ticket});
+  final String ticket;
+  factory ExportRequest.fromJson(Map<String, dynamic> data) =>
+      ExportRequest(ticket: data['ticket'] as String);
+  Map<String, dynamic> toJson() => {'ticket': ticket};
 }
 
 final class FaceAction {
@@ -1947,6 +1974,27 @@ final class PhoneRequest {
   Map<String, dynamic> toJson() => {'phone': phone};
 }
 
+final class Preview {
+  const Preview({
+    required this.ticket,
+    required this.ready,
+    required this.impact,
+  });
+  final String ticket;
+  final bool ready;
+  final String impact;
+  factory Preview.fromJson(Map<String, dynamic> data) => Preview(
+    ticket: data['ticket'] as String,
+    ready: data['ready'] as bool,
+    impact: data['impact'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'ready': ready,
+    'impact': impact,
+  };
+}
+
 final class PrimaryAction {
   const PrimaryAction({required this.action, required this.ref});
   final String action;
@@ -2063,6 +2111,14 @@ final class ProfileReview {
     'items': items.map((item) => item.toJson()).toList(),
     'sameBirthday': sameBirthday,
   };
+}
+
+final class Receipt {
+  const Receipt({required this.submitted});
+  final bool submitted;
+  factory Receipt.fromJson(Map<String, dynamic> data) =>
+      Receipt(submitted: data['submitted'] as bool);
+  Map<String, dynamic> toJson() => {'submitted': submitted};
 }
 
 final class RegistrationPermission {
@@ -2845,6 +2901,50 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/phone',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhoneChallenge> closureCode(PhoneRequest body, String token) async {
+    return PhoneChallenge.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/closure/code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Preview> closurePreview(PhoneProof body, String token) async {
+    return Preview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/closure/preview',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Archive> closureExport(ExportRequest body, String token) async {
+    return Archive.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/closure/export',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Receipt> closureDecision(Decision body, String token) async {
+    return Receipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/closure/decision',
         body: body.toJson(),
         token: token,
       ),
