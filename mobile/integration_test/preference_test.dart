@@ -51,7 +51,9 @@ void main() {
       ),
     );
     Future<Finder> wait(String label) async {
-      final f = find.textContaining(label);
+      final f = label == '仅本次使用'
+          ? find.text(label)
+          : find.textContaining(label);
       for (int i = 0; i < 80 && f.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
@@ -76,6 +78,34 @@ void main() {
       expect(find.textContaining('周日上午'), findsNothing);
       expect(find.text('生成新建议'), findsNothing);
       return;
+    }
+    for (final action in ['忽略', '拒绝', '长期保存']) {
+      await t.enterText(find.byType(TextField).last, '我喜欢晨跑');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await tap('仅本次使用');
+      await wait('建议记住');
+      expect(await store.read(key: slot), isNull);
+      await tap(action);
+      if (action == '长期保存') {
+        await wait('来源：本人本次输入');
+        await wait('365 天');
+        expect(await store.read(key: slot), isNull);
+        await tap('确认保存在本机');
+        await wait('已记住：我喜欢晨跑');
+        await tap('生成新建议');
+        await wait('建议安排：我喜欢晨跑');
+        await tap('忘记偏好');
+        await tap('确认忘记');
+        await wait('保存 7 天');
+      }
+      expect(await store.read(key: slot), isNull);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap('我的助手');
+      await tap('我的偏好');
+      await wait('保存 7 天');
+      expect(find.textContaining('晨跑'), findsNothing);
+      expect(find.text('生成新建议'), findsNothing);
     }
     await t.enterText(find.byType(TextField).last, '周日下午');
     await t.testTextInput.receiveAction(TextInputAction.done);
