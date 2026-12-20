@@ -9,6 +9,7 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/identity_repository.dart';
 import 'independent_screen.dart';
+import 'primary_screen.dart';
 import 'recovery_screen.dart';
 import '../../children/presentation/binding_screen.dart';
 
@@ -339,6 +340,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
     const SizedBox(height: 32),
     ChildPhoneForm(key: ValueKey(profile.yangyangId)),
+    OutlinedButton(
+      onPressed: _busy
+          ? null
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PrimaryScreen()),
+            ),
+      child: const Text('移交主要代管权'),
+    ),
     OutlinedButton(
       onPressed: _busy
           ? null

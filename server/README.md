@@ -189,3 +189,5 @@ python -m pytest tests/test_parent_invitations.py -q
 ### 独立管理
 
 升级至 0023。在本地虚构家庭中给已绑定孩子设置模拟生日及监护资格。本人和监护人分别在账号页打开「独立管理档案」核对。成年后模拟复核员独立确认本人，再执行 `python mock_review.py 虚构秧秧ID independent`，五分钟内由本人输入一次。不得使用真实资料。复核申请仅登记，未接入人工处理服务。
+
+迁移 0024 增加主要代管交接申请。GET /v1/bindings/primary 获取本人选项，POST 同路径提交 action 与当前 ref。按 tests/test_primary.py 和 tests/test_independent.py 中的 primary 分支复测，全部使用虚构身份和本地监护资格。

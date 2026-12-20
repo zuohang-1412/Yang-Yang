@@ -1651,6 +1651,63 @@ final class PhoneRequest {
   Map<String, dynamic> toJson() => {'phone': phone};
 }
 
+final class PrimaryAction {
+  const PrimaryAction({required this.action, required this.ref});
+  final String action;
+  final String ref;
+  factory PrimaryAction.fromJson(Map<String, dynamic> data) => PrimaryAction(
+    action: data['action'] as String,
+    ref: data['ref'] as String,
+  );
+  Map<String, dynamic> toJson() => {'action': action, 'ref': ref};
+}
+
+final class PrimaryItem {
+  const PrimaryItem({
+    required this.name,
+    required this.state,
+    required this.ref,
+    required this.owner,
+    required this.vote,
+    required this.target,
+  });
+  final String name;
+  final String state;
+  final String ref;
+  final bool owner;
+  final bool vote;
+  final String target;
+  factory PrimaryItem.fromJson(Map<String, dynamic> data) => PrimaryItem(
+    name: data['name'] as String,
+    state: data['state'] as String,
+    ref: data['ref'] as String,
+    owner: data['owner'] as bool,
+    vote: data['vote'] as bool,
+    target: data['target'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'state': state,
+    'ref': ref,
+    'owner': owner,
+    'vote': vote,
+    'target': target,
+  };
+}
+
+final class PrimaryList {
+  const PrimaryList({required this.items});
+  final List<PrimaryItem> items;
+  factory PrimaryList.fromJson(Map<String, dynamic> data) => PrimaryList(
+    items: (data['items'] as List)
+        .map((item) => PrimaryItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class Problem {
   const Problem({required this.code});
   final String code;
@@ -2503,6 +2560,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/bindings/independent',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PrimaryList> primaryOptions(String token) async {
+    return PrimaryList.fromJson(
+      await transport.send('GET', '/v1/bindings/primary', token: token),
+    );
+  }
+
+  Future<PrimaryItem> primaryDecision(PrimaryAction body, String token) async {
+    return PrimaryItem.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bindings/primary',
         body: body.toJson(),
         token: token,
       ),
