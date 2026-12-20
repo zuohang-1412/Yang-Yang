@@ -94,12 +94,65 @@ class _PreferenceState extends State<PreferenceBox> {
     super.dispose();
   }
 
+  Map<int, String>? preview;
+  final generations = <int, String?>{};
+
+  Future<bool> unchanged(int i, String? expected) async =>
+      await active(i) == expected &&
+      await epoch(key: keyFor(i)) == generations[i];
+  String? notice;
+
+  Future<void> clearScope(Map<int, String> expected) async {
+    for (var i = 0; i < categories.length; i++) {
+      if (!mounted) return;
+      if (!await unchanged(i, expected[i])) {
+        notice = '记忆已变化，请重新预览。';
+        return;
+      }
+    }
+    if (!mounted || proxy || !await widget.check() || !mounted) {
+      allowed = false;
+      return;
+    }
+    pending.clear();
+    input.clear();
+    temporary = null;
+    notice = '未全部清空，请重新预览后重试。';
+    for (var i = 0; i < categories.length; i++) {
+      if (!mounted || !await widget.check() || !mounted) {
+        allowed = false;
+        return;
+      }
+      if (!await unchanged(i, expected[i]) || !mounted) return;
+      // A missing body may still have a restorable generation.
+      if (expected.containsKey(i)) {
+        await invalidate(keyFor(i));
+      } else {
+        await epoch(key: keyFor(i), renew: true);
+      }
+    }
+    for (var i = 0; i < categories.length; i++) {
+      if (!mounted || await storage.read(key: keyFor(i)) != null) return;
+    }
+    if (!mounted || !await widget.check() || !mounted) {
+      allowed = false;
+      return;
+    }
+    notice = null;
+  }
+
   Future<void> refresh({
+    bool inspect = false,
+    bool clear = false,
     bool confirm = false,
     bool suggest = false,
     bool forget = false,
   }) async {
     if (busy) return;
+    final expected = preview;
+    preview = null;
+    notice = null;
+    final scope = <int, String>{};
     final previous = snapshot;
     final adjust = editing && confirm;
     final replace = (correcting || editing) && confirm;
@@ -129,7 +182,10 @@ class _PreferenceState extends State<PreferenceBox> {
         return;
       }
       allowed = true;
-      if (forget) {
+      if (clear) {
+        await clearScope(expected!);
+        if (!mounted || !allowed) return;
+      } else if (forget) {
         if (current != null) {
           if (current != previous || proxy) throw const FormatException();
           await invalidate(slot);
@@ -198,13 +254,19 @@ class _PreferenceState extends State<PreferenceBox> {
         for (var i = 0; i < categories.length; i++) {
           final item = i == category ? raw : await active(i);
           if (!mounted) return;
+          if (inspect) generations[i] = await epoch(key: keyFor(i));
           if (item == null) continue;
+          scope[i] = item;
           final remaining = DateTime.parse(jsonDecode(item)['until'] as String)
               .difference(widget.clock());
           const day = Duration(days: 1);
           if (remaining <= day) due.add(i);
           final delay = remaining <= day ? remaining : remaining - day;
           if (next == null || delay < next) next = delay;
+        }
+        if (inspect) preview = scope;
+        if (clear) {
+          notice ??= scope.isEmpty ? '已清空当前空间的记忆及关联提示。' : '发现新记忆，请重新预览。';
         }
         if (next != null) expiry = Timer(next, refresh);
       }
@@ -226,6 +288,7 @@ class _PreferenceState extends State<PreferenceBox> {
       saved =
           "已记住：${data['content']}\n来源：${data['source']}\n用途：${data['purpose']} · ${widget.label} · 仅本人可见\n到期：${end.toLocal().toString().split('.').first}";
     } catch (_) {
+      preview = null;
       days = null;
       allowed = false;
       error = '无法核对本机偏好，请重试。';
@@ -299,6 +362,26 @@ class _PreferenceState extends State<PreferenceBox> {
         ],
       );
     }
+    if (preview case final items?) {
+      return Column(
+        children: [
+          Text('清空本机 · ${widget.label} · 仅本人 · 全部五类（含旧备份）'),
+          Text(
+            items.isEmpty
+                ? '没有已保存的记忆'
+                : items.keys.map((i) => categories[i]).join('、'),
+          ),
+          Text(
+            '将移除以上 ${items.length} 条记忆、关联检索结果、未执行建议及 ${pending.length} 条待确认内容。本页输入也会清除。原记录和已确认日程保留。',
+          ),
+          FilledButton(
+            onPressed: () => refresh(clear: true),
+            child: const Text('确认清空'),
+          ),
+          TextButton(onPressed: refresh, child: const Text('取消')),
+        ],
+      );
+    }
     if (forgetting) {
       return Column(
         children: [
@@ -342,16 +425,25 @@ class _PreferenceState extends State<PreferenceBox> {
       children: [
         const Text('我的偏好 · 默认仅本次使用'),
         if (allowed && !proxy) ...[
-          PopupMenuButton<int>(
-            itemBuilder: (_) => [
-              for (var i = 0; i < categories.length; i++)
-                PopupMenuItem(value: i, child: Text(categories[i])),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              PopupMenuButton<int>(
+                itemBuilder: (_) => [
+                  for (var i = 0; i < categories.length; i++)
+                    PopupMenuItem(value: i, child: Text(categories[i])),
+                ],
+                onSelected: selectCategory,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text('记忆中心 · ${categories[category]} · 切换类别 ▾'),
+                ),
+              ),
+              TextButton(
+                onPressed: () => refresh(inspect: true),
+                child: const Text('清空记忆'),
+              ),
             ],
-            onSelected: selectCategory,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Text('记忆中心 · ${categories[category]} · 切换类别 ▾'),
-            ),
           ),
           if (pending.isNotEmpty)
             Wrap(
@@ -378,6 +470,7 @@ class _PreferenceState extends State<PreferenceBox> {
         ],
         if (legacyRemoved && allowed && !proxy)
           const Text('旧版偏好已失效。如需继续使用，请重新输入并确认保存。'),
+        if (notice != null) Text(notice!),
         if (error != null) TextButton(onPressed: refresh, child: Text(error!)),
         Wrap(
           children: [

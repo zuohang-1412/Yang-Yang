@@ -8,6 +8,112 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/preference.dart';
 
 void main() {
+  testWidgets('清空预览、变更、撤权、部分失败与旧快照', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var failAt = -1;
+    final epochs = <String, String>{};
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async {
+        final id = call.arguments['id'] as String;
+        if (call.arguments['token'] != null) {
+          if (--failAt == 0) throw PlatformException(code: "failed");
+          epochs[id] = call.arguments['token'] as String;
+        }
+        return epochs[id];
+      },
+    );
+    var eligible = true;
+    var now = DateTime.utc(2026);
+    Future<void> tap(String s) async {
+      await t.tap(find.text(s));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> open(String owner, String home, {bool adult = true}) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PreferenceBox(
+              key: UniqueKey(),
+              owner: owner,
+              space: home,
+              label: home,
+              check: () async => adult && eligible,
+              clock: () => now,
+            ),
+          ),
+        ),
+      );
+      await tap('我的偏好');
+    }
+
+    Future<void> choose(String name) async {
+      await t.tap(find.textContaining('切换类别'));
+      await t.pumpAndSettle();
+      await tap(name);
+    }
+
+    const store = FlutterSecureStorage();
+    for (final pair in ['B1', 'A2', 'A1']) {
+      await open(pair[0], pair[1]);
+      await t.enterText(find.byType(TextField), '晨跑');
+      await t.pumpAndSettle();
+      await tap('保存 7 天');
+      await tap('确认保存在本机');
+    }
+    await choose('阶段目标');
+    await t.enterText(find.byType(TextField), '阅读');
+    await t.pumpAndSettle();
+    await tap('保存 7 天');
+    await tap('确认保存在本机');
+    await choose('家庭习惯');
+    await t.enterText(find.byType(TextField), '早睡');
+    await t.pumpAndSettle();
+    await tap('保存 7 天');
+    await tap('确认保存在本机');
+    const missing = 'yangyang.development.preference.A.1.c3';
+    final lost = await store.read(key: missing);
+    expect(lost, isNotNull);
+    await store.delete(key: missing);
+    final before = Map.of(await store.readAll());
+    const key = 'yangyang.development.preference.A.1';
+    await tap('清空记忆');
+    await tap('取消');
+    expect(await store.readAll(), before);
+    await tap('清空记忆');
+    await store.write(key: key, value: before[key]!.replaceAll('晨跑', '散步'));
+    await tap('确认清空');
+    expect((await store.readAll()).length, 4);
+    await tap('清空记忆');
+    eligible = false;
+    await tap('确认清空');
+    expect((await store.readAll()).length, 4);
+    eligible = true;
+    await open('A', '1');
+    await tap('清空记忆');
+    failAt = 2;
+    await tap('确认清空');
+    expect(find.textContaining('未全部清空'), findsOneWidget);
+    expect((await store.readAll()).length, 3);
+    await store.write(key: 'fixture.record', value: '阅读原文');
+    await store.write(key: 'fixture.schedule', value: '周二已确认');
+    await tap('无法核对本机偏好，请重试。');
+    await tap('清空记忆');
+    await tap('确认清空');
+    expect(await store.read(key: 'fixture.record'), '阅读原文');
+    expect(await store.read(key: 'fixture.schedule'), '周二已确认');
+    expect(await store.read(key: '$key.c2'), isNull);
+    FlutterSecureStorage.setMockInitialValues({...before, missing: lost!});
+    await open('A', '1');
+    expect(
+      await store.readAll(),
+      Map.of(before)
+        ..remove(key)
+        ..remove('$key.c2'),
+    );
+  });
+
   testWidgets('仅本人确认后保存，家庭和账号隔离，代记及儿童不可保存，到期清除', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final epochs = <String, String>{};

@@ -186,8 +186,24 @@ void main() {
     await tap('切换类别');
     await tap('生活习惯');
     await wait('已记住：睡前阅读');
-    await tap('忘记偏好');
-    await tap('确认忘记');
+    await tap('切换类别');
+    await tap('阶段目标');
+    await t.enterText(find.byType(TextField).last, '每日阅读');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await tap('保存 7 天');
+    await tap('确认保存在本机');
+    await tap('生成新建议');
+    await tap('清空记忆');
+    await wait('生活习惯、阶段目标');
+    await tap('取消');
+    await wait('已记住：每日阅读');
+    await tap('清空记忆');
+    await tap('确认清空');
+    await wait('已清空');
+    for (final i in [1, 2]) {
+      expect(await store.read(key: '$slot.c$i'), isNull);
+    }
+    expect(find.textContaining('每日阅读'), findsNothing);
     await wait('保存 7 天');
     await repo.signOut();
     await wait('账号已切换');
