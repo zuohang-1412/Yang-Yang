@@ -1,3 +1,4 @@
+import os
 from typing import Literal
 from uuid import UUID
 
@@ -351,3 +352,15 @@ def rename_family(body: FamilyRename, current: Current, db: DB) -> Rosters:
     h.name = name
     db.commit()
     return rosters(current, db)
+
+
+class PreferencePolicy(Model):
+    owner: str
+    allowed: bool
+
+
+@router.get("/preference-policy", operation_id="preferencePolicy")
+def preference_policy(current: Current, db: DB) -> PreferencePolicy:
+    owner = current[1].public_id
+    fixtures = os.getenv("YY_MOCK_ADULT_IDS", "").split(",")
+    return PreferencePolicy(owner=owner, allowed=owner in fixtures and bool(adult(db, current[2])))

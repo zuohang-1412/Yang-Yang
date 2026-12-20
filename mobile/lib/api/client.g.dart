@@ -1974,6 +1974,18 @@ final class PhoneRequest {
   Map<String, dynamic> toJson() => {'phone': phone};
 }
 
+final class PreferencePolicy {
+  const PreferencePolicy({required this.owner, required this.allowed});
+  final String owner;
+  final bool allowed;
+  factory PreferencePolicy.fromJson(Map<String, dynamic> data) =>
+      PreferencePolicy(
+        owner: data['owner'] as String,
+        allowed: data['allowed'] as bool,
+      );
+  Map<String, dynamic> toJson() => {'owner': owner, 'allowed': allowed};
+}
+
 final class Preview {
   const Preview({
     required this.ticket,
@@ -3274,6 +3286,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<PreferencePolicy> preferencePolicy(String token) async {
+    return PreferencePolicy.fromJson(
+      await transport.send('GET', '/v1/preference-policy', token: token),
     );
   }
 

@@ -9,7 +9,7 @@ from .test_solo import SOLO, permit
 URL = "/v1/bindings"
 
 
-def test_binding(client, engine):
+def test_binding(client, engine, monkeypatch):
     parent, other = [register(client, i) for i in (7311, 7312)]
     post(client, parent, SOLO, permit(engine, parent) | {"nickname": "豆豆"})
     with engine.begin() as c:
@@ -126,6 +126,13 @@ def test_binding(client, engine):
 
     login = {"publicId": vote["target"], "password": body["password"], "device": "ios"}
     child = client.post(URL + "/login", json=login).json()
+    monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
+    assert not client.get("/v1/preference-policy", headers=bearer(parent)).json()["allowed"]
+    ids = [u["profile"]["yangyangId"] for u in (parent, child)]
+    monkeypatch.setenv("YY_MOCK_ADULT_IDS", ",".join(ids))
+    for user, allowed in ((child, False), (parent, True)):
+        policy = client.get("/v1/preference-policy", headers=bearer(user)).json()
+        assert policy == {"owner": user["profile"]["yangyangId"], "allowed": allowed}
     from mock_review import approve
 
     recovery = {"publicId": vote["target"], "device": "android", "confirmed": True}
