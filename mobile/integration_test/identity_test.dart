@@ -73,6 +73,23 @@ void main() {
         await tap(find.text('确认'));
       }
 
+      if (joinMode == 'account') {
+        const target = String.fromEnvironment('YY_CHILD_ID');
+        await tester.enterText(find.byType(TextField).last, target);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tap(find.text('邀请孩子本人核对'));
+        await tap(find.text('档案 1 · 小满'));
+        expect(find.textContaining('本次未发送邀请'), findsOneWidget);
+        await tap(find.text('返回'));
+        await tap(find.text('邀请孩子本人核对'));
+        await tap(find.text('已核对，家中还没有这个孩子'));
+        for (final label in ['核对家庭和本人身份', '暂不建立亲属关系', '不共享内容或代管权']) {
+          await tap(find.text(label));
+        }
+        await tap(find.text('确认'));
+        expect(find.textContaining('待受邀人核对'), findsWidgets);
+        return;
+      }
       if (joinMode == 'manager') {
         await accept(find.textContaining('发起申请 ·'));
         expect(find.textContaining('0/2'), findsOneWidget);

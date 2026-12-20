@@ -84,6 +84,7 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
                     },
                     child: const Text("本家成长代记"),
                   ),
+                  const Text('邀请已有账号的孩子或处理本人邀请'),
                   OutlinedButton.icon(
                     onPressed: () async {
                       await context.push('/home-joins');

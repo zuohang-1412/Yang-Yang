@@ -128,9 +128,7 @@ def listing(current: Current, db: DB) -> JoinList:
         recipient = db.get(Account, j.recipient)
         title = f"{home.name} · 邀请人 {sender.public_id} → {'代管人' if j.managed else '本人'} {recipient.public_id}"
         child = db.get(Person, j.child_id) if j.child_id else None
-        if not j.managed and (
-            not child or child.account_id != j.recipient or not existing(db, j.child_id)
-        ):
+        if not j.managed and (not child or child.account_id != j.recipient):
             status = "stale"
         if j.status == "review":
             proofs = db.scalars(
@@ -208,6 +206,8 @@ def invite(body: JoinInvite, current: Current, db: DB) -> JoinResult:
     child = None
     if not body.managed:
         child = db.scalar(select(Person.person_id).where(Person.account_id == target.account_id))
+        if not child or db.get(Membership, (home.family_id, child)):
+            unavailable()
     j = HomeJoin(
         family_id=home.family_id,
         roster_version=home.roster_version,
@@ -289,7 +289,7 @@ def decide(body: JoinAction, current: Current, db: DB) -> JoinResult:
         or active != {actor, j.sender, j.recipient}
         or home.roster_version != j.roster_version
         or not kid
-        or not existing(db, j.child_id)
+        or (j.managed and not existing(db, j.child_id))
         or db.get(Membership, (family, j.child_id))
         or kid.account_id != (None if j.managed else j.recipient)
     ):

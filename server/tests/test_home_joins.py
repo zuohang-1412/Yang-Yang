@@ -226,3 +226,51 @@ def test_partner_has_no_growth_access(client, engine):
     assert client.get("/v1/growth", headers=bearer(partner)).json() == {"items": []}
     ticket = client.get("/v1/growth", headers=bearer(manager)).json()["items"][0]["ticket"]
     post(client, partner, "/v1/growth", {"ticket": ticket, "activity": "walk"}, 409)
+
+
+def test_account_without_previous_home(client, engine):
+    owner, kid, stranger = [register(client, n) for n in (8800, 8801, 8802)]
+    post(client, owner, SOLO, permit(engine, owner))
+    original = home(client, owner)
+    body = context(original) | {"managed": False, "publicId": public(kid)}
+    post(client, owner, URL, body)
+    item = listing(client, kid)["items"][0]
+    assert item["status"] == "invited"
+    ref = item["ref"]
+    for other in (owner, stranger):
+        act(client, other, ref, "accept", status=409)
+    assert home(client, owner) == original
+    assert act(client, kid, ref, "accept") == "joined"
+    act(client, kid, ref, "accept", status=409)
+    updated = home(client, owner)
+    assert updated["children"][:-1] == original["children"]
+    assert updated["children"][-1]["parentRole"] == "account_member"
+    post(client, owner, URL, body | context(updated), 409)
+    with engine.connect() as c:
+        assert c.execute(
+            text("""
+            select m.manages_roster, cm.account_id from people p
+            join memberships m on m.person_id=p.person_id
+            left join child_managers cm on cm.child_id=p.person_id
+            where p.account_id=:a
+        """),
+            {"a": actor_id(c, kid)},
+        ).all() == [(False, None)]
+
+
+def test_two_parents_invite_same_account(client, engine):
+    from .test_families import ACCEPT, send
+
+    a, b, kid = [register(client, n) for n in (8810, 8811, 8812)]
+    post(client, b, ACCEPT, send(client, a, b))
+    body = context(home(client, a)) | {"managed": False, "publicId": public(kid)}
+    post(client, a, URL, body)
+    post(client, b, URL, body, 409)
+    ref = listing(client, kid)["items"][0]["ref"]
+    assert act(client, kid, ref, "accept") == "joined"
+    for parent in (a, b):
+        result = home(client, parent)
+        assert len(result["members"]) == 2
+        assert len(result["children"]) == 1
+        assert result["children"][0]["nickname"] == "家人8812"
+        assert result["children"][0]["parentRole"] == "account_member"
