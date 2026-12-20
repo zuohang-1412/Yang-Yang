@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,6 +10,17 @@ import 'package:yangyang/features/preference.dart';
 void main() {
   testWidgets('仅本人确认后保存，家庭和账号隔离，代记及儿童不可保存，到期清除', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
+    final epochs = <String, String>{};
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async {
+        final id = call.arguments['id'] as String;
+        if (call.arguments['token'] != null) {
+          epochs[id] = call.arguments['token'] as String;
+        }
+        return epochs[id];
+      },
+    );
     var eligible = true;
     var now = DateTime.utc(2026);
     Future<void> tap(String s) async {
@@ -105,10 +118,60 @@ void main() {
     expect(await store.readAll(), before);
     FlutterSecureStorage.setMockInitialValues(Map.of(corrected));
     await open('A', '1');
-    await edit();
-    now = now.add(const Duration(days: 6));
-    await tap('确认更正');
+    await tap('生成新建议');
+    await tap('停止建议');
+    expect(find.textContaining('建议安排'), findsNothing);
+    expect(await store.readAll(), corrected);
+    await tap('生成新建议');
+    await tap('忘记偏好');
+    await tap('取消');
+    expect(await store.readAll(), corrected);
+    await tap('忘记偏好');
+    await tap('确认忘记');
+    expect(find.textContaining('周日上午'), findsNothing);
+    expect(await store.read(key: key), isNull);
+    await store.write(key: key, value: before[key]);
     await open('A', '1');
+    expect(await store.read(key: key), isNull);
+    expect(await store.read(key: 'fixture.record'), '原文周日下午');
+    Future<Map<String, String>> saveAgain() async {
+      await t.enterText(find.byType(TextField), '周日上午');
+      await t.pumpAndSettle();
+      await tap('保存 7 天');
+      await tap('确认保存在本机');
+      return Map.of(await store.readAll());
+    }
+
+    final second = await saveAgain();
+    await tap('忘记偏好');
+    await tap('确认忘记');
+    final legacy = jsonDecode(before[key]!) as Map<String, dynamic>
+      ..remove('epoch');
+    for (final old in [
+      before,
+      corrected,
+      second,
+      {...before, key: jsonEncode(legacy)},
+    ]) {
+      FlutterSecureStorage.setMockInitialValues(Map.of(old));
+      await open('A', '1');
+      expect(await store.read(key: key), isNull);
+      expect(find.text('生成新建议'), findsNothing);
+      expect(find.textContaining('周日'), findsNothing);
+      if (old[key] == jsonEncode(legacy)) {
+        expect(find.textContaining('请重新输入并确认保存'), findsOneWidget);
+      }
+    }
+    final third = await saveAgain();
+    await tap('生成新建议');
+    await edit();
+    now = now.add(const Duration(days: 7));
+    await tap('确认更正');
+    expect(await store.read(key: key), isNull);
+    now = DateTime.utc(2026);
+    FlutterSecureStorage.setMockInitialValues(Map.of(third));
+    await open('A', '1');
+    expect(find.textContaining('周日上午'), findsNothing);
     expect(
       (await store.readAll()).keys,
       unorderedEquals(['fixture.record', 'fixture.schedule']),

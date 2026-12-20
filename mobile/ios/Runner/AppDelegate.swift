@@ -12,5 +12,30 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let channel = FlutterMethodChannel(
+      name: "yangyang/epoch", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    channel.setMethodCallHandler { call, result in
+      guard let args = call.arguments as? [String: String],
+            let id = args["id"], UUID(uuidString: id) != nil else {
+        result(FlutterError(code: "invalid", message: nil, details: nil))
+        return
+      }
+      do {
+        let fm = FileManager.default
+        var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true).appendingPathComponent("epochs")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try dir.setResourceValues(values)
+        let file = dir.appendingPathComponent(id)
+        if let token = args["token"] {
+          try token.write(to: file, atomically: true, encoding: .utf8)
+        }
+        result(fm.fileExists(atPath: file.path) ? try String(contentsOf: file, encoding: .utf8) : nil)
+      } catch {
+        result(FlutterError(code: "storage", message: nil, details: nil))
+      }
+    }
   }
 }
