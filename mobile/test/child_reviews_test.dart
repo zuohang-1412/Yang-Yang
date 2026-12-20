@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart';
@@ -145,6 +148,85 @@ void main() {
     await tester.tap(find.byTooltip('刷新授权与复核'));
     await tester.pumpAndSettle();
     expect(find.textContaining('阿江'), findsNothing);
+  });
+
+  testWidgets('切回应用后资格失效，旧复核确认框和资料都消失', (tester) async {
+    var reads = 0;
+    final methods = <String>[];
+    await open(tester, (req) async {
+      methods.add(req.method);
+      return ok({
+        'proposals': [if (++reads == 1) pending],
+        'cases': [],
+      });
+    });
+    await tapText(tester, '监护资格存疑');
+    expect(find.text('确认申请复核'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(methods, ['GET', 'GET']);
+    expect(reads, 2);
+    expect(find.text('确认申请复核'), findsNothing);
+    expect(find.textContaining('小满'), findsNothing);
+    expect(find.text('授权与复核'), findsOneWidget);
+  });
+
+  testWidgets('恢复前台时已有查询未返回，丢弃旧结果后只读重查', (tester) async {
+    var reads = 0;
+    final methods = <String>[];
+    final delayed = Completer<Response>();
+    await open(tester, (req) async {
+      methods.add(req.method);
+      if (++reads == 2) return delayed.future;
+      return ok({'proposals': [], 'cases': []});
+    });
+    await tester.tap(find.byTooltip('刷新授权与复核'));
+    await tester.pump();
+    expect(reads, 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    delayed.complete(
+      ok({
+        'proposals': [pending],
+        'cases': [],
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('小满'), findsNothing);
+    expect(methods, ['GET', 'GET', 'GET']);
+    expect(reads, 3);
+  });
+
+  testWidgets('申请已发出时离开应用，返回只查询结果，不重复申请', (tester) async {
+    final methods = <String>[];
+    final response = Completer<Response>();
+    await open(tester, (req) async {
+      methods.add(req.method);
+      if (req.method == 'POST') return response.future;
+      return ok({
+        'proposals': [if (!response.isCompleted) pending],
+        'cases': [
+          if (response.isCompleted) progress(['submitted']),
+        ],
+      });
+    });
+    await tapText(tester, '联系不上必要参与人');
+    await tester.tap(find.text('确认申请复核'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(methods, ['GET', 'POST']);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(methods, ['GET', 'POST']);
+    response.complete(ok(progress(['submitted'])));
+    await tester.pumpAndSettle();
+    expect(methods, ['GET', 'POST', 'GET']);
+    expect(find.textContaining('等待人工复核'), findsOneWidget);
+    expect(find.text('确认申请复核'), findsNothing);
   });
 
   testWidgets('提交未返回时不重发，刷新后只展示服务端新状态', (tester) async {

@@ -456,6 +456,30 @@ void main() {
       expect(find.textContaining('照护中'), findsOneWidget);
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_REVIEW_RESUME')) {
+      await tap(find.text('孩子的档案'));
+      expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
+      await tap(find.text('授权与复核'));
+      await tap(find.text('监护资格存疑'));
+      expect(find.text('确认申请复核'), findsOneWidget);
+      // 在模拟器将应用切到后台，暂停这个样本的唯一资格后返回。
+      debugPrint('YY_SCREEN_REVIEWDIALOG');
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        if (find.text('确认申请复核').evaluate().isEmpty &&
+            find.text('暂无可查看的共同代管授权。').evaluate().isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('确认申请复核'), findsNothing);
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(find.text('暂无可查看的共同代管授权。'), findsOneWidget);
+      await capture('REVIEWCLEARED');
+      await tap(find.byType(BackButton));
+      expect(find.text('暂无可查看的孩子档案'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
     if (const bool.fromEnvironment('YY_CHECK_APPEAL')) {
       await tap(find.text('孩子的档案'));
       await tap(find.text('授权与复核'));

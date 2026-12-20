@@ -1,11 +1,47 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart';
 
 import 'family_support.dart';
 
 void main() {
+  testWidgets('回到前台后核对最新资格，移除不能再查的档案', (tester) async {
+    var reads = 0;
+    await openFamily(tester, (req) async {
+      if (req.url.path == '/v1/me') {
+        return Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200);
+      }
+      if (req.url.path != '/v1/child-roles') throw StateError(req.url.path);
+      return Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              if (++reads == 1)
+                {
+                  'childName': '小满',
+                  'canConfirmAsGuardian': true,
+                  'guardians': [
+                    {'nickname': '知夏', 'isMe': true},
+                  ],
+                  'managers': [],
+                },
+            ],
+          }),
+        ),
+        200,
+      );
+    }, entry: '孩子的档案');
+    expect(find.text('小满'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('小满'), findsNothing);
+    expect(reads, 2);
+  });
+
   testWidgets('按孩子显示资格，刷新后移除不再可见的档案', (tester) async {
     var calls = 0;
     await openFamily(tester, (request) async {

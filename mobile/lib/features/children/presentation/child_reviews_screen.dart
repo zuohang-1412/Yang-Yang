@@ -1,11 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/child_review_repository.dart';
+import 'review_screen_state.dart';
 
 const _detail = TextStyle(color: Color(0xFF455D4B), height: 1.55);
 const _heading = TextStyle(fontSize: 19, fontWeight: FontWeight.bold);
@@ -37,66 +36,16 @@ class ChildReviewsScreen extends ConsumerStatefulWidget {
   ConsumerState<ChildReviewsScreen> createState() => _ChildReviewsState();
 }
 
-class _ChildReviewsState extends ConsumerState<ChildReviewsScreen>
-    with WidgetsBindingObserver {
-  ReviewOverview? _overview;
-  bool _busy = false;
-  String? _message;
+class _ChildReviewsState
+    extends ReviewScreenState<ChildReviewsScreen, ReviewOverview> {
+  @override
+  Future<ReviewOverview> readLatest() => ref.read(childReviewProvider).read();
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refresh();
-  }
+  String get readError => '暂时无法核对授权，请联网刷新。';
 
   @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
-  }
-
-  Future<void> _refresh({
-    Future<ReviewProgress> Function(ChildReviewRepository)? submit,
-  }) async {
-    if (_busy) return;
-    final repo = ref.read(childReviewProvider);
-    setState(() {
-      _busy = true;
-      _overview = null;
-      _message = null;
-    });
-    try {
-      if (submit != null) {
-        try {
-          await submit(repo);
-        } on ApiFailure catch (e) {
-          if (e.code != 'review_unavailable' && e.code != 'review_changed') {
-            rethrow;
-          }
-          _message = '资格或进度已变化，请核对最新结果。';
-        }
-      }
-      if (!mounted) return;
-      _overview = await repo.read();
-    } on ApiFailure catch (e) {
-      if (!mounted) return;
-      if (e.code == 'sign_in_required') {
-        context.go('/');
-        return;
-      }
-      _message = submit == null ? '暂时无法核对授权，请联网刷新。' : '未能核对提交结果，请刷新核对。不会自动重发。';
-    } on PlatformException {
-      _message = '请解锁设备后刷新。';
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
+  String get submitError => '未能核对提交结果，请刷新核对。不会自动重发。';
 
   Future<void> _confirm(
     String title,
@@ -104,10 +53,9 @@ class _ChildReviewsState extends ConsumerState<ChildReviewsScreen>
     String button,
     Future<ReviewProgress> Function(ChildReviewRepository) submit,
   ) async {
-    final snapshot = _overview;
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final snapshot = details;
+    final agreed = await confirm(
+      (context) => AlertDialog(
         scrollable: true,
         title: Text(title),
         content: Text(detail, style: _detail),
@@ -123,12 +71,25 @@ class _ChildReviewsState extends ConsumerState<ChildReviewsScreen>
         ],
       ),
     );
-    if (!mounted || agreed != true || _busy) return;
-    if (_overview != snapshot) {
-      setState(() => _message = '页面已刷新，请重新核对后再提交。');
+    if (!mounted || !agreed || busy) return;
+    if (details != snapshot) {
+      setState(() => message = '页面已刷新，请重新核对后再提交。');
       return;
     }
-    await _refresh(submit: submit);
+    await refresh(
+      submit: () async {
+        try {
+          await submit(ref.read(childReviewProvider));
+          return null;
+        } on ApiFailure catch (error) {
+          if (error.code == 'review_unavailable' ||
+              error.code == 'review_changed') {
+            return '资格或进度已变化，请核对最新结果。';
+          }
+          rethrow;
+        }
+      },
+    );
   }
 
   Widget _proposal(ReviewProposal item) {
@@ -231,14 +192,14 @@ class _ChildReviewsState extends ConsumerState<ChildReviewsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final data = _overview;
+    final data = details;
     return Scaffold(
       appBar: AppBar(
         title: const Text('授权与复核'),
         actions: [
           IconButton(
             tooltip: '刷新授权与复核',
-            onPressed: _busy ? null : _refresh,
+            onPressed: busy ? null : refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -258,8 +219,8 @@ class _ChildReviewsState extends ConsumerState<ChildReviewsScreen>
                     style: _detail,
                   ),
                   const SizedBox(height: 16),
-                  if (_busy) const LinearProgressIndicator(),
-                  if (_message != null) Text(_message!, style: _detail),
+                  if (busy) const LinearProgressIndicator(),
+                  if (message != null) Text(message!, style: _detail),
                   if (data != null) ...[
                     if (data.reviews.cases.isNotEmpty) ...[
                       const Text('我的复核', style: _heading),

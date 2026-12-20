@@ -7,11 +7,40 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/child_roles_repository.dart';
 
-class ChildRolesScreen extends ConsumerWidget {
+class ChildRolesScreen extends ConsumerStatefulWidget {
   const ChildRolesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChildRolesScreen> createState() => _ChildRolesState();
+}
+
+class _ChildRolesState extends ConsumerState<ChildRolesScreen>
+    with WidgetsBindingObserver {
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (active == _foreground) return;
+    if (active) ref.invalidate(childRolesProvider);
+    setState(() => _foreground = active);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_foreground) return const SizedBox.shrink();
     final roles = ref.watch(childRolesProvider);
     void refresh() => ref.invalidate(childRolesProvider);
     return Scaffold(
