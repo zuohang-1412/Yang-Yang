@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +31,42 @@ class _PreferenceState extends State<PreferenceBox> {
   );
   String get slot =>
       'yangyang.development.preference.${widget.owner}.${widget.space}';
+  bool forgetting = false, legacyRemoved = false;
+  Future<String?> epoch({bool renew = false}) async {
+    final token = renew ? const Uuid().v4() : null;
+    final value = await const MethodChannel('yangyang/epoch')
+        .invokeMethod<String>('epoch', {
+          'id': const Uuid().v5(Namespace.url.value, slot),
+          'token': ?token,
+        });
+    if (renew && value != token) throw const FormatException();
+    return value;
+  }
+
+  Future<void> invalidate() async {
+    await epoch(renew: true);
+    await storage.delete(key: slot);
+  }
+
+  Future<String?> active() async {
+    final raw = await storage.read(key: slot);
+    if (raw == null) return null;
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    if (data['owner'] != widget.owner || data['space'] != widget.space) {
+      throw const FormatException();
+    }
+    if (data['epoch'] == null || data['epoch'] != await epoch()) {
+      await storage.delete(key: slot);
+      legacyRemoved = data['epoch'] == null;
+      return null;
+    }
+    if (!DateTime.parse(data['until'] as String).isAfter(widget.clock())) {
+      await invalidate();
+      return null;
+    }
+    return raw;
+  }
+
   final input = TextEditingController();
   bool opened = false, busy = false, allowed = false, proxy = false;
   String? saved, temporary, error;
@@ -42,13 +81,17 @@ class _PreferenceState extends State<PreferenceBox> {
     super.dispose();
   }
 
-  Future<void> refresh({bool confirm = false, bool suggest = false}) async {
+  Future<void> refresh({
+    bool confirm = false,
+    bool suggest = false,
+    bool forget = false,
+  }) async {
     if (busy) return;
     final previous = snapshot;
     final replace = correcting && confirm;
     setState(() {
       if (correcting && !confirm) input.clear();
-      correcting = false;
+      legacyRemoved = forgetting = correcting = false;
       snapshot = content = suggestion = null;
       opened = busy = true;
       error = saved = null;
@@ -56,16 +99,27 @@ class _PreferenceState extends State<PreferenceBox> {
     });
     expiry?.cancel();
     try {
+      if (forget) {
+        input.clear();
+        temporary = null;
+      }
       final eligible = await widget.check();
+      if (!mounted) return;
+      final current = await active();
       if (!mounted) return;
       if (!eligible) {
         days = null;
         return;
       }
       allowed = true;
+      if (forget) {
+        if (current != null) {
+          if (current != previous || proxy) throw const FormatException();
+          await invalidate();
+        }
+        return;
+      }
       if (replace) {
-        final current = await storage.read(key: slot);
-        if (!mounted) return;
         if (current == null || current != previous || proxy) {
           throw const FormatException();
         }
@@ -84,10 +138,14 @@ class _PreferenceState extends State<PreferenceBox> {
           !proxy &&
           days != null &&
           input.text.trim().isNotEmpty) {
+        if (current != null) throw const FormatException();
+        final generation = await epoch(renew: true);
+        if (!mounted) return;
         final end = widget.clock().toUtc().add(Duration(days: days!));
         await storage.write(
           key: slot,
           value: jsonEncode({
+            'epoch': generation,
             'content': input.text.trim(),
             'until': end.toIso8601String(),
             'days': days,
@@ -106,7 +164,7 @@ class _PreferenceState extends State<PreferenceBox> {
           return;
         }
       }
-      final raw = await storage.read(key: slot);
+      final raw = await active();
       if (!mounted || raw == null) return;
       final data = jsonDecode(raw) as Map<String, dynamic>;
       if (data['owner'] != widget.owner || data['space'] != widget.space) {
@@ -115,7 +173,7 @@ class _PreferenceState extends State<PreferenceBox> {
       final end = DateTime.parse(data['until'] as String);
       final left = end.difference(widget.clock());
       if (left <= Duration.zero) {
-        await storage.delete(key: slot);
+        await invalidate();
         return;
       }
       snapshot = raw;
@@ -144,6 +202,21 @@ class _PreferenceState extends State<PreferenceBox> {
     }
     if (busy) return const Text('正在核对偏好…');
 
+    if (forgetting) {
+      return Column(
+        children: [
+          Text('$saved\n忘记后将移除本机偏好和相关建议，原记录和已定日程保留。'),
+          FilledButton(
+            onPressed: () => refresh(forget: true),
+            child: const Text('确认忘记'),
+          ),
+          TextButton(
+            onPressed: () => setState(() => forgetting = false),
+            child: const Text('取消'),
+          ),
+        ],
+      );
+    }
     if ((correcting || days != null) && allowed) {
       return Column(
         children: [
@@ -171,6 +244,8 @@ class _PreferenceState extends State<PreferenceBox> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('我的偏好 · 默认仅本次使用'),
+        if (legacyRemoved && allowed && !proxy)
+          const Text('旧版偏好已失效。如需继续使用，请重新输入并确认保存。'),
         if (error != null) TextButton(onPressed: refresh, child: Text(error!)),
         Wrap(
           children: [
@@ -195,6 +270,19 @@ class _PreferenceState extends State<PreferenceBox> {
             child: const Text('生成新建议'),
           ),
           if (suggestion != null) Text('建议安排：$suggestion'),
+          Wrap(
+            children: [
+              if (suggestion != null)
+                TextButton(
+                  onPressed: () => setState(() => suggestion = null),
+                  child: const Text('停止建议'),
+                ),
+              TextButton(
+                onPressed: () => setState(() => forgetting = true),
+                child: const Text('忘记偏好'),
+              ),
+            ],
+          ),
         ],
         TextField(
           controller: input,
