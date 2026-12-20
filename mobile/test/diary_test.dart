@@ -140,6 +140,10 @@ void main() {
     expect(rows.map((e) => e['backup']), [true, false]);
     expect(rows.last['subject'], '自己');
     expect(rows.last['author'], '禾');
+    await t.ensureVisible(find.text('补记发生时间'));
+    await t.tap(find.text('补记发生时间'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextFormField), findsOneWidget);
     await vault.write(key: '${prefix}session', value: 'b');
     IdentityRepository.sessionRevision.value++;
     await t.pumpAndSettle();

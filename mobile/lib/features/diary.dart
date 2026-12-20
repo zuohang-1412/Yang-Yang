@@ -8,7 +8,21 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
-    DateTime.tryParse(row['time'].toString())?.toLocal();
+    DateTime.tryParse((row['occurredAt'] ?? row['time']).toString())?.toLocal();
+
+String minuteLabel(DateTime value) =>
+    value.toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+
+DateTime? parseEvent(String input, DateTime now) {
+  final value = DateTime.tryParse(input);
+  if (value == null ||
+      value.year < 1 ||
+      minuteLabel(value) != input ||
+      value.isAfter(now)) {
+    return null;
+  }
+  return value;
+}
 
 List<Map<String, dynamic>> onDay(
   List<Map<String, dynamic>> rows,
@@ -35,6 +49,7 @@ class _DiaryState extends ConsumerState<Diary> {
   final scroll = ScrollController();
   void select(Map<String, dynamic>? row) {
     setState(() {
+      event = null;
       editing = row;
       body.text = row?['draft'] ?? row?['body'] ?? '';
       subject.text = row?['subject'] ?? '';
@@ -56,6 +71,55 @@ class _DiaryState extends ConsumerState<Diary> {
   }
 
   DateTime? day;
+  DateTime? event;
+  ModalRoute<DateTime>? eventDialog;
+  Future<void> pickEvent() async {
+    var input = minuteLabel(event ?? DateTime.now());
+    String? error;
+    final result = await showDialog<DateTime>(
+      context: context,
+      builder: (c) {
+        eventDialog = ModalRoute.of<DateTime>(c);
+        return StatefulBuilder(
+          builder: (c, refresh) => AlertDialog(
+            title: const Text('补记发生时间'),
+            scrollable: true,
+            content: TextFormField(
+              initialValue: input,
+              autofocus: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: '本地时间（24 小时制）',
+                helperText: '年-月-日 时:分',
+                errorText: error,
+              ),
+              onChanged: (v) => input = v.trim(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () {
+                  final value = parseEvent(input, DateTime.now());
+                  if (value == null) {
+                    refresh(() => error = '请填写有效时间，且不晚于现在');
+                    return;
+                  }
+                  Navigator.pop(c, value);
+                },
+                child: const Text('确定'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    eventDialog = null;
+    if (active && result != null) setState(() => event = result);
+  }
 
   Future<void> pickDay() async {
     final now = DateTime.now();
@@ -74,9 +138,14 @@ class _DiaryState extends ConsumerState<Diary> {
   }
 
   void lock() {
+    final dialog = eventDialog;
+    if (dialog != null && dialog.isActive) {
+      dialog.navigator?.removeRoute(dialog);
+    }
     day = null;
     body.clear();
     subject.clear();
+    event = null;
     setState(() {
       owner = null;
       editing = null;
@@ -167,6 +236,7 @@ class _DiaryState extends ConsumerState<Diary> {
       'date': date,
       'body': body.text.trim(),
       'backup': backup,
+      if (event != null) 'occurredAt': event!.toIso8601String(),
       'time': DateTime.now().toIso8601String(),
     };
     setState(() => busy = true);
@@ -192,9 +262,11 @@ class _DiaryState extends ConsumerState<Diary> {
       if (active) {
         setState(() {
           entries = next;
+          if (event != null) day = DateUtils.dateOnly(event!);
           editing = null;
           body.clear();
           subject.clear();
+          event = null;
           date = false;
           backup = false;
           status =
@@ -261,6 +333,24 @@ class _DiaryState extends ConsumerState<Diary> {
                   ? null
                   : (v) => setState(() => backup = v!),
             ),
+            if (editing == null)
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: busy ? null : pickEvent,
+                    child: Text(
+                      event == null ? '补记发生时间' : '发生于 ${minuteLabel(event!)}',
+                    ),
+                  ),
+                  if (event != null)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() => event = null),
+                      child: const Text('取消补记'),
+                    ),
+                ],
+              ),
             FilledButton(
               onPressed: busy ? null : save,
               child: Text(editing == null ? '保存到本机' : '保存修改'),
@@ -322,6 +412,10 @@ class _DiaryState extends ConsumerState<Diary> {
                     Text(
                       "${recordDay(row)?.toIso8601String().substring(0, 10) ?? '日期未知'} · ${row['date'] == true ? '约会' : '记事'} · ${row['subject']}",
                     ),
+                    if (row['occurredAt'] != null && recordDay(row) != null)
+                      Text(
+                        "发生于 ${minuteLabel(recordDay(row)!)} · 创建于 ${row['time'].toString().replaceFirst('T', ' ').split('.').first}",
+                      ),
                     Text(row['body'] as String),
                     if (editing == null)
                       TextButton(
@@ -335,6 +429,7 @@ class _DiaryState extends ConsumerState<Diary> {
                             ? null
                             : () async {
                                 if (body.text.isNotEmpty ||
+                                    event != null ||
                                     subject.text.isNotEmpty ||
                                     date ||
                                     backup) {
