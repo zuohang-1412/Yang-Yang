@@ -14,10 +14,12 @@ class PreferenceBox extends StatefulWidget {
     required this.space,
     required this.label,
     required this.check,
+    this.assistantEnabled = true,
     this.permissionsOnly = false,
     this.onRefresh,
     this.clock = DateTime.now,
   });
+  final bool assistantEnabled;
   final bool permissionsOnly;
   final ValueChanged<bool>? onRefresh;
   final String owner, space, label;
@@ -554,7 +556,7 @@ class _PreferenceState extends State<PreferenceBox> {
             }),
             child: const Text('调整范围和期限'),
           ),
-          if (!viewOnly)
+          if (widget.assistantEnabled && !viewOnly)
             TextButton(
               onPressed: () => refresh(suggest: true),
               child: const Text('生成新建议'),
@@ -574,7 +576,7 @@ class _PreferenceState extends State<PreferenceBox> {
             ],
           ),
         ],
-        if (candidate) ...[
+        if (widget.assistantEnabled && candidate) ...[
           Text(
             '待确认 · ${categories[category]} · 本人本次输入\n建议记住：$temporary\n默认仅本次使用。只可保存自己的偏好。',
           ),
@@ -611,7 +613,9 @@ class _PreferenceState extends State<PreferenceBox> {
                   ? null
                   : () => setState(() {
                       temporary = input.text.trim();
-                      if (candidate) pending[category] = temporary!;
+                      if (widget.assistantEnabled && candidate) {
+                        pending[category] = temporary!;
+                      }
                       input.clear();
                     }),
               child: const Text('仅本次使用'),
@@ -624,7 +628,7 @@ class _PreferenceState extends State<PreferenceBox> {
                     : () => setState(() => correcting = true),
                 child: const Text('更正偏好'),
               ),
-            if (!proxy && allowed && saved == null)
+            if (widget.assistantEnabled && !proxy && allowed && saved == null)
               for (final n in [1, 7, 365])
                 OutlinedButton(
                   onPressed: !candidate && input.text.trim().isEmpty

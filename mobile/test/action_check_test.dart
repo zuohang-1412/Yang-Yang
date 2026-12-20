@@ -1,3 +1,6 @@
+import 'package:yangyang/features/action_permission.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +8,75 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/action_check.dart';
 
 void scenarios() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('排队重新核对、迟到响应、重开和期限隔离', (t) async {
+    final late = Completer<String>();
+    bool delay = false;
+    Future<void> show() async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ActionCheck(
+                owner: 'Q',
+                space: null,
+                label: '本人',
+                lookup: (_) async => delay ? late.future : '本人',
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(t, '按操作确认（模拟）');
+      await tap(t, '发消息');
+      await t.enterText(find.byType(TextField).first, 'YY01');
+      await t.enterText(find.byType(TextField).last, '早');
+      await t.pumpAndSettle();
+    }
+
+    await show();
+    await tap(t, '预览本次操作');
+    await tap(t, '排队待确认');
+    final old = t
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '本人确认执行排队消息'))
+        .onPressed!;
+    delay = true;
+    old();
+    await t.pump();
+    await tap(t, '暂停授权');
+    delay = false;
+    await tap(t, '重核并重新授权');
+    late.complete('本人');
+    old();
+    await t.pumpAndSettle();
+    expect(find.textContaining('已确认一次'), findsNothing);
+    await tap(t, '预览本次操作');
+    await tap(t, '排队待确认');
+    await tap(t, '本人确认执行排队消息');
+    expect(find.textContaining('已确认一次'), findsOneWidget);
+    await tap(t, '限时一分钟');
+    await tap(t, '预览本次操作');
+    await tap(t, '排队待确认');
+    await t.pump(const Duration(minutes: 2));
+    await t.pumpAndSettle();
+    expect(find.textContaining('已排队'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    ActionPermission.reopen();
+    await show();
+    expect(find.textContaining('已到期'), findsOneWidget);
+    await tap(t, '授权历史');
+    expect(find.textContaining('已暂停，'), findsOneWidget);
+    for (final scope in [
+      ['Q', 'home', 'message', 'YY01'],
+      ['B', null, 'message', 'YY01'],
+      ['Q', null, 'message', 'YY02'],
+    ]) {
+      final other = ActionPermission.forGrant(scope);
+      await t.pumpAndSettle();
+      expect(other.allowed, isTrue);
+    }
+  });
   testWidgets('对象撤权、越权、重入与同名切换', (t) async {
     final grants = fixtures('A', '1');
     final late = Completer<String>();

@@ -1,3 +1,4 @@
+import 'action_permission.dart';
 import 'action_check.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,6 +144,36 @@ class _PanelState extends State<AssistantPanel> {
   late String? selected = widget.fromFamily && widget.homes.length == 1
       ? widget.homes.keys.first
       : null;
+  ActionPermission scope(String kind) =>
+      ActionPermission.forGrant([widget.profile.yangyangId, selected, kind]);
+  late ActionPermission view, memory;
+  void bind() {
+    view = scope('view')..addListener(viewChanged);
+    memory = scope('memory')..addListener(memoryChanged);
+  }
+
+  void unbind() {
+    view.removeListener(viewChanged);
+    memory.removeListener(memoryChanged);
+  }
+
+  void viewChanged() => setState(clear);
+  void memoryChanged() => setState(() {
+    accessRevision++;
+    checkingPreferences = false;
+  });
+  @override
+  void initState() {
+    super.initState();
+    bind();
+  }
+
+  @override
+  void dispose() {
+    unbind();
+    super.dispose();
+  }
+
   String? result, target;
   bool failed = false;
   int generation = 0;
@@ -181,17 +212,20 @@ class _PanelState extends State<AssistantPanel> {
             oldWidget.homes[selected] != widget.homes[selected]) {
       clear();
       checkingPreferences = false;
+      unbind();
       selected = null;
+      bind();
       history.clear();
     }
   }
 
   Future<void> query({bool draft = false}) async {
+    if (!view.allowed) return;
     setState(clear);
     final ticket = generation;
     try {
       final answer = await widget.lookup(selected);
-      if (mounted && ticket == generation) {
+      if (mounted && ticket == generation && view.allowed) {
         setState(() {
           summary = draft;
           result = answer;
@@ -199,7 +233,7 @@ class _PanelState extends State<AssistantPanel> {
         });
       }
     } catch (_) {
-      if (mounted && ticket == generation) {
+      if (mounted && ticket == generation && view.allowed) {
         setState(() {
           failed = true;
           checkingPreferences = false;
@@ -242,7 +276,9 @@ class _PanelState extends State<AssistantPanel> {
                           clear();
                           history.clear();
                           if (selected != id) checkingPreferences = false;
+                          unbind();
                           selected = id;
+                          bind();
                         });
                       }
                     },
@@ -251,7 +287,10 @@ class _PanelState extends State<AssistantPanel> {
             ),
             Text(selected == null ? '用途：核对本人身份' : '用途：核对家庭成员数量'),
             const Text('仅本次使用。切换空间或退出后清空，不会发送或创建任务。'),
-            FilledButton(onPressed: query, child: const Text('查询当前对象')),
+            FilledButton(
+              onPressed: view.allowed ? query : null,
+              child: const Text('查询当前对象'),
+            ),
             if (failed) const Text('无法核对，请返回并重新打开助手。'),
             if (result != null) ...[
               Text(
@@ -265,7 +304,7 @@ class _PanelState extends State<AssistantPanel> {
               if (target != null) Text('待办对象：$target'),
             ],
             OutlinedButton(
-              onPressed: () => query(draft: true),
+              onPressed: view.allowed ? () => query(draft: true) : null,
               child: const Text('起草本次摘要'),
             ),
             ExpansionTile(
@@ -293,6 +332,30 @@ class _PanelState extends State<AssistantPanel> {
                       '对象：${label(selected)} · ${item.$2}\n用途：${item.$3}\n期限与规则：${item.$4}\n本次授权历史（最近十次）：${item.$5}',
                     ),
                   ),
+                for (final entry in <(String, ActionPermission)>[
+                  ('查看 · 查询、摘要与邀请', view),
+                  if (widget.eligibility != null) ('记忆 · 保存偏好与生成建议', memory),
+                  for (final g in fixtures(widget.profile.yangyangId, selected))
+                    (
+                      '执行 · ${g.$3.title} · ${g.$4}',
+                      ActionPermission.forGrant([g.$1, g.$2, g.$3.name, g.$4]),
+                    ),
+                ])
+                  ExpansionTile(
+                    key: ObjectKey(entry.$2),
+                    title: Text(entry.$1),
+                    children: [
+                      PermissionControls(
+                        item: entry.$2,
+                        title: entry.$1,
+                        verify: () async {
+                          if (entry.$2 == memory) return checkPreference();
+                          await widget.lookup(selected);
+                          return true;
+                        },
+                      ),
+                    ],
+                  ),
                 if (checkingPreferences)
                   const Text("偏好核对中，完成后请重新展开")
                 else if (widget.eligibility != null && !failed)
@@ -311,7 +374,7 @@ class _PanelState extends State<AssistantPanel> {
               label: label(selected),
               lookup: widget.lookup,
             ),
-            if (selected == null && widget.invitations != null)
+            if (view.allowed && selected == null && widget.invitations != null)
               SentInvitationCheck(widget.invitations!),
             if (widget.eligibility != null)
               PreferenceBox(
@@ -324,6 +387,7 @@ class _PanelState extends State<AssistantPanel> {
                 space: selected ?? 'personal',
                 label: label(selected),
                 check: checkPreference,
+                assistantEnabled: memory.allowed,
                 onRefresh: (busy) => setState(() {
                   checkingPreferences = busy;
                   permissionRevision++;
