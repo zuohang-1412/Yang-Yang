@@ -79,6 +79,41 @@
         "title": "AddChildPhone",
         "type": "object"
       },
+      "Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Selection"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "allow",
+              "deny",
+              "use",
+              "preview"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "key",
+          "mode"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "BindingItem": {
         "additionalProperties": false,
         "properties": {
@@ -1057,6 +1092,18 @@
       "ContentRow": {
         "additionalProperties": false,
         "properties": {
+          "approvals": {
+            "title": "Approvals",
+            "type": "string"
+          },
+          "asset": {
+            "enum": [
+              "spring",
+              "group"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
           "creator": {
             "format": "uuid",
             "title": "Creator",
@@ -1093,10 +1140,12 @@
           "familyId",
           "creator",
           "recipient",
+          "asset",
           "home",
           "name",
           "outgoing",
-          "permissions"
+          "permissions",
+          "approvals"
         ],
         "title": "ContentRow",
         "type": "object"
@@ -3460,6 +3509,42 @@
         "title": "SampleRequest",
         "type": "object"
       },
+      "Selection": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "recipient",
+          "asset"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
       "SignIn": {
         "additionalProperties": false,
         "properties": {
@@ -5812,6 +5897,69 @@
           }
         ],
         "summary": "Content Action"
+      }
+    },
+    "/v1/content/batch": {
+      "post": {
+        "operationId": "batchContent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Batch Content"
       }
     },
     "/v1/content/{family_id}/{creator}/{recipient}/album/item": {

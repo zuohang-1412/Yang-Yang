@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
+from pydantic import Field
 from sqlalchemy import select
 
 from yangyang.identity.api import DB, Current
@@ -25,11 +26,22 @@ class Pair(Model):
     recipient: UUID
 
 
-class ContentRow(Pair):
+class Selection(Pair):
+    asset: Literal["spring", "group"]
+
+
+class Batch(Model):
+    items: list[Selection] = Field(min_length=1, max_length=200)
+    key: str
+    mode: Literal["allow", "deny", "use", "preview"]
+
+
+class ContentRow(Selection):
     home: str
     name: str
     outgoing: bool
     permissions: str
+    approvals: str
 
 
 class ContentList(Model):
@@ -64,24 +76,74 @@ def content_list(current: Current, db: DB) -> ContentList:
             if other == me or not adult(db, other):
                 continue
             for owner, target in [(me, other), (other, me)]:
-                rights = owner.sample.get(str(target.member_ref), [])
-                if owner == me or rights:
-                    items.append(
-                        ContentRow(
-                            family_id=me.family_id,
-                            creator=owner.member_ref,
-                            recipient=target.member_ref,
-                            home=db.get(Family, me.family_id).name,
-                            name=db.get(Person, other.person_id).nickname,
-                            outgoing=owner == me,
-                            permissions=",".join(rights),
+                for asset in ("spring", "group"):
+                    data = owner.sample if asset == "spring" else owner.sample.get("group", {})
+                    ref = str(target.member_ref)
+                    rights = effective(data, ref, asset)
+                    if owner == me or rights:
+                        items.append(
+                            ContentRow(
+                                family_id=me.family_id,
+                                creator=owner.member_ref,
+                                recipient=target.member_ref,
+                                asset=asset,
+                                home=db.get(Family, me.family_id).name,
+                                name=db.get(Person, other.person_id).nickname,
+                                outgoing=owner == me,
+                                permissions=",".join(sorted(rights)),
+                                approvals=",".join(data.get("approvals:" + ref, []))
+                                if owner == me
+                                else "",
+                            )
                         )
-                    )
     return ContentList(items=items)
 
 
 @router.post("/content", operation_id="contentAction")
 def content_action(body: ContentAction, current: Current, db: DB) -> ContentResult:
+    result = apply_action(body, current, db, "spring")
+    db.commit()
+    return ContentResult(result=result)
+
+
+GUARDED = {"share", "export", "transfer"}
+
+
+def effective(data, ref, asset):
+    rights = set(data.get(ref, []))
+    if asset == "group":
+        approvals = data.get("approvals:" + ref, [])
+        for key in GUARDED:
+            if any(person + key not in approvals for person in "甲乙"):
+                rights.discard(key)
+    return rights
+
+
+@router.post("/content/batch", operation_id="batchContent")
+def batch_content(body: Batch, current: Current, db: DB) -> ContentResult:
+    first = body.items[0]
+    if (
+        body.key not in KEYS
+        or len({(i.recipient, i.asset) for i in body.items}) != len(body.items)
+        or any(i.family_id != first.family_id or i.creator != first.creator for i in body.items)
+    ):
+        raise HTTPException(422, "invalid_selection")
+    results = []
+    for item in body.items:
+        action = ContentAction(
+            family_id=item.family_id,
+            creator=item.creator,
+            recipient=item.recipient,
+            key=body.key,
+            mode=body.mode if body.mode in ("allow", "deny", "use") else "deny",
+        )
+        results.append(apply_action(action, current, db, item.asset, body.mode))
+    db.commit()
+    return ContentResult(result="\n".join(results))
+
+
+def apply_action(body, current, db, asset, mode=None):
+    mode = mode or body.mode
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
     pair = {
@@ -100,20 +162,27 @@ def content_action(body: ContentAction, current: Current, db: DB) -> ContentResu
     if actor.person_id != current[2].person_id:
         raise unavailable
     ref = str(target.member_ref)
-    data = owner.sample.copy()
+    group = asset == "group"
+    data = owner.sample.get("group", {}).copy() if group else owner.sample.copy()
+    if group:
+        data.setdefault("title", "甲乙合影")
     rights = set(data.get(ref, []))
     key = body.key
+    if mode == "preview":
+        return ",".join(sorted(effective(data, ref, asset)))
     if body.mode != "use":
         if key not in KEYS:
             raise unavailable
         if body.mode == "allow":
             rights.add(key)
+            if key not in effective(data | {ref: list(rights)}, ref, asset):
+                raise HTTPException(422, "missing_approval")
         else:
             rights.discard(key)
         data[ref] = sorted(rights)
         result = "已授权" if body.mode == "allow" else "已撤销"
     else:
-        if key not in rights:
+        if key not in effective(data, ref, asset):
             raise unavailable
         title = data.get("title", "春游")
         original = f"原件 · {title} · 湖边野餐"
@@ -130,21 +199,25 @@ def content_action(body: ContentAction, current: Current, db: DB) -> ContentResu
             data["likes"] = data.get("likes", 0) + 1
             result = f"已点赞 · {data['likes']}"
         elif key == "edit":
-            data["title"] = "春日出游"
-            result = "已改名为春日出游"
+            data["title"] = "春日合影" if group else "春日出游"
+            result = "已改名为" + data["title"]
         elif key == "record":
             data["note"] = "看见白鹭"
             result = "已代记看见白鹭"
         else:
             # 本地模拟收件箱，不生成可复用的原件链接。
-            target.sample = target.sample | {key: f"摘要 · {title}" if key == "share" else original}
+            target.sample = target.sample | {
+                (asset + key if group else key): f"摘要 · {title}" if key == "share" else original
+            }
             result = (
                 "已分享摘要到本人模拟收件箱" if key == "share" else "已转交副本到本人模拟收件箱"
             )
+    if group:
+        data = owner.sample | {"group": data}
     if data != owner.sample:
         owner.sample = data
-    db.commit()
-    return ContentResult(result=result)
+    db.flush()
+    return result
 
 
 # 固定资源地址只用于定位。每次请求都以当前会话重新执行同一授权检查。

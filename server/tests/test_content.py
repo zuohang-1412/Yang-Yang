@@ -3,6 +3,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from mock_consent import record
+from yangyang.family.content import Selection
 from yangyang.family.models import Membership
 
 from .support import bearer
@@ -81,3 +83,49 @@ def test_content(client, engine):
         body | {"familyId": rows(other)[0]["familyId"], "key": "view", "mode": "allow"},
         404,
     )
+
+
+def test_batch(client, engine):
+    a, b, x, _, z = seed(client, engine, 8840)
+
+    def rows(user):
+        return client.get(URL, headers=bearer(user)).json()["items"]
+
+    def item(user, asset):
+        r = next(
+            r for r in rows(a) if r["name"] == user["profile"]["nickname"] and r["asset"] == asset
+        )
+        return {k: r[k] for k in ("creator", "recipient", "familyId", "asset")}
+
+    spring = item(b, "spring")
+    group = item(b, "group")
+    other = item(x, "group")
+
+    def run(user, items, mode, status=200):
+        return post(
+            client, user, URL + "/batch", {"items": items, "key": key, "mode": mode}, status
+        )
+
+    def consent(person, approved):
+        with Session(engine) as db, db.begin():
+            record(db, Selection(**group), person, key, approved)
+
+    for key in ("share", "export", "transfer"):
+        run(a, [group], "approve", 422)
+        run(b, [group], "approve", 422)
+        consent("甲", True)
+        run(a, [spring, group], "allow", 422)
+        run(b, [spring], "use", 404)
+        consent("乙", True)
+        run(a, [group, other], "allow", 422)
+        run(a, [spring, group], "allow")
+        assert key in run(a, [group], "preview")["result"]
+        run(b, [group], "use")
+        run(z, [group], "use", 404)
+        consent("甲", False)
+        run(a, [group], "allow", 422)
+        run(b, [group], "use", 404)
+        run(b, [spring], "use")
+        run(a, [spring], "deny")
+        consent("乙", False)
+        run(a, [group | {"familyId": str(UUID(int=1))}], "allow", 404)

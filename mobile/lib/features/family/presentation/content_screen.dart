@@ -44,9 +44,23 @@ class _ContentState extends ConsumerState<ContentScreen> {
                 .result;
       final data = await repo.authenticated((api, t) => api.contentList(t));
       if (!mounted) return;
+      final previous = chosen.toList();
       rows = data.items;
+      chosen
+        ..clear()
+        ..addAll(
+          rows.where(
+            (r) => previous.any(
+              (i) =>
+                  i.creator == r.creator &&
+                  i.recipient == r.recipient &&
+                  i.asset == r.asset,
+            ),
+          ),
+        );
       message = result;
     } catch (_) {
+      chosen.clear();
       rows = [];
       message = '无法核实权限，请刷新后重试。';
     } finally {
@@ -58,6 +72,141 @@ class _ContentState extends ConsumerState<ContentScreen> {
     }
   }
 
+  final chosen = <ContentRow>{};
+  String permission = 'view';
+
+  Future<void> submit(List<ContentRow> items, String mode, String key) async {
+    if (busy || items.isEmpty) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final body = Batch(
+        items: [
+          for (final r in items)
+            Selection(
+              familyId: r.familyId,
+              creator: r.creator,
+              recipient: r.recipient,
+              asset: r.asset,
+            ),
+        ],
+        key: key,
+        mode: mode,
+      );
+      final response = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.batchContent(body, t));
+      if (!mounted) return;
+      busy = false;
+      await load();
+      if (mounted && rows.isNotEmpty) {
+        setState(
+          () => message = response.result.split('\n').toSet().join(' · '),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      busy = false;
+      await load();
+      if (mounted) setState(() => message = '未能确认提交，请核对最新权限后改选。');
+    }
+  }
+
+  Widget batch(List<ContentRow> family) {
+    final selected = family.where(chosen.contains).toList();
+    final guarded = ['share', 'export', 'transfer'].contains(permission);
+    List<String> missing(ContentRow r) => [
+      if (guarded && r.asset == 'group')
+        for (final person in ['甲', '乙'])
+          if (!r.approvals.split(',').contains(person + permission)) person,
+    ];
+    Widget pick(String label, Iterable<ContentRow> items) => TextButton(
+      onPressed: busy
+          ? null
+          : () => setState(() {
+              chosen
+                ..clear()
+                ..addAll(items);
+            }),
+      child: Text(label),
+    );
+    return ExpansionTile(
+      title: Text(
+        '批量核对 · ${family.first.home} · ${family.first.familyId.substring(0, 6)}',
+      ),
+      children: [
+        Wrap(
+          children: [
+            pick('家庭全选', family),
+            for (final r in family.where((r) => r.asset == 'spring'))
+              pick(
+                '成员 · ${r.name} ${r.recipient.substring(0, 6)}',
+                family.where((i) => i.recipient == r.recipient),
+              ),
+            pick('出游相册', family),
+            pick('单条 · 春游', family.where((r) => r.asset == 'spring')),
+            pick('单条 · 合影', family.where((r) => r.asset == 'group')),
+            pick('清空', []),
+          ],
+        ),
+        Wrap(
+          children: [
+            for (final e in labels.entries)
+              ChoiceChip(
+                label: Text(e.value),
+                selected: permission == e.key,
+                onSelected: busy
+                    ? null
+                    : (_) => setState(() => permission = e.key),
+              ),
+          ],
+        ),
+        for (final r in family) ...[
+          CheckboxListTile(
+            value: chosen.contains(r),
+            onChanged: busy
+                ? null
+                : (v) => setState(() {
+                    chosen.removeWhere((i) => i.familyId != r.familyId);
+                    if (v == true) {
+                      chosen.add(r);
+                    } else {
+                      chosen.remove(r);
+                    }
+                  }),
+            title: Text(
+              '${r.name} · ${r.recipient.substring(0, 6)} · ${r.asset == "spring" ? "春游" : "甲乙合影"}',
+            ),
+            subtitle: Text(
+              '当前：${r.permissions.isEmpty ? "无" : r.permissions.split(",").map((k) => labels[k]).join("、")}${missing(r).isEmpty ? "" : " · 缺${missing(r).join("、")}的${labels[permission]}授权，可取消此项"}',
+            ),
+          ),
+        ],
+        Wrap(
+          children: [
+            FilledButton(
+              onPressed:
+                  busy ||
+                      selected.isEmpty ||
+                      selected.any((r) => missing(r).isNotEmpty)
+                  ? null
+                  : () => submit(selected, 'allow', permission),
+              child: Text('允许${labels[permission]}（${selected.length}项）'),
+            ),
+            TextButton(
+              onPressed: busy || selected.isEmpty
+                  ? null
+                  : () => submit(selected, 'deny', permission),
+              child: Text('撤销${labels[permission]}（${selected.length}项）'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget controls(ContentRow row) {
     final granted = row.permissions.split(',');
     final id = (row.outgoing ? row.recipient : row.creator).substring(0, 6);
@@ -65,6 +214,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(),
+        if (row.asset == "group") const Text("甲乙合影"),
         Text('${row.home} · ${row.familyId.substring(0, 6)}'),
         Text('${row.outgoing ? "授权给" : "来自"} ${row.name} · $id'),
         Wrap(
@@ -74,6 +224,8 @@ class _ContentState extends ConsumerState<ContentScreen> {
                 TextButton(
                   onPressed: busy
                       ? null
+                      : row.asset == "group"
+                      ? () => submit([row], "use", e.key)
                       : () => load(
                           ContentAction(
                             familyId: row.familyId,
@@ -123,7 +275,18 @@ class _ContentState extends ConsumerState<ContentScreen> {
                 if (!busy && rows.isEmpty && message.isEmpty)
                   const Text('暂无可授权的成年家人'),
                 for (final row in rows.where((r) => !r.outgoing)) controls(row),
-                for (final row in rows.where((r) => r.outgoing)) controls(row),
+                for (final id
+                    in rows
+                        .where((r) => r.outgoing)
+                        .map((r) => r.familyId)
+                        .toSet())
+                  batch(
+                    rows.where((r) => r.outgoing && r.familyId == id).toList(),
+                  ),
+                for (final row in rows.where(
+                  (r) => r.outgoing && r.asset == "spring",
+                ))
+                  controls(row),
               ],
             ),
           ),
