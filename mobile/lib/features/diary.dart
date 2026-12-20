@@ -1,3 +1,4 @@
+import 'visibility.dart';
 import 'delete_dialog.dart';
 import 'diary_store.dart';
 
@@ -55,10 +56,40 @@ class _DiaryState extends ConsumerState<Diary> {
   MapEntry<String, String>? selection;
   String? get filter => selection?.key;
   final members = <String, String>{};
+  final chosen = <Audience>{};
+  final audienceOptions = <Audience, String>{};
+  void resetScope() {
+    audienceOptions.clear();
+    chosen.clear();
+  }
+
+  String? get family => selected?.split(':')[1];
+  Future<Map<Audience, String>> loadScope() => ref
+      .read(identityProvider)
+      .authenticated((api, token) => recipients(api, token, owner!, family));
+  Future<void> chooseScope() async {
+    setState(() {
+      busy = true;
+      resetScope();
+      status = '正在核对接收人…';
+    });
+    try {
+      final result = await loadScope();
+      if (!active) return;
+      audienceOptions.addAll(result);
+      status = result.isEmpty ? '暂无已确认的接收人' : '请选择同一小家内的接收人';
+    } catch (_) {
+      if (active) status = '无法核对接收人，仍可仅自己保存';
+    } finally {
+      if (active) setState(() => busy = false);
+    }
+  }
+
   Future<void> chooseMembers() async {
     setState(() {
       busy = true;
       members.clear();
+      resetScope();
       status = '正在读取家庭名单…';
     });
     try {
@@ -85,6 +116,7 @@ class _DiaryState extends ConsumerState<Diary> {
   void select(Map<String, dynamic>? row) {
     setState(() {
       event = null;
+      resetScope();
       editing = row;
       selected = row?['memberKey'];
       body.text = row?['draft'] ?? row?['body'] ?? '';
@@ -182,6 +214,7 @@ class _DiaryState extends ConsumerState<Diary> {
     selection = null;
     selected = null;
     members.clear();
+    resetScope();
     body.clear();
     subject.clear();
     event = null;
@@ -271,6 +304,7 @@ class _DiaryState extends ConsumerState<Diary> {
     }
     final entry = <String, dynamic>{
       'author': id,
+      if (chosen.isNotEmpty) 'recipients': [for (final a in chosen) a.json],
       if (selected != null) 'memberKey': selected,
       'subject': subject.text.trim().isEmpty ? '自己' : subject.text.trim(),
       'date': date,
@@ -284,6 +318,17 @@ class _DiaryState extends ConsumerState<Diary> {
       if (await ref.read(identityProvider).diaryOwner() != id || !active) {
         if (active) lock();
         return;
+      }
+      if (chosen.isNotEmpty) {
+        final current = await loadScope();
+        if (!active) return;
+        if (!allowed(chosen, current.keys.toSet(), family)) {
+          setState(() {
+            resetScope();
+            status = '名单或授权有变化，尚未保存，请重新选择';
+          });
+          return;
+        }
       }
       final old = editing;
       final next = await diaryRows(
@@ -308,6 +353,7 @@ class _DiaryState extends ConsumerState<Diary> {
           subject.clear();
           selected = null;
           members.clear();
+          resetScope();
           event = null;
           date = false;
           backup = false;
@@ -343,6 +389,7 @@ class _DiaryState extends ConsumerState<Diary> {
     return Scaffold(
       appBar: AppBar(title: const Text('私人日记')),
       body: ListView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         controller: scroll,
         padding: const EdgeInsets.all(20),
         children: [
@@ -365,6 +412,7 @@ class _DiaryState extends ConsumerState<Diary> {
                   : selected == null
                   ? chooseMembers
                   : () => setState(() {
+                      resetScope();
                       selected = null;
                       subject.clear();
                     }),
@@ -376,6 +424,7 @@ class _DiaryState extends ConsumerState<Diary> {
                   label: Text(item.value),
                   selected: selected == item.key,
                   onSelected: (yes) => setState(() {
+                    resetScope();
                     selected = yes ? item.key : null;
                     subject.text = yes ? item.value : '';
                   }),
@@ -399,6 +448,39 @@ class _DiaryState extends ConsumerState<Diary> {
               maxLength: 500,
               decoration: const InputDecoration(labelText: '正文'),
             ),
+            if (editing == null) ...[
+              Text(
+                chosen.isEmpty ? '可见范围 · 仅自己' : '可见范围 · 已选 ${chosen.length} 人',
+              ),
+              const Text('同步未启用，仅在本机保存选择，不会发送。'),
+              TextButton(
+                onPressed: busy ? null : chooseScope,
+                child: const Text('选择接收人'),
+              ),
+              if (audienceOptions.isNotEmpty)
+                TextButton(
+                  onPressed: busy ? null : () => setState(resetScope),
+                  child: const Text('仅自己'),
+                ),
+              for (final a in audienceOptions.keys)
+                CheckboxListTile(
+                  title: Text('接收人 · ${a.name} · ${a.id}'),
+                  subtitle: Text(audienceOptions[a]!),
+                  value: chosen.contains(a),
+                  onChanged:
+                      busy ||
+                          (chosen.isNotEmpty && chosen.first.family != a.family)
+                      ? null
+                      : (v) => setState(() {
+                          if (v == true) {
+                            chosen.add(a);
+                          } else {
+                            chosen.remove(a);
+                          }
+                        }),
+                ),
+            ] else
+              Text(scopeLabel(editing!)),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('本篇加入个人备份'),
@@ -555,6 +637,7 @@ class _DiaryState extends ConsumerState<Diary> {
                               },
                         child: Text(row['draft'] == null ? '修改记录' : '核对私密草稿'),
                       ),
+                    Text(scopeLabel(row)),
                     Text(
                       "作者 ${row['author']} · ${row['backup'] == true ? '个人备份待处理' : '仅本机'}",
                     ),

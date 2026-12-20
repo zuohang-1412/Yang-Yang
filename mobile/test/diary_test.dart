@@ -49,10 +49,16 @@ void main() {
     for (final s in ['晴', '雨']) {
       await t.enterText(find.byType(TextField).last, s);
       if (s == '雨') {
+        await t.ensureVisible(find.text('本篇加入个人备份'));
         await t.tap(find.text('本篇加入个人备份'));
         await t.pump();
       }
-      await t.ensureVisible(find.text('保存到本机'));
+      await t.scrollUntilVisible(
+        find.text('保存到本机'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
       await t.tap(find.text('保存到本机'));
       await t.pumpAndSettle();
     }
@@ -150,5 +156,28 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     await open();
     expect(find.textContaining('请先联网'), findsOneWidget);
+    final scoped = (await diaryRows(
+      '甲',
+      append: {
+        'author': '甲',
+        'body': '旧',
+        'recipients': [
+          {'family': 'A', 'id': '乙', 'name': '禾', 'version': 1},
+        ],
+      },
+    )).single;
+    final edited = (await diaryRows(
+      '甲',
+      edit: (
+        id: scoped['id'] as String,
+        version: 0,
+        text: '新',
+        active: () => true,
+      ),
+    )).single;
+    expect(edited['recipients'], scoped['recipients']);
+    expect(edited['body'], '新');
+    expect(await diaryRows('乙'), isEmpty);
+    expect(await diaryRows('后来加入的同名成员'), isEmpty);
   });
 }

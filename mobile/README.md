@@ -206,7 +206,7 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 
 ### 私人日记按成员筛选的两次启动
 
-在 mobile 目录用独立虚构样本和本地模拟服务。两次启动共用同一安装，直接运行测试入口构建的调试包，勿在两次之间重新安装或再跑 flutter test。首次登录后会换号再返回，模拟验证码同号重发需间隔 60 秒，测试从首次请求前计时等待至 62 秒。中断在删除前时，先确认样本是否已有未删除记录，避免重复写入。
+在 mobile 目录用独立虚构样本和本地模拟服务。两次启动共用同一安装，直接运行测试入口构建的调试包，勿在两次之间重新安装或再跑 flutter test。首次登录后会换号再返回，模拟验证码同号重发需间隔 60 秒，测试从首次成功响应后按 retryAfter 再加 3 秒计时。中断在删除前时，先确认样本是否已有未删除记录，避免重复写入。
 
 Android 启动开发模拟器后执行以下命令。先从当前进程日志确认 MEMBER_OK cold=false 和 All tests passed，再撤转发并强停。第二次启动在新进程确认 MEMBER_OK cold=true 和 All tests passed。
 
@@ -237,3 +237,7 @@ yangyang --here xcrun simctl spawn "$DEVICE" log show --last 3m --predicate 'pro
 yangyang --here xcrun simctl terminate "$DEVICE" "$app"
 yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ```
+
+### 可见范围复测
+
+沿用上节双端命令、保留安装和断网步骤，将两处 member_test.dart 换为 visibility_test.dart。使用独立的虚构号码组 100000096xx，仍查 MEMBER_OK 和 All tests passed。首次启动从私人日记选择记录对象，核对默认仅自己，再逐人勾选，保存后核对原选择与未发送。换号核对隔离，返回后停止服务或撤转发，离线重启核对原选择及旧记录，再删除本次记录。
