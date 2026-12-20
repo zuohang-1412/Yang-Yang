@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
+import '../../assistant.dart';
 import '../data/identity_repository.dart';
 import 'closure_screen.dart';
 import 'independent_screen.dart';
@@ -341,6 +342,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const SizedBox(height: 18),
     const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
     const SizedBox(height: 32),
+    const AssistantButton(),
     ProfileEditor(
       key: ValueKey('edit-${profile.yangyangId}'),
       onSaved: (updated) => setState(() => _profile = updated),
