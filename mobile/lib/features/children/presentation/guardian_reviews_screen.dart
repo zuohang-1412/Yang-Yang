@@ -1,11 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/parent_repository.dart';
+import 'review_screen_state.dart';
 
 class GuardianReviewsScreen extends ConsumerStatefulWidget {
   const GuardianReviewsScreen({super.key});
@@ -13,88 +12,45 @@ class GuardianReviewsScreen extends ConsumerStatefulWidget {
   ConsumerState<GuardianReviewsScreen> createState() => _GuardianReviewsState();
 }
 
-class _GuardianReviewsState extends ConsumerState<GuardianReviewsScreen>
-    with WidgetsBindingObserver {
-  List<GuardianReview> _items = [];
-  bool _busy = false;
-  String? _message;
+class _GuardianReviewsState
+    extends ReviewScreenState<GuardianReviewsScreen, List<GuardianReview>> {
+  List<GuardianReview> get _items => details ?? const [];
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refresh();
-  }
+  Future<List<GuardianReview>> readLatest() =>
+      ref.read(parentRepositoryProvider).reviews();
 
   @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
+  String get readError => '暂时无法核对资格，请联网刷新。';
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
-  }
+  String get submitError => '请联网刷新并核对提交结果。不会自动代你重试。';
 
-  Future<void> _refresh({GuardianReview? subject, bool agree = false}) async {
-    if (_busy) return;
-    final repo = ref.read(parentRepositoryProvider);
-    setState(() {
-      _busy = true;
-      _message = null;
-      _items = [];
-    });
-    String? result;
+  Future<String> _submit(GuardianReview item, bool agree) async {
     try {
-      if (subject != null) {
-        try {
-          final choice = await repo.review(
-            subject.invitationId,
-            agree ? 'approve' : 'oppose',
-          );
-          result = switch (choice.status) {
-            'accepted' => '所有必要确认已完成，共同代管已生效。',
-            'declined' => '已记录不同意。本次申请已停止，原有代管不变。',
-            _ => '已记录你的意见，仍需其他确认。',
-          };
-        } on ApiFailure catch (error) {
-          if (error.code == 'guardians_changed') {
-            result = '监护资格已变化，本次申请已停止，请发起人重新核对。';
-          } else if (error.code == 'invitation_unavailable' ||
-              error.code == 'invitation_expired') {
-            result = '申请已变化或到期，请核对最新状态。';
-          } else {
-            rethrow;
-          }
-        }
-      }
-      if (!mounted) return;
-      final items = await repo.reviews();
-      if (mounted) {
-        setState(() {
-          _items = items;
-          _message = result;
-        });
-      }
+      final choice = await ref
+          .read(parentRepositoryProvider)
+          .review(item.invitationId, agree ? 'approve' : 'oppose');
+      return switch (choice.status) {
+        'accepted' => '所有必要确认已完成，共同代管已生效。',
+        'declined' => '已记录不同意。本次申请已停止，原有代管不变。',
+        _ => '已记录你的意见，仍需其他确认。',
+      };
     } on ApiFailure catch (error) {
-      if (!mounted) return;
-      if (error.code == 'sign_in_required') {
-        context.go('/');
-        return;
+      if (error.code == 'guardians_changed') {
+        return '监护资格已变化，本次申请已停止，请发起人重新核对。';
       }
-      _message = subject == null ? '暂时无法核对资格，请联网刷新。' : '请联网刷新并核对提交结果。不会自动代你重试。';
-    } on PlatformException {
-      _message = '请解锁设备后刷新。';
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (error.code == 'invitation_unavailable' ||
+          error.code == 'invitation_expired') {
+        return '申请已变化或到期，请核对最新状态。';
+      }
+      rethrow;
     }
   }
 
   Future<void> _choose(GuardianReview item, bool agree) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await confirm(
+      (context) => AlertDialog(
         scrollable: true,
         title: Text(agree ? '以监护人身份同意？' : '以监护人身份表示不同意？'),
         content: Text(
@@ -113,12 +69,12 @@ class _GuardianReviewsState extends ConsumerState<GuardianReviewsScreen>
         ],
       ),
     );
-    if (!mounted || confirmed != true || _busy) return;
+    if (!mounted || !confirmed || busy) return;
     if (!_items.contains(item)) {
-      setState(() => _message = '名单已刷新，请重新核对后答复。');
+      setState(() => message = '名单已刷新，请重新核对后答复。');
       return;
     }
-    await _refresh(subject: item, agree: agree);
+    await refresh(submit: () => _submit(item, agree));
   }
 
   String _subject(GuardianReview item) {
@@ -200,7 +156,7 @@ class _GuardianReviewsState extends ConsumerState<GuardianReviewsScreen>
       actions: [
         IconButton(
           tooltip: '刷新重大变更',
-          onPressed: _busy ? null : () => _refresh(),
+          onPressed: busy ? null : refresh,
           icon: const Icon(Icons.refresh_rounded),
         ),
       ],
@@ -222,8 +178,8 @@ class _GuardianReviewsState extends ConsumerState<GuardianReviewsScreen>
                 const SizedBox(height: 10),
                 const Text('每位监护人只代表自己。未答复会继续等待，提交时再次核对资格。', style: _note),
                 const SizedBox(height: 18),
-                if (_busy) const LinearProgressIndicator(),
-                if (_message case final text?)
+                if (busy) const LinearProgressIndicator(),
+                if (message case final text?)
                   Semantics(
                     liveRegion: true,
                     child: Padding(
@@ -231,7 +187,7 @@ class _GuardianReviewsState extends ConsumerState<GuardianReviewsScreen>
                       child: Text(text, style: _note),
                     ),
                   ),
-                if (!_busy && _items.isEmpty && _message == null)
+                if (!busy && _items.isEmpty && message == null)
                   const Text('暂无待确认的重大变更。', style: _note),
                 for (final item in _items) _card(item),
                 const SizedBox(height: 10),

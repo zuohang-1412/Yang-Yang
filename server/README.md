@@ -146,6 +146,24 @@ python -m pytest tests/test_parent_invitations.py -q
 3. `GET /v1/care-options` 的 `childNumber` 按本家建档顺序显示。长辈关系、照护候选人和照护邀请的 `invitationTail` 用于人工核对。请求仍用原成员引用、邀请号或授权号，不能用序号或尾号指定孩子。
 4. 运行 `python -m pytest tests/test_link_another_child.py -q` 检查重复接受、同名孩子、仅第二份可安排照护、分别授权和代记样本隔离。
 
+## 共同代管授权与复核
+
+迁移到 `0017` 后，`GET /v1/child-authorizations` 供孩子本人或有效监护人核对当前共同代管的范围和生效时间。每份授权有独立的随机引用，界面显示尾号方便核对。同名或同一时间生效的授权也分别保留。本人登录以已绑定档案的测试样本覆盖。孩子自行开通账号另按路线图实现。
+
+`GET /v1/child-reviews` 列出本人可复核的最新共同代管变更及自己提交的处理记录。其他有资格的查看者只能看到争议已暂停。通过 `POST /v1/child-reviews` 提交原邀请号、争议原因和本次请求号。只处理尚未生效的变更。原邀请不能再生效，同一孩子与受邀人的共同代管须在结案后重新邀请和逐人确认。其他授权不变。
+
+孩子本人或有效监护人通过 `POST /v1/child-reviews/withdrawals` 提交 `authorizationRef` 和 `requestId`。受理时立即将这一项从 `items` 移到 `suspended`，不改变亲属关系、独立监护资格或照护记录。复核期间不能绕过暂停重新邀请。相同请求可核对原回执，其他人看不到申请详情。
+
+撤回案件可按下方流程补正和申诉，结案时将 `closed` 改为 `revoked`（撤回）或 `restored`（恢复）。撤回后如需再次授权，须重新邀请并逐人确认。恢复前核验双方账号、原确认记录、监护名单与版本、主要代管人和授权期限，恢复后更换授权引用。已有撤回案件时迁移拒绝降级，以保留历史和暂停状态。
+
+仅在开发或测试环境使用本机模拟工具。复核号取自申请人响应的 `caseId`，每步前核对 `version` 和 `status`。不要在仓库保存响应。依次演练时在客户端完成中间两次操作。
+
+1. 提交复核申请后，运行 `python -m tests.simulate_child_review "$CASE_ID" 1 needs_info`，在申请人设备刷新并选择「补正资料」，核对对象后模拟补交。
+2. 进度变为 `supplemented` 后，运行 `python -m tests.simulate_child_review "$CASE_ID" 3 returned`，在申请人设备刷新，选择「发起申诉」并确认。
+3. 进度变为 `appealed` 后，运行 `python -m tests.simulate_child_review "$CASE_ID" 5 closed`。核对结案记录和原有授权。客户端补正和申诉使用 `POST /v1/child-reviews/actions`，服务端复核当前资格、本人、步骤、版本与请求号。没有在线审核员接口，演练不接收真实材料。
+
+运行 `python -m pytest -q tests/test_child_authorizations.py tests/test_child_reviews.py tests/test_child_withdrawals.py` 可复测身份隔离、授权有效期、案件可见范围、并发确认、补正申诉、重试和独立照护。
+
 ## 当前边界
 
 - 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。

@@ -407,6 +407,68 @@
         "title": "CheckedChild",
         "type": "object"
       },
+      "ChildAuthorization": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "managerName": {
+            "title": "Managername",
+            "type": "string"
+          },
+          "scope": {
+            "const": "joint_basic",
+            "title": "Scope",
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "title": "Startsat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizationRef",
+          "childName",
+          "managerName",
+          "scope",
+          "startsAt"
+        ],
+        "title": "ChildAuthorization",
+        "type": "object"
+      },
+      "ChildAuthorizations": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChildAuthorization"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "suspended": {
+            "items": {
+              "$ref": "#/components/schemas/ChildAuthorization"
+            },
+            "title": "Suspended",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "suspended"
+        ],
+        "title": "ChildAuthorizations",
+        "type": "object"
+      },
       "ChildRequest": {
         "additionalProperties": false,
         "properties": {
@@ -453,6 +515,31 @@
           "parentRole"
         ],
         "title": "ChildRequest",
+        "type": "object"
+      },
+      "ChildReviews": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProgress"
+            },
+            "title": "Cases",
+            "type": "array"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals",
+          "cases"
+        ],
+        "title": "ChildReviews",
         "type": "object"
       },
       "ChildRoleList": {
@@ -1890,6 +1977,215 @@
         "title": "RelationSource",
         "type": "object"
       },
+      "ReviewAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "supplement",
+              "appeal"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "caseId": {
+            "format": "uuid",
+            "title": "Caseid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "caseId",
+          "version",
+          "action"
+        ],
+        "title": "ReviewAction",
+        "type": "object"
+      },
+      "ReviewMoment": {
+        "additionalProperties": false,
+        "properties": {
+          "recordedAt": {
+            "format": "date-time",
+            "title": "Recordedat",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "needs_info",
+              "supplemented",
+              "returned",
+              "appealed",
+              "closed",
+              "restored",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "recordedAt"
+        ],
+        "title": "ReviewMoment",
+        "type": "object"
+      },
+      "ReviewProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "caseId": {
+            "format": "uuid",
+            "title": "Caseid",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewMoment"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "managerName": {
+            "title": "Managername",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "unreachable",
+              "qualification",
+              "declined",
+              "withdrawal"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sourceTail": {
+            "title": "Sourcetail",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "needs_info",
+              "supplemented",
+              "returned",
+              "appealed",
+              "closed",
+              "restored",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "caseId",
+          "childName",
+          "managerName",
+          "sourceTail",
+          "reason",
+          "status",
+          "version",
+          "history"
+        ],
+        "title": "ReviewProgress",
+        "type": "object"
+      },
+      "ReviewProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "managerName": {
+            "title": "Managername",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "declined",
+              "stale",
+              "expired",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitationId",
+          "childName",
+          "managerName",
+          "createdAt",
+          "status"
+        ],
+        "title": "ReviewProposal",
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "invitationId": {
+            "format": "uuid",
+            "title": "Invitationid",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "unreachable",
+              "qualification",
+              "declined"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "invitationId",
+          "reason"
+        ],
+        "title": "ReviewRequest",
+        "type": "object"
+      },
       "RosterCheck": {
         "additionalProperties": false,
         "properties": {
@@ -2186,6 +2482,27 @@
         ],
         "title": "WithParentRequest",
         "type": "object"
+      },
+      "WithdrawalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "authorizationRef"
+        ],
+        "title": "WithdrawalRequest",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2197,7 +2514,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.4.1"
+    "version": "0.4.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2818,6 +3135,39 @@
         "summary": "Send Code"
       }
     },
+    "/v1/child-authorizations": {
+      "get": {
+        "operationId": "myChildAuthorizations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildAuthorizations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Authorizations"
+      }
+    },
     "/v1/child-profile-checks": {
       "post": {
         "operationId": "checkChildProfiles",
@@ -3108,6 +3458,286 @@
           }
         ],
         "summary": "Register With Parent"
+      }
+    },
+    "/v1/child-reviews": {
+      "get": {
+        "operationId": "myChildReviews",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildReviews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reviews"
+      },
+      "post": {
+        "operationId": "requestChildReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Review"
+      }
+    },
+    "/v1/child-reviews/actions": {
+      "post": {
+        "operationId": "respondChildReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Respond"
+      }
+    },
+    "/v1/child-reviews/withdrawals": {
+      "post": {
+        "operationId": "withdrawChildAuthorization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw"
       }
     },
     "/v1/child-roles": {

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
@@ -15,6 +15,7 @@ from yangyang.identity.schema import Model, Problem
 
 from .models import (
     ChildManager,
+    ChildReviewCase,
     GuardianVerification,
     JointReviewer,
     ParentInvitation,
@@ -140,6 +141,7 @@ def lock_child(db, home, *, ref=None, kid=None):
 def valid_manager(manager, now):
     return (
         manager is not None
+        and manager.suspended_at is None
         and manager.starts_at <= now
         and (manager.ends_at is None or manager.ends_at > now)
     )
@@ -162,8 +164,18 @@ def check_relationship(db, home, kid, sender, recipient, kind):
                 ParentLink.parent_id != sender.person_id,
             )
         )
-    return related is not None and not db.get(
-        ChildManager, (kid, recipient.account_id), with_for_update=True
+    existing = db.get(ChildManager, (kid, recipient.account_id), with_for_update=True)
+    return related is not None and can_start_joint(
+        existing, db.scalar(select(func.clock_timestamp()))
+    )
+
+
+def can_start_joint(existing, now):
+    return existing is None or (
+        existing.role == "joint"
+        and existing.suspended_at is None
+        and existing.ends_at is not None
+        and existing.ends_at <= now
     )
 
 
@@ -215,6 +227,16 @@ def issue(db, home, kid, sender, recipient, request_id, kind, *, combined=False)
         db.flush()
     versions = {}
     if kind == "joint_basic":
+        if db.scalar(
+            select(ChildReviewCase.case_id)
+            .join(ParentInvitation)
+            .where(
+                ParentInvitation.child_id == kid,
+                ParentInvitation.recipient_id == recipient.account_id,
+                ChildReviewCase.closed_at.is_(None),
+            )
+        ):
+            raise HTTPException(409, "review_pending")
         versions = guardian_versions(db, kid)
         if not versions:
             raise HTTPException(409, "guardians_required")
@@ -418,11 +440,19 @@ def confirm_joint(db, invite, reviewers, reviewer, decision):
         raise HTTPException(409, "invitation_unavailable")
     if invite.recipient_agreed_at and all(r.approved for r in reviewers.values()):
         invite.status = "accepted"
-        db.add(
-            ChildManager(
-                child_id=invite.child_id,
-                account_id=invite.recipient_id,
-                role="joint",
-                starts_at=now,
+        manager = db.get(ChildManager, (invite.child_id, invite.recipient_id), with_for_update=True)
+        if manager is None:
+            db.add(
+                ChildManager(
+                    child_id=invite.child_id,
+                    account_id=invite.recipient_id,
+                    role="joint",
+                    starts_at=now,
+                )
             )
-        )
+        elif can_start_joint(manager, now):
+            manager.starts_at = now
+            manager.ends_at = None
+            manager.authorization_ref = uuid4()
+        else:
+            raise HTTPException(409, "invitation_unavailable")

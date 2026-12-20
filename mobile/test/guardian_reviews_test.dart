@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart';
 
@@ -131,6 +132,28 @@ void main() {
     expect(sent, isTrue);
     expect(find.textContaining('原有代管'), findsWidgets);
     expect(find.text('我同意'), findsNothing);
+  });
+
+  testWidgets('切回应用后不再有资格时，原监护确认框随名单关闭', (tester) async {
+    var reads = 0;
+    final methods = <String>[];
+    await open(tester, (req) async {
+      methods.add(req.method);
+      return ok({
+        'items': [if (++reads == 1) request],
+      });
+    });
+    await tapText(tester, '我同意');
+    expect(find.text('确认同意'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(methods, ['GET', 'GET']);
+    expect(reads, 2);
+    expect(find.textContaining('小禾邀请'), findsNothing);
+    expect(find.text('确认同意'), findsNothing);
+    expect(find.text('暂无待确认的重大变更。'), findsOneWidget);
   });
 
   testWidgets('提交断网时隐藏旧记录，刷新仅核对，不自动再提交', (tester) async {

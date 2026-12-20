@@ -142,6 +142,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         return;
       }
       error = switch (f.code) {
+        'review_pending' => '这项共同代管正在复核，暂时不能重复邀请。',
         'guardians_required' => '尚未核实全部监护资格。请先核验，再发送共同代管邀请。',
         'guardians_changed' => '监护资格有变化，本次申请已停止。请重新核验并邀请。',
         'invitation_expired' => '邀请已过期，请重新发起。',

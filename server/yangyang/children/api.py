@@ -61,7 +61,12 @@ def visible_roles(account_id: UUID, person_id: UUID):
         select(valid.c.child_id, valid.c.account_id, literal("guardian").label("role")),
         select(m.child_id, m.account_id, m.role)
         .join(Account, Account.account_id == m.account_id)
-        .where(Account.active, m.starts_at <= now, or_(m.ends_at.is_(None), m.ends_at > now)),
+        .where(
+            Account.active,
+            m.suspended_at.is_(None),
+            m.starts_at <= now,
+            or_(m.ends_at.is_(None), m.ends_at > now),
+        ),
     ).cte()
     permitted = select(roles.c.child_id).where(roles.c.account_id == account_id)
     child, adult = aliased(Person), aliased(Person)

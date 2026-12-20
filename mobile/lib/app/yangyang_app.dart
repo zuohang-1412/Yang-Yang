@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../api/client.g.dart';
 import '../features/care/presentation/care_screen.dart';
 import '../features/children/presentation/child_registration_screen.dart';
+import '../features/children/presentation/child_reviews_screen.dart';
 import '../features/children/presentation/child_roles_screen.dart';
 import '../features/children/presentation/guardian_reviews_screen.dart';
 import '../features/children/presentation/parent_space.dart';
@@ -58,6 +59,10 @@ final _routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/guardian-reviews',
         builder: (_, _) => const GuardianReviewsScreen(),
+      ),
+      GoRoute(
+        path: '/child-reviews',
+        builder: (_, _) => const ChildReviewsScreen(),
       ),
       GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),

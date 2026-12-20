@@ -456,6 +456,100 @@ void main() {
       expect(find.textContaining('照护中'), findsOneWidget);
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_REVIEW_RESUME')) {
+      await tap(find.text('孩子的档案'));
+      expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
+      await tap(find.text('授权与复核'));
+      await tap(find.text('监护资格存疑'));
+      expect(find.text('确认申请复核'), findsOneWidget);
+      // 在模拟器将应用切到后台，暂停这个样本的唯一资格后返回。
+      debugPrint('YY_SCREEN_REVIEWDIALOG');
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        if (find.text('确认申请复核').evaluate().isEmpty &&
+            find.text('暂无可查看的共同代管授权。').evaluate().isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('确认申请复核'), findsNothing);
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(find.text('暂无可查看的共同代管授权。'), findsOneWidget);
+      await capture('REVIEWCLEARED');
+      await tap(find.byType(BackButton));
+      expect(find.text('暂无可查看的孩子档案'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
+    if (const bool.fromEnvironment('YY_WITHDRAW_JOINT')) {
+      await tap(find.text('孩子的档案'));
+      await tap(find.text('授权与复核'));
+      expect(find.textContaining('授权尾号'), findsOneWidget);
+      await tap(find.text('申请撤回'));
+      await tap(find.text('取消'));
+      await tap(find.text('申请撤回'));
+      await tap(find.text('确认申请撤回'));
+      expect(find.textContaining('等待人工复核'), findsOneWidget);
+      await tap(find.byTooltip('刷新授权与复核'));
+      expect(find.text('复核中暂停的共同代管'), findsOneWidget);
+      expect(find.text('申请撤回'), findsNothing);
+      expect(find.textContaining('原授权尾号'), findsOneWidget);
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
+    if (const bool.fromEnvironment('YY_CHECK_APPEAL')) {
+      await tap(find.text('孩子的档案'));
+      await tap(find.text('授权与复核'));
+      expect(find.text('小苗 · 云枫'), findsOneWidget);
+      expect(find.textContaining('授权尾号'), findsOneWidget);
+      expect(find.text('豆豆 · 云枫'), findsOneWidget);
+      expect(find.textContaining('已申诉'), findsOneWidget);
+      await tap(find.text('查看处理记录'));
+      expect(find.textContaining('已补正'), findsOneWidget);
+      await capture('AFTERRESTART');
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
+    if (const bool.fromEnvironment('YY_REVIEW_FLOW')) {
+      Future<void> waitStage(String text) async {
+        for (var i = 0; i < 60; i++) {
+          if (find.textContaining(text).evaluate().isNotEmpty) return;
+          await tester.pump(const Duration(seconds: 2));
+          await tap(find.byTooltip('刷新授权与复核'));
+        }
+        fail('未收到模拟复核结果。');
+      }
+
+      await tap(find.text('孩子的档案'));
+      await tap(find.text('授权与复核'));
+      expect(find.text('小苗 · 云枫'), findsOneWidget);
+      expect(find.text('豆豆 · 云枫'), findsOneWidget);
+      await capture('TWOCHILDREN');
+      await tap(find.text('联系不上必要参与人'));
+      await tap(find.text('取消'));
+      expect(find.text('联系不上必要参与人'), findsOneWidget);
+      await tap(find.text('联系不上必要参与人'));
+      await tap(find.text('确认申请复核'));
+      expect(find.textContaining('等待人工复核'), findsOneWidget);
+      await capture('UNDERREVIEW');
+      await waitStage('待补正');
+      await tap(find.text('补正资料'));
+      await tap(find.text('确认模拟补正'));
+      expect(find.textContaining('已补正'), findsOneWidget);
+      await capture('SUPPLEMENTED');
+      await waitStage('复核未通过');
+      await tap(find.text('发起申诉'));
+      await tap(find.text('确认申诉'));
+      expect(find.textContaining('已申诉'), findsOneWidget);
+      await tap(find.text('查看处理记录'));
+      expect(find.textContaining('已补正'), findsOneWidget);
+      expect(find.text('小苗 · 云枫'), findsOneWidget);
+      await capture('APPEALED');
+      await tap(find.byType(BackButton));
+      await tap(find.text('重大变更'));
+      expect(find.text('暂无待确认的重大变更。'), findsOneWidget);
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
     if (const bool.fromEnvironment('YY_GUARDIANS')) {
       Future<void> waitFor(Finder finder) async {
         final deadline = DateTime.now().add(const Duration(minutes: 4));

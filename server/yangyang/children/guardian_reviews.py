@@ -13,6 +13,7 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
+from .api import verified_guardians
 from .models import ChildManager, GuardianVerification, JointReviewer, ParentInvitation
 from .parents import valid_guardian, valid_manager
 
@@ -42,12 +43,23 @@ class GuardianReviews(Model):
     items: list[GuardianReview]
 
 
-def pending_reviews(actor: UUID):
-    """在同一快照比对邀请名单、每人资格版本及新增的必要参与人。"""
-    sender, recipient, child = aliased(Person), aliased(Person), aliased(Person)
-    applicant, target = aliased(Account), aliased(Account)
-    i, r, g = ParentInvitation, JointReviewer, GuardianVerification
-    invited = select(r.invitation_id).where(r.account_id == actor)
+def guardian_set_changed():
+    """同一份申请的确认页与复核页共用这项资格核对。"""
+    i = ParentInvitation
+    r, g = aliased(JointReviewer), aliased(GuardianVerification)
+    valid = verified_guardians().subquery()
+    missing = (
+        select(r.account_id)
+        .outerjoin(
+            valid,
+            (valid.c.child_id == i.child_id)
+            & (valid.c.account_id == r.account_id)
+            & (valid.c.version == r.version),
+        )
+        .where(r.invitation_id == i.invitation_id, valid.c.account_id.is_(None))
+        .correlate(i)
+        .exists()
+    )
     added = (
         select(g.account_id)
         .outerjoin(r, (r.invitation_id == i.invitation_id) & (r.account_id == g.account_id))
@@ -55,6 +67,15 @@ def pending_reviews(actor: UUID):
         .correlate(i)
         .exists()
     )
+    return missing | added
+
+
+def pending_reviews(actor: UUID):
+    """在同一快照比对邀请名单、每人资格版本及新增的必要参与人。"""
+    sender, recipient, child = aliased(Person), aliased(Person), aliased(Person)
+    applicant, target = aliased(Account), aliased(Account)
+    i, r, g = ParentInvitation, JointReviewer, GuardianVerification
+    invited = select(r.invitation_id).where(r.account_id == actor)
     now = func.statement_timestamp()
     return (
         select(
@@ -67,7 +88,7 @@ def pending_reviews(actor: UUID):
             g,
             Account.active,
             Person.nickname.label("reviewer"),
-            added.label("added"),
+            guardian_set_changed().label("needs_recheck"),
             now.label("now"),
         )
         .select_from(i)
@@ -103,15 +124,12 @@ def summarize(rows, actor: UUID):
     if primary.role != "primary" or not valid_manager(primary, first.now):
         return None
     current = {}
-    changed = first.added
+    changed = first.needs_recheck
     for row in rows:
         proof = row.GuardianVerification
         vote = row.JointReviewer
         if not valid_guardian(proof, row.active, first.now):
-            changed = True
             continue
-        if proof.version != vote.version:
-            changed = True
         current[vote.account_id] = GuardianProgress(
             nickname=row.reviewer, is_me=actor == vote.account_id, approved=vote.approved is True
         )
