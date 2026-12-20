@@ -74,6 +74,7 @@ class ChildOrigin(Base):
 
     __tablename__ = "child_origins"
     transfer: Mapped[dict | None] = mapped_column(JSON)
+    handover: Mapped[dict | None] = mapped_column(JSON)
     child_id: Mapped[UUID] = mapped_column(ForeignKey("people.person_id"), primary_key=True)
     created_by: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
     # 建档时若已知的出生日期。本轮只由虚构样本提供，不能用作档案标识或合并依据。

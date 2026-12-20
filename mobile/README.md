@@ -197,3 +197,5 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 ### 本人独立管理模拟器回归
 
 每端使用不同虚构档案，已绑定的 15 岁本人和唯一有效监护人的模拟会话分别放入仓库外临时 JSON 的 KID 和 ADULT。启动本地服务，Android 执行 `adb reverse tcp:18742 tcp:18742`。串行运行 `flutter test integration_test/independent_test.dart -d 设备号 --dart-define-from-file=临时文件`，测试直接进入独立管理页，切换模拟会话核对申请、确认和结果。用后清除临时文件。
+
+个人页「移交主要代管权」使用原主要代管人 A（兼监护人）、共同代管人 B、另一监护人 G、已绑定未成年本人 KID。仅在隔离环境用临时虚构会话运行 integration_test/primary_test.dart，每端独立建样本。Android 先用 adb reverse tcp:18742 tcp:18742 转发本地 API。勿提交或分发包含测试会话的构建。

@@ -76,7 +76,8 @@ def test_transfer(client, engine, age):
         assert c.scalar(text("select ends_at from child_managers where child_id=:p"), params)
 
 
-def test_care_is_scoped(client, engine):
+@pytest.mark.parametrize("primary", [False, True])
+def test_care_is_scoped(client, engine, primary):
     from uuid import uuid4
 
     from .test_care_grants import GRANTS, SAMPLE, VIEW, answer, bootstrap, request_for
@@ -84,8 +85,8 @@ def test_care_is_scoped(client, engine):
     from .test_elder_invitations import draft, respond, send_elder
     from .test_parent_invitations import home
 
-    parent, _, gran = bootstrap(client, engine, 8540)
-    other, _, elder = bootstrap(client, engine, 8550)
+    parent, _, gran = bootstrap(client, engine, 7600 if primary else 8540)
+    other, _, elder = bootstrap(client, engine, 7610 if primary else 8550)
 
     def grant(a, b):
         invitation = post(client, a, GRANTS, request_for(client, a, b))
@@ -107,7 +108,8 @@ def test_care_is_scoped(client, engine):
     answer(client, gran, sibling)
     second = grant(other, elder)
     post(client, gran, SAMPLE, first | {"requestId": str(uuid4())})
-    user = register(client, 8560)
+    user = register(client, 7620 if primary else 8560)
+    successor = register(client, 7621) if primary else None
 
     def preserved(c):
         return [
@@ -130,11 +132,29 @@ def test_care_is_scoped(client, engine):
             ),
             params,
         )
+        if primary:
+            c.execute(
+                text(
+                    "insert into child_managers(child_id,account_id,role) select child_id,:b,'joint' from care_grants where grant_id=:g"
+                ),
+                params | {"b": actor_id(c, successor)},
+            )
         before = preserved(c)
-    receipt = approve(client.app, user["profile"]["yangyangId"], "independent")
-    post(
-        client, user, "/v1/bindings/independent", {"action": "apply", "ref": "", "receipt": receipt}
-    )
+    if primary:
+        url = "/v1/bindings/primary"
+        rows = client.get(url, headers=bearer(parent)).json()["items"]
+        ref = next(r["ref"] for r in rows if r["target"] == successor["profile"]["yangyangId"])
+        ref = post(client, parent, url, {"ref": ref, "action": "apply"})["ref"]
+        for voter in (successor, user):
+            post(client, voter, url, {"ref": ref, "action": "agree"})
+    else:
+        receipt = approve(client.app, user["profile"]["yangyangId"], "independent")
+        post(
+            client,
+            user,
+            "/v1/bindings/independent",
+            {"action": "apply", "ref": "", "receipt": receipt},
+        )
     answer(client, gran, pending, status=409)
     post(client, gran, VIEW, first, 409)
     post(client, gran, SAMPLE, first | {"requestId": str(uuid4())}, 409)
