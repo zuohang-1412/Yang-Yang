@@ -37,4 +37,59 @@ void main() {
     await tap('家 · 1');
     expect(find.textContaining('对象1'), findsNothing);
   });
+
+  testWidgets('仅查看每次重验，失权及换账号清除历史与草稿', (t) async {
+    var allowed = true;
+    final calls = <String?>[];
+    Future<void> show(String owner) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: AssistantPanel(
+            profile: Profile(yangyangId: owner, nickname: '禾'),
+            homes: const {'f': '家'},
+            lookup: (id) async {
+              calls.add(id);
+              if (!allowed) throw StateError('revoked');
+              return '两位成员';
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tap(String label) async {
+      final f = find.text(label);
+      await t.ensureVisible(f);
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await show('A');
+    await tap('家 · 1');
+    await tap('助手权限中心');
+    await tap('起草本次摘要');
+    expect(find.textContaining('摘要草稿：家 · 1，两位成员'), findsOneWidget);
+    expect(find.textContaining('无记忆授权'), findsOneWidget);
+    expect(find.textContaining('无执行授权'), findsOneWidget);
+    for (final action in ['记住', '改动', '发送']) {
+      expect(find.text(action), findsNothing);
+    }
+    allowed = false;
+    await tap('起草本次摘要');
+    expect(calls, ['f', 'f']);
+    await tap('助手权限中心');
+    expect(find.textContaining('未通过，无可用范围'), findsOneWidget);
+    expect(find.textContaining('两位成员'), findsNothing);
+    allowed = true;
+    await tap('查询当前对象');
+    await tap('个人空间');
+    await tap('助手权限中心');
+    expect(find.textContaining('暂无查询'), findsOneWidget);
+    await tap('起草本次摘要');
+    await show('B');
+    await tap('助手权限中心');
+    expect(find.textContaining('暂无查询'), findsOneWidget);
+    expect(find.textContaining('两位成员'), findsNothing);
+  });
 }

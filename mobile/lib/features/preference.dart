@@ -14,8 +14,12 @@ class PreferenceBox extends StatefulWidget {
     required this.space,
     required this.label,
     required this.check,
+    this.permissionsOnly = false,
+    this.onRefresh,
     this.clock = DateTime.now,
   });
+  final bool permissionsOnly;
+  final ValueChanged<bool>? onRefresh;
   final String owner, space, label;
   final Future<bool> Function() check;
   final DateTime Function() clock;
@@ -63,11 +67,13 @@ class _PreferenceState extends State<PreferenceBox> {
       throw const FormatException();
     }
     if (data['epoch'] == null || data['epoch'] != await epoch(key: slot)) {
+      if (widget.permissionsOnly) return null;
       await storage.delete(key: slot);
       legacyRemoved |= data['epoch'] == null;
       return null;
     }
     if (!DateTime.parse(data['until'] as String).isAfter(widget.clock())) {
+      if (widget.permissionsOnly) return null;
       await invalidate(slot);
       return null;
     }
@@ -149,6 +155,7 @@ class _PreferenceState extends State<PreferenceBox> {
     bool forget = false,
   }) async {
     if (busy) return;
+    widget.onRefresh?.call(true);
     final expected = preview;
     preview = null;
     notice = null;
@@ -304,7 +311,10 @@ class _PreferenceState extends State<PreferenceBox> {
         input.clear();
         temporary = null;
       }
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        widget.onRefresh?.call(false);
+      }
     }
   }
 
@@ -316,8 +326,54 @@ class _PreferenceState extends State<PreferenceBox> {
     refresh();
   }
 
+  String? grants;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.permissionsOnly) inspectGrants();
+  }
+
+  Future<void> inspectGrants() async {
+    final rows = <String>[];
+    DateTime? nearest;
+    try {
+      if (!await widget.check() || !mounted) throw StateError('unavailable');
+      for (var i = 0; i < categories.length; i++) {
+        final item = await active(i);
+        if (!mounted) return;
+        if (item == null) continue;
+        final data = jsonDecode(item);
+        final until = DateTime.parse(data['until'] as String);
+        if (nearest == null || until.isBefore(nearest)) nearest = until;
+        final use = data['purpose'] == '安排建议' ? '安排建议' : '仅查看';
+        rows.add(
+          '${categories[i]} · 本人已确认 · $use · 至 ${until.toLocal().toString().split('.').first}',
+        );
+      }
+      if (!await widget.check() || !mounted) throw StateError('unavailable');
+      if (nearest != null) {
+        expiry = Timer(nearest.difference(widget.clock()), () {
+          setState(() => grants = null);
+          inspectGrants();
+        });
+      }
+      final stamp = widget.clock().toLocal().toString().split('.').first;
+      final status = rows.isEmpty ? '暂无有效偏好授权' : rows.join('\n');
+      setState(() => grants = '核验于 $stamp\n$status');
+    } catch (_) {
+      if (mounted) setState(() => grants = '无法核对偏好授权');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.permissionsOnly) {
+      return ListTile(
+        title: Text('本机偏好 · ${widget.label} · 仅本人'),
+        subtitle: Text(grants ?? '正在核对授权…'),
+      );
+    }
     if (!opened) {
       return OutlinedButton(onPressed: refresh, child: const Text('我的偏好'));
     }

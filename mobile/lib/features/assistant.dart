@@ -146,14 +146,63 @@ class _PanelState extends State<AssistantPanel> {
     failed = false;
   }
 
-  Future<void> query() async {
+  final history = <String>[];
+  bool checkingPreferences = false;
+  int permissionRevision = 0;
+  int accessRevision = 0;
+  bool summary = false;
+  void record(String action, bool passed) {
+    final time = DateTime.now().toString().split('.').first;
+    final scope = selected == null ? '本人昵称与秧秧 ID' : '家庭名称与人数';
+    history.insert(
+      0,
+      '$time · $scope · ${passed ? "允许本次查看" : "未通过，无可用范围"} · $action',
+    );
+    if (history.length > 10) history.removeLast();
+  }
+
+  Future<bool> checkPreference() async {
+    final space = selected;
+    await widget.lookup(space);
+    return widget.eligibility!();
+  }
+
+  @override
+  void didUpdateWidget(AssistantPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.yangyangId != widget.profile.yangyangId ||
+        selected != null &&
+            oldWidget.homes[selected] != widget.homes[selected]) {
+      clear();
+      checkingPreferences = false;
+      selected = null;
+      history.clear();
+    }
+  }
+
+  Future<void> query({bool draft = false}) async {
     setState(clear);
     final ticket = generation;
     try {
       final answer = await widget.lookup(selected);
-      if (mounted && ticket == generation) setState(() => result = answer);
+      if (mounted && ticket == generation) {
+        setState(() {
+          summary = draft;
+          result = answer;
+          record(draft ? '起草摘要' : '查询当前对象', true);
+        });
+      }
     } catch (_) {
-      if (mounted && ticket == generation) setState(() => failed = true);
+      if (mounted && ticket == generation) {
+        setState(() {
+          failed = true;
+          checkingPreferences = false;
+          accessRevision++;
+          permissionRevision++;
+          history.clear();
+          record(draft ? '起草摘要' : '查询当前对象', false);
+        });
+      }
     }
   }
 
@@ -185,6 +234,8 @@ class _PanelState extends State<AssistantPanel> {
                       if (yes) {
                         setState(() {
                           clear();
+                          history.clear();
+                          if (selected != id) checkingPreferences = false;
                           selected = id;
                         });
                       }
@@ -197,7 +248,9 @@ class _PanelState extends State<AssistantPanel> {
             FilledButton(onPressed: query, child: const Text('查询当前对象')),
             if (failed) const Text('无法核对，请返回并重新打开助手。'),
             if (result != null) ...[
-              Text('查询结果：$result'),
+              Text(
+                summary ? '摘要草稿：${label(selected)}，$result。' : '查询结果：$result',
+              ),
               if (target == null)
                 OutlinedButton(
                   onPressed: () => setState(() => target = result),
@@ -205,19 +258,64 @@ class _PanelState extends State<AssistantPanel> {
                 ),
               if (target != null) Text('待办对象：$target'),
             ],
+            OutlinedButton(
+              onPressed: () => query(draft: true),
+              child: const Text('起草本次摘要'),
+            ),
+            ExpansionTile(
+              key: ValueKey((
+                widget.profile.yangyangId,
+                selected,
+                permissions: permissionRevision,
+              )),
+              title: const Text('助手权限中心'),
+              children: [
+                for (final item in [
+                  (
+                    '查看',
+                    selected == null ? '本人昵称与秧秧 ID' : '家庭名称与人数',
+                    '查询或起草摘要',
+                    '仅本次，每次重新核对身份与空间',
+                    history.isEmpty ? '暂无查询' : history.join('\n'),
+                  ),
+                  ('记忆', '查询结果与摘要', '保存供以后使用', '未授权，须本人在我的偏好另行确认输入', '无记忆授权'),
+                  ('执行', '当前对象与草稿', '改动或发送', '未授权，选为待办对象也不会执行', '无执行授权'),
+                ])
+                  ListTile(
+                    title: Text(item.$1),
+                    subtitle: Text(
+                      '对象：${label(selected)} · ${item.$2}\n用途：${item.$3}\n期限与规则：${item.$4}\n本次授权历史（最近十次）：${item.$5}',
+                    ),
+                  ),
+                if (checkingPreferences)
+                  const Text("偏好核对中，完成后请重新展开")
+                else if (widget.eligibility != null && !failed)
+                  PreferenceBox(
+                    permissionsOnly: true,
+                    owner: widget.profile.yangyangId,
+                    space: selected ?? 'personal',
+                    label: label(selected),
+                    check: checkPreference,
+                  ),
+              ],
+            ),
             if (selected == null && widget.invitations != null)
               SentInvitationCheck(widget.invitations!),
             if (widget.eligibility != null)
               PreferenceBox(
-                key: ValueKey((widget.profile.yangyangId, selected)),
+                key: ValueKey((
+                  widget.profile.yangyangId,
+                  selected,
+                  preferences: accessRevision,
+                )),
                 owner: widget.profile.yangyangId,
                 space: selected ?? 'personal',
                 label: label(selected),
-                check: () async {
-                  final space = selected;
-                  await widget.lookup(space);
-                  return widget.eligibility!();
-                },
+                check: checkPreference,
+                onRefresh: (busy) => setState(() {
+                  checkingPreferences = busy;
+                  permissionRevision++;
+                }),
               ),
           ],
         ),

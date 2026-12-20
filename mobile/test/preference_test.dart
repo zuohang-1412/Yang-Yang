@@ -72,6 +72,42 @@ void main() {
     await t.pumpAndSettle();
     await tap('保存 7 天');
     await tap('确认保存在本机');
+    final stored = Map.of(await store.readAll());
+    for (final space in ['1', '2']) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PreferenceBox(
+              key: UniqueKey(),
+              owner: 'A',
+              space: space,
+              label: space,
+              permissionsOnly: true,
+              clock: () => now,
+              check: () async => true,
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('个人偏好 · 本人已确认 · 安排建议 · 至'), findsOneWidget);
+      expect(
+        find.textContaining('阶段目标'),
+        space == '1' ? findsOneWidget : findsNothing,
+      );
+      expect(find.textContaining('晨跑'), findsNothing);
+      expect(await store.readAll(), stored);
+    }
+    final savedTime = now;
+    now = now.add(const Duration(days: 7));
+    await t.pump(const Duration(days: 7));
+    await t.pumpAndSettle();
+    expect(find.textContaining('本人已确认'), findsNothing);
+    expect(find.textContaining('暂无有效偏好授权'), findsOneWidget);
+    expect(await store.readAll(), stored);
+    now = savedTime;
+    await open('A', '1');
+    await choose('家庭习惯');
     const missing = 'yangyang.development.preference.A.1.c3';
     final lost = await store.read(key: missing);
     expect(lost, isNotNull);
