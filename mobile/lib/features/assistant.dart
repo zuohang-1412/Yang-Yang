@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'preference.dart';
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -67,6 +68,14 @@ class _AssistantState extends ConsumerState<_Assistant> {
             }
             return AssistantPanel(
               profile: value.profile,
+              eligibility: () => repo.authenticated((api, token) async {
+                final policy = await api.preferencePolicy(token);
+                if (policy.owner != value.profile.yangyangId ||
+                    revision != IdentityRepository.sessionRevision.value) {
+                  throw StateError('session');
+                }
+                return policy.allowed;
+              }),
               invitations: (id, original) => repo.authenticated((
                 api,
                 token,
@@ -110,10 +119,12 @@ class AssistantPanel extends StatefulWidget {
     required this.homes,
     required this.lookup,
     this.invitations,
+    this.eligibility,
     this.fromFamily = false,
     super.key,
   });
   final Profile profile;
+  final Future<bool> Function()? eligibility;
   final Map<String, String> homes;
   final Future<String> Function(String?) lookup;
   final Future<List<PartnerInvitation>> Function(String, String?)? invitations;
@@ -196,6 +207,18 @@ class _PanelState extends State<AssistantPanel> {
             ],
             if (selected == null && widget.invitations != null)
               SentInvitationCheck(widget.invitations!),
+            if (widget.eligibility != null)
+              PreferenceBox(
+                key: ValueKey((widget.profile.yangyangId, selected)),
+                owner: widget.profile.yangyangId,
+                space: selected ?? 'personal',
+                label: label(selected),
+                check: () async {
+                  final space = selected;
+                  await widget.lookup(space);
+                  return widget.eligibility!();
+                },
+              ),
           ],
         ),
       ),
