@@ -47,9 +47,9 @@ test('board retains every roadmap tag, feature and acceptance check in its group
     for (const group of stage.branches) {
       assert.ok(group.id.startsWith(stage.id + '.'));
       assert.ok(markdown.includes('### ' + group.id + ' · ' + group.name));
-      for (const {tag, change, check} of group.rows) {
+      for (const {tag, release, change, check} of group.rows) {
         assert.ok(tag.startsWith(group.id + '.'));
-        rows.push('| ' + tag + ' | ' + change + ' | ' + check + ' |');
+        rows.push('| ' + release + ' | ' + tag + ' | ' + change + ' | ' + check + ' |');
       }
     }
   }
@@ -67,8 +67,25 @@ test('board counts only versions recorded in the changelog', async () => {
   const tags = [...changelog.matchAll(/^## (v\d+\.\d+\.\d+) /gm)].map(m => m[1]);
   const stages = await dataFor('versions');
   const rows = stages.flatMap(s => s.branches.flatMap(b => b.rows));
-  assert.deepEqual(rows.filter(r => r.accepted).map(r => r.tag).sort(), tags.sort());
+  assert.deepEqual(rows.filter(r => r.accepted).map(r => r.release).sort(), tags.sort());
   assert.ok((await source('docs/versions.html')).includes('正式验收 <b>' + tags.length + '</b> 项'));
+});
+
+test('release numbers preserve legacy tags and follow milestone order below 1.0', async () => {
+  const rows = (await dataFor('versions')).flatMap(s => s.branches.flatMap(b => b.rows));
+  const releases = new Map(rows.map(r => [r.tag, r.release]));
+  assert.equal(new Set(releases.values()).size, rows.length);
+  const html = await source('docs/versions.html');
+  const batches = JSON.parse(html.match(/<script type="application\/json" id="dates">(.*?)<\/script>/s)[1]);
+  const order = batches.flatMap(b => b.tags);
+  for (const id of order.slice(0, 18)) assert.equal(releases.get(id), id);
+  assert.equal(releases.get('v0.5.0'), 'v0.4.3');
+  assert.equal(releases.get('v0.5.1'), 'v0.4.4');
+  assert.equal(releases.get('v1.0.0'), 'v0.6.11');
+  for (const [i,b] of batches.slice(3).entries()) {
+    b.tags.forEach((id,j) => assert.equal(releases.get(id), 'v0.' + (5+i) + '.' + j));
+  }
+  for (const v of releases.values()) assert.match(v, /^v0\.[0-9]+\.[0-9]+$/);
 });
 
 test('every product with usable notes links to existing planned features', async () => {
@@ -221,6 +238,14 @@ test('offline schedule opens a batch, an exact tag and a stage without losing co
   assert.equal(getElementById('schedule').open,false);
   assert.match(getElementById('versions').innerHTML,/href="#M07"/);
   assert.equal(getElementById('summary').textContent,'找到 1 项');
+  location.hash='#v0.5.0'; events.hashchange();
+  assert.match(getElementById('versions').innerHTML,/在另一个家沿用孩子档案/);
+  for (const [release, batch] of [['v0.4.3','M02'],['v0.5.0','M03']]) {
+    getElementById('search').value=release;
+    getElementById('search').oninput();
+    assert.equal(getElementById('summary').textContent,'找到 1 项');
+    assert.ok(getElementById('versions').innerHTML.includes('href="#'+batch+'"'));
+  }
   location.hash='#v0'; events.hashchange();
   assert.match(getElementById('versions').innerHTML,/我的助手与个人偏好/);
 });
