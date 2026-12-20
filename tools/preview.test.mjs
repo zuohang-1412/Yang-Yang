@@ -178,9 +178,12 @@ test('every feature has one delivery slot and all dependencies precede their use
   assert.equal(new Set(order).size, order.length);
   const ids = batches.map(b => b.id);
   assert.ok(ids.indexOf('M16') >= 0 && ids.indexOf('M16') < ids.indexOf('X01') && ids.indexOf('X01') < ids.indexOf('X04'));
-  assert.equal(order.length, 374);
+  assert.equal(order.length, 382);
+  const added = ['v2.13', 'v2.14'].flatMap(group =>
+    Array.from({length: 4}, (_, i) => group + '.' + i));
+  assert.deepEqual(batches.find(b => b.id === 'M09').tags.slice(-8), added);
   const spec = JSON.parse(await source('docs/batches.json'));
-  assert.equal(spec.batches.reduce((days, b) => days + (b.days || 0), 0), 866);
+  assert.equal(spec.batches.reduce((days, b) => days + (b.days || 0), 0), 890);
   const progress = await source('docs/PROGRESS.md');
   const prd = await source('docs/PRD.md');
   let start = new Date(spec.reviewStart);
