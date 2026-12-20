@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yangyang.database import Base
 from yangyang.family.models import Family, Membership
 from yangyang.identity.api import DB, Current, authenticate_phone, digest, profile
-from yangyang.identity.models import Account, DeviceSession, Person
+from yangyang.identity.models import Account, Challenge, DeviceSession, Person
 from yangyang.identity.schema import Model, Problem, SignIn, VerifyRequest
 
 from .joins import now
@@ -254,6 +254,10 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
         b.state = "denied"
         b.password = b.phone = None
     elif set(b.votes) == set(b.snapshot["guardians"]):
+        if b.phone:
+            sms = db.get(Challenge, b.phone, with_for_update=True)
+            if not sms or sms.reassigned:
+                stop()
         a = db.scalar(select(Account).where(Account.public_id == b.target).with_for_update())
         if b.existing:
             if (

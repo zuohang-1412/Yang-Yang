@@ -172,6 +172,11 @@ def test_binding(client, engine):
         original = c.execute(entries, {"k": kid}).one()
         before = c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
     assert post(client, child, path, proof(7311), 409)["code"] == "phone_review"
+    from mock_reassign import reassign
+
+    risky = proof(7397)
+    reassign(client.app, "10000007397")
+    assert post(client, child, path, risky, 401)["code"] == "phone_reassigned"
     data = proof(7399)
     post(client, parent, path, data, 409)
     post(client, child, path, data | {"password": "wrong-password"}, 401)

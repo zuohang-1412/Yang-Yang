@@ -59,6 +59,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       await action(ref.read(identityProvider));
     } on ApiFailure catch (e) {
       _error = switch (e.code) {
+        'phone_reassigned' => '号码已被重新分配，请换号或通过本人复核找回。',
         'network' => '暂时连不上服务，请检查连接后重试。',
         'resend_later' => '验证码刚刚发过，请稍后再试。',
         'code_expired' => '验证码已失效，请重新获取。',
@@ -463,6 +464,7 @@ class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
       }
     } on ApiFailure catch (e) {
       message = switch (e.code) {
+        'phone_reassigned' => '号码已被重新分配，请换号或通过本人复核找回。',
         'phone_review' => '号码已有账号，请先核对原账号。未覆盖任何资料，可换号重试。',
         'phone_unavailable' => '仅限尚未绑定手机的儿童本人账号，不能换绑。',
         'invalid_login' => '请核对原账号密码。',
@@ -568,6 +570,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
       message = await action(ref.read(identityProvider));
     } on ApiFailure catch (e) {
       message = switch (e.code) {
+        'phone_reassigned' => '号码已被重新分配，请换号或通过本人复核找回。',
         'phone_unavailable' => '号码已绑定，请换一个号码。',
         'binding_required' => '请先在下方绑定手机号。',
         'wrong_code' => '验证码不对，请重试。',

@@ -43,6 +43,12 @@ void main() {
     await t.enterText(find.byType(TextField).first, '新禾');
     await tap('保存昵称');
     await wait('昵称已更新');
+    await t.enterText(find.byType(TextField).at(1), '1000000${prefix}83');
+    await tap('获取换绑验证码');
+    final risk = t.widget<Text>(await wait('模拟换绑码')).data!;
+    await t.enterText(find.byType(TextField).at(2), risk.split(' ').last);
+    await tap('确认换绑');
+    await wait('号码已被重新分配');
     await t.enterText(find.byType(TextField).at(1), '1000000${prefix}82');
     await tap('获取换绑验证码');
     final sms = t.widget<Text>(await wait('模拟换绑码')).data!;

@@ -176,6 +176,8 @@ def authenticate_phone(body, request, db, scope=""):
         select(Challenge).where(Challenge.challenge_id == body.challenge_id).with_for_update()
     )
     now = db.scalar(select(func.clock_timestamp()))
+    if challenge and challenge.reassigned:
+        raise HTTPException(401, "phone_reassigned")
     if not challenge or challenge.expires_at <= now or challenge.attempts >= MAX_ATTEMPTS:
         raise HTTPException(401, "code_expired")
     if not hmac.compare_digest(
