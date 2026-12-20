@@ -13,6 +13,7 @@ class Challenge(Base):
     phone_key: Mapped[bytes] = mapped_column(primary_key=True)
     challenge_id: Mapped[UUID] = mapped_column(unique=True)
     code_key: Mapped[bytes]
+    reassigned: Mapped[bool] = mapped_column(server_default="false")
     attempts: Mapped[int]
     retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

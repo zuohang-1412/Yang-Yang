@@ -64,6 +64,7 @@ class _RecoveryState extends ConsumerState<RecoveryScreen> {
       if (mounted) Navigator.pop(context, session);
     } on ApiFailure catch (e) {
       error = switch (e.code) {
+        'phone_reassigned' => '号码已被重新分配，请改用本人复核。',
         'network' => '未收到结果，请检查连接并重新核对登录状态。',
         'resend_later' => '请稍后再获取验证码。',
         'code_expired' => '验证码失效，请重新获取。',

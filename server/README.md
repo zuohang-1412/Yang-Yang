@@ -191,3 +191,9 @@ python -m pytest tests/test_parent_invitations.py -q
 升级至 0023。在本地虚构家庭中给已绑定孩子设置模拟生日及监护资格。本人和监护人分别在账号页打开「独立管理档案」核对。成年后模拟复核员独立确认本人，再执行 `python mock_review.py 虚构秧秧ID independent`，五分钟内由本人输入一次。不得使用真实资料。复核申请仅登记，未接入人工处理服务。
 
 迁移 0024 增加主要代管交接申请。GET /v1/bindings/primary 获取本人选项，POST 同路径提交 action 与当前 ref。按 tests/test_primary.py 和 tests/test_independent.py 中的 primary 分支复测，全部使用虚构身份和本地监护资格。
+
+## 本地模拟号码重分配
+
+迁移至 0027 后，在已加载本地环境的 server 目录使用虚构测试号码。运行 `python mock_reassign.py 10000009383` 标记已发过模拟短信的号码，立即退出关联设备。该标记在重发后保留，不开放客户端解除。原本人独立复核使用 mock_review.py，复核后可换至安全新号。
+
+模拟器 profile_test 需给每台设备选择未用的两位 PREFIX。以 93 为例，先向本地 POST /v1/challenges 提交 `{"phone":"10000009383"}`，执行上述标记命令并等满 60 秒重发间隔。测试依次使用尾号 9381 登录、9383 验证拒绝、9382 换绑。

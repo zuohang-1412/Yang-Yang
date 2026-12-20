@@ -22,11 +22,13 @@ class PhoneChallenge(Model):
     development_code: str
 
 
-class VerifyRequest(Model):
+class PhoneProof(Model):
     challenge_id: UUID
     code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class Nickname(Model):
     nickname: str = Field(max_length=24)
-    device: Literal["ios", "android"]
 
     @field_validator("nickname")
     @classmethod
@@ -34,6 +36,10 @@ class VerifyRequest(Model):
         if any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
             raise ValueError("昵称不能包含控制字符")
         return value.strip()
+
+
+class VerifyRequest(Nickname, PhoneProof):
+    device: Literal["ios", "android"]
 
 
 class Profile(Model):

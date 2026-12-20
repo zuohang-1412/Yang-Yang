@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from .models import Account, Challenge, DeviceSession, Person
 from .schema import (
+    Nickname,
     PhoneChallenge,
+    PhoneProof,
     PhoneRecovery,
     PhoneRequest,
     Problem,
@@ -42,13 +44,17 @@ def digest(request: Request, purpose: str, value: str) -> bytes:
 
 @router.post("/challenges", operation_id="sendCode")
 def send_code(body: PhoneRequest, request: Request, db: DB) -> PhoneChallenge:
+    return challenge_for(body, request, db, "")
+
+
+def challenge_for(body, request, db, scope):
     phone_key = digest(request, "phone", body.phone)
     challenge_id = uuid4()
     code = f"{secrets.randbelow(1000000):06d}"
     now = db.scalar(select(func.clock_timestamp()))
     data = {
         "challenge_id": challenge_id,
-        "code_key": digest(request, str(challenge_id), code),
+        "code_key": digest(request, scope + str(challenge_id), code),
         "attempts": 0,
         "expires_at": now + timedelta(seconds=LIFETIME_SECONDS),
         "retry_at": now + timedelta(seconds=RETRY_SECONDS),
@@ -165,15 +171,17 @@ def logout(db: DB, current: Current):
     db.commit()
 
 
-def authenticate_phone(body, request, db):
+def authenticate_phone(body, request, db, scope=""):
     challenge = db.scalar(
         select(Challenge).where(Challenge.challenge_id == body.challenge_id).with_for_update()
     )
     now = db.scalar(select(func.clock_timestamp()))
+    if challenge and challenge.reassigned:
+        raise HTTPException(401, "phone_reassigned")
     if not challenge or challenge.expires_at <= now or challenge.attempts >= MAX_ATTEMPTS:
         raise HTTPException(401, "code_expired")
     if not hmac.compare_digest(
-        challenge.code_key, digest(request, str(body.challenge_id), body.code)
+        challenge.code_key, digest(request, scope + str(body.challenge_id), body.code)
     ):
         challenge.attempts += 1
         exhausted = challenge.attempts >= MAX_ATTEMPTS
@@ -226,3 +234,71 @@ def recover(body, request, db, phone_key):
         db.delete(review)
     db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.account_id))
     return issue_session(request, db, account, person, body.device, now, False)
+
+
+def lock_self(db, current):
+    session, account, person = current
+    db.refresh(account, with_for_update=True)
+    valid = db.scalar(
+        select(DeviceSession)
+        .where(
+            DeviceSession.token_key == session.token_key,
+            DeviceSession.expires_at > func.clock_timestamp(),
+        )
+        .with_for_update()
+    )
+    if not account.active or not valid:
+        raise HTTPException(401, "sign_in_required")
+    db.refresh(person, with_for_update=True)
+    if person.account_id != account.account_id:
+        raise HTTPException(401, "sign_in_required")
+    return account, person
+
+
+@router.post("/me/nickname", operation_id="renameSelf")
+def rename_self(body: Nickname, db: DB, current: Current) -> Profile:
+    if not body.nickname:
+        raise HTTPException(422, "nickname_required")
+    account, person = lock_self(db, current)
+    person.nickname = body.nickname
+    result = profile(account, person)
+    db.commit()
+    return result
+
+
+def change_scope(current):
+    return "change:" + current[0].token_key.hex() + ":" + (current[1].phone_key or b"").hex() + ":"
+
+
+@router.post("/me/challenge", operation_id="changeCode")
+def change_code(body: PhoneRequest, request: Request, db: DB, current: Current) -> PhoneChallenge:
+    if not current[1].phone_key:
+        raise HTTPException(409, "binding_required")
+    return challenge_for(body, request, db, change_scope(current))
+
+
+@router.post("/me/phone", operation_id="changePhone")
+def change_phone(body: PhoneProof, request: Request, db: DB, current: Current) -> Profile:
+    scope = change_scope(current)
+    challenge, _ = authenticate_phone(body, request, db, scope)
+    account, person = lock_self(db, current)
+    if scope != change_scope(current):
+        raise HTTPException(401, "code_expired")
+    if not account.phone_key or db.scalar(
+        select(Account.account_id).where(Account.phone_key == challenge.phone_key)
+    ):
+        db.commit()
+        raise HTTPException(409, "phone_unavailable")
+    account.phone_key = challenge.phone_key
+    db.execute(
+        delete(DeviceSession).where(
+            DeviceSession.account_id == account.account_id,
+            DeviceSession.token_key != current[0].token_key,
+        )
+    )
+    db.execute(
+        delete(Challenge).where(Challenge.phone_key == digest(request, "review", account.public_id))
+    )
+    result = profile(account, person)
+    db.commit()
+    return result
