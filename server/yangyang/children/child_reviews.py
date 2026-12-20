@@ -1,4 +1,4 @@
-"""对尚未生效的共同代管提出复核。案件详情只向仍有资格的申请人返回。"""
+"""受理共同代管变更复核与已生效授权撤回。案件详情只向仍有资格的申请人返回。"""
 
 from datetime import datetime
 from itertools import groupby
@@ -17,16 +17,26 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
 from .api import verified_guardians
+from .guardian_reviews import guardian_set_changed
+from .models import ChildManager, GuardianVerification, ParentInvitation
 from .models import ChildReviewCase as Case
 from .models import ChildReviewEvent as Event
-from .models import GuardianVerification, ParentInvitation
 from .parents import valid_guardian
 
 router = APIRouter(
     prefix="/v1/child-reviews", responses={n: {"model": Problem} for n in (401, 404, 409, 422)}
 )
 Reason = Literal["unreachable", "qualification", "declined"]
-Stage = Literal["submitted", "needs_info", "supplemented", "returned", "appealed", "closed"]
+Stage = Literal[
+    "submitted",
+    "needs_info",
+    "supplemented",
+    "returned",
+    "appealed",
+    "closed",
+    "restored",
+    "revoked",
+]
 
 
 class ReviewProposal(Model):
@@ -46,7 +56,8 @@ class ReviewProgress(Model):
     case_id: UUID
     child_name: str
     manager_name: str
-    reason: Reason
+    source_tail: str
+    reason: Literal["unreachable", "qualification", "declined", "withdrawal"]
     status: Stage
     version: int
     history: list[ReviewMoment]
@@ -61,6 +72,11 @@ class ReviewRequest(Model):
     request_id: UUID
     invitation_id: UUID
     reason: Reason
+
+
+class WithdrawalRequest(Model):
+    request_id: UUID
+    authorization_ref: UUID
 
 
 class ReviewAction(Model):
@@ -97,6 +113,7 @@ def progress(case, child_name, manager_name, events):
         case_id=case.case_id,
         child_name=child_name,
         manager_name=manager_name,
+        source_tail=str(case.authorization_ref or case.invitation_id)[-6:].upper(),
         reason=case.reason,
         status=history[-1].status,
         version=events[-1].version,
@@ -110,9 +127,9 @@ def case_rows(actor):
     return (
         select(Case, child.nickname, manager.nickname, Event)
         .select_from(Case)
-        .join(i, i.invitation_id == Case.invitation_id)
-        .join(child, child.person_id == i.child_id)
-        .join(manager, manager.account_id == i.recipient_id)
+        .outerjoin(i, i.invitation_id == Case.invitation_id)
+        .join(child, child.person_id == func.coalesce(Case.child_id, i.child_id))
+        .join(manager, manager.account_id == func.coalesce(Case.manager_id, i.recipient_id))
         .join(Event, Event.case_id == Case.case_id)
         .where(Case.requester_id == actor, visible_to(actor, child))
         .order_by(i.created_at.desc(), Case.case_id, Event.version)
@@ -129,10 +146,33 @@ def cases(db, actor, case_id=None):
         yield progress(case, kid, target, [row[3] for row in rows])
 
 
-def proposal_status(invite, now):
-    if invite.status == "pending" and invite.expires_at <= now:
+def needs_recheck():
+    i = ParentInvitation
+    m, sender = aliased(ChildManager), aliased(Account)
+    now = func.statement_timestamp()
+    primary = (
+        select(m.account_id)
+        .join(sender, sender.account_id == m.account_id)
+        .where(
+            sender.active,
+            m.child_id == i.child_id,
+            m.account_id == i.sender_id,
+            m.role == "primary",
+            m.starts_at <= now,
+            m.ends_at.is_(None) | (m.ends_at > now),
+        )
+        .correlate(i)
+        .exists()
+    )
+    return (~primary) | guardian_set_changed()
+
+
+def proposal_status(invite, now, recheck):
+    if invite.status != "pending":
+        return invite.status
+    if invite.expires_at <= now:
         return "expired"
-    return invite.status
+    return "stale" if recheck else "pending"
 
 
 @router.get("", operation_id="myChildReviews")
@@ -141,7 +181,14 @@ def reviews(current: Current, db: DB) -> ChildReviews:
     i = ParentInvitation
     child, manager = aliased(Person), aliased(Person)
     rows = db.execute(
-        select(i, child.nickname, manager.nickname, Case.requester_id, func.statement_timestamp())
+        select(
+            i,
+            child.nickname,
+            manager.nickname,
+            Case.requester_id,
+            func.statement_timestamp(),
+            needs_recheck(),
+        )
         .select_from(i)
         .join(child, child.person_id == i.child_id)
         .join(manager, manager.account_id == i.recipient_id)
@@ -165,9 +212,9 @@ def reviews(current: Current, db: DB) -> ChildReviews:
                 child_name=kid,
                 manager_name=who,
                 created_at=i.created_at,
-                status="paused" if requester else proposal_status(i, now),
+                status="paused" if requester else proposal_status(i, now, recheck),
             )
-            for i, kid, who, requester, now in rows
+            for i, kid, who, requester, now, recheck in rows
         ],
         cases=list(cases(db, actor)),
     )
@@ -240,16 +287,21 @@ def request_review(body: ReviewRequest, current: Current, db: DB) -> ReviewProgr
         ):
             raise changed()
         return receipt(db, actor, existing.case_id)
-    status = proposal_status(invite, db.scalar(select(func.clock_timestamp())))
+    check = db.execute(
+        select(func.statement_timestamp(), needs_recheck())
+        .select_from(i)
+        .where(i.invitation_id == invite.invitation_id, latest_proposal())
+    ).one_or_none()
+    if not check:
+        raise changed()
+    status = proposal_status(invite, *check)
     reasons = {
         "pending": ("unreachable", "qualification"),
         "declined": ("declined",),
         "stale": ("qualification",),
         "expired": ("unreachable",),
     }
-    if body.reason not in reasons.get(status, ()) or not db.scalar(
-        select(i.invitation_id).where(i.invitation_id == invite.invitation_id, latest_proposal())
-    ):
+    if body.reason not in reasons.get(status, ()):
         raise changed()
     case_id = db.scalar(
         insert(Case)
@@ -270,6 +322,64 @@ def request_review(body: ReviewRequest, current: Current, db: DB) -> ReviewProgr
     return receipt(db, actor, case_id)
 
 
+@router.post("/withdrawals", operation_id="withdrawChildAuthorization")
+def withdraw(body: WithdrawalRequest, current: Current, db: DB) -> ReviewProgress:
+    actor = current[1].account_id
+    ref = body.authorization_ref
+    # 结案后授权引用可能已轮换。仅允许原申请人按原请求号核对回执。
+    prior = db.scalar(
+        select(Case).where(
+            Case.authorization_ref == ref,
+            Case.requester_id == actor,
+            Case.request_id == body.request_id,
+        )
+    )
+    if prior:
+        return receipt(db, actor, prior.case_id)
+    m = ChildManager
+    child = aliased(Person)
+    kid = db.scalar(
+        select(m.child_id)
+        .join(child, child.person_id == m.child_id)
+        .where(m.authorization_ref == ref, m.role == "joint", visible_to(actor, child))
+    )
+    if not kid:
+        raise unavailable()
+    require_eligible(db, actor, kid)
+    grant = db.scalar(
+        select(m)
+        .join(Account, Account.account_id == m.account_id)
+        .where(m.authorization_ref == ref, m.child_id == kid, m.role == "joint", Account.active)
+        .with_for_update(of=m)
+    )
+    now = db.scalar(select(func.clock_timestamp()))
+    if not grant or grant.starts_at > now or (grant.ends_at and grant.ends_at <= now):
+        raise unavailable()
+    if grant.suspended_at:
+        existing = db.scalar(select(Case).where(Case.authorization_ref == ref))
+        if existing and (existing.requester_id, existing.request_id) == (actor, body.request_id):
+            return receipt(db, actor, existing.case_id)
+        raise changed()
+    case_id = db.scalar(
+        insert(Case)
+        .values(
+            authorization_ref=ref,
+            child_id=kid,
+            manager_id=grant.account_id,
+            requester_id=actor,
+            reason="withdrawal",
+            request_id=body.request_id,
+        )
+        .on_conflict_do_nothing()
+        .returning(Case.case_id)
+    )
+    if not case_id:
+        raise changed()
+    grant.suspended_at = now
+    db.add(Event(case_id=case_id, status="submitted", version=1, request_id=body.request_id))
+    return receipt(db, actor, case_id)
+
+
 @router.post("/actions", operation_id="respondChildReview")
 def respond(body: ReviewAction, current: Current, db: DB) -> ReviewProgress:
     actor = current[1].account_id
@@ -280,7 +390,9 @@ def respond(body: ReviewAction, current: Current, db: DB) -> ReviewProgress:
     )
     if not case:
         raise unavailable()
-    require_eligible(db, actor, db.get(ParentInvitation, case.invitation_id).child_id)
+    require_eligible(
+        db, actor, case.child_id or db.get(ParentInvitation, case.invitation_id).child_id
+    )
     prior = db.scalar(
         select(Event).where(Event.case_id == body.case_id, Event.request_id == body.request_id)
     )

@@ -43,6 +43,7 @@ class GuardianVerification(Base):
 class ChildManager(Base):
     __tablename__ = "child_managers"
     authorization_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     child_id: Mapped[UUID] = mapped_column(ForeignKey("people.person_id"), primary_key=True)
     account_id: Mapped[UUID] = mapped_column(
         ForeignKey("accounts.account_id"), primary_key=True, index=True
@@ -52,6 +53,10 @@ class ChildManager(Base):
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         UniqueConstraint("authorization_ref", name="unique_management_authorization"),
+        CheckConstraint(
+            "suspended_at IS NULL OR (role='joint' AND suspended_at >= starts_at)",
+            name="suspend_joint_only",
+        ),
         CheckConstraint("role IN ('primary','joint')", name="manager_role"),
         CheckConstraint("ends_at IS NULL OR ends_at >= starts_at", name="valid_management_period"),
         Index(
@@ -186,21 +191,34 @@ class JointReviewer(Base):
 
 
 class ChildReviewCase(Base):
-    """本次只受理尚未生效的一份共同代管变更。结案不重放旧的同意。"""
+    """未生效的邀请和已生效的授权分别受理。历史案件保留当次引用。"""
 
     __tablename__ = "child_review_cases"
     case_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    invitation_id: Mapped[UUID] = mapped_column(
+    invitation_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("parent_invitations.invitation_id"), unique=True
     )
+    authorization_ref: Mapped[UUID | None]
+    child_id: Mapped[UUID | None]
+    manager_id: Mapped[UUID | None]
     requester_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
     request_id: Mapped[UUID]
     reason: Mapped[str] = mapped_column(String(16))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
+        UniqueConstraint("authorization_ref", name="unique_authorization_review"),
         UniqueConstraint("requester_id", "request_id", name="unique_child_review_request"),
         CheckConstraint(
-            "reason IN ('unreachable','qualification','declined')", name="review_reason"
+            "(reason IN ('unreachable','qualification','declined') AND invitation_id IS NOT NULL "
+            "AND authorization_ref IS NULL AND child_id IS NULL AND manager_id IS NULL) OR "
+            "(reason='withdrawal' AND invitation_id IS NULL AND authorization_ref IS NOT NULL "
+            "AND child_id IS NOT NULL AND manager_id IS NOT NULL)",
+            name="review_reason",
+        ),
+        ForeignKeyConstraint(
+            ["child_id", "manager_id"],
+            ["child_managers.child_id", "child_managers.account_id"],
+            name="review_management",
         ),
     )
 
@@ -222,7 +240,7 @@ class ChildReviewEvent(Base):
         UniqueConstraint("case_id", "request_id", name="unique_child_review_step"),
         CheckConstraint("version > 0", name="positive_review_version"),
         CheckConstraint(
-            "status IN ('submitted','needs_info','supplemented','returned','appealed','closed')",
+            "status IN ('submitted','needs_info','supplemented','returned','appealed','closed','revoked','restored')",
             name="review_step",
         ),
         CheckConstraint(

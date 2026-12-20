@@ -1,4 +1,4 @@
-"""仅核对已生效的共同代管范围，申请流程单独处理。"""
+"""已生效的共同代管和复核中暂停的权限分开显示。"""
 
 from datetime import datetime
 from typing import Literal
@@ -28,6 +28,7 @@ class ChildAuthorization(Model):
 
 class ChildAuthorizations(Model):
     items: list[ChildAuthorization]
+    suspended: list[ChildAuthorization]
 
 
 @router.get("/child-authorizations", operation_id="myChildAuthorizations")
@@ -39,7 +40,7 @@ def authorizations(current: Current, db: DB) -> ChildAuthorizations:
     subjects = select(verified.c.child_id).where(verified.c.account_id == actor.account_id)
     m = ChildManager
     rows = db.execute(
-        select(child.nickname, manager.nickname, m.starts_at, m.authorization_ref)
+        select(child.nickname, manager.nickname, m.starts_at, m.authorization_ref, m.suspended_at)
         .select_from(m)
         .join(child, child.person_id == m.child_id)
         .join(manager, manager.account_id == m.account_id)
@@ -53,8 +54,10 @@ def authorizations(current: Current, db: DB) -> ChildAuthorizations:
         )
         .order_by(m.starts_at.desc(), m.child_id, m.account_id)
     )
-    return ChildAuthorizations(
-        items=[
+    result = ChildAuthorizations(items=[], suspended=[])
+    for name, who, since, ref, suspended in rows:
+        dest = result.suspended if suspended is not None else result.items
+        dest.append(
             ChildAuthorization(
                 authorization_ref=ref,
                 child_name=name,
@@ -62,6 +65,5 @@ def authorizations(current: Current, db: DB) -> ChildAuthorizations:
                 scope="joint_basic",
                 starts_at=since,
             )
-            for name, who, since, ref in rows
-        ]
-    )
+        )
+    return result

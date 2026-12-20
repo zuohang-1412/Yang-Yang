@@ -226,3 +226,90 @@ def test_concurrent_filing_and_supplement_do_not_duplicate_history(client, engin
         )
     assert sorted(results) == [200, 409]
     assert len(review_list(client, a)["cases"][0]["history"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("n", "change"),
+    [(1180, "version"), (1184, "revoked"), (1188, "suspended"), (1192, "expired"), (1196, "added")],
+)
+def test_unanswered_invitation_shows_roster_drift_before_any_decision(client, engine, n, change):
+    from .test_child_roles import verify
+
+    a, b, ref, kid = joint(client, engine, n)
+    assert not inbox(client, a)[0]["needsRecheck"]
+    assert review_list(client, a)["proposals"][0]["status"] == "pending"
+    outside = register(client, n + 2)
+    with engine.begin() as conn:
+        if change == "added":
+            verify(conn, kid, actor_id(conn, outside))
+        else:
+            params = {"k": kid, "b": actor_id(conn, b)}
+            if change == "version":
+                stmt = "UPDATE guardian_verifications SET version=version+1"
+            elif change == "expired":
+                stmt = "UPDATE guardian_verifications SET valid_until=now()"
+            else:
+                stmt = "UPDATE guardian_verifications SET state=:state"
+                params["state"] = change
+            conn.execute(text(stmt + " WHERE child_id=:k AND account_id=:b"), params)
+
+    assert inbox(client, a)[0]["needsRecheck"]
+    (item,) = review_list(client, a)["proposals"]
+    assert item["invitationId"] == ref and item["status"] == "stale"
+    assert "reviewers" not in item and outside["profile"]["nickname"] not in str(item)
+    if change == "added":
+        assert not inbox(client, outside)
+        assert review_list(client, outside)["proposals"] == [item]
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT status FROM parent_invitations WHERE invitation_id=:i"), {"i": ref}
+            )
+            == "pending"
+        )
+    case = post(client, a, REVIEWS, filing(ref, "qualification"))
+    assert case["status"] == "submitted" and not scopes(client, a)
+
+
+def test_old_unreachable_form_rechecks_eligibility_before_creating_case(client, engine):
+    a, b, ref, kid = joint(client, engine, 1200)
+    old = filing(ref)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE guardian_verifications SET version=version+1 WHERE child_id=:k AND account_id=:b"
+            ),
+            {"k": kid, "b": actor_id(conn, b)},
+        )
+    assert post(client, a, REVIEWS, old, 409)["code"] == "review_changed"
+    assert not review_list(client, a)["cases"]
+    assert inbox(client, a)[0]["needsRecheck"]
+    req = filing(ref, "qualification")
+    case = post(client, a, REVIEWS, req)
+    assert post(client, a, REVIEWS, req) == case
+    assert review_list(client, b)["proposals"][0]["status"] == "paused"
+
+
+def test_terminal_reason_takes_precedence_over_later_qualification_changes(client, engine):
+    a, b, ref, kid = joint(client, engine, 1204)
+    decide(client, b, ref, "decline")
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE guardian_verifications SET version=version+1 WHERE child_id=:k"),
+            {"k": kid},
+        )
+    assert review_list(client, a)["proposals"][0]["status"] == "declined"
+    assert post(client, a, REVIEWS, filing(ref, "declined"))["reason"] == "declined"
+
+
+def test_primary_ends_while_waiting_cannot_appear_as_a_missing_reply(client, engine):
+    _a, b, ref, kid = joint(client, engine, 1208)
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE child_managers SET ends_at=now() WHERE child_id=:k AND role='primary'"),
+            {"k": kid},
+        )
+    assert not inbox(client, b)
+    assert review_list(client, b)["proposals"][0]["status"] == "stale"
+    post(client, b, REVIEWS, filing(ref), 409)
+    assert post(client, b, REVIEWS, filing(ref, "qualification"))["status"] == "submitted"

@@ -480,6 +480,22 @@ void main() {
       expect(find.text('暂无可查看的孩子档案'), findsOneWidget);
       await tap(find.byType(BackButton));
     }
+    if (const bool.fromEnvironment('YY_WITHDRAW_JOINT')) {
+      await tap(find.text('孩子的档案'));
+      await tap(find.text('授权与复核'));
+      expect(find.textContaining('授权尾号'), findsOneWidget);
+      await tap(find.text('申请撤回'));
+      await tap(find.text('取消'));
+      await tap(find.text('申请撤回'));
+      await tap(find.text('确认申请撤回'));
+      expect(find.textContaining('等待人工复核'), findsOneWidget);
+      await tap(find.byTooltip('刷新授权与复核'));
+      expect(find.text('复核中暂停的共同代管'), findsOneWidget);
+      expect(find.text('申请撤回'), findsNothing);
+      expect(find.textContaining('原授权尾号'), findsOneWidget);
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+    }
     if (const bool.fromEnvironment('YY_CHECK_APPEAL')) {
       await tap(find.text('孩子的档案'));
       await tap(find.text('授权与复核'));

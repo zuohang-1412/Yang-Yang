@@ -10,6 +10,7 @@ final childReviewProvider = Provider.autoDispose<ChildReviewRepository>(
 
 typedef ReviewOverview = ({
   List<ChildAuthorization> grants,
+  List<ChildAuthorization> suspended,
   ChildReviews reviews,
 });
 
@@ -20,7 +21,11 @@ class ChildReviewRepository {
   Future<ReviewOverview> read() => _identity.authenticated((api, token) async {
     final grants = await api.myChildAuthorizations(token);
     final reviews = await api.myChildReviews(token);
-    return (grants: grants.items, reviews: reviews);
+    return (
+      grants: grants.items,
+      suspended: grants.suspended,
+      reviews: reviews,
+    );
   });
 
   Future<ReviewProgress> request(ReviewProposal item, String reason) =>
@@ -29,6 +34,17 @@ class ChildReviewRepository {
           ReviewRequest(
             invitationId: item.invitationId,
             reason: reason,
+            requestId: const Uuid().v4(),
+          ),
+          token,
+        ),
+      );
+
+  Future<ReviewProgress> withdraw(ChildAuthorization grant) =>
+      _identity.authenticated(
+        (api, token) => api.withdrawChildAuthorization(
+          WithdrawalRequest(
+            authorizationRef: grant.authorizationRef,
             requestId: const Uuid().v4(),
           ),
           token,

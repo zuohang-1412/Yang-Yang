@@ -10,7 +10,7 @@ from yangyang.identity.schema import Model, Profile
 
 from .guardian_reviews import reviewable_ids
 from .models import ChildManager, ChildOrigin, ParentInvitation, ParentLink
-from .parents import ParentNotice, Role, valid_manager
+from .parents import ParentNotice, Role, can_start_joint, valid_manager
 
 
 class ConfirmedParent(Model):
@@ -221,7 +221,9 @@ def children_for(db: Session, home: Family, me: Profile):
                 pending_elder_invitations=sent.get(child_id, []),
                 can_invite_elder=can_invite_elder,
                 can_invite_parent=can_send and not relation,
-                can_invite_joint=can_send and bool(relation and public_id) and co is None,
+                can_invite_joint=can_send
+                and bool(relation and public_id)
+                and can_start_joint(co, now),
                 parent_invitations=notices,
             )
         )

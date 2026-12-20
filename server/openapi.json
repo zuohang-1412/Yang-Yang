@@ -453,10 +453,18 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "suspended": {
+            "items": {
+              "$ref": "#/components/schemas/ChildAuthorization"
+            },
+            "title": "Suspended",
+            "type": "array"
           }
         },
         "required": [
-          "items"
+          "items",
+          "suspended"
         ],
         "title": "ChildAuthorizations",
         "type": "object"
@@ -2020,7 +2028,9 @@
               "supplemented",
               "returned",
               "appealed",
-              "closed"
+              "closed",
+              "restored",
+              "revoked"
             ],
             "title": "Status",
             "type": "string"
@@ -2060,9 +2070,14 @@
             "enum": [
               "unreachable",
               "qualification",
-              "declined"
+              "declined",
+              "withdrawal"
             ],
             "title": "Reason",
+            "type": "string"
+          },
+          "sourceTail": {
+            "title": "Sourcetail",
             "type": "string"
           },
           "status": {
@@ -2072,7 +2087,9 @@
               "supplemented",
               "returned",
               "appealed",
-              "closed"
+              "closed",
+              "restored",
+              "revoked"
             ],
             "title": "Status",
             "type": "string"
@@ -2086,6 +2103,7 @@
           "caseId",
           "childName",
           "managerName",
+          "sourceTail",
           "reason",
           "status",
           "version",
@@ -2464,6 +2482,27 @@
         ],
         "title": "WithParentRequest",
         "type": "object"
+      },
+      "WithdrawalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "authorizationRef"
+        ],
+        "title": "WithdrawalRequest",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2475,7 +2514,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.4.1"
+    "version": "0.4.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3626,6 +3665,79 @@
           }
         ],
         "summary": "Respond"
+      }
+    },
+    "/v1/child-reviews/withdrawals": {
+      "post": {
+        "operationId": "withdrawChildAuthorization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw"
       }
     },
     "/v1/child-roles": {

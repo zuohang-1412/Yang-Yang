@@ -14,11 +14,14 @@ const _stages = {
   'supplemented': '已补正，等待复核',
   'returned': '复核未通过，可申诉',
   'appealed': '已申诉，等待复核',
+  'revoked': '已结案，共同代管已撤回',
+  'restored': '已结案，共同代管已恢复',
   'closed': '已结案，原变更未生效',
 };
 const _reasons = {
   'unreachable': '联系不上必要参与人',
   'qualification': '监护资格存疑',
+  'withdrawal': '申请撤回共同代管',
   'declined': '复核拒绝结果',
 };
 
@@ -128,6 +131,7 @@ class _ChildReviewsState
 
   Widget _case(ReviewProgress item) {
     final who = '${item.childName} · ${item.managerName}';
+    final withdrawal = item.reason == 'withdrawal';
     final ref = '复核尾号 ${_tail(item.caseId)}';
     final supplement = item.status == 'needs_info';
     return _panel(who, [
@@ -137,15 +141,18 @@ class _ChildReviewsState
         _stages[item.status] ?? '请刷新核对',
         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
       ),
-      if (item.status == 'closed')
+      if (withdrawal) Text('原授权尾号 ${item.sourceTail}', style: _detail),
+      if (item.status == 'closed' || item.status == 'revoked')
         const Text('如需共同代管，请重新发起邀请，逐人确认。', style: _detail)
-      else
+      else if (withdrawal && item.status != 'restored')
+        const Text('复核期间仅暂停这项共同代管。亲属关系和其他授权保留。', style: _detail)
+      else if (!withdrawal)
         const Text('仅暂停本次共同代管变更。其他已获准的记录仍可使用。', style: _detail),
       if (supplement || item.status == 'returned')
         FilledButton(
           onPressed: () => _confirm(
             supplement ? '补正申请资料？' : '申诉本次复核结果？',
-            '$who\n$ref\n\n${supplement ? '请核对孩子和拟共同代管人。确认后仅模拟补交身份与资格说明，不上传真实材料。' : '请再次人工核对这份申请。申诉不会直接更改权限。'}',
+            '$who\n$ref\n\n${supplement ? '请核对孩子和共同代管人。确认后仅模拟补交身份与资格说明，不上传真实材料。' : '请再次人工核对这份申请。申诉不会直接更改权限。'}',
             supplement ? '确认模拟补正' : '确认申诉',
             (repo) => repo.respond(item, supplement ? 'supplement' : 'appeal'),
           ),
@@ -233,9 +240,22 @@ class _ChildReviewsState
                         _proposal(item),
                       const SizedBox(height: 22),
                     ],
+                    if (data.suspended.isNotEmpty) ...[
+                      const Text('复核中暂停的共同代管', style: _heading),
+                      for (final grant in data.suspended)
+                        _panel('${grant.childName} · ${grant.managerName}', [
+                          Text(
+                            '共同维护基础资料已暂停 · 授权尾号 ${_tail(grant.authorizationRef)}',
+                            style: _detail,
+                          ),
+                        ]),
+                      const SizedBox(height: 22),
+                    ],
                     const Text('已生效的共同代管', style: _heading),
-                    if (data.grants.isEmpty)
+                    if (data.grants.isEmpty && data.suspended.isEmpty)
                       const Text('暂无可查看的共同代管授权。', style: _detail),
+                    if (data.grants.isEmpty && data.suspended.isNotEmpty)
+                      const Text('暂无生效中的共同代管。', style: _detail),
                     for (final grant in data.grants)
                       _panel('${grant.childName} · ${grant.managerName}', [
                         Text(
@@ -243,6 +263,15 @@ class _ChildReviewsState
                           style: _detail,
                         ),
                         Text('${_date(grant.startsAt)} 起生效', style: _detail),
+                        OutlinedButton(
+                          onPressed: () => _confirm(
+                            '申请撤回共同代管？',
+                            '${grant.childName} · ${grant.managerName}\n授权尾号 ${_tail(grant.authorizationRef)}\n\n受理后立即暂停这项共同维护基础资料的权限。人工复核后决定撤回或恢复。亲属关系和其他授权保留。',
+                            '确认申请撤回',
+                            (repo) => repo.withdraw(grant),
+                          ),
+                          child: const Text('申请撤回'),
+                        ),
                       ]),
                   ],
                 ],

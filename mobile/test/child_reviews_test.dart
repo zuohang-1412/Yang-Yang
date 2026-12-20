@@ -21,6 +21,7 @@ void main() {
   };
   Map<String, dynamic> progress(List<String> stages) => {
     ...names,
+    'sourceTail': '123ABC',
     'caseId': 'case-456def',
     'reason': 'unreachable',
     'version': stages.length,
@@ -33,6 +34,7 @@ void main() {
     WidgetTester tester,
     Future<Response> Function(Request) handler, {
     bool granted = false,
+    bool Function()? suspended,
   }) async {
     await openFamily(tester, (req) async {
       if (req.url.path == '/v1/me') {
@@ -41,11 +43,20 @@ void main() {
       if (req.url.path == '/v1/child-roles') return ok({'items': []});
       if (req.url.path == '/v1/child-authorizations') {
         return ok({
-          'items': [
-            if (granted)
+          'suspended': [
+            if (suspended?.call() ?? false)
               {
                 ...names,
-                'childName': '小苗',
+                'scope': 'joint_basic',
+                'authorizationRef': 'sample-f1a2b3',
+                'startsAt': when,
+              },
+          ],
+          'items': [
+            if (granted && !(suspended?.call() ?? false))
+              {
+                ...names,
+                'childName': suspended == null ? '小苗' : '小满',
                 'scope': 'joint_basic',
                 'authorizationRef': 'sample-f1a2b3',
                 'startsAt': when,
@@ -57,6 +68,63 @@ void main() {
     }, entry: '孩子的档案');
     await tapText(tester, '授权与复核');
   }
+
+  testWidgets('撤回仅提交选中授权，受理后显示暂停且不能重复提交', (tester) async {
+    var sent = 0;
+    final result = {
+      ...progress(['submitted']),
+      'reason': 'withdrawal',
+      'sourceTail': 'F1A2B3',
+    };
+    await open(
+      tester,
+      (req) async {
+        if (req.method == 'GET') {
+          return ok({
+            'proposals': [],
+            'cases': [if (sent > 0) result],
+          });
+        }
+        expect(req.url.path, '/v1/child-reviews/withdrawals');
+        final body = jsonDecode(req.body) as Map;
+        expect(body['authorizationRef'], 'sample-f1a2b3');
+        expect(body['requestId'], isNotEmpty);
+        expect(body.length, 2);
+        sent++;
+        return ok(result);
+      },
+      granted: true,
+      suspended: () => sent > 0,
+    );
+    await tapText(tester, '申请撤回');
+    expect(find.textContaining('立即暂停'), findsOneWidget);
+    await tapText(tester, '取消');
+    expect(sent, 0);
+    await tapText(tester, '申请撤回');
+    await tapText(tester, '确认申请撤回');
+    expect(sent, 1);
+    expect(find.text('申请撤回'), findsNothing);
+    expect(find.text('复核中暂停的共同代管'), findsOneWidget);
+    expect(find.text('原授权尾号 F1A2B3'), findsOneWidget);
+  });
+
+  testWidgets('资格变化后只能申请资格复核，取消后不提交', (tester) async {
+    await open(tester, (req) async {
+      expect(req.method, 'GET');
+      return ok({
+        'proposals': [
+          {...pending, 'status': 'stale'},
+        ],
+        'cases': [],
+      });
+    });
+    expect(find.textContaining('需重新核验'), findsOneWidget);
+    expect(find.text('联系不上必要参与人'), findsNothing);
+    expect(find.text('复核拒绝结果'), findsNothing);
+    await tapText(tester, '监护资格存疑');
+    expect(find.textContaining('123ABC'), findsWidgets);
+    await tapText(tester, '取消');
+  });
 
   testWidgets('核对已生效范围，复核只针对本次申请，取消不提交', (tester) async {
     var sent = 0;

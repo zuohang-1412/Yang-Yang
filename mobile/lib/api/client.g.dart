@@ -308,8 +308,9 @@ final class ChildAuthorization {
 }
 
 final class ChildAuthorizations {
-  const ChildAuthorizations({required this.items});
+  const ChildAuthorizations({required this.items, required this.suspended});
   final List<ChildAuthorization> items;
+  final List<ChildAuthorization> suspended;
   factory ChildAuthorizations.fromJson(Map<String, dynamic> data) =>
       ChildAuthorizations(
         items: (data['items'] as List)
@@ -318,9 +319,16 @@ final class ChildAuthorizations {
                   ChildAuthorization.fromJson(item as Map<String, dynamic>),
             )
             .toList(),
+        suspended: (data['suspended'] as List)
+            .map(
+              (item) =>
+                  ChildAuthorization.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
       );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+    'suspended': suspended.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -1429,6 +1437,7 @@ final class ReviewProgress {
     required this.caseId,
     required this.childName,
     required this.managerName,
+    required this.sourceTail,
     required this.reason,
     required this.status,
     required this.version,
@@ -1437,6 +1446,7 @@ final class ReviewProgress {
   final String caseId;
   final String childName;
   final String managerName;
+  final String sourceTail;
   final String reason;
   final String status;
   final int version;
@@ -1445,6 +1455,7 @@ final class ReviewProgress {
     caseId: data['caseId'] as String,
     childName: data['childName'] as String,
     managerName: data['managerName'] as String,
+    sourceTail: data['sourceTail'] as String,
     reason: data['reason'] as String,
     status: data['status'] as String,
     version: data['version'] as int,
@@ -1456,6 +1467,7 @@ final class ReviewProgress {
     'caseId': caseId,
     'childName': childName,
     'managerName': managerName,
+    'sourceTail': sourceTail,
     'reason': reason,
     'status': status,
     'version': version,
@@ -1735,6 +1747,24 @@ final class WithParentRequest {
   };
 }
 
+final class WithdrawalRequest {
+  const WithdrawalRequest({
+    required this.requestId,
+    required this.authorizationRef,
+  });
+  final String requestId;
+  final String authorizationRef;
+  factory WithdrawalRequest.fromJson(Map<String, dynamic> data) =>
+      WithdrawalRequest(
+        requestId: data['requestId'] as String,
+        authorizationRef: data['authorizationRef'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'authorizationRef': authorizationRef,
+  };
+}
+
 final class ApiClient {
   const ApiClient(this.transport);
   final Transport transport;
@@ -1935,6 +1965,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/child-reviews',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReviewProgress> withdrawChildAuthorization(
+    WithdrawalRequest body,
+    String token,
+  ) async {
+    return ReviewProgress.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-reviews/withdrawals',
         body: body.toJson(),
         token: token,
       ),
