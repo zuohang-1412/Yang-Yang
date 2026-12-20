@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import 'package:yangyang/features/preference.dart';
 void main() {
   testWidgets('仅本人确认后保存，家庭和账号隔离，代记及儿童不可保存，到期清除', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
+    var eligible = true;
     var now = DateTime.utc(2026);
     Future<void> tap(String s) async {
       await t.tap(find.text(s));
@@ -21,7 +24,7 @@ void main() {
               owner: owner,
               space: home,
               label: home,
-              check: () async => adult,
+              check: () async => adult && eligible,
               clock: () => now,
             ),
           ),
@@ -53,9 +56,63 @@ void main() {
     expect(find.text('保存 7 天'), findsNothing);
     await open('A', '1');
     expect(find.textContaining('周日下午'), findsOneWidget);
-    now = now.add(const Duration(days: 7));
+    const store = FlutterSecureStorage();
+    await store.write(key: 'fixture.schedule', value: '已定周日下午');
+    await store.write(key: 'fixture.record', value: '原文周日下午');
+    final before = Map.of(await store.readAll());
+    now = now.add(const Duration(days: 1));
+    await t.enterText(find.byType(TextField), '周日上午');
+    await t.pumpAndSettle();
+    await tap('更正偏好');
+    await tap('取消');
+    expect(await const FlutterSecureStorage().readAll(), before);
+    await t.enterText(find.byType(TextField), '周日上午');
+    await t.pumpAndSettle();
+    await tap('更正偏好');
+    await tap('确认更正');
     await open('A', '1');
-    expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    await tap('生成新建议');
+    expect(find.text('建议安排：周日上午'), findsOneWidget);
+    expect(find.textContaining('周日下午'), findsNothing);
+    final corrected = Map.of(await store.readAll());
+    final key = before.keys.singleWhere(
+      (k) => k.startsWith('yangyang.development.preference.'),
+    );
+    final expected = jsonDecode(before[key]!) as Map<String, dynamic>;
+    expected['content'] = '周日上午';
+    expected['source'] = '本人更正';
+    expect(corrected, {...before, key: jsonEncode(expected)});
+    expect(corrected['fixture.schedule'], '已定周日下午');
+    expect(corrected['fixture.record'], '原文周日下午');
+    expect(corrected.keys, unorderedEquals(before.keys));
+    expect(find.textContaining('来源：本人更正'), findsOneWidget);
+    Future<void> edit() async {
+      await t.enterText(find.byType(TextField), '周一');
+      await t.pumpAndSettle();
+      await tap('更正偏好');
+    }
+
+    await edit();
+    eligible = false;
+    await tap('确认更正');
+    expect(await store.readAll(), corrected);
+    expect(find.textContaining('周日上午'), findsNothing);
+    eligible = true;
+    await open('A', '1');
+    await edit();
+    FlutterSecureStorage.setMockInitialValues(Map.of(before));
+    await tap('确认更正');
+    expect(await store.readAll(), before);
+    FlutterSecureStorage.setMockInitialValues(Map.of(corrected));
+    await open('A', '1');
+    await edit();
+    now = now.add(const Duration(days: 6));
+    await tap('确认更正');
+    await open('A', '1');
+    expect(
+      (await store.readAll()).keys,
+      unorderedEquals(['fixture.record', 'fixture.schedule']),
+    );
   });
 
   testWidgets('确认时权限失效或核验异常不写入，仍可本次使用', (t) async {

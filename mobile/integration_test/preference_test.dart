@@ -60,8 +60,28 @@ void main() {
     await tap('我的助手');
     await tap('我的偏好');
     await wait('已记住：周日下午');
+    await wait('来源：本人输入');
+    await wait('到期：');
+    await t.enterText(find.byType(TextField).last, '周日上午');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await tap('更正偏好');
+    await tap('取消');
+    await wait('已记住：周日下午');
+    await t.enterText(find.byType(TextField).last, '周日上午');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await tap('更正偏好');
+    await tap('确认更正');
+    await wait('已记住：周日上午');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap('我的助手');
+    await tap('我的偏好');
+    await tap('生成新建议');
+    await wait('建议安排：周日上午');
+    expect(find.textContaining('周日下午'), findsNothing);
     await repo.signOut();
     await wait('账号已切换');
+    expect(find.textContaining('周日上午'), findsNothing);
     expect(find.textContaining('周日下午'), findsNothing);
   });
 }
