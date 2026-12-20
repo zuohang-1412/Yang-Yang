@@ -14,6 +14,7 @@ from .children.authorizations import router as authorizations_router
 from .children.binding import router as binding_router
 from .children.child_reviews import router as child_reviews_router
 from .children.guardian_reviews import router as reviews_router
+from .children.independent import router as independent_router
 from .children.joins import router as joins_router
 from .children.parents import router as parent_router
 from .children.profile_checks import router as checks_router
@@ -43,6 +44,7 @@ def create_app(*, engine=None):
     app.state.key = settings.key
     app.include_router(router)
     app.include_router(binding_router)
+    app.include_router(independent_router)
     app.include_router(family_router)
     app.include_router(elder_router)
     app.include_router(admin_router)
