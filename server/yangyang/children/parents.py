@@ -102,7 +102,7 @@ def adults(
     )
     sender = people[sender_id]
     other = next(p for aid, p in people.items() if aid != sender_id)
-    if home and len(locked) == 2 and pair and pair.family_id == family_id:
+    if home and len(locked) == 2 and pair and not pair.ended_at and pair.family_id == family_id:
         return home, sender, other
     if (
         partners_only
