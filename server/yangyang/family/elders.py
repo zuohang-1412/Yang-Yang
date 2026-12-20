@@ -12,6 +12,7 @@ from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
+from .admin import delegated
 from .elder_models import ElderInvitation as Invite
 from .elder_models import ElderLink, invitation_tail
 from .models import Family, Membership
@@ -135,7 +136,7 @@ def household(db, sender, family_id, *, child_ref=None, child_id=None):
         )
         .with_for_update()
     )
-    return home, kid, access and access.manages_roster
+    return home, kid, access and (access.manages_roster or delegated(db, access))
 
 
 def eligible(db, home, kid, other):
@@ -245,6 +246,9 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
     if not parties:
         raise HTTPException(404, "invitation_unavailable")
     sender, recipient = lock_people(db, *parties)
+    # 与发邀请、取消委托保持相同锁序，避免双方分别等待家庭和邀请。
+    fid = db.scalar(select(Invite.family_id).where(Invite.invitation_id == body.invitation_id))
+    db.get(Family, fid, with_for_update=True)
     invite = db.get(Invite, body.invitation_id, with_for_update=True)
     family, kid, allowed = household(db, sender[1], invite.family_id, child_id=invite.child_id)
     now = db.scalar(select(func.clock_timestamp()))

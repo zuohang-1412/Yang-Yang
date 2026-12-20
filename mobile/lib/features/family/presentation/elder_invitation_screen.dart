@@ -12,8 +12,21 @@ import 'elder_invitation_card.dart';
 typedef ElderTarget = ({FamilyOverview home, ChildSummary child});
 
 class ElderInvitationScreen extends ConsumerStatefulWidget {
-  const ElderInvitationScreen({required this.target, super.key});
-  final ElderTarget target;
+  ElderInvitationScreen({required ElderTarget target, super.key})
+    : home = target.home,
+      child = target.child,
+      roster = null,
+      person = null;
+  const ElderInvitationScreen.delegated({
+    required Roster this.roster,
+    required RosterPerson this.person,
+    super.key,
+  }) : home = null,
+       child = null;
+  final FamilyOverview? home;
+  final ChildSummary? child;
+  final Roster? roster;
+  final RosterPerson? person;
 
   @override
   ConsumerState<ElderInvitationScreen> createState() =>
@@ -55,11 +68,11 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
       _error = null;
     });
     final repo = ref.read(invitationProvider);
-    final target = widget.target;
+
     final proposed = ElderCandidate(
-      familyId: target.home.familyId,
-      rosterVersion: target.home.rosterVersion,
-      childRef: target.child.childRef,
+      familyId: widget.home?.familyId ?? widget.roster!.familyId,
+      rosterVersion: widget.home?.rosterVersion ?? widget.roster!.rosterVersion,
+      childRef: widget.child?.childRef ?? widget.person!.ref,
       role: role,
       yangyangId: id,
     );
@@ -84,7 +97,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
         }
         _uncertain = true;
         await repo.inviteElder(request);
-        if (mounted) context.pop(true);
+        if (mounted) Navigator.of(context).pop(true);
       }
     } on ApiFailure catch (failure) {
       if (!mounted) return;
@@ -114,20 +127,22 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(invitationProvider);
-    final target = widget.target;
+
     final editable = !_busy && !_uncertain;
-    final home = target.home;
+    final home = widget.home;
+    final name = home?.name ?? widget.roster!.name;
+    final children =
+        home?.children.map((c) => c.childRef).toList() ??
+        widget.roster!.people.where((p) => p.child).map((p) => p.ref).toList();
+    final nickname = widget.child?.nickname ?? widget.person!.name;
     final number =
-        1 +
-        home.children.indexWhere((c) => c.childRef == target.child.childRef);
-    final subject = home.children.length > 1
-        ? '档案 $number · ${target.child.nickname}'
-        : target.child.nickname;
-    final linked = target.child.linkedElders
-        .map((e) => e.profile.yangyangId)
-        .toSet();
+        1 + children.indexOf(widget.child?.childRef ?? widget.person!.ref);
+    final subject = children.length > 1 ? '档案 $number · $nickname' : nickname;
+    final linked =
+        widget.child?.linkedElders.map((e) => e.profile.yangyangId).toSet() ??
+        <String>{};
     final relatives = [
-      for (final member in home.members)
+      for (final member in home?.members ?? const <FamilyMember>[])
         if (member.relation == 'elder' &&
             !linked.contains(member.profile.yangyangId))
           member.profile,
@@ -151,9 +166,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    home.children.length > 1
-                        ? '${home.name} · 档案 $number'
-                        : home.name,
+                    children.length > 1 ? '$name · 档案 $number' : name,
                     style: const TextStyle(
                       fontSize: 16,
                       color: Color(0xFF526754),
@@ -197,7 +210,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                   ],
                   const SizedBox(height: 10),
                   Text(
-                    '邀请${target.child.nickname}的哪位长辈？',
+                    '邀请$nickname的哪位长辈？',
                     style: const TextStyle(
                       fontSize: 23,
                       fontWeight: FontWeight.bold,
@@ -255,7 +268,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                                   (p) => p.yangyangId == person.yangyangId,
                                 )
                                 ? '请对方确认是「$subject」的${elderRoles[_role]}。不增加成员，也不沿用其他孩子的照护权限。'
-                                : '邀请对方以$subject的${elderRoles[_role]}身份加入「${home.name}」。',
+                                : '邀请对方以$subject的${elderRoles[_role]}身份加入「$name」。',
                             style: const TextStyle(height: 1.6),
                           ),
                         ],

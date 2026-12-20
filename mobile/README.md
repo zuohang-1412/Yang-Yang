@@ -169,3 +169,13 @@ xcrun simctl runtime match set iphoneos26.2 --default --sdkBuild 23C57
 ### 跨家核对代管权
 
 从「孩子的档案」进入「本家成长代记」。本地临时库按 server/tests/test_home_joins.py 的 test_shared_authority 准备至两家都有代管人的步骤。将两个虚构会话分别置于仓库外临时 JSON 的 YY_DEMO 字段。Android 执行 adb reverse tcp:18742 tcp:18742。两端分别执行 flutter test integration_test/growth_test.dart -d 设备号 --dart-define-from-file=临时文件路径。iOS 用原家，Android 用加入家，依次记录散步、共读。测试后销毁临时库和会话文件。
+
+### 指定家庭管理员模拟器回归
+
+在独立的本地测试 schema 中用 server/tests/test_admin.py 的 seed 建立虚构家庭，两个已确认的长辈按加入顺序排列。每个模拟器单独一组。在仓库外临时 JSON 中以 OWNER、ADMIN 分别传入第一位建家人和第一位加入的长辈的模拟会话。使用同一测试库启动本机服务，Android 先执行 adb reverse tcp:18742 tcp:18742。在 mobile 下串行运行：
+
+```sh
+flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="$LOCAL_FIXTURE" -d "$DEVICE"
+```
+
+脚本从名单页开始，用模拟安全存储切换账号。测试结束销毁临时会话、测试库和文件。仅用于隔离的调试构建。

@@ -21,6 +21,7 @@ from .children.registration import router as registration_router
 from .children.solo import router as solo_router
 from .config import Settings
 from .family import face  # noqa: F401
+from .family.admin import router as admin_router
 from .family.api import router as family_router
 from .family.elders import router as elder_router
 from .family.relations import router as relations_router
@@ -44,6 +45,7 @@ def create_app(*, engine=None):
     app.include_router(binding_router)
     app.include_router(family_router)
     app.include_router(elder_router)
+    app.include_router(admin_router)
     app.include_router(relations_router)
     app.include_router(child_router)
     app.include_router(joins_router)
