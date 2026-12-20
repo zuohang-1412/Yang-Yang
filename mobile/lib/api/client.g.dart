@@ -2251,6 +2251,69 @@ final class StartBinding {
   Map<String, dynamic> toJson() => {'authorization': authorization};
 }
 
+final class TransferAction {
+  const TransferAction({
+    required this.action,
+    required this.ref,
+    required this.receipt,
+  });
+  final String action;
+  final String ref;
+  final String receipt;
+  factory TransferAction.fromJson(Map<String, dynamic> data) => TransferAction(
+    action: data['action'] as String,
+    ref: data['ref'] as String,
+    receipt: data['receipt'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'ref': ref,
+    'receipt': receipt,
+  };
+}
+
+final class TransferItem {
+  const TransferItem({
+    required this.name,
+    required this.state,
+    required this.ref,
+    required this.adult,
+    required this.owner,
+  });
+  final String name;
+  final String state;
+  final String ref;
+  final bool adult;
+  final bool owner;
+  factory TransferItem.fromJson(Map<String, dynamic> data) => TransferItem(
+    name: data['name'] as String,
+    state: data['state'] as String,
+    ref: data['ref'] as String,
+    adult: data['adult'] as bool,
+    owner: data['owner'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'state': state,
+    'ref': ref,
+    'adult': adult,
+    'owner': owner,
+  };
+}
+
+final class Transfers {
+  const Transfers({required this.items});
+  final List<TransferItem> items;
+  factory Transfers.fromJson(Map<String, dynamic> data) => Transfers(
+    items: (data['items'] as List)
+        .map((item) => TransferItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class VerifyRequest {
   const VerifyRequest({
     required this.challengeId,
@@ -2420,6 +2483,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/bindings/phone',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Transfers> transfers(String token) async {
+    return Transfers.fromJson(
+      await transport.send('GET', '/v1/bindings/independent', token: token),
+    );
+  }
+
+  Future<TransferItem> transferProfile(
+    TransferAction body,
+    String token,
+  ) async {
+    return TransferItem.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bindings/independent',
         body: body.toJson(),
         token: token,
       ),

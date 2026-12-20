@@ -38,6 +38,6 @@ def approve(app, public_id, device):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_id")
-    parser.add_argument("device", choices=["ios", "android"])
+    parser.add_argument("device", choices=["ios", "android", "independent"])
     args = parser.parse_args()
     print(approve(create_app(), args.public_id, args.device))
