@@ -112,9 +112,53 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
     ),
     child: Text(label),
   );
+  Future<bool> checkRoster(FamilyOverview h) async {
+    var selected = -1;
+    final checked = await confirm(
+      (context) => SimpleDialog(
+        title: Text('核对${h.name}的孩子'),
+        children: [
+          for (final (i, child) in h.children.indexed)
+            SimpleDialogOption(
+              onPressed: () {
+                selected = i;
+                Navigator.pop(context, true);
+              },
+              child: Text('档案 ${i + 1} · ${child.nickname}'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('已核对，家中还没有这个孩子'),
+          ),
+        ],
+      ),
+    );
+    if (!checked) return false;
+    if (selected == -1) return true;
+    final child = h.children[selected];
+    await confirm(
+      (context) => AlertDialog(
+        title: Text('档案 ${selected + 1} · ${child.nickname}'),
+        content: Text(
+          child.parentRole == 'account_member'
+              ? '孩子已有账号，无需再次加入。'
+              : '请从这份原档案办理本人账号绑定。绑定功能尚未开放，本次未发送邀请，人数和代管权不变。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('返回'),
+          ),
+        ],
+      ),
+    );
+    return false;
+  }
+
   Widget invite(FamilyOverview h) {
     String id = '';
     return Card(
+      key: ObjectKey(h),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -130,7 +174,7 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
             ),
             for (final managed in [false, true])
               OutlinedButton(
-                onPressed: () {
+                onPressed: () async {
                   final target = id;
                   if (!RegExp(r'^YY[0-9]{10}$').hasMatch(target)) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -138,7 +182,9 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
                     );
                     return;
                   }
-                  check(
+                  if (!managed && !await checkRoster(h)) return;
+                  if (!mounted) return;
+                  await check(
                     '发送邀请',
                     '${h.name} · ${managed ? "代管人" : "本人"} $target\n邀请七天有效。',
                     (api, t) => api.inviteHome(
@@ -165,7 +211,7 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
     final data = details;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('跨家沿用档案'),
+        title: const Text('邀请已有账号的孩子'),
         actions: [
           IconButton(
             onPressed: busy ? null : () => refresh(),
@@ -179,7 +225,9 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('只加入指定家庭。亲属关系和内容另行授权。无账号孩子需要全部有效监护人同意。'),
+              const Text(
+                '本人确认后沿用原档案和管理状态，只加入指定家庭。亲属关系和内容另行授权。无账号孩子需要全部有效监护人同意。',
+              ),
               if (busy) const LinearProgressIndicator(),
               if (message != null) Text(message!),
               if (data != null) ...[
