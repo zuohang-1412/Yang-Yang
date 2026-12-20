@@ -785,6 +785,87 @@ final class FamilyOverview {
   };
 }
 
+final class GrowthCard {
+  const GrowthCard({
+    required this.family,
+    required this.child,
+    required this.viewers,
+    required this.shared,
+    required this.ticket,
+    required this.entries,
+  });
+  final String family;
+  final String child;
+  final String viewers;
+  final bool shared;
+  final String ticket;
+  final List<GrowthRecord> entries;
+  factory GrowthCard.fromJson(Map<String, dynamic> data) => GrowthCard(
+    family: data['family'] as String,
+    child: data['child'] as String,
+    viewers: data['viewers'] as String,
+    shared: data['shared'] as bool,
+    ticket: data['ticket'] as String,
+    entries: (data['entries'] as List)
+        .map((item) => GrowthRecord.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'child': child,
+    'viewers': viewers,
+    'shared': shared,
+    'ticket': ticket,
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GrowthInput {
+  const GrowthInput({required this.ticket, required this.activity});
+  final String ticket;
+  final String activity;
+  factory GrowthInput.fromJson(Map<String, dynamic> data) => GrowthInput(
+    ticket: data['ticket'] as String,
+    activity: data['activity'] as String,
+  );
+  Map<String, dynamic> toJson() => {'ticket': ticket, 'activity': activity};
+}
+
+final class GrowthList {
+  const GrowthList({required this.items});
+  final List<GrowthCard> items;
+  factory GrowthList.fromJson(Map<String, dynamic> data) => GrowthList(
+    items: (data['items'] as List)
+        .map((item) => GrowthCard.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GrowthRecord {
+  const GrowthRecord({required this.activity, required this.createdAt});
+  final String activity;
+  final String createdAt;
+  factory GrowthRecord.fromJson(Map<String, dynamic> data) => GrowthRecord(
+    activity: data['activity'] as String,
+    createdAt: data['createdAt'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'activity': activity,
+    'createdAt': createdAt,
+  };
+}
+
+final class GrowthResult {
+  const GrowthResult({required this.saved});
+  final bool saved;
+  factory GrowthResult.fromJson(Map<String, dynamic> data) =>
+      GrowthResult(saved: data['saved'] as bool);
+  Map<String, dynamic> toJson() => {'saved': saved};
+}
+
 final class GuardianProgress {
   const GuardianProgress({
     required this.nickname,
@@ -2090,6 +2171,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/home-joins/decision',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GrowthList> myGrowth(String token) async {
+    return GrowthList.fromJson(
+      await transport.send('GET', '/v1/growth', token: token),
+    );
+  }
+
+  Future<GrowthResult> addGrowth(GrowthInput body, String token) async {
+    return GrowthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth',
         body: body.toJson(),
         token: token,
       ),
