@@ -2303,6 +2303,47 @@
         "title": "PhoneChallenge",
         "type": "object"
       },
+      "PhoneRecovery": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "format": "uuid",
+            "title": "Challengeid",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "device": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "publicId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Publicid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicId",
+          "device",
+          "confirmed",
+          "challengeId",
+          "code"
+        ],
+        "title": "PhoneRecovery",
+        "type": "object"
+      },
       "PhoneRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2736,6 +2777,41 @@
           "status"
         ],
         "title": "ReviewProposal",
+        "type": "object"
+      },
+      "ReviewRecovery": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "device": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
+          "publicId": {
+            "pattern": "^YY[0-9]{10}$",
+            "title": "Publicid",
+            "type": "string"
+          },
+          "receipt": {
+            "pattern": "^[a-f0-9]{24}$",
+            "title": "Receipt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicId",
+          "device",
+          "confirmed",
+          "receipt"
+        ],
+        "title": "ReviewRecovery",
         "type": "object"
       },
       "ReviewRequest": {
@@ -6498,6 +6574,122 @@
           }
         ],
         "summary": "Withdraw"
+      }
+    },
+    "/v1/recover/phone": {
+      "post": {
+        "operationId": "recoverPhone",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRecovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Recover Phone"
+      }
+    },
+    "/v1/recover/review": {
+      "post": {
+        "operationId": "recoverReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRecovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Recover Review"
       }
     },
     "/v1/rosters": {

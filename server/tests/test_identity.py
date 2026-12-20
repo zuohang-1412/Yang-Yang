@@ -148,3 +148,46 @@ def test_new_user_can_retry_with_nickname_without_new_code(client):
     response = client.post("/v1/sessions", json=body | {"nickname": ""})
     assert response.status_code == 422 and response.json() == {"code": "nickname_required"}
     assert client.post("/v1/sessions", json=body).json()["created"] is True
+
+
+def test_recovery(client, engine):
+    from mock_review import approve
+
+    original = request_code(client, 8151)
+    old = client.post("/v1/sessions", json=original).json()
+    uid = old["profile"]["yangyangId"]
+    base = {"publicId": uid, "device": "android", "confirmed": True}
+    review = base | {"receipt": approve(client.app, uid, "android")}
+    assert client.post("/v1/recover/review", json=review | {"device": "ios"}).status_code == 401
+    other = request_code(client, 8152)
+    assert (
+        client.post(
+            "/v1/recover/phone",
+            json=base | {"challengeId": other["challengeId"], "code": other["code"]},
+        ).status_code
+        == 401
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE sms_challenges SET retry_at=now() WHERE challenge_id=:id"),
+            {"id": original["challengeId"]},
+        )
+    sms = request_code(client, 8151)
+    phone = base | {"challengeId": sms["challengeId"], "code": sms["code"]}
+    assert client.post("/v1/recover/phone", json=phone | {"confirmed": False}).status_code == 401
+    assert client.get("/v1/me", headers=bearer(old)).status_code == 200
+    new = client.post("/v1/recover/phone", json=phone).json()
+    assert new["profile"] == old["profile"]
+    assert client.get("/v1/me", headers=bearer(old)).status_code == 401
+    assert client.post("/v1/recover/phone", json=phone).status_code == 401
+    assert client.post("/v1/recover/review", json=review).status_code == 401
+    review.update(receipt=approve(client.app, uid, "android"))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(
+            pool.map(lambda _: client.post("/v1/recover/review", json=review), range(2))
+        )
+    assert sorted(r.status_code for r in responses) == [200, 401]
+    result = next(r.json() for r in responses if r.status_code == 200)
+    assert result["profile"] == old["profile"]
+    assert client.get("/v1/me", headers=bearer(new)).status_code == 401
+    assert client.post("/v1/recover/review", json=review).status_code == 401

@@ -6,12 +6,21 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .models import Account, Challenge, DeviceSession, Person
-from .schema import PhoneChallenge, PhoneRequest, Problem, Profile, SignIn, VerifyRequest
+from .schema import (
+    PhoneChallenge,
+    PhoneRecovery,
+    PhoneRequest,
+    Problem,
+    Profile,
+    ReviewRecovery,
+    SignIn,
+    VerifyRequest,
+)
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 422, 429)})
 RETRY_SECONDS = 60
@@ -101,11 +110,15 @@ def profile(account: Account, person: Person) -> Profile:
 def verify_code(body: VerifyRequest, request: Request, db: DB) -> SignIn:
     challenge, now = authenticate_phone(body, request, db)
     account, person, created = find_or_create(db, challenge.phone_key, body.nickname)
+    return issue_session(request, db, account, person, body.device, now, created)
+
+
+def issue_session(request, db, account, person, device, now, created):
     token = secrets.token_urlsafe(32)
     db.add(
         DeviceSession(
             token_key=digest(request, "token", token),
-            device=body.device,
+            device=device,
             account_id=account.account_id,
             expires_at=now + timedelta(days=30),
         )
@@ -169,3 +182,47 @@ def authenticate_phone(body, request, db):
 
     challenge.expires_at = now
     return challenge, now
+
+
+@router.post("/recover/phone", operation_id="recoverPhone")
+def recover_phone(body: PhoneRecovery, request: Request, db: DB) -> SignIn:
+    if not body.confirmed:
+        raise HTTPException(401, "recovery_failed")
+    challenge, _ = authenticate_phone(body, request, db)
+    return recover(body, request, db, challenge.phone_key)
+
+
+@router.post("/recover/review", operation_id="recoverReview")
+def recover_review(body: ReviewRecovery, request: Request, db: DB) -> SignIn:
+    if not body.confirmed:
+        raise HTTPException(401, "recovery_failed")
+    return recover(body, request, db, None)
+
+
+def recover(body, request, db, phone_key):
+    failed = HTTPException(401, "recovery_failed")
+    account = db.scalar(
+        select(Account).where(Account.public_id == body.public_id, Account.active).with_for_update()
+    )
+    if not account:
+        raise failed
+    review = db.get(Challenge, digest(request, "review", body.public_id), with_for_update=True)
+    now = db.scalar(select(func.clock_timestamp()))
+    if phone_key is not None:
+        if account.phone_key != phone_key:
+            raise failed
+    elif (
+        not review
+        or review.expires_at <= now
+        or not hmac.compare_digest(
+            review.code_key, digest(request, "receipt", f"{body.device}:{body.receipt}")
+        )
+    ):
+        raise failed
+    person = db.scalar(select(Person).where(Person.account_id == account.account_id))
+    if not person:
+        raise failed
+    if review:
+        db.delete(review)
+    db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.account_id))
+    return issue_session(request, db, account, person, body.device, now, False)

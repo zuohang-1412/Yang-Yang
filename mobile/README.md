@@ -189,3 +189,7 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 ## v0.5.8 试用示例家庭
 
 无需启动身份服务。在 mobile 下执行 `flutter test --no-pub integration_test/demo_test.dart -d "$DEVICE"`。测试使用空的模拟安全存储。启动页点「试用示例家庭」，分别在档案、相册、账本添加预设记录。退出后重新进入应恢复初始内容。「回到本人空间」应显示本人登录入口。
+
+## 找回本人账号
+
+本地服务先用虚构号码注册昵称“小禾”，等短信重发间隔 60 秒后执行 `flutter test integration_test/recovery_test.dart -d 设备标识 --dart-define=YY_PHONE=虚构原号码 --dart-define=YY_ID=对应秧秧ID`。Android 先执行 `adb reverse tcp:18742 tcp:18742`。测试使用模拟安全存储，成功后退出。
