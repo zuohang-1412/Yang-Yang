@@ -1445,6 +1445,36 @@
         "title": "FamilyOverview",
         "type": "object"
       },
+      "FamilyRename": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previousName": {
+            "title": "Previousname",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "previousName",
+          "name"
+        ],
+        "title": "FamilyRename",
+        "type": "object"
+      },
       "GrowthCard": {
         "additionalProperties": false,
         "properties": {
@@ -3074,6 +3104,10 @@
       "Roster": {
         "additionalProperties": false,
         "properties": {
+          "canRename": {
+            "title": "Canrename",
+            "type": "boolean"
+          },
           "familyId": {
             "format": "uuid",
             "title": "Familyid",
@@ -3081,6 +3115,10 @@
           },
           "founder": {
             "title": "Founder",
+            "type": "boolean"
+          },
+          "grantsName": {
+            "title": "Grantsname",
             "type": "boolean"
           },
           "name": {
@@ -3104,6 +3142,8 @@
           "name",
           "rosterVersion",
           "founder",
+          "canRename",
+          "grantsName",
           "people"
         ],
         "title": "Roster",
@@ -3117,7 +3157,9 @@
               "assign",
               "cancel",
               "remove",
-              "leave"
+              "leave",
+              "allow_name",
+              "deny_name"
             ],
             "title": "Action",
             "type": "string"
@@ -7685,6 +7727,79 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/v1/rosters/name": {
+      "post": {
+        "operationId": "renameFamily",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rosters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Family"
       }
     },
     "/v1/session": {
