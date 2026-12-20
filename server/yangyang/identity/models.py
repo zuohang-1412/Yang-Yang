@@ -26,6 +26,7 @@ class Account(Base):
     public_id: Mapped[str] = mapped_column(String(16), unique=True)
     phone_key: Mapped[bytes | None] = mapped_column(unique=True)
     active: Mapped[bool] = mapped_column(default=True)
+    closure_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Person(Base):
