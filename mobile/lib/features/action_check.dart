@@ -1,3 +1,5 @@
+import 'action_permission.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 enum Operation {
@@ -67,7 +69,38 @@ class _ActionCheckState extends State<ActionCheck> {
   bool busy = false, second = false;
   int revision = 0;
   String? evidence;
+  ActionPermission? permission;
+  bool queued = false;
+  bool get valid => (widget.grants ?? samples).contains((
+    widget.owner,
+    widget.space,
+    op,
+    target,
+  ));
+
+  void bindPermission() {
+    permission?.removeListener(invalidate);
+    permission = valid
+        ? ActionPermission.forGrant([
+            widget.owner,
+            widget.space,
+            op.name,
+            target,
+          ])
+        : null;
+    permission?.addListener(invalidate);
+  }
+
+  void invalidate() => setState(reset);
+
+  @override
+  void dispose() {
+    permission?.removeListener(invalidate);
+    super.dispose();
+  }
+
   void reset() {
+    queued = false;
     revision++;
     busy = second = false;
     evidence = null;
@@ -75,7 +108,13 @@ class _ActionCheckState extends State<ActionCheck> {
   }
 
   Future<void> check(int expected) async {
-    if (expected != revision || busy || op.manual) return;
+    if (!mounted ||
+        expected != revision ||
+        busy ||
+        op.manual ||
+        permission?.allowed == false) {
+      return;
+    }
     if (evidence != null && op == Operation.remove && !second) {
       setState(() {
         second = true;
@@ -97,12 +136,8 @@ class _ActionCheckState extends State<ActionCheck> {
     if (!mounted || ticket != revision) return;
     setState(() {
       busy = false;
-      if (!(widget.grants ?? samples).contains((
-            widget.owner,
-            widget.space,
-            op,
-            target,
-          )) ||
+      if (!valid ||
+          permission?.allowed != true ||
           current == null ||
           evidence != null && current != evidence) {
         reset();
@@ -121,6 +156,7 @@ class _ActionCheckState extends State<ActionCheck> {
   @override
   Widget build(BuildContext context) {
     final expected = revision;
+    final item = permission;
     return ExpansionTile(
       title: const Text('按操作确认（模拟）'),
       onExpansionChanged: (open) {
@@ -141,6 +177,7 @@ class _ActionCheckState extends State<ActionCheck> {
                     reset();
                     op = item;
                     target = body = '';
+                    bindPermission();
                   }),
                 ),
           ],
@@ -158,6 +195,7 @@ class _ActionCheckState extends State<ActionCheck> {
             onChanged: (v) => setState(() {
               reset();
               target = v;
+              bindPermission();
             }),
           ),
           TextField(
@@ -169,12 +207,26 @@ class _ActionCheckState extends State<ActionCheck> {
             }),
           ),
           Text('虚构对象 ID：${op.sample}${op == Operation.message ? '、YY02' : ''}'),
+          if (item != null)
+            PermissionControls(
+              key: ObjectKey(item),
+              item: item,
+              title: '${op.title} · $target',
+              verify: () async {
+                await widget.lookup(widget.space);
+                return valid;
+              },
+            ),
           if (evidence != null)
             Text(
               '本人 ${widget.owner} · ${widget.label}\n$evidence\n${op.title} · 对象：$target\n${op.scope}\n正文：$body\n模拟权限仅限本次',
             ),
           FilledButton(
-            onPressed: busy || target.trim().isEmpty || body.trim().isEmpty
+            onPressed:
+                item?.allowed == false ||
+                    busy ||
+                    target.trim().isEmpty ||
+                    body.trim().isEmpty
                 ? null
                 : () => check(expected),
             child: Text(
@@ -184,6 +236,8 @@ class _ActionCheckState extends State<ActionCheck> {
                   ? '再次确认删除'
                   : evidence == null
                   ? '预览本次操作'
+                  : queued
+                  ? '本人确认执行排队消息'
                   : '本人确认${op.title}',
             ),
           ),
@@ -192,9 +246,144 @@ class _ActionCheckState extends State<ActionCheck> {
               onPressed: () => setState(reset),
               child: const Text('取消本次确认'),
             ),
+          if (evidence != null && op == Operation.message && !busy)
+            if (queued)
+              const Text('已排队，等待本人确认，离开或停止授权即取消')
+            else
+              TextButton(
+                onPressed: () {
+                  if (mounted &&
+                      expected == revision &&
+                      item?.allowed == true) {
+                    setState(() {
+                      revision++;
+                      queued = true;
+                    });
+                  }
+                },
+                child: const Text('排队待确认'),
+              ),
           if (status.isNotEmpty) Text(status),
         ],
       ],
+    );
+  }
+}
+
+class PermissionControls extends StatefulWidget {
+  const PermissionControls({
+    required this.item,
+    required this.title,
+    required this.verify,
+    super.key,
+  });
+  final ActionPermission item;
+  final String title;
+  final Future<bool> Function() verify;
+  @override
+  State<PermissionControls> createState() => _PermissionControlsState();
+}
+
+class _PermissionControlsState extends State<PermissionControls> {
+  bool busy = false, denied = false;
+  Future<void> restore(int expected) async {
+    final item = widget.item;
+    if (busy ||
+        expected != item.version ||
+        item.allowed ||
+        item.failed ||
+        item.pending) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      denied = false;
+    });
+    bool ok = false;
+    try {
+      ok = await widget.verify();
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (ok && expected == item.version) await item.change('有效');
+    if (mounted) {
+      setState(() {
+        busy = false;
+        denied = !ok;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final title = widget.title;
+    return ListenableBuilder(
+      listenable: item,
+      builder: (context, child) {
+        final expected = item.version;
+        return Column(
+          children: [
+            if (denied) const Text('恢复核对失败，请重新检查权限'),
+
+            Text(
+              '本机 · $title · ${item.failed
+                  ? "存储异常，已阻止操作"
+                  : item.pending
+                  ? "同步中"
+                  : item.state}',
+            ),
+            if (item.deadline != null) Text('到期时间 ${item.deadline}'),
+            if (!item.pending && !item.failed)
+              Wrap(
+                children: [
+                  if (item.allowed) ...[
+                    TextButton(
+                      onPressed: () {
+                        if (mounted && item.version == expected) {
+                          item.change('已暂停');
+                        }
+                      },
+                      child: const Text('暂停授权'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        if (mounted && item.version == expected) {
+                          item.change(
+                            '有效',
+                            duration: const Duration(minutes: 1),
+                          );
+                        }
+                      },
+                      child: const Text('限时一分钟'),
+                    ),
+                  ],
+                  if (item.state != '已撤回')
+                    TextButton(
+                      onPressed: () {
+                        if (mounted && item.version == expected) {
+                          item.change('已撤回');
+                        }
+                      },
+                      child: const Text('撤回授权'),
+                    ),
+                  if (!item.allowed)
+                    TextButton(
+                      onPressed: busy ? null : () => restore(expected),
+                      child: const Text('重核并重新授权'),
+                    ),
+                ],
+              ),
+            if (item.history.isNotEmpty)
+              ExpansionTile(
+                key: ObjectKey(item),
+                title: const Text('授权历史'),
+                children: [for (final event in item.history) Text(event)],
+              ),
+          ],
+        );
+      },
     );
   }
 }
