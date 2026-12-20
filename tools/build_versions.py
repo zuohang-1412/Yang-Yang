@@ -43,13 +43,13 @@ def roadmap(text):
                 stage["branches"].append(branch)
         elif line.startswith("| v"):
             row = cells(line)
-            if len(row) != 3 or not all(row) or not re.fullmatch(r"v\d+\.\d+\.\d+", row[0]):
-                raise ValueError(f"第 {number} 行需要版本号、唯一增量、通过条件三列")
-            tag, change, check = row
+            if len(row) != 4 or not all(row) or not re.fullmatch(r"v\d+\.\d+\.\d+", row[1]) or not re.fullmatch(r"v0\.\d+\.\d+", row[0]):
+                raise ValueError(f"第 {number} 行需要开发版本、功能编号、唯一增量、通过条件四列")
+            release, tag, change, check = row
             if not branch or tag.rpartition(".")[0] != branch["id"] or tag in seen:
                 raise ValueError(f"第 {number} 行的版本重复或不属于当前分组 {tag}")
             seen.add(tag)
-            branch["rows"].append(dict(tag=tag, change=change, check=check))
+            branch["rows"].append(dict(tag=tag, release=release, change=change, check=check))
         elif stage and not branch and line.strip() and not stage["goal"]:
             stage["goal"] = line.strip()
     if not stages or any(not s["goal"] or not s["branches"] or
@@ -342,7 +342,7 @@ h1{font-size:21px}.hero{padding:13px 10px}.flag{font-size:10px}.hero p{font-size
  </details>
  <details class="calendar" id="schedule">
   <summary>项目排期与验收顺序<small>M00 · 主线 __MAIN__ 批 · 扩展 __EXTRA__ 批</small></summary>
-  <p class="note">当前按里程碑交付，无预设完成日期。下列日期仅为 2.1 历史测算（__START__ 至 __END__，每周净交付 __CAP__ 人日，含准备与扩展共 __WEEKS__ 周）。跨阶段案例已实测 __TESTED__ / __CASES__，待实测 __PENDING__ 个。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
+  <p class="note">交付版本与功能编号分列，功能编号用于追溯。正式版须全部功能及双端真机等验收通过并经负责人确认。当前按里程碑交付，无预设完成日期。下列日期仅为 2.1 历史测算（__START__ 至 __END__，每周净交付 __CAP__ 人日，含准备与扩展共 __WEEKS__ 周）。跨阶段案例已实测 __TESTED__ / __CASES__，待实测 __PENDING__ 个。展开批次查看依赖与顺序，点击版本查看验收条件。</p>
   <div class="choices" aria-label="排期节点">
    <a href="#schedule">排期总览</a><a href="#M00">开工准备</a><a href="#M01">P0 · 首次试用 __P0__ 项</a>
    <a href="#M08">P1 · 完善核心 __P1__ 项</a><a href="#X01">P2 · 扩展 __P2__ 项，从亲友空间开始</a><a href="#X04">最后开放生活社区</a>
@@ -377,7 +377,7 @@ const $=id=>document.getElementById(id);
 const plan=JSON.parse($('data').textContent);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const batches=JSON.parse($('dates').textContent);
-const changes=new Map(plan.flatMap(p=>p.branches.flatMap(b=>b.rows.map(r=>[r.tag,r.change]))));
+const changes=new Map(plan.flatMap(p=>p.branches.flatMap(b=>b.rows.map(r=>[r.tag,r.release+'　'+r.change]))));
 const assigned=new Map(batches.flatMap(b=>b.tags.map(t=>[t,b.id])));
 $('batches').innerHTML=batches.map(b=>
  '<details class="batch" id="'+esc(b.id)+'"><summary>'+esc(b.id)+'　'+esc(b.name)+
@@ -385,10 +385,12 @@ $('batches').innerHTML=batches.map(b=>
  '<p>'+esc(b.goal)+'</p><p class="sub">牵头　'+esc(b.owner)+'　　前提　'+esc(b.pre)+'　　核对　'+esc(b.tests)+'</p>'+
  (b.days&&b.estimate?'<p class="sub">预计 '+b.days+' 人日　'+
   (b.days>b.baseDays?'原估 '+b.baseDays+' 人日，本轮增加 '+(b.days-b.baseDays)+' 人日。':'')+esc(b.estimate)+'</p>':'')+
- (b.count?'<ol>'+b.tags.map(tag=>'<li><a href="#'+esc(tag)+'">'+esc(tag)+'　'+esc(changes.get(tag))+'</a></li>').join('')+'</ol>':'')+
+ (b.count?'<ol>'+b.tags.map(tag=>'<li><a href="#'+esc(tag)+'">'+esc(changes.get(tag))+'</a></li>').join('')+'</ol>':'')+
  '</details>').join('');
 const select=$('stage'),search=$('search'),order=$('order');
 const initial=plan[0].id;
+const releaseIds=new Set(plan.flatMap(p=>p.branches.flatMap(b=>b.rows.map(r=>r.release))));
+let featureLink=false;
 let visible=[],query='',active='',branch='';
 for(const p of plan)select.add(new Option(p.id+' · '+p.name,p.id));
 function highlight(s){
@@ -416,15 +418,16 @@ function group(p){
  return '<section><div class="stageTitle"><span class="code">'+highlight(p.id)+'</span><h2>'+highlight(p.name)+'</h2>'+demo+'</div>'+
   '<p class="goal">'+esc(p.goal)+'</p>'+onward+choices+displayGroups(p).map(b=>
    '<h3 class="branchTitle"><span class="code">'+highlight(b.id)+'</span>'+highlight(b.name)+'<small>'+b.rows.length+' 项</small></h3>'+
-   '<div class="column"><span>计划版本</span><span>本次增加</span><span>验收条件</span></div>'+
-   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.tag)+'</span><h4>'+highlight(r.change)+(r.accepted?' · 已验收':'')+'<a class="when" href="#'+assigned.get(r.tag)+'">'+assigned.get(r.tag)+' · 查看排期</a></h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
+   '<div class="column"><span>交付版本</span><span>本次增加</span><span>验收条件</span></div>'+
+   b.rows.map(r=>'<article class="version" data-tag="'+r.tag+'"><span class="code">'+highlight(r.release)+'</span><h4>'+highlight(r.change)+' · 功能 '+highlight(r.tag)+(r.accepted?' · 已验收':'')+'<a class="when" href="#'+assigned.get(r.tag)+'">'+assigned.get(r.tag)+' · 查看排期</a></h4><p><span class="mobile-label">验收</span>'+highlight(r.check)+'</p></article>').join('')
   ).join('')+'</section>';
 }
 function render(){
  const exact=/^v\d+(?:\.\d+){0,2}$/.test(query);
  visible=plan.map(p=>({...p,branches:p.branches.map(b=>({...b,rows:b.rows.filter(r=>{
+  if(exact&&!featureLink&&releaseIds.has(query))return r.release===query;
   if(exact)return [p.id,b.id,r.tag].includes(query);
-  return [p.name,b.name,r.tag,r.change,r.check].some(v=>v.toLowerCase().includes(query));
+  return [p.name,b.name,r.release,r.tag,r.change,r.check].some(v=>v.toLowerCase().includes(query));
  })})).filter(b=>b.rows.length)})).filter(p=>p.branches.length);
  const shown=visible.filter(p=>!active||p.id===active).map(p=>branch?{...p,branches:p.branches.filter(b=>b.id===branch)}:p);
  const count=shown.reduce((n,p)=>n+size(p),0);
@@ -463,7 +466,7 @@ function readRoute(clearSearch=false){
    return;
  }
  if(/^v\d+\.\d+\.\d+$/.test(key)){
-   query=search.value=key;active=branch='';render();return;
+   featureLink=true;query=search.value=key;active=branch='';render();return;
  }
  const stage=plan.find(p=>p.id===key||p.branches.some(b=>b.id===key));
  active=stage?.id??(key==='all'?'':initial);
@@ -495,6 +498,7 @@ $('stages').onclick=e=>{
  if(btn)choose(btn.dataset.stage);
 };
 search.oninput=()=>{
+ featureLink=false;
  query=search.value.trim().toLowerCase();
  if(!query){
   if(/^#v\d+\.\d+\.\d+$/.test(location.hash))location.hash=location.hash.split('.').slice(0,2).join('.');
@@ -541,7 +545,9 @@ if __name__ == "__main__":
     count = sum(len(b["rows"]) for b in branches)
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     accepted = re.findall(r"^## (v[0-9]+\.[0-9]+\.[0-9]+) ", changelog, re.MULTILINE)
-    rows = {r["tag"]: r for b in branches for r in b["rows"]}
+    rows = {r["release"]: r for b in branches for r in b["rows"]}
+    if len(rows) != count:
+        raise ValueError("路线图中的交付版本重复")
     if len(accepted) != len(set(accepted)) or set(accepted) - rows.keys():
         raise ValueError("版本记录中有重复编号或未列入路线图的版本")
     for tag in accepted:

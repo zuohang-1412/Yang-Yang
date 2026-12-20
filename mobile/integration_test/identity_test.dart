@@ -59,6 +59,38 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    const joinMode = String.fromEnvironment('YY_HOME_JOIN');
+    if (joinMode.isNotEmpty) {
+      await tap(find.text('孩子的档案'));
+      await tap(find.text('在另一个家沿用档案'));
+      Future<void> accept(Finder action) async {
+        await tap(action);
+        await tap(find.text('取消'));
+        await tap(action);
+        for (final label in ['核对家庭和本人身份', '暂不建立亲属关系', '不共享内容或代管权']) {
+          await tap(find.text(label));
+        }
+        await tap(find.text('确认'));
+      }
+
+      if (joinMode == 'manager') {
+        await accept(find.textContaining('发起申请 ·'));
+        expect(find.textContaining('0/2'), findsOneWidget);
+      }
+      if (joinMode == 'self') {
+        await accept(find.text('本人确认加入'));
+      } else {
+        await accept(find.text('以监护人身份同意'));
+      }
+      expect(
+        find.textContaining(joinMode == 'manager' ? '1/2' : '已加入家庭'),
+        findsWidgets,
+      );
+      await tap(find.byType(BackButton));
+      await tap(find.byType(BackButton));
+      await tap(find.text('退出此设备'));
+      return;
+    }
     const inviteParent = bool.fromEnvironment('YY_INVITE_PARENT');
     const inviteJoint = bool.fromEnvironment('YY_INVITE_JOINT');
     const approveJoint = bool.fromEnvironment('YY_APPROVE_JOINT');

@@ -20,7 +20,9 @@ class ChildRegistrationScreen extends ConsumerStatefulWidget {
 class _ChildRegistrationScreenState
     extends ConsumerState<ChildRegistrationScreen> {
   late FamilyOverview? _home = widget.home;
-  List<ChildSummary> get _children => _home?.children ?? const [];
+  List<ChildSummary> get _children =>
+      _home?.children.where((c) => c.parentNickname.isNotEmpty).toList() ??
+      const [];
   final _nickname = TextEditingController();
   String? _role;
   String? _error;

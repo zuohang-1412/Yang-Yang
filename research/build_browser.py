@@ -35,7 +35,7 @@ def load_records():
             records.append(dict(item, status=status, file=path.name))
     # Each research lead maps to proposed product capabilities. Validate against the source roadmap.
     coverage = dict(line.split("\t") for line in (ROOT / "research/coverage.tsv").read_text(encoding="utf-8").splitlines())
-    labels = {line.split("|")[1].strip(): line.split("|")[2].strip()
+    labels = {line.split("|")[2].strip(): line.split("|")[3].strip()
               for line in (ROOT / "ROADMAP.md").read_text(encoding="utf-8").splitlines() if line.startswith("| v")}
     for r in records:
         tags = coverage.pop(r["name"])

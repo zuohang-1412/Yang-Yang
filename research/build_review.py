@@ -38,7 +38,8 @@ def read_review():
     roadmap = {}
     for line in (ROOT / 'ROADMAP.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('| v'):
-            tag, title, check = [part.strip() for part in line.strip('|').split('|')]
+            # 复审数据使用稳定的功能编号，交付版本单列。
+            _release, tag, title, check = [part.strip() for part in line.strip('|').split('|')]
             require(tag not in roadmap, tag)
             roadmap[tag] = [title, check]
     require(len(roadmap) == 374, '路线图基线')
