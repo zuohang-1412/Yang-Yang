@@ -46,6 +46,43 @@ void main() {
       await tap('我的偏好');
     }
 
+    Future<void> choose(String name) async {
+      await t.tap(find.textContaining('切换类别'));
+      await t.pumpAndSettle();
+      await tap(name);
+    }
+
+    await open('A', '1');
+    for (final name in ['阶段目标', '临时记忆']) {
+      await choose(name);
+      await t.enterText(find.byType(TextField), '我喜欢$name');
+      await t.pumpAndSettle();
+      await tap('仅本次使用');
+    }
+    expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    await tap('核对阶段目标');
+    await tap('保存 1 天');
+    await tap('确认保存在本机');
+    expect(find.textContaining('已记住：我喜欢阶段目标'), findsOneWidget);
+    expect(find.text('核对临时记忆'), findsOneWidget);
+    expect(find.text('查看阶段目标'), findsOneWidget);
+    eligible = false;
+    await tap('核对临时记忆');
+    expect(find.textContaining('我喜欢'), findsNothing);
+    expect(find.text('核对临时记忆'), findsNothing);
+    eligible = true;
+    await open('A', '1');
+    expect(find.text('待确认'), findsNothing);
+    await tap('查看阶段目标');
+    await tap('调整范围和期限');
+    await tap('仅查看');
+    await tap('改为 7 天');
+    await tap('取消');
+    expect(find.text('生成新建议'), findsOneWidget);
+    await tap('忘记偏好');
+    await tap('确认忘记');
+    epochs.clear();
+
     const longLabel = '长期保存（365 天）';
     await open('A', '1');
     expect(find.text(longLabel), findsOneWidget);
@@ -66,6 +103,7 @@ void main() {
     await open('A', '1');
     expect(find.textContaining('已记住：我习惯早起'), findsOneWidget);
     expect(find.textContaining('来源：本人本次输入（助手建议）'), findsOneWidget);
+    expect(find.textContaining('即将到期（24 小时内）'), findsOneWidget);
     now = end;
     await open('A', '1');
     expect(await local.readAll(), isEmpty);

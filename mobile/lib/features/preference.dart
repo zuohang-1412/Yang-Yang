@@ -29,39 +29,46 @@ class _PreferenceState extends State<PreferenceBox> {
       accessibility: KeychainAccessibility.unlocked_this_device,
     ),
   );
-  String get slot =>
-      'yangyang.development.preference.${widget.owner}.${widget.space}';
+  static const categories = ['个人偏好', '生活习惯', '阶段目标', '家庭习惯', '临时记忆'];
+  int category = 0;
+  bool editing = false, viewOnly = false, draftView = false;
+  final pending = <int, String>{};
+  final due = <int>[];
+  String get slot => keyFor(category);
+  String keyFor(int index) =>
+      'yangyang.development.preference.${widget.owner}.${widget.space}${index == 0 ? '' : '.c$index'}';
   bool forgetting = false, legacyRemoved = false;
-  Future<String?> epoch({bool renew = false}) async {
+  Future<String?> epoch({String? key, bool renew = false}) async {
     final token = renew ? const Uuid().v4() : null;
     final value = await const MethodChannel('yangyang/epoch')
         .invokeMethod<String>('epoch', {
-          'id': const Uuid().v5(Namespace.url.value, slot),
+          'id': const Uuid().v5(Namespace.url.value, key ?? slot),
           'token': ?token,
         });
     if (renew && value != token) throw const FormatException();
     return value;
   }
 
-  Future<void> invalidate() async {
-    await epoch(renew: true);
-    await storage.delete(key: slot);
+  Future<void> invalidate([String? key]) async {
+    await epoch(key: key, renew: true);
+    await storage.delete(key: key ?? slot);
   }
 
-  Future<String?> active() async {
+  Future<String?> active(int index) async {
+    final slot = keyFor(index);
     final raw = await storage.read(key: slot);
     if (raw == null) return null;
     final data = jsonDecode(raw) as Map<String, dynamic>;
     if (data['owner'] != widget.owner || data['space'] != widget.space) {
       throw const FormatException();
     }
-    if (data['epoch'] == null || data['epoch'] != await epoch()) {
+    if (data['epoch'] == null || data['epoch'] != await epoch(key: slot)) {
       await storage.delete(key: slot);
-      legacyRemoved = data['epoch'] == null;
+      legacyRemoved |= data['epoch'] == null;
       return null;
     }
     if (!DateTime.parse(data['until'] as String).isAfter(widget.clock())) {
-      await invalidate();
+      await invalidate(slot);
       return null;
     }
     return raw;
@@ -94,7 +101,11 @@ class _PreferenceState extends State<PreferenceBox> {
   }) async {
     if (busy) return;
     final previous = snapshot;
-    final replace = correcting && confirm;
+    final adjust = editing && confirm;
+    final replace = (correcting || editing) && confirm;
+    editing = false;
+    if (!adjust && !confirm) days = null;
+    due.clear();
     setState(() {
       if (correcting && !confirm) input.clear();
       legacyRemoved = forgetting = correcting = false;
@@ -111,7 +122,7 @@ class _PreferenceState extends State<PreferenceBox> {
       }
       final eligible = await widget.check();
       if (!mounted) return;
-      final current = await active();
+      final current = await active(category);
       if (!mounted) return;
       if (!eligible) {
         days = null;
@@ -121,18 +132,29 @@ class _PreferenceState extends State<PreferenceBox> {
       if (forget) {
         if (current != null) {
           if (current != previous || proxy) throw const FormatException();
-          await invalidate();
+          await invalidate(slot);
         }
-        return;
-      }
-      if (replace) {
+      } else if (replace) {
         if (current == null || current != previous || proxy) {
           throw const FormatException();
         }
         final data = jsonDecode(current) as Map<String, dynamic>;
         if (DateTime.parse(data['until'] as String).isAfter(widget.clock())) {
-          data['content'] = input.text.trim();
-          data['source'] = '本人更正';
+          if (adjust) {
+            data['purpose'] = draftView ? '仅查看' : '安排建议';
+            if (days != null) {
+              data['days'] = days;
+              data['until'] = widget
+                  .clock()
+                  .toUtc()
+                  .add(Duration(days: days!))
+                  .toIso8601String();
+            }
+            days = null;
+          } else {
+            data['content'] = input.text.trim();
+            data['source'] = '本人更正';
+          }
           await storage.write(key: slot, value: jsonEncode(data));
           if (!mounted) return;
           if (!await widget.check() || !mounted) {
@@ -170,7 +192,22 @@ class _PreferenceState extends State<PreferenceBox> {
           return;
         }
       }
-      final raw = await active();
+      final raw = await active(category);
+      if (eligible && !proxy) {
+        Duration? next;
+        for (var i = 0; i < categories.length; i++) {
+          final item = i == category ? raw : await active(i);
+          if (!mounted) return;
+          if (item == null) continue;
+          final remaining = DateTime.parse(jsonDecode(item)['until'] as String)
+              .difference(widget.clock());
+          const day = Duration(days: 1);
+          if (remaining <= day) due.add(i);
+          final delay = remaining <= day ? remaining : remaining - day;
+          if (next == null || delay < next) next = delay;
+        }
+        if (next != null) expiry = Timer(next, refresh);
+      }
       if (!mounted || raw == null) return;
       final data = jsonDecode(raw) as Map<String, dynamic>;
       if (data['owner'] != widget.owner || data['space'] != widget.space) {
@@ -179,26 +216,41 @@ class _PreferenceState extends State<PreferenceBox> {
       final end = DateTime.parse(data['until'] as String);
       final left = end.difference(widget.clock());
       if (left <= Duration.zero) {
-        await invalidate();
+        await invalidate(slot);
         return;
       }
       snapshot = raw;
       content = data['content'] as String;
-      if (suggest) suggestion = content;
+      viewOnly = data['purpose'] != '安排建议';
+      if (suggest && !viewOnly) suggestion = content;
       saved =
-          "已记住：${data['content']}\n来源：${data['source']}\n用途：安排建议 · ${widget.label} · 仅本人可见\n到期：${end.toLocal().toString().split('.').first}";
-      expiry = Timer(left, refresh);
+          "已记住：${data['content']}\n来源：${data['source']}\n用途：${data['purpose']} · ${widget.label} · 仅本人可见\n到期：${end.toLocal().toString().split('.').first}";
     } catch (_) {
       days = null;
       allowed = false;
       error = '无法核对本机偏好，请重试。';
     } finally {
+      if (!allowed) {
+        if (mounted && pending.containsKey(category)) input.clear();
+        pending.clear();
+        temporary = null;
+      } else if (snapshot != null) {
+        pending.remove(category);
+      }
       if (replace && mounted) {
         input.clear();
         temporary = null;
       }
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  void selectCategory(int index) {
+    if (busy || !mounted) return;
+    category = index;
+    temporary = pending[index];
+    input.clear();
+    refresh();
   }
 
   @override
@@ -208,6 +260,45 @@ class _PreferenceState extends State<PreferenceBox> {
     }
     if (busy) return const Text('正在核对偏好…');
 
+    if (editing) {
+      return Column(
+        children: [
+          Text('$saved\n${categories[category]} · 仅当前空间本人使用，不授权外发'),
+          Wrap(
+            children: [
+              for (final v in [false, true])
+                ChoiceChip(
+                  label: Text(v ? '仅查看' : '用于安排建议'),
+                  selected: draftView == v,
+                  onSelected: (_) => setState(() => draftView = v),
+                ),
+            ],
+          ),
+          Wrap(
+            children: [
+              for (final n in <int?>[null, 1, 7, 365])
+                ChoiceChip(
+                  label: Text(n == null ? '保留原期限' : '改为 $n 天'),
+                  selected: days == n,
+                  onSelected: (_) => setState(() => days = n),
+                ),
+            ],
+          ),
+          const Text('更改期限从确认时重新计算。'),
+          FilledButton(
+            onPressed: () => refresh(confirm: true),
+            child: const Text('确认调整'),
+          ),
+          TextButton(
+            onPressed: () => setState(() {
+              editing = false;
+              days = null;
+            }),
+            child: const Text('取消'),
+          ),
+        ],
+      );
+    }
     if (forgetting) {
       return Column(
         children: [
@@ -229,7 +320,7 @@ class _PreferenceState extends State<PreferenceBox> {
           Text(
             correcting
                 ? '$saved\n更正为：${input.text.trim()}\n来源：本人更正 · 原期限不变，仅保存在本机。只影响新建议，已定日程和原记录不变。'
-                : '内容：${input.text.trim()}\n来源：$source\n用途：安排建议\n空间：${widget.label} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
+                : '内容：${input.text.trim()}\n来源：$source\n用途：安排建议\n空间：${widget.label} · ${categories[category]} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
           ),
           FilledButton(
             onPressed: () => refresh(confirm: true),
@@ -250,6 +341,41 @@ class _PreferenceState extends State<PreferenceBox> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('我的偏好 · 默认仅本次使用'),
+        if (allowed && !proxy) ...[
+          PopupMenuButton<int>(
+            itemBuilder: (_) => [
+              for (var i = 0; i < categories.length; i++)
+                PopupMenuItem(value: i, child: Text(categories[i])),
+            ],
+            onSelected: selectCategory,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text('记忆中心 · ${categories[category]} · 切换类别 ▾'),
+            ),
+          ),
+          if (pending.isNotEmpty)
+            Wrap(
+              children: [
+                const Text('待确认'),
+                for (final i in pending.keys)
+                  TextButton(
+                    onPressed: () => selectCategory(i),
+                    child: Text('核对${categories[i]}'),
+                  ),
+              ],
+            ),
+          if (due.isNotEmpty)
+            Wrap(
+              children: [
+                const Text('即将到期（24 小时内）'),
+                for (final i in due)
+                  TextButton(
+                    onPressed: () => selectCategory(i),
+                    child: Text('查看${categories[i]}'),
+                  ),
+              ],
+            ),
+        ],
         if (legacyRemoved && allowed && !proxy)
           const Text('旧版偏好已失效。如需继续使用，请重新输入并确认保存。'),
         if (error != null) TextButton(onPressed: refresh, child: Text(error!)),
@@ -262,6 +388,7 @@ class _PreferenceState extends State<PreferenceBox> {
                 onSelected: (_) => setState(() {
                   suggestion = null;
                   proxy = value;
+                  pending.clear();
                   input.clear();
                   temporary = null;
                 }),
@@ -272,9 +399,17 @@ class _PreferenceState extends State<PreferenceBox> {
         if (!proxy && saved != null) ...[
           Text(saved!),
           TextButton(
-            onPressed: () => refresh(suggest: true),
-            child: const Text('生成新建议'),
+            onPressed: () => setState(() {
+              editing = true;
+              draftView = viewOnly;
+            }),
+            child: const Text('调整范围和期限'),
           ),
+          if (!viewOnly)
+            TextButton(
+              onPressed: () => refresh(suggest: true),
+              child: const Text('生成新建议'),
+            ),
           if (suggestion != null) Text('建议安排：$suggestion'),
           Wrap(
             children: [
@@ -291,12 +426,17 @@ class _PreferenceState extends State<PreferenceBox> {
           ),
         ],
         if (candidate) ...[
-          Text('建议记住：$temporary\n默认仅本次使用。只可保存自己的偏好。'),
+          Text(
+            '待确认 · ${categories[category]} · 本人本次输入\n建议记住：$temporary\n默认仅本次使用。只可保存自己的偏好。',
+          ),
           Wrap(
             children: [
               for (final action in ['忽略', '拒绝'])
                 TextButton(
-                  onPressed: () => setState(() => temporary = null),
+                  onPressed: () => setState(() {
+                    temporary = null;
+                    pending.remove(category);
+                  }),
                   child: Text(action),
                 ),
             ],
@@ -310,7 +450,10 @@ class _PreferenceState extends State<PreferenceBox> {
           decoration: InputDecoration(
             labelText: !proxy && saved != null ? '输入新的安排偏好' : '输入安排偏好',
           ),
-          onChanged: (_) => setState(() => temporary = null),
+          onChanged: (_) => setState(() {
+            temporary = null;
+            pending.remove(category);
+          }),
         ),
         Wrap(
           children: [
@@ -319,6 +462,7 @@ class _PreferenceState extends State<PreferenceBox> {
                   ? null
                   : () => setState(() {
                       temporary = input.text.trim();
+                      if (candidate) pending[category] = temporary!;
                       input.clear();
                     }),
               child: const Text('仅本次使用'),
