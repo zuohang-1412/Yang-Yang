@@ -333,3 +333,48 @@ def preview(body: CodeCheck, db: DB, request: Request) -> BindingItem:
     if body.nickname != b.snapshot["name"]:
         stop()
     return item(b)
+
+
+class AddChildPhone(Model):
+    challenge_id: UUID
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    password: str = Field(min_length=10, max_length=128)
+
+
+@router.post("/phone", operation_id="addChildPhone")
+def add_child_phone(
+    body: AddChildPhone, current: Current, db: DB, request: Request
+) -> BindingStatus:
+    _, account, person = current
+    binding = db.scalar(
+        select(Binding).where(
+            Binding.kid == person.person_id,
+            Binding.target == account.public_id,
+            Binding.state == "bound",
+        )
+    )
+    if account.phone_key or not binding or not binding.password:
+        raise HTTPException(409, "phone_unavailable")
+    if not secrets.compare_digest(binding.password, derive(body.password, binding.ref)):
+        raise HTTPException(401, "invalid_login")
+    challenge, _ = authenticate_phone(body, request, db)
+    # 等待并发请求完成后重新读取，禁止后提交的号码替换先绑定的号码。
+    locked = db.scalar(
+        select(Account)
+        .where(
+            Account.account_id == account.account_id, Account.active, Account.phone_key.is_(None)
+        )
+        .with_for_update()
+    )
+    if not locked:
+        raise HTTPException(409, "phone_unavailable")
+    if db.scalar(select(Account.account_id).where(Account.phone_key == challenge.phone_key)):
+        db.commit()
+        raise HTTPException(409, "phone_review")
+    locked.phone_key = challenge.phone_key
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "phone_review") from None
+    return BindingStatus(status="bound")

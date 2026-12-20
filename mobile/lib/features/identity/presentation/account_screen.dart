@@ -331,6 +331,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const SizedBox(height: 18),
     const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
     const SizedBox(height: 32),
+    ChildPhoneForm(key: ValueKey(profile.yangyangId)),
     FilledButton(
       onPressed: _busy ? null : () => context.push('/invitations'),
       child: const Text('小家与邀请'),
@@ -381,4 +382,125 @@ class _Title extends StatelessWidget {
       ),
     ),
   );
+}
+
+class ChildPhoneForm extends ConsumerStatefulWidget {
+  const ChildPhoneForm({super.key});
+  @override
+  ConsumerState<ChildPhoneForm> createState() => _ChildPhoneFormState();
+}
+
+class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
+  final phone = TextEditingController(),
+      password = TextEditingController(),
+      code = TextEditingController();
+  PhoneChallenge? sms;
+  bool busy = false, done = false;
+  String message = '';
+  @override
+  void dispose() {
+    phone.dispose();
+    password.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    final challenge = sms;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final repo = ref.read(identityProvider);
+      if (challenge == null) {
+        sms = await repo.sendCode(phone.text);
+      } else {
+        final body = AddChildPhone(
+          challengeId: challenge.challengeId,
+          code: code.text,
+          password: password.text,
+        );
+        await repo.authenticated(
+          (api, token) => api.addChildPhone(body, token),
+        );
+        if (!mounted) return;
+        password.clear();
+        code.clear();
+        phone.clear();
+        sms = null;
+        done = true;
+      }
+    } on ApiFailure catch (e) {
+      message = switch (e.code) {
+        'phone_review' => '号码已有账号，请先核对原账号。未覆盖任何资料，可换号重试。',
+        'phone_unavailable' => '仅限尚未绑定手机的儿童本人账号，不能换绑。',
+        'invalid_login' => '请核对原账号密码。',
+        'wrong_code' => '验证码不正确，请重新输入。',
+        'code_expired' => '验证码失效，请重新获取。',
+        'resend_later' => '请稍后再获取验证码。',
+        'invalid_input' => '请检查测试号码、六位验证码和至少十位的原密码。',
+        _ => '暂时无法确认，请检查登录和网络。',
+      };
+    } on PlatformException {
+      message = '请解锁设备后重试。';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (done) return const Text('已补绑，可用手机号或原秧秧 ID 登录。家长协助范围不变。');
+    return ExpansionTile(
+      title: const Text('儿童账号补绑手机号'),
+      children: [
+        const Text('仅供孩子本人操作。只增加登录方式，原记录和家长协助不变。'),
+        TextField(
+          controller: phone,
+          enabled: !busy && sms == null,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: '测试手机号（1000000 加四位数字）'),
+        ),
+        if (sms case final challenge?) ...[
+          TextField(
+            controller: code,
+            enabled: !busy,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '六位验证码'),
+          ),
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => code.text = challenge.developmentCode,
+            child: const Text('填入模拟短信验证码'),
+          ),
+          TextField(
+            controller: password,
+            enabled: !busy,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(labelText: '原秧秧账号密码'),
+          ),
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    sms = null;
+                    code.clear();
+                    password.clear();
+                    message = '';
+                  }),
+            child: const Text('换号码或重新获取'),
+          ),
+        ],
+        if (message.isNotEmpty) Text(message),
+        FilledButton(
+          onPressed: busy ? null : submit,
+          child: Text(sms == null ? '获取模拟短信' : '验证并补绑'),
+        ),
+      ],
+    );
+  }
 }

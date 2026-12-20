@@ -122,6 +122,63 @@ def test_binding(client, engine):
             == vote["target"]
         )
 
+    from .support import request_code
+
+    login = {"publicId": vote["target"], "password": body["password"], "device": "ios"}
+    child = client.post(URL + "/login", json=login).json()
+    path = URL + "/phone"
+
+    def proof(n):
+        sms = request_code(client, n)
+        return {
+            "password": body["password"],
+            "challengeId": sms["challengeId"],
+            "code": sms["code"],
+        }
+
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update sms_challenges set retry_at=now() where phone_key in (select phone_key from accounts where public_id in (:p,:kid))"
+            ),
+            {"p": parent["profile"]["yangyangId"], "kid": vote["target"]},
+        )
+        c.execute(
+            text(
+                "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'reading' from memberships where person_id=:k"
+            ),
+            {"a": a, "k": kid},
+        )
+        entries = text(
+            "select g.* from growth_entries g join memberships using(member_ref) where person_id=:k"
+        )
+        original = c.execute(entries, {"k": kid}).one()
+        before = c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
+    assert post(client, child, path, proof(7311), 409)["code"] == "phone_review"
+    data = proof(7399)
+    post(client, parent, path, data, 409)
+    post(client, child, path, data | {"password": "wrong-password"}, 401)
+    post(client, child, path, data | {"code": str((int(data["code"]) + 1) % 1000000).zfill(6)}, 401)
+    post(client, child, path, data)
+    post(client, child, path, proof(7398), 409)
+    assert client.post(URL + "/login", json=login).json()["profile"] == child["profile"]
+    with engine.begin() as c:
+        assert (
+            c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
+            == before
+        )
+        assert c.execute(entries, {"k": kid}).one() == original
+        assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
+        c.execute(
+            text(
+                "update sms_challenges set retry_at=now() where phone_key in (select phone_key from accounts where public_id in (:p,:kid))"
+            ),
+            {"p": parent["profile"]["yangyangId"], "kid": vote["target"]},
+        )
+    for n, user in [(7399, child), (7311, parent)]:
+        result = client.post("/v1/sessions", json=request_code(client, n)).json()
+        assert not result["created"] and result["profile"] == user["profile"]
+
 
 def test_phone_paths_and_stale_authority(client, engine):
     from .support import request_code
