@@ -41,3 +41,33 @@ def test_face(client, engine):
     with engine.begin() as db:
         db.execute(text("update face_codes set deadline=now()"))
     assert act(b, "claim", code).status_code == 409
+
+
+def test_pairing(client):
+    a, b = [register(client, i) for i in (5941, 5942)]
+
+    def act(user, action, code="", expected=""):
+        return client.post(
+            "/v1/face-code",
+            headers=bearer(user),
+            json={
+                "action": action,
+                "code": code,
+                "expected": expected,
+                "relation": "partner_new_home",
+            },
+        )
+
+    code = act(a, "pair").json()["code"]
+    assert len(code) == 10
+    typo = ("2" if code[0] != "2" else "3") + code[1:]
+    wrong = act(b, "claim", typo)
+    assert wrong.status_code == 409 and wrong.json() == {"code": "face_unavailable"}
+    assert act(a, "cancel", code).is_success
+    assert act(b, "claim", code).status_code == 409
+    code = act(a, "pair").json()["code"]
+    assert act(b, "claim", code).json()["peer"] == [a["profile"]]
+    assert act(b, "claim", code).status_code == 409
+    assert act(a, "check", code).json()["peer"] == [b["profile"]]
+    assert act(a, "send", code, b["profile"]["yangyangId"]).is_success
+    assert act(b, "claim", code).status_code == 409

@@ -24,7 +24,7 @@ from .models import FaceCode
 
 
 class FaceAction(Model):
-    action: Literal["issue", "claim", "check", "send", "cancel"]
+    action: Literal["issue", "pair", "claim", "check", "send", "cancel"]
     relation: Literal["partner_new_home"]
     code: str
     expected: str
@@ -39,9 +39,11 @@ class FaceResult(Model):
 def face_code(body: FaceAction, current: Current, db: DB) -> FaceResult:
     actor = current[1]
     code = "YYP1-" + secrets.token_urlsafe(32) if body.action == "issue" else body.code
+    if body.action == "pair":
+        code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(10))
     digest = hashlib.sha256(code.encode()).hexdigest()
     result = FaceResult(code="", peer=[])
-    if body.action == "issue":
+    if body.action in ("pair", "issue"):
         db.add(
             FaceCode(
                 digest=digest,
