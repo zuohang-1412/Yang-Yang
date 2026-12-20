@@ -971,6 +971,59 @@
         "title": "ConfirmedParent",
         "type": "object"
       },
+      "Departure": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "name",
+          "rosterVersion",
+          "target",
+          "block"
+        ],
+        "title": "Departure",
+        "type": "object"
+      },
+      "Departures": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Departure"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Departures",
+        "type": "object"
+      },
       "ElderCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -3027,7 +3080,8 @@
             "enum": [
               "assign",
               "cancel",
-              "remove"
+              "remove",
+              "leave"
             ],
             "title": "Action",
             "type": "string"
@@ -5436,6 +5490,69 @@
           }
         ],
         "summary": "Child Roles"
+      }
+    },
+    "/v1/departures": {
+      "get": {
+        "operationId": "myDepartures",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Departures"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Departures"
       }
     },
     "/v1/elder-candidates": {

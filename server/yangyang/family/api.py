@@ -7,7 +7,7 @@ from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from yangyang.children.models import ParentLink, SoloStart
+from yangyang.children.models import ParentLink
 from yangyang.children.summary import ChildSummary, children_for
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
@@ -266,10 +266,9 @@ def families(current: Current, db: DB) -> FamilyList:
     me = profile(actor, person)
     solo = (
         select(Family)
-        .join(SoloStart)
         .join(Membership, Membership.family_id == Family.family_id)
         .where(
-            SoloStart.account_id == actor.account_id,
+            ~Family.family_id.in_(select(Partnership.family_id)),
             Membership.person_id == person.person_id,
             Membership.manages_roster,
         )
