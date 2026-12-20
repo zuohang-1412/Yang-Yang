@@ -72,6 +72,12 @@ class _PreferenceState extends State<PreferenceBox> {
   String? saved, temporary, error;
   String? snapshot, content, suggestion;
   bool correcting = false;
+  bool get candidate =>
+      !proxy &&
+      allowed &&
+      saved == null &&
+      RegExp(r'^我(喜欢|习惯|偏好).+').hasMatch(temporary ?? '');
+  String get source => candidate ? '本人本次输入（助手建议）' : '本人输入';
   int? days;
   Timer? expiry;
   @override
@@ -149,7 +155,7 @@ class _PreferenceState extends State<PreferenceBox> {
             'content': input.text.trim(),
             'until': end.toIso8601String(),
             'days': days,
-            'source': '本人输入',
+            'source': source,
             'purpose': '安排建议',
             'owner': widget.owner,
             'space': widget.space,
@@ -223,7 +229,7 @@ class _PreferenceState extends State<PreferenceBox> {
           Text(
             correcting
                 ? '$saved\n更正为：${input.text.trim()}\n来源：本人更正 · 原期限不变，仅保存在本机。只影响新建议，已定日程和原记录不变。'
-                : '内容：${input.text.trim()}\n来源：本人输入\n用途：安排建议\n空间：${widget.label} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
+                : '内容：${input.text.trim()}\n来源：$source\n用途：安排建议\n空间：${widget.label} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
           ),
           FilledButton(
             onPressed: () => refresh(confirm: true),
@@ -231,7 +237,7 @@ class _PreferenceState extends State<PreferenceBox> {
           ),
           TextButton(
             onPressed: () => setState(() {
-              if (correcting) input.clear();
+              if (correcting || candidate) input.clear();
               correcting = false;
               days = null;
             }),
@@ -284,6 +290,18 @@ class _PreferenceState extends State<PreferenceBox> {
             ],
           ),
         ],
+        if (candidate) ...[
+          Text('建议记住：$temporary\n默认仅本次使用。只可保存自己的偏好。'),
+          Wrap(
+            children: [
+              for (final action in ['忽略', '拒绝'])
+                TextButton(
+                  onPressed: () => setState(() => temporary = null),
+                  child: Text(action),
+                ),
+            ],
+          ),
+        ],
         TextField(
           controller: input,
           maxLength: 100,
@@ -314,16 +332,19 @@ class _PreferenceState extends State<PreferenceBox> {
                 child: const Text('更正偏好'),
               ),
             if (!proxy && allowed && saved == null)
-              for (final n in [1, 7])
+              for (final n in [1, 7, 365])
                 OutlinedButton(
-                  onPressed: input.text.trim().isEmpty
+                  onPressed: !candidate && input.text.trim().isEmpty
                       ? null
-                      : () => setState(() => days = n),
-                  child: Text('保存 $n 天'),
+                      : () => setState(() {
+                          if (candidate) input.text = temporary!;
+                          days = n;
+                        }),
+                  child: Text(n == 365 ? '长期保存（365 天）' : '保存 $n 天'),
                 ),
           ],
         ),
-        if (temporary != null) Text('本次安排参考：$temporary'),
+        if (!candidate && temporary != null) Text('本次安排参考：$temporary'),
       ],
     );
   }
