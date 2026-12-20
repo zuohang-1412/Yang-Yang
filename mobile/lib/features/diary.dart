@@ -1,3 +1,4 @@
+import 'delete_dialog.dart';
 import 'diary_store.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,7 +70,7 @@ class _DiaryState extends ConsumerState<Diary> {
         if (active) setState(() => status = '请先联网登录或进入账号核验身份');
         return;
       }
-      final rows = await diaryRows(id);
+      final rows = await diaryRows(id, includeTrash: true);
       if (active) {
         setState(() {
           owner = id;
@@ -79,6 +80,44 @@ class _DiaryState extends ConsumerState<Diary> {
       }
     } catch (_) {
       if (active) setState(() => status = '无法打开日记，请稍后重试');
+    }
+  }
+
+  Future<void> remove(Map<String, dynamic> row) async {
+    final id = owner;
+    if (id == null || busy || !active) return;
+    final ok = await confirmRemoval(
+      context,
+      '这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
+    );
+    if (ok != true || !active || busy) return;
+    setState(() => busy = true);
+    try {
+      if (await ref.read(identityProvider).diaryOwner() != id || !active) {
+        if (active) lock();
+        return;
+      }
+      final next = await diaryRows(
+        id,
+        includeTrash: true,
+        trash: true,
+        edit: (
+          id: row['id'] as String,
+          version: (row['version'] ?? 0) as int,
+          text: '',
+          active: () => active && owner == id,
+        ),
+      );
+      if (active) {
+        setState(() {
+          entries = next;
+          status = '已移入本机回收站';
+        });
+      }
+    } catch (_) {
+      if (active) setState(() => status = '删除未完成，请重新打开核对');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -106,6 +145,7 @@ class _DiaryState extends ConsumerState<Diary> {
       final old = editing;
       final next = await diaryRows(
         id,
+        includeTrash: true,
         append: old == null ? entry : null,
         edit: old == null
             ? null
@@ -196,7 +236,7 @@ class _DiaryState extends ConsumerState<Diary> {
             child: const Text('取消修改'),
           ),
         Text(status),
-        for (final row in entries)
+        for (final row in entries.where((r) => r["trashedAt"] == null))
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -207,6 +247,11 @@ class _DiaryState extends ConsumerState<Diary> {
                     "${row['time'].toString().substring(0, 10)} · ${row['date'] == true ? '约会' : '记事'} · ${row['subject']}",
                   ),
                   Text(row['body'] as String),
+                  if (editing == null)
+                    TextButton(
+                      onPressed: busy ? null : () => remove(row),
+                      child: const Text("删除记录"),
+                    ),
                   if (editing == null)
                     TextButton(
                       key: ValueKey(row['id']),
@@ -246,6 +291,17 @@ class _DiaryState extends ConsumerState<Diary> {
                 ],
               ),
             ),
+          ),
+        if (entries.any((r) => r['trashedAt'] != null))
+          ExpansionTile(
+            title: const Text('本机回收站'),
+            children: [
+              for (final r in entries.where((r) => r['trashedAt'] != null))
+                ListTile(
+                  title: Text(r['body']),
+                  subtitle: Text(trashTiming(r['trashedAt'], r['expiresAt'])),
+                ),
+            ],
           ),
       ],
     ),

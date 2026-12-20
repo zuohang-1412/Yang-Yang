@@ -40,6 +40,8 @@ void main() {
         permissions: 'view,edit',
         approvals: '',
         recordText: 'original$version',
+        scope: '',
+        affected: 0,
         recordVersion: version,
         grants: const [
           Grant(key: 'view', revision: 0),
@@ -48,6 +50,7 @@ void main() {
       );
       return http.Response(
         jsonEncode({
+          'trash': [],
           'items': [if (allowed) row.toJson()],
         }),
         200,
@@ -110,6 +113,8 @@ void main() {
       bool revoked = false,
     }) => ContentRow(
       recordText: '示例',
+      scope: '',
+      affected: 0,
       recordVersion: version,
       familyId: home,
       creator: 'author',
@@ -143,6 +148,8 @@ void main() {
   test('重授权不复活旧索引、预览和待发，另一动作保留', () {
     ContentRow row(int revision) => ContentRow(
       recordText: "",
+      scope: '',
+      affected: 0,
       recordVersion: 0,
       familyId: 'family',
       creator: 'owner1',
@@ -186,9 +193,12 @@ void main() {
         calls.add('list');
         return http.Response(
           jsonEncode({
+            'trash': [],
             'items': [
               {
                 'recordText': '',
+                'scope': '',
+                'affected': 0,
                 'recordVersion': 0,
                 'creator': 'owner1',
                 'recipient': 'target',

@@ -1,6 +1,7 @@
 """每个成年成员在本家拥有一条虚构春游记录，授权绑定本次入家身份。"""
 
 import json
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
@@ -50,6 +51,8 @@ class Pending(Selection):
 class ContentRow(Selection):
     record_text: str
     record_version: int
+    scope: str
+    affected: int
     album: str
     home: str
     name: str
@@ -59,7 +62,17 @@ class ContentRow(Selection):
     approvals: str
 
 
+class TrashEntry(Model):
+    home: str
+    asset: str
+    text: str
+    moved: str
+    expires: str
+    version: int
+
+
 class ContentList(Model):
+    trash: list[TrashEntry]
     items: list[ContentRow]
 
 
@@ -81,24 +94,51 @@ class ContentResult(Model):
     result: str
 
 
+def impact(data, refs, asset):
+    grants = [
+        (ref, sorted(effective(data, ref, asset)), [revision(data, ref, k) for k in KEYS])
+        for ref in sorted(refs)
+    ]
+    return sha256(json.dumps(grants).encode()).hexdigest(), sum(bool(g[1]) for g in grants)
+
+
 @router.get("/content", operation_id="contentList")
 def content_list(current: Current, db: DB) -> ContentList:
     items = []
+    trash = []
     for me in db.scalars(select(M).where(M.person_id == current[2].person_id)):
         if not adult(db, me):
             continue
-        for other in members(db, me.family_id):
-            if other == me or not adult(db, other):
-                continue
+        family = [m for m in members(db, me.family_id) if m != me and adult(db, m)]
+        refs = [str(m.member_ref) for m in family]
+        for asset in ("spring", "group", "home"):
+            data = me.sample if asset == "spring" else me.sample.get(asset, {})
+            if "trashed_at" in data:
+                trash.append(
+                    TrashEntry(
+                        home=db.get(Family, me.family_id).name,
+                        asset=asset,
+                        text=data.get("description", "一起阅读" if asset == "home" else "一起出游"),
+                        moved=data["trashed_at"],
+                        expires=data["expires_at"],
+                        version=data["record_version"],
+                    )
+                )
+        for other in family:
             for owner, target in [(me, other), (other, me)]:
                 for asset in ("spring", "group", "home"):
                     data = owner.sample if asset == "spring" else owner.sample.get(asset, {})
+                    if "trashed_at" in data:
+                        continue
                     ref = str(target.member_ref)
+                    scope, count = impact(data, refs, asset) if owner == me else ("", 0)
                     rights = effective(data, ref, asset)
                     if owner == me or rights:
                         items.append(
                             ContentRow(
                                 family_id=me.family_id,
+                                scope=scope,
+                                affected=count,
                                 creator=owner.member_ref,
                                 recipient=target.member_ref,
                                 asset=asset,
@@ -124,7 +164,7 @@ def content_list(current: Current, db: DB) -> ContentList:
                                 else "",
                             )
                         )
-    return ContentList(items=items)
+    return ContentList(items=items, trash=trash)
 
 
 @router.post("/content", operation_id="contentAction")
@@ -219,7 +259,28 @@ def edit_record(body: RecordEdit, current: Current, db: DB) -> ContentResult:
     return ContentResult(result=result)
 
 
-def apply_action(body, current, db, asset, mode=None, expected=None, edit=None):
+class RecordDelete(Selection):
+    version: int
+    local_only: bool
+    scope: str
+    view_revision: int
+
+
+@router.post("/content/delete", operation_id="deleteRecord")
+def delete_record(body: RecordDelete, current: Current, db: DB) -> ContentResult:
+    action = ContentAction(
+        family_id=body.family_id,
+        creator=body.creator,
+        recipient=body.recipient,
+        key="view",
+        mode="use" if body.local_only else "deny",
+    )
+    result = apply_action(action, current, db, body.asset, deletion=body)
+    db.commit()
+    return ContentResult(result=result)
+
+
+def apply_action(body, current, db, asset, mode=None, expected=None, edit=None, deletion=None):
     mode = mode or body.mode
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
@@ -245,9 +306,36 @@ def apply_action(body, current, db, asset, mode=None, expected=None, edit=None):
         data.setdefault("title", "甲乙合影" if asset == "group" else "居家阅读")
     rights = set(data.get(ref, []))
     key = body.key
+    if "trashed_at" in data:
+        raise unavailable
     if mode == "preview":
         return ",".join(sorted(effective(data, ref, asset)))
-    if body.mode != "use":
+    if deletion:
+        if data.get("record_version", 0) != deletion.version:
+            raise unavailable
+        if deletion.local_only:
+            if (
+                "view" not in effective(data, ref, asset)
+                or revision(data, ref, "view") != deletion.view_revision
+            ):
+                raise unavailable
+            for right in rights:
+                revoke(data, ref, right)
+            result = "已从我这里移除"
+        else:
+            refs = [
+                str(m.member_ref)
+                for m in members(db, body.family_id)
+                if m != owner and adult(db, m)
+            ]
+            if impact(data, refs, asset)[0] != deletion.scope:
+                raise unavailable
+            now = datetime.now(UTC)
+            data["trashed_at"] = now.isoformat()
+            data["expires_at"] = (now + timedelta(days=30)).isoformat()
+            data["record_version"] = deletion.version + 1
+            result = "共同记录已移入回收站"
+    elif body.mode != "use":
         if key not in KEYS:
             raise unavailable
         if body.mode == "allow":

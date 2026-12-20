@@ -1081,9 +1081,17 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "trash": {
+            "items": {
+              "$ref": "#/components/schemas/TrashEntry"
+            },
+            "title": "Trash",
+            "type": "array"
           }
         },
         "required": [
+          "trash",
           "items"
         ],
         "title": "ContentList",
@@ -1106,6 +1114,10 @@
       "ContentRow": {
         "additionalProperties": false,
         "properties": {
+          "affected": {
+            "title": "Affected",
+            "type": "integer"
+          },
           "album": {
             "title": "Album",
             "type": "string"
@@ -1168,6 +1180,10 @@
           "recordVersion": {
             "title": "Recordversion",
             "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
@@ -1177,6 +1193,8 @@
           "asset",
           "recordText",
           "recordVersion",
+          "scope",
+          "affected",
           "album",
           "home",
           "name",
@@ -3081,6 +3099,63 @@
         "title": "Receipt",
         "type": "object"
       },
+      "RecordDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group",
+              "home"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "localOnly": {
+            "title": "Localonly",
+            "type": "boolean"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "viewRevision": {
+            "title": "Viewrevision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "recipient",
+          "asset",
+          "version",
+          "localOnly",
+          "scope",
+          "viewRevision"
+        ],
+        "title": "RecordDelete",
+        "type": "object"
+      },
       "RecordEdit": {
         "additionalProperties": false,
         "properties": {
@@ -4066,6 +4141,45 @@
           "items"
         ],
         "title": "Transfers",
+        "type": "object"
+      },
+      "TrashEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "expires": {
+            "title": "Expires",
+            "type": "string"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "home",
+          "asset",
+          "text",
+          "moved",
+          "expires",
+          "version"
+        ],
+        "title": "TrashEntry",
         "type": "object"
       },
       "VerifyRequest": {
@@ -6265,6 +6379,69 @@
           }
         ],
         "summary": "Batch Content"
+      }
+    },
+    "/v1/content/delete": {
+      "post": {
+        "operationId": "deleteRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Record"
       }
     },
     "/v1/content/edit": {

@@ -1,3 +1,5 @@
+import '../../delete_dialog.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -83,10 +85,24 @@ class _ContentState extends ConsumerState<ContentScreen> {
       setState(() {
         offline = false;
         cache.reconcile(data.items);
-        rows = [
-          ...data.items.where((r) => !r.outgoing),
-          ...rows.where((r) => r.outgoing),
-        ];
+        trash = data.trash;
+        rows = data.items
+            .map(
+              (r) => rows.firstWhere(
+                (old) =>
+                    old.outgoing &&
+                    old.creator == r.creator &&
+                    old.familyId == r.familyId &&
+                    old.recipient == r.recipient &&
+                    old.asset == r.asset &&
+                    old.scope == r.scope &&
+                    old.recordVersion == r.recordVersion &&
+                    old.approvals == r.approvals,
+                orElse: () => r,
+              ),
+            )
+            .toList();
+        chosen.retainAll(rows);
         if (send) message = '没有仍有效的待发任务';
       });
       if (send) {
@@ -128,6 +144,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
     }
   }
 
+  List<TrashEntry> trash = [];
   List<ContentRow> rows = [];
   String message = '';
   bool busy = false;
@@ -158,6 +175,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
       final data = await repo.authenticated((api, t) => api.contentList(t));
       if (!mounted) return;
       final previous = chosen.toList();
+      trash = data.trash;
       rows = data.items;
       offline = false;
       cache.reconcile(rows);
@@ -294,6 +312,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
           ],
         ),
         for (final r in family) ...[
+          if (r.asset != 'spring')
+            TextButton(
+              onPressed: busy ? null : () => remove(r),
+              child: Text('删除共同记录 · ${r.asset == "home" ? "居家阅读" : "甲乙合影"}'),
+            ),
           CheckboxListTile(
             value: chosen.contains(r),
             onChanged: busy
@@ -406,6 +429,49 @@ class _ContentState extends ConsumerState<ContentScreen> {
     return saved;
   }
 
+  Future<void> remove(ContentRow row) async {
+    final local = !row.outgoing;
+    final ok = await confirmRemoval(
+      context,
+      local
+          ? '你将失去这条记录的全部授权。原件、其他家人的访问和已保存副本不变。'
+          : '${row.home} · ${row.recordText}\n原件将移入回收站，默认保留 30 天。${row.affected} 位获授权家人将无法再访问，已保存副本不受影响。',
+      localOnly: local,
+    );
+    if (ok != true ||
+        !mounted ||
+        busy ||
+        session != IdentityRepository.sessionRevision.value) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final change = RecordDelete(
+        familyId: row.familyId,
+        creator: row.creator,
+        recipient: row.recipient,
+        asset: row.asset,
+        version: row.recordVersion,
+        scope: row.scope,
+        localOnly: local,
+        viewRevision: local ? access(row, 'view').revision : 0,
+      );
+      final result = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.deleteRecord(change, t));
+      if (mounted && session == IdentityRepository.sessionRevision.value) {
+        setState(() => message = result.result);
+      }
+    } catch (_) {
+      if (mounted) setState(() => message = '记录或共享范围可能已变化，请刷新后重新核对并确认');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (mounted && session == IdentityRepository.sessionRevision.value) {
+      await refresh();
+    }
+  }
+
   Widget controls(ContentRow row) {
     final granted = row.permissions.split(',');
     final id = (row.outgoing ? row.recipient : row.creator).substring(0, 6);
@@ -419,6 +485,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
           for (final g in row.grants)
             if (cache.previews[access(row, g.key)] case final value?)
               Text(value),
+        if (row.recordText.isNotEmpty)
+          TextButton(
+            onPressed: busy ? null : () => remove(row),
+            child: Text(row.outgoing ? '删除共同记录' : '从我这里移除'),
+          ),
         if (row.recordText.isNotEmpty) Text('共同记录 · ${row.recordText}'),
         if (!row.outgoing &&
             granted.contains('view') &&
@@ -517,6 +588,19 @@ class _ContentState extends ConsumerState<ContentScreen> {
                       ),
                       if (!busy && rows.isEmpty && message.isEmpty)
                         const Text('暂无可授权的成年家人'),
+                      if (trash.isNotEmpty)
+                        ExpansionTile(
+                          title: const Text('家庭记录回收站'),
+                          children: [
+                            for (final entry in trash)
+                              ListTile(
+                                title: Text('${entry.home} · ${entry.text}'),
+                                subtitle: Text(
+                                  trashTiming(entry.moved, entry.expires),
+                                ),
+                              ),
+                          ],
+                        ),
                       for (final row in rows.where((r) => !r.outgoing))
                         controls(row),
                       for (final id

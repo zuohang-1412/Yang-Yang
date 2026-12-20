@@ -197,3 +197,52 @@ def test_edit_record(client, engine):
     grant("view", "deny")
     hidden = item(b, False)
     assert hidden["recordText"] == "" and hidden["recordVersion"] == 0
+    delete = pair | {"asset": "spring", "version": 1, "localOnly": True, "viewRevision": 0}
+
+    def remove(user, changes, code=404):
+        post(client, user, URL + "/delete", delete | changes, code)
+
+    delete["scope"] = ""
+    remove(b, {})
+    grant("view")
+    third = next(
+        r
+        for r in client.get(URL, headers=bearer(a)).json()["items"]
+        if r["creator"] == row["creator"]
+        and r["name"] == x["profile"]["nickname"]
+        and r["asset"] == "spring"
+    )
+    extra = pair | {"recipient": third["recipient"]}
+    for key in ("view", "download", "edit", "share"):
+        post(client, a, URL, extra | {"key": key, "mode": "allow"})
+    delete["scope"] = item(a, True)["scope"]
+    remove(b, {})
+    remove(x, {"localOnly": False})
+    remove(b, {"localOnly": False})
+    remove(a, {"localOnly": False, "version": 0})
+    remove(b, {"viewRevision": 1}, 200)
+    assert item(a, True)["recordText"] == "虚构春游"
+    post(client, b, URL + "/edit", edit | {"viewRevision": 1, "editRevision": 1}, 404)
+    assert item(x, False)["recordText"] == "虚构春游"
+    remove(a, {"localOnly": False})
+    delete["scope"] = item(a, True)["scope"]
+    remove(a, {"localOnly": False}, 200)
+    for key in ("share", "download", "edit"):
+        post(client, x, URL, extra | {"key": key, "mode": "use"}, 404)
+    post(client, x, URL + "/edit", edit | extra, 404)
+    assert (
+        client.get(
+            URL + "/{familyId}/{creator}/{recipient}/original".format(**extra), headers=bearer(x)
+        ).status_code
+        == 404
+    )
+    assert not client.get(URL, headers=bearer(x)).json()["trash"]
+    saved = client.get(URL, headers=bearer(a)).json()
+    assert saved["trash"][0]["version"] == 2
+    assert any(r["creator"] == row["creator"] and r["asset"] == "home" for r in saved["items"])
+    remove(a, {"localOnly": False})
+    for user in (a, b):
+        assert not any(
+            all(r[k] == v for k, v in pair.items()) and r["asset"] == "spring"
+            for r in client.get(URL, headers=bearer(user)).json()["items"]
+        )

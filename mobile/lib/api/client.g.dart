@@ -746,14 +746,19 @@ final class ContentAction {
 }
 
 final class ContentList {
-  const ContentList({required this.items});
+  const ContentList({required this.trash, required this.items});
+  final List<TrashEntry> trash;
   final List<ContentRow> items;
   factory ContentList.fromJson(Map<String, dynamic> data) => ContentList(
+    trash: (data['trash'] as List)
+        .map((item) => TrashEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
     items: (data['items'] as List)
         .map((item) => ContentRow.fromJson(item as Map<String, dynamic>))
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'trash': trash.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
   };
 }
@@ -774,6 +779,8 @@ final class ContentRow {
     required this.asset,
     required this.recordText,
     required this.recordVersion,
+    required this.scope,
+    required this.affected,
     required this.album,
     required this.home,
     required this.name,
@@ -788,6 +795,8 @@ final class ContentRow {
   final String asset;
   final String recordText;
   final int recordVersion;
+  final String scope;
+  final int affected;
   final String album;
   final String home;
   final String name;
@@ -802,6 +811,8 @@ final class ContentRow {
     asset: data['asset'] as String,
     recordText: data['recordText'] as String,
     recordVersion: data['recordVersion'] as int,
+    scope: data['scope'] as String,
+    affected: data['affected'] as int,
     album: data['album'] as String,
     home: data['home'] as String,
     name: data['name'] as String,
@@ -819,6 +830,8 @@ final class ContentRow {
     'asset': asset,
     'recordText': recordText,
     'recordVersion': recordVersion,
+    'scope': scope,
+    'affected': affected,
     'album': album,
     'home': home,
     'name': name,
@@ -2141,6 +2154,47 @@ final class Receipt {
   Map<String, dynamic> toJson() => {'submitted': submitted};
 }
 
+final class RecordDelete {
+  const RecordDelete({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.asset,
+    required this.version,
+    required this.localOnly,
+    required this.scope,
+    required this.viewRevision,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String asset;
+  final int version;
+  final bool localOnly;
+  final String scope;
+  final int viewRevision;
+  factory RecordDelete.fromJson(Map<String, dynamic> data) => RecordDelete(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+    localOnly: data['localOnly'] as bool,
+    scope: data['scope'] as String,
+    viewRevision: data['viewRevision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'asset': asset,
+    'version': version,
+    'localOnly': localOnly,
+    'scope': scope,
+    'viewRevision': viewRevision,
+  };
+}
+
 final class RecordEdit {
   const RecordEdit({
     required this.familyId,
@@ -2848,6 +2902,39 @@ final class Transfers {
   };
 }
 
+final class TrashEntry {
+  const TrashEntry({
+    required this.home,
+    required this.asset,
+    required this.text,
+    required this.moved,
+    required this.expires,
+    required this.version,
+  });
+  final String home;
+  final String asset;
+  final String text;
+  final String moved;
+  final String expires;
+  final int version;
+  factory TrashEntry.fromJson(Map<String, dynamic> data) => TrashEntry(
+    home: data['home'] as String,
+    asset: data['asset'] as String,
+    text: data['text'] as String,
+    moved: data['moved'] as String,
+    expires: data['expires'] as String,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'home': home,
+    'asset': asset,
+    'text': text,
+    'moved': moved,
+    'expires': expires,
+    'version': version,
+  };
+}
+
 final class VerifyRequest {
   const VerifyRequest({
     required this.challengeId,
@@ -3392,6 +3479,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/edit',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> deleteRecord(RecordDelete body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/delete',
         body: body.toJson(),
         token: token,
       ),

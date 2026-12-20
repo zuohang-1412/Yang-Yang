@@ -80,9 +80,11 @@ void main() {
       String text, {
       String owner = '禾',
       bool active = true,
+      bool trash = false,
       int version = 0,
     }) => diaryRows(
       owner,
+      trash: trash,
       edit: (
         id: original['id'] as String,
         text: text,
@@ -96,6 +98,11 @@ void main() {
     expect(changed.first, {...original, 'body': '修改后', 'version': 1});
     await edit('另一端');
     expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
+    await expectLater(edit('', trash: true), throwsStateError);
+    await expectLater(
+      edit('', owner: '雨', version: 1, trash: true),
+      throwsStateError,
+    );
     final blocked = sqlite3.open(file.path);
     blocked.execute("PRAGMA key = '${values[slot]}'");
     blocked.execute(
@@ -105,6 +112,7 @@ void main() {
       "CREATE TRIGGER block BEFORE INSERT ON diary BEGIN SELECT RAISE(ABORT,'failed'); END",
     );
     blocked.close();
+    await expectLater(edit('', version: 1, trash: true), throwsA(anything));
     await expectLater(edit('失败', version: 1), throwsA(anything));
     expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
     await t.enterText(find.byType(TextField).last, '保留输入');
@@ -115,6 +123,13 @@ void main() {
     expect(find.text('保存失败，请重试'), findsOneWidget);
     expect(find.text('已加密保存在本机'), findsNothing);
     expect(await diaryRows('禾'), hasLength(2));
+    final unlocked = sqlite3.open(file.path);
+    unlocked.execute("PRAGMA key = '${values[slot]}'");
+    unlocked.execute('DROP TRIGGER noedit');
+    unlocked.close();
+    expect(await edit('', version: 1, trash: true), [rows.last]);
+    await expectLater(edit('复活', version: 1), throwsStateError);
+    expect(await diaryRows('禾'), [rows.last]);
     final saved = file.readAsBytesSync();
     await vault.delete(key: slot);
     await expectLater(diaryRows('禾'), throwsStateError);

@@ -42,8 +42,12 @@ Future<List<Map<String, dynamic>>> diaryRows(
   String owner, {
   Map<String, dynamic>? append,
   DiaryEdit? edit,
+  bool trash = false,
+  bool includeTrash = false,
 }) {
-  final task = _tail.then((_) => _access(owner, append, edit));
+  final task = _tail.then(
+    (_) => _access(owner, append, edit, trash, includeTrash),
+  );
   _tail = task.then<void>((_) {}, onError: (Object _) {});
   return task;
 }
@@ -52,6 +56,8 @@ Future<List<Map<String, dynamic>>> _access(
   String owner,
   Map<String, dynamic>? append,
   DiaryEdit? edit,
+  bool trash,
+  bool includeTrash,
 ) async {
   const vault = FlutterSecureStorage(
     iOptions: IOSOptions(
@@ -89,7 +95,7 @@ Future<List<Map<String, dynamic>>> _access(
         final text = edit.text.trim();
         if (append != null ||
             !edit.active() ||
-            text.isEmpty ||
+            (!trash && text.isEmpty) ||
             text.runes.length > 500) {
           throw StateError('invalid edit');
         }
@@ -104,17 +110,29 @@ Future<List<Map<String, dynamic>>> _access(
             .getSingle();
         final payload =
             jsonDecode(old.read<String>('payload')) as Map<String, dynamic>;
-        if (payload['author'] != owner || !edit.active()) {
+        if (payload.containsKey('trashedAt') ||
+            payload['author'] != owner ||
+            !edit.active()) {
           throw StateError('stale');
         }
         if ((payload['version'] ?? 0) != edit.version) {
+          if (trash) throw StateError('changed');
           await db.customStatement(
             'INSERT OR REPLACE INTO drafts VALUES (?,?)',
             [edit.id, text],
           );
         } else {
           await db.customStatement('DELETE FROM drafts WHERE id=?', [edit.id]);
-          payload['body'] = text;
+          if (trash) {
+            final now = DateTime.now().toUtc();
+            payload['trashedAt'] = now.toIso8601String();
+            payload['expiresAt'] = now
+                .add(const Duration(days: 30))
+                .toIso8601String();
+            payload['backup'] = false;
+          } else {
+            payload['body'] = text;
+          }
           payload['version'] = edit.version + 1;
           await db.customStatement(
             'UPDATE diary SET payload=? WHERE id=? AND author=?',
@@ -137,17 +155,20 @@ Future<List<Map<String, dynamic>>> _access(
           )
           .get();
       if (edit != null && !edit.active()) throw StateError("session");
-      return rows.map((row) {
-        final entry =
-            jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
-        if (entry['author'] != owner) throw StateError('owner');
-        return {
-          ...entry,
-          if (row.readNullable<String>('draft') case final String draft)
-            'draft': draft,
-          'id': row.read<String>('id'),
-        };
-      }).toList();
+      return rows
+          .map((row) {
+            final entry =
+                jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+            if (entry['author'] != owner) throw StateError('owner');
+            return {
+              ...entry,
+              if (row.readNullable<String>('draft') case final String draft)
+                'draft': draft,
+              'id': row.read<String>('id'),
+            };
+          })
+          .where((e) => includeTrash || !e.containsKey('trashedAt'))
+          .toList();
     });
   } finally {
     await db.close();
