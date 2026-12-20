@@ -1,7 +1,7 @@
 name: yangyang
 description: 秧秧家庭生活客户端
 publish_to: none
-version: 0.5.2+23
+version: 0.5.3+24
 
 environment:
   sdk: ^3.14.3
@@ -19,6 +19,7 @@ dependencies:
   go_router: ^18.2.1
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
+  share_plus: ^13.3.1
 
 dev_dependencies:
   integration_test:
