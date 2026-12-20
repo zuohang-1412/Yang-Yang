@@ -1928,6 +1928,62 @@ final class ReviewRequest {
   };
 }
 
+final class Roster {
+  const Roster({
+    required this.familyId,
+    required this.name,
+    required this.rosterVersion,
+    required this.founder,
+    required this.people,
+  });
+  final String familyId;
+  final String name;
+  final int rosterVersion;
+  final bool founder;
+  final List<RosterPerson> people;
+  factory Roster.fromJson(Map<String, dynamic> data) => Roster(
+    familyId: data['familyId'] as String,
+    name: data['name'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    founder: data['founder'] as bool,
+    people: (data['people'] as List)
+        .map((item) => RosterPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'name': name,
+    'rosterVersion': rosterVersion,
+    'founder': founder,
+    'people': people.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class RosterChange {
+  const RosterChange({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.action,
+    required this.target,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String action;
+  final String target;
+  factory RosterChange.fromJson(Map<String, dynamic> data) => RosterChange(
+    familyId: data['familyId'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    action: data['action'] as String,
+    target: data['target'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'action': action,
+    'target': target,
+  };
+}
+
 final class RosterCheck {
   const RosterCheck({required this.familyId, required this.rosterVersion});
   final String familyId;
@@ -1939,6 +1995,52 @@ final class RosterCheck {
   Map<String, dynamic> toJson() => {
     'familyId': familyId,
     'rosterVersion': rosterVersion,
+  };
+}
+
+final class RosterPerson {
+  const RosterPerson({
+    required this.ref,
+    required this.name,
+    required this.child,
+    required this.candidate,
+    required this.mine,
+    required this.removable,
+  });
+  final String ref;
+  final String name;
+  final bool child;
+  final bool candidate;
+  final bool mine;
+  final bool removable;
+  factory RosterPerson.fromJson(Map<String, dynamic> data) => RosterPerson(
+    ref: data['ref'] as String,
+    name: data['name'] as String,
+    child: data['child'] as bool,
+    candidate: data['candidate'] as bool,
+    mine: data['mine'] as bool,
+    removable: data['removable'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'name': name,
+    'child': child,
+    'candidate': candidate,
+    'mine': mine,
+    'removable': removable,
+  };
+}
+
+final class Rosters {
+  const Rosters({required this.items});
+  final List<Roster> items;
+  factory Rosters.fromJson(Map<String, dynamic> data) => Rosters(
+    items: (data['items'] as List)
+        .map((item) => Roster.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -2390,6 +2492,23 @@ final class ApiClient {
   Future<ElderFamilies> myElderFamilies(String token) async {
     return ElderFamilies.fromJson(
       await transport.send('GET', '/v1/elder-families', token: token),
+    );
+  }
+
+  Future<Rosters> myRosters(String token) async {
+    return Rosters.fromJson(
+      await transport.send('GET', '/v1/rosters', token: token),
+    );
+  }
+
+  Future<Rosters> changeRoster(RosterChange body, String token) async {
+    return Rosters.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/rosters',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

@@ -2768,6 +2768,80 @@
         "title": "ReviewRequest",
         "type": "object"
       },
+      "Roster": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "founder": {
+            "title": "Founder",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/RosterPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "name",
+          "rosterVersion",
+          "founder",
+          "people"
+        ],
+        "title": "Roster",
+        "type": "object"
+      },
+      "RosterChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "assign",
+              "cancel",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "action",
+          "target"
+        ],
+        "title": "RosterChange",
+        "type": "object"
+      },
       "RosterCheck": {
         "additionalProperties": false,
         "properties": {
@@ -2787,6 +2861,63 @@
           "rosterVersion"
         ],
         "title": "RosterCheck",
+        "type": "object"
+      },
+      "RosterPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "boolean"
+          },
+          "child": {
+            "title": "Child",
+            "type": "boolean"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "child",
+          "candidate",
+          "mine",
+          "removable"
+        ],
+        "title": "RosterPerson",
+        "type": "object"
+      },
+      "Rosters": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Roster"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Rosters",
         "type": "object"
       },
       "SampleReceipt": {
@@ -6366,6 +6497,140 @@
           }
         ],
         "summary": "Withdraw"
+      }
+    },
+    "/v1/rosters": {
+      "get": {
+        "operationId": "myRosters",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rosters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rosters"
+      },
+      "post": {
+        "operationId": "changeRoster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rosters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     },
     "/v1/session": {

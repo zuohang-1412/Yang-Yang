@@ -12,6 +12,7 @@ import 'elder_invitation_card.dart';
 import 'face_card.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
+import 'roster_screen.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
   const InvitationsScreen({super.key});
@@ -309,6 +310,20 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       (i) => i.direction == 'received',
                     ))
                       _elder(item),
+                    if (_homes.isNotEmpty || _joined.isNotEmpty)
+                      OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const RosterScreen(),
+                                  ),
+                                );
+                                if (mounted) await _refresh();
+                              },
+                        child: const Text('家庭管理员与成员名单'),
+                      ),
                     for (final home in _joined) ElderFamilyCard(home: home),
                     for (final home in _homes)
                       FamilyCard(
