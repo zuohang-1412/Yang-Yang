@@ -61,6 +61,7 @@ class Membership(Base):
     __table_args__ = (UniqueConstraint("member_ref", name="uq_memberships_member_ref"),)
     member_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
     manages_roster: Mapped[bool] = mapped_column(default=False)
+    grants_name: Mapped[bool] = mapped_column(server_default="false")
     delegate_ref: Mapped[UUID | None] = mapped_column(
         ForeignKey("memberships.member_ref", name="fk_delegate")
     )

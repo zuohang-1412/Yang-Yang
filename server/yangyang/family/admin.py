@@ -37,6 +37,8 @@ class Roster(Model):
     name: str
     roster_version: int
     founder: bool
+    can_rename: bool
+    grants_name: bool
     people: list[RosterPerson]
 
 
@@ -47,7 +49,7 @@ class Rosters(Model):
 class RosterChange(Model):
     family_id: UUID
     roster_version: int
-    action: Literal["assign", "cancel", "remove", "leave"]
+    action: Literal["assign", "cancel", "remove", "leave", "allow_name", "deny_name"]
     target: UUID
 
 
@@ -66,13 +68,16 @@ def adult(db, m):
     )
 
 
-def delegated(db, m):
+def delegated(db, m, *, rename=False):
     return bool(
         m
         and adult(db, m)
         and db.scalar(
             select(M).where(
-                M.family_id == m.family_id, M.manages_roster, M.delegate_ref == m.member_ref
+                M.family_id == m.family_id,
+                M.manages_roster,
+                M.delegate_ref == m.member_ref,
+                M.grants_name if rename else True,
             )
         )
     )
@@ -164,7 +169,7 @@ def depart(db, target):
     db.execute(
         update(M)
         .where(M.family_id == fid, M.delegate_ref == target.member_ref)
-        .values(delegate_ref=None)
+        .values(delegate_ref=None, grants_name=False)
     )
     db.execute(
         update(ElderInvitation)
@@ -269,6 +274,8 @@ def rosters(current: Current, db: DB) -> Rosters:
                     name=h.name,
                     roster_version=h.roster_version,
                     founder=actor.manages_roster,
+                    can_rename=actor.manages_roster or delegated(db, actor, rename=True),
+                    grants_name=actor.grants_name,
                     people=describe(db, actor, members(db, h.family_id)),
                 )
             )
@@ -295,8 +302,12 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
     old = actor.delegate_ref
     if body.action == "assign" and person.candidate:
         actor.delegate_ref = body.target
+        actor.grants_name = False
+    elif body.action in ("allow_name", "deny_name") and person.mine:
+        actor.grants_name = body.action == "allow_name"
     elif body.action == "cancel" and person.mine:
         actor.delegate_ref = None
+        actor.grants_name = False
     elif body.action == "remove" and person.removable:
         depart(db, next(m for m in rows if m.member_ref == body.target))
     elif body.action == "leave" and actor.member_ref == body.target:
@@ -315,5 +326,28 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
             .values(status="stale")
         )
     h.roster_version += 1
+    db.commit()
+    return rosters(current, db)
+
+
+class FamilyRename(Model):
+    family_id: UUID
+    roster_version: int
+    previous_name: str
+    name: str
+
+
+@router.post("/rosters/name", operation_id="renameFamily")
+def rename_family(body: FamilyRename, current: Current, db: DB) -> Rosters:
+    h = db.get(Family, body.family_id, with_for_update=True)
+    actor = db.get(M, (body.family_id, current[2].person_id))
+    if not actor or not (actor.manages_roster or delegated(db, actor, rename=True)):
+        raise HTTPException(404, "family_unavailable")
+    if h.roster_version != body.roster_version or h.name != body.previous_name:
+        raise HTTPException(409, "roster_changed")
+    name = body.name.strip()
+    if not 1 <= len(name) <= 32 or not name.isprintable():
+        raise HTTPException(422, "invalid_family_name")
+    h.name = name
     db.commit()
     return rosters(current, db)

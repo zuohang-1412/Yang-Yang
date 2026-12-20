@@ -1017,6 +1017,31 @@ final class FamilyOverview {
   };
 }
 
+final class FamilyRename {
+  const FamilyRename({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.previousName,
+    required this.name,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String previousName;
+  final String name;
+  factory FamilyRename.fromJson(Map<String, dynamic> data) => FamilyRename(
+    familyId: data['familyId'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    previousName: data['previousName'] as String,
+    name: data['name'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'previousName': previousName,
+    'name': name,
+  };
+}
+
 final class GrowthCard {
   const GrowthCard({
     required this.family,
@@ -2150,18 +2175,24 @@ final class Roster {
     required this.name,
     required this.rosterVersion,
     required this.founder,
+    required this.canRename,
+    required this.grantsName,
     required this.people,
   });
   final String familyId;
   final String name;
   final int rosterVersion;
   final bool founder;
+  final bool canRename;
+  final bool grantsName;
   final List<RosterPerson> people;
   factory Roster.fromJson(Map<String, dynamic> data) => Roster(
     familyId: data['familyId'] as String,
     name: data['name'] as String,
     rosterVersion: data['rosterVersion'] as int,
     founder: data['founder'] as bool,
+    canRename: data['canRename'] as bool,
+    grantsName: data['grantsName'] as bool,
     people: (data['people'] as List)
         .map((item) => RosterPerson.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -2171,6 +2202,8 @@ final class Roster {
     'name': name,
     'rosterVersion': rosterVersion,
     'founder': founder,
+    'canRename': canRename,
+    'grantsName': grantsName,
     'people': people.map((item) => item.toJson()).toList(),
   };
 }
@@ -2887,6 +2920,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/rosters',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Rosters> renameFamily(FamilyRename body, String token) async {
+    return Rosters.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/rosters/name',
         body: body.toJson(),
         token: token,
       ),
