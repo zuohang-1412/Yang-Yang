@@ -846,6 +846,47 @@ final class ElderTie {
   };
 }
 
+final class FaceAction {
+  const FaceAction({
+    required this.action,
+    required this.relation,
+    required this.code,
+    required this.expected,
+  });
+  final String action;
+  final String relation;
+  final String code;
+  final String expected;
+  factory FaceAction.fromJson(Map<String, dynamic> data) => FaceAction(
+    action: data['action'] as String,
+    relation: data['relation'] as String,
+    code: data['code'] as String,
+    expected: data['expected'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'relation': relation,
+    'code': code,
+    'expected': expected,
+  };
+}
+
+final class FaceResult {
+  const FaceResult({required this.code, required this.peer});
+  final String code;
+  final List<Profile> peer;
+  factory FaceResult.fromJson(Map<String, dynamic> data) => FaceResult(
+    code: data['code'] as String,
+    peer: (data['peer'] as List)
+        .map((item) => Profile.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'peer': peer.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class FamilyList {
   const FamilyList({required this.items});
   final List<FamilyOverview> items;
@@ -2251,6 +2292,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/partner-invitations/accept',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<FaceResult> faceCode(FaceAction body, String token) async {
+    return FaceResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/face-code',
         body: body.toJson(),
         token: token,
       ),

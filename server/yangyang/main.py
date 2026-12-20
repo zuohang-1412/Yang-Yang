@@ -20,6 +20,7 @@ from .children.profile_checks import router as checks_router
 from .children.registration import router as registration_router
 from .children.solo import router as solo_router
 from .config import Settings
+from .family import face  # noqa: F401
 from .family.api import router as family_router
 from .family.elders import router as elder_router
 from .family.relations import router as relations_router
