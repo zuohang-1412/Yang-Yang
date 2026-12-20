@@ -185,3 +185,7 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 在「小家与邀请」生成配对码，保留页面。另一账号选择「输入配对码」，提交后核对伴侣资料。发起人点「核对接收人」，确认发送。对方刷新并接受。发错时在原页撤回配对码。头像沿用默认芽苗，请同时核对昵称和完整 ID。
 
 本地模拟服务启动后，Android 先执行 adb reverse tcp:18742 tcp:18742。两端依次运行 flutter test --no-pub integration_test/pair_test.dart -d 设备号 --dart-define=YY_N=四位数字，每次选择不同的虚构尾号和相邻尾号。发起人在界面操作，接收人由测试客户端模拟。
+
+## v0.5.8 试用示例家庭
+
+无需启动身份服务。在 mobile 下执行 `flutter test --no-pub integration_test/demo_test.dart -d "$DEVICE"`。测试使用空的模拟安全存储。启动页点「试用示例家庭」，分别在档案、相册、账本添加预设记录。退出后重新进入应恢复初始内容。「回到本人空间」应显示本人登录入口。
