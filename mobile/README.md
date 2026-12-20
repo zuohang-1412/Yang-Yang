@@ -203,3 +203,37 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 ### v0.5.15 同家更名复测
 
 本地服务升级到 0028。以虚构身份建立默认名称的小家，将两位建家人的本地模拟会话以 A、B 放入仓库外的临时 JSON。依次在 Android 和 iOS 执行 `flutter test integration_test/family_name_test.dart -d 设备 --dart-define-from-file=临时文件`，第二次追加 `--dart-define=SECOND=true`。保持同一后端和同一家庭，每轮用新样本。用后删除临时文件。
+
+### 私人日记按成员筛选的两次启动
+
+在 mobile 目录用独立虚构样本和本地模拟服务。两次启动共用同一安装，直接运行测试入口构建的调试包，勿在两次之间重新安装或再跑 flutter test。首次登录后会换号再返回，模拟验证码同号重发需间隔 60 秒，测试从首次请求前计时等待至 62 秒。中断在删除前时，先确认样本是否已有未删除记录，避免重复写入。
+
+Android 启动开发模拟器后执行以下命令。先从当前进程日志确认 MEMBER_OK cold=false 和 All tests passed，再撤转发并强停。第二次启动在新进程确认 MEMBER_OK cold=true 和 All tests passed。
+
+```sh
+app=io.github.zuohang1412.yangyang
+yangyang --here flutter build apk --debug --no-pub -t integration_test/member_test.dart
+yangyang --here adb install -r build/app/outputs/flutter-apk/app-debug.apk
+yangyang --here adb reverse tcp:18742 tcp:18742
+yangyang --here adb shell am start -n "$app/.MainActivity"
+yangyang --here adb logcat -d --pid="$(yangyang --here adb shell pidof "$app")" -s flutter
+# 首次通过后
+yangyang --here adb reverse --remove tcp:18742
+yangyang --here adb shell am force-stop "$app"
+yangyang --here adb shell am start -n "$app/.MainActivity"
+yangyang --here adb logcat -d --pid="$(yangyang --here adb shell pidof "$app")" -s flutter
+```
+
+iOS 使用默认设备集，将 DEVICE 设为已启动的目标模拟器。首次启动在终端保持运行，另开终端查看系统日志，按进程核对与 Android 相同的两个标记和通过结果。首次通过后停止本次本地 API，确认回环端口不可达。终止应用并确认旧进程退出，再直接启动，按新进程查日志。
+
+```sh
+app=io.github.zuohang1412.yangyang
+yangyang --here flutter build ios --simulator --debug --no-pub -t integration_test/member_test.dart
+yangyang --here xcrun simctl install "$DEVICE" build/ios/iphonesimulator/Runner.app
+yangyang --here xcrun simctl launch --console "$DEVICE" "$app"
+# 另一终端也设置 DEVICE 和 app，两次启动分别查日志
+yangyang --here xcrun simctl spawn "$DEVICE" log show --last 3m --predicate 'process == "Runner" AND (eventMessage CONTAINS "MEMBER_OK" OR eventMessage CONTAINS "All tests passed")'
+# 首次通过且已停止本地 API 后
+yangyang --here xcrun simctl terminate "$DEVICE" "$app"
+yangyang --here xcrun simctl launch "$DEVICE" "$app"
+```

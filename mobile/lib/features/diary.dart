@@ -24,13 +24,20 @@ DateTime? parseEvent(String input, DateTime now) {
   return value;
 }
 
+String subjectKey(Map<String, dynamic> row) =>
+    row['memberKey'] ?? 'text:${row["subject"]}';
+
+String memberKey(String family, String member) => 'member:$family:$member';
+
 List<Map<String, dynamic>> onDay(
   List<Map<String, dynamic>> rows,
-  DateTime? day,
-) => rows
+  DateTime? day, [
+  String? filter,
+]) => rows
     .where(
       (row) =>
           row['trashedAt'] == null &&
+          (filter == null || subjectKey(row) == filter) &&
           (day == null || DateUtils.isSameDay(recordDay(row), day)),
     )
     .toList();
@@ -44,13 +51,42 @@ class Diary extends ConsumerStatefulWidget {
 class _DiaryState extends ConsumerState<Diary> {
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
-  String? owner;
+  String? owner, selected;
+  MapEntry<String, String>? selection;
+  String? get filter => selection?.key;
+  final members = <String, String>{};
+  Future<void> chooseMembers() async {
+    setState(() {
+      busy = true;
+      members.clear();
+      status = '正在读取家庭名单…';
+    });
+    try {
+      final homes = await ref
+          .read(identityProvider)
+          .authenticated((api, token) => api.myRosters(token));
+      if (!active) return;
+      for (final home in homes.items) {
+        for (final person in home.people) {
+          members[memberKey(home.familyId, person.ref)] =
+              '${person.name} · ${home.name} · ${person.ref.substring(0, 8)}';
+        }
+      }
+      status = members.isEmpty ? '暂无可选成员' : '请选择记录对象';
+    } catch (_) {
+      if (active) status = '名单暂不可用，仍可手填对象或回看本机记录';
+    } finally {
+      if (active) setState(() => busy = false);
+    }
+  }
+
   Map<String, dynamic>? editing;
   final scroll = ScrollController();
   void select(Map<String, dynamic>? row) {
     setState(() {
       event = null;
       editing = row;
+      selected = row?['memberKey'];
       body.text = row?['draft'] ?? row?['body'] ?? '';
       subject.text = row?['subject'] ?? '';
       date = row?['date'] ?? false;
@@ -143,6 +179,9 @@ class _DiaryState extends ConsumerState<Diary> {
       dialog.navigator?.removeRoute(dialog);
     }
     day = null;
+    selection = null;
+    selected = null;
+    members.clear();
     body.clear();
     subject.clear();
     event = null;
@@ -232,6 +271,7 @@ class _DiaryState extends ConsumerState<Diary> {
     }
     final entry = <String, dynamic>{
       'author': id,
+      if (selected != null) 'memberKey': selected,
       'subject': subject.text.trim().isEmpty ? '自己' : subject.text.trim(),
       'date': date,
       'body': body.text.trim(),
@@ -266,6 +306,8 @@ class _DiaryState extends ConsumerState<Diary> {
           editing = null;
           body.clear();
           subject.clear();
+          selected = null;
+          members.clear();
           event = null;
           date = false;
           backup = false;
@@ -286,7 +328,18 @@ class _DiaryState extends ConsumerState<Diary> {
   @override
   Widget build(BuildContext context) {
     final locked = busy || editing != null;
-    final visible = onDay(entries, day);
+    final visible = onDay(entries, day, filter);
+    final options = <String, String>{
+      if (selection != null) selection!.key: selection!.value,
+    };
+    for (final row in onDay(entries, null)) {
+      options.putIfAbsent(
+        subjectKey(row),
+        () => row['memberKey'] == null
+            ? '文字 · ${row["subject"]}'
+            : row['subject'],
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('私人日记')),
       body: ListView(
@@ -306,12 +359,34 @@ class _DiaryState extends ConsumerState<Diary> {
                   ? null
                   : (s) => setState(() => date = s.single),
             ),
+            TextButton(
+              onPressed: locked
+                  ? null
+                  : selected == null
+                  ? chooseMembers
+                  : () => setState(() {
+                      selected = null;
+                      subject.clear();
+                    }),
+              child: Text(selected == null ? '选择家庭成员' : '取消成员选择'),
+            ),
+            if (!locked)
+              for (final item in members.entries)
+                ChoiceChip(
+                  label: Text(item.value),
+                  selected: selected == item.key,
+                  onSelected: (yes) => setState(() {
+                    selected = yes ? item.key : null;
+                    subject.text = yes ? item.value : '';
+                  }),
+                ),
             TextField(
               controller: subject,
+              readOnly: selected != null,
               enabled: !busy && editing == null,
               enableSuggestions: false,
               autocorrect: false,
-              maxLength: 40,
+              maxLength: selected == null ? 40 : null,
               decoration: const InputDecoration(labelText: '记录对象（留空为自己）'),
             ),
             TextField(
@@ -398,9 +473,32 @@ class _DiaryState extends ConsumerState<Diary> {
                 ),
               ],
             ),
+            if (options.isNotEmpty || filter != null)
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('全部对象'),
+                    selected: filter == null,
+                    onSelected: locked
+                        ? null
+                        : (_) => setState(() => selection = null),
+                  ),
+                  for (final item in options.entries)
+                    ChoiceChip(
+                      label: Text(item.value),
+                      selected: filter == item.key,
+                      onSelected: locked
+                          ? null
+                          : (yes) => setState(() => selection = item),
+                    ),
+                ],
+              ),
+            if (filter != null && visible.isEmpty) const Text('该对象在当前范围内没有记录'),
             if (day != null)
               Text('回看 · ${day!.toIso8601String().substring(0, 10)}'),
-            if (day != null && visible.isEmpty) const Text('这一天还没有记录'),
+            if (filter == null && day != null && visible.isEmpty)
+              const Text('这一天还没有记录'),
           ],
           for (final row in visible)
             Card(
