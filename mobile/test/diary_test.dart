@@ -1,0 +1,103 @@
+import 'dart:io';
+
+import 'package:sqlite3/sqlite3.dart';
+
+import 'package:flutter/services.dart';
+import 'package:yangyang/features/diary_store.dart';
+
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/features/diary.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+void main() {
+  testWidgets('独自记事、备份逐篇另选、换号锁定', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    const prefix = 'yangyang.development.';
+    const vault = FlutterSecureStorage();
+    FlutterSecureStorage.setMockInitialValues({
+      '${prefix}session': 'a',
+      '${prefix}diaryOwner': '${sha256.convert(utf8.encode("a"))}:禾',
+    });
+    expect(await diaryRows("禾"), isEmpty);
+    Future<void> open() async {
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(home: Diary(key: UniqueKey())),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    expect(await diaryRows('禾'), isEmpty);
+    await open();
+    expect(
+      find.byType(TextField),
+      findsNWidgets(2),
+      reason: t.widgetList<Text>(find.byType(Text)).map((w) => w.data).join(),
+    );
+    for (final s in ['晴', '雨']) {
+      await t.enterText(find.byType(TextField).last, s);
+      if (s == '雨') {
+        await t.tap(find.text('本篇加入个人备份'));
+        await t.pump();
+      }
+      await t.ensureVisible(find.text('保存到本机'));
+      await t.tap(find.text('保存到本机'));
+      await t.pumpAndSettle();
+    }
+    final values = await vault.readAll();
+    expect(values.length, 3);
+    final rows = await diaryRows('禾');
+    expect(rows.map((r) => r['id']).toSet(), hasLength(2));
+    final bytes = (dir.listSync().single as File).readAsBytesSync();
+    expect(latin1.decode(bytes), isNot(contains('SQLite format')));
+    expect(
+      latin1.decode(bytes),
+      isNot(contains(latin1.decode(utf8.encode('晴')))),
+    );
+    final file = dir.listSync().single as File;
+    final slot = values.keys.singleWhere(
+      (k) => k.startsWith('diary-development-'),
+    );
+    final db = sqlite3.open(file.path);
+    db.execute("PRAGMA key = '${values[slot]}'");
+    db.execute(
+      "CREATE TRIGGER block BEFORE INSERT ON diary BEGIN SELECT RAISE(ABORT,'failed'); END",
+    );
+    db.close();
+    await t.enterText(find.byType(TextField).last, '保留输入');
+    await t.ensureVisible(find.text('保存到本机'));
+    await t.tap(find.text('保存到本机'));
+    await t.pumpAndSettle();
+    expect(find.text('保留输入'), findsOneWidget);
+    expect(find.text('保存失败，请重试'), findsOneWidget);
+    expect(find.text('已加密保存在本机'), findsNothing);
+    expect(await diaryRows('禾'), hasLength(2));
+    final saved = file.readAsBytesSync();
+    await vault.delete(key: slot);
+    await expectLater(diaryRows('禾'), throwsStateError);
+    expect(file.readAsBytesSync(), saved);
+    expect(await vault.read(key: slot), isNull);
+    expect(await diaryRows('雨'), isEmpty);
+    expect(rows.map((e) => e['backup']), [true, false]);
+    expect(rows.last['subject'], '自己');
+    expect(rows.last['author'], '禾');
+    await vault.write(key: '${prefix}session', value: 'b');
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await open();
+    expect(find.textContaining('请先联网'), findsOneWidget);
+  });
+}

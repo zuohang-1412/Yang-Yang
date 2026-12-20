@@ -12,7 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
 
-  test('只持久化设备凭证，凭证失效后清除，断网保留重试机会', () async {
+  test('仅保存设备凭证和离线作者绑定，凭证失效后清除，断网保留重试机会', () async {
     FlutterSecureStorage.setMockInitialValues({});
     var step = 0;
     final client = MockClient((request) async {
@@ -62,12 +62,28 @@ void main() {
     );
     expect(result.profile.nickname, '小禾');
     expect(result.created, isTrue);
-    expect((await store.readAll()).values, ['session']);
+    expect(
+      (await store.readAll()).keys,
+      unorderedEquals([
+        'yangyang.development.session',
+        'yangyang.development.diaryOwner',
+      ]),
+    );
+    expect(await store.read(key: 'yangyang.development.session'), 'session');
+    expect(await repo.diaryOwner(), 'YY0000000001');
     await expectLater(
       repo.restore(),
       throwsA(isA<ApiFailure>().having((e) => e.code, 'code', 'network')),
     );
-    expect((await store.readAll()).values, ['session']);
+    expect(
+      (await store.readAll()).keys,
+      unorderedEquals([
+        'yangyang.development.session',
+        'yangyang.development.diaryOwner',
+      ]),
+    );
+    expect(await store.read(key: 'yangyang.development.session'), 'session');
+    expect(await repo.diaryOwner(), 'YY0000000001');
     expect(await repo.restore(), isNull);
     expect(await store.readAll(), isEmpty);
     expect(step, 4);

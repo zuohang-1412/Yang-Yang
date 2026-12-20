@@ -1,3 +1,5 @@
+import '../../diary.dart';
+
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,6 +121,12 @@ class _Brand extends StatelessWidget {
               FilledButton(
                 onPressed: () => context.push('/account'),
                 child: const Text('进入秧秧'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute<void>(builder: (_) => const Diary())),
+                child: const Text('私人日记'),
               ),
               TextButton(
                 onPressed: () => context.push("/demo"),

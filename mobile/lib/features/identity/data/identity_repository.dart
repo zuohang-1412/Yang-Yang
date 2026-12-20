@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -27,6 +30,25 @@ class IdentityRepository {
   static final sessionRevision = ValueNotifier(0);
   static const _sessionKey = 'yangyang.development.session';
 
+  static const _binding = 'yangyang.development.diaryOwner';
+  Future<void> _bind(String token, Profile profile) => _store.write(
+    key: _binding,
+    value: '${sha256.convert(utf8.encode(token))}:${profile.yangyangId}',
+  );
+  Future<String?> diaryOwner() async {
+    final revision = sessionRevision.value;
+    final token = await _store.read(key: _sessionKey);
+    if (token == null) return null;
+    final prefix = '${sha256.convert(utf8.encode(token))}:';
+    final binding = await _store.read(key: _binding);
+    if (revision != sessionRevision.value ||
+        binding == null ||
+        !binding.startsWith(prefix)) {
+      return null;
+    }
+    return binding.substring(prefix.length);
+  }
+
   Future<T> authenticated<T>(
     Future<T> Function(ApiClient, String) request,
   ) async {
@@ -51,6 +73,7 @@ class IdentityRepository {
     if (revision != sessionRevision.value) return;
     await _store.delete(key: _sessionKey);
     sessionRevision.value++;
+    await _store.delete(key: _binding);
   });
 
   Future<Profile?> restore() async {
@@ -59,6 +82,9 @@ class IdentityRepository {
     if (token == null) return null;
     try {
       final profile = await _api.myProfile(token);
+      await _change(() async {
+        if (revision == sessionRevision.value) await _bind(token, profile);
+      });
       return revision == sessionRevision.value ? profile : null;
     } on ApiFailure catch (e) {
       if (e.code != 'sign_in_required') rethrow;
@@ -102,6 +128,7 @@ class IdentityRepository {
   Future<({Profile profile, bool created})> saveSession(SignIn session) async {
     try {
       await _change(() async {
+        await _bind(session.token, session.profile);
         await _store.write(key: _sessionKey, value: session.token);
         sessionRevision.value++;
       });

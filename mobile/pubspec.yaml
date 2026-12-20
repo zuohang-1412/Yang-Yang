@@ -1,7 +1,7 @@
 name: yangyang
 description: 秧秧家庭生活客户端
 publish_to: none
-version: 0.6.10+51
+version: 0.6.11+52
 
 environment:
   sdk: ^3.14.3
@@ -15,11 +15,14 @@ dependencies:
   flutter_secure_storage: ^10.0.0
   http: ^1.6.0
   material_ui: ^1.14.0
+  crypto: ^3.0.6
   uuid: ^4.7.0
   go_router: ^18.2.1
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
   share_plus: ^13.3.1
+  drift: ^2.36.0
+  sqlite3: ^3.9.3
 
 dev_dependencies:
   integration_test:
@@ -33,3 +36,8 @@ flutter:
   assets:
     - assets/fields.png
     - assets/sprout.png
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc

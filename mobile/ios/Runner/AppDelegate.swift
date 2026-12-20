@@ -15,6 +15,25 @@ import UIKit
     let channel = FlutterMethodChannel(
       name: "yangyang/epoch", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { call, result in
+      if call.method == "diaryDirectory" {
+        do {
+          let fm = FileManager.default
+          var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                               appropriateFor: nil, create: true).appendingPathComponent("diary")
+          try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+          var values = URLResourceValues()
+          values.isExcludedFromBackup = true
+          try dir.setResourceValues(values)
+          guard try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
+            result(FlutterError(code: "backup", message: nil, details: nil))
+            return
+          }
+          result(dir.path)
+        } catch {
+          result(FlutterError(code: "storage", message: nil, details: nil))
+        }
+        return
+      }
       guard let args = call.arguments as? [String: String],
             let id = args["id"], UUID(uuidString: id) != nil else {
         result(FlutterError(code: "invalid", message: nil, details: nil))

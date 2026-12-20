@@ -12,6 +12,10 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/epoch")
             .setMethodCallHandler { call, result ->
+                if (call.method == "diaryDirectory") {
+                    result.success(noBackupFilesDir.absolutePath)
+                    return@setMethodCallHandler
+                }
                 val id = call.argument<String>("id")
                 if (id == null || !id.matches(Regex("[a-f0-9-]{36}"))) {
                     result.error("invalid", null, null)
