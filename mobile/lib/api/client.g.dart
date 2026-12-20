@@ -1581,6 +1581,50 @@ final class PartnerRequest {
   };
 }
 
+final class PartnershipAction {
+  const PartnershipAction({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.action,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String action;
+  factory PartnershipAction.fromJson(Map<String, dynamic> data) =>
+      PartnershipAction(
+        familyId: data['familyId'] as String,
+        rosterVersion: data['rosterVersion'] as int,
+        action: data['action'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'action': action,
+  };
+}
+
+final class PartnershipState {
+  const PartnershipState({
+    required this.outgoing,
+    required this.incoming,
+    required this.rosterVersion,
+  });
+  final String outgoing;
+  final String incoming;
+  final int rosterVersion;
+  factory PartnershipState.fromJson(Map<String, dynamic> data) =>
+      PartnershipState(
+        outgoing: data['outgoing'] as String,
+        incoming: data['incoming'] as String,
+        rosterVersion: data['rosterVersion'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'outgoing': outgoing,
+    'incoming': incoming,
+    'rosterVersion': rosterVersion,
+  };
+}
+
 final class PendingElderInvitation {
   const PendingElderInvitation({required this.invitationId});
   final String invitationId;
@@ -2656,6 +2700,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/partner-invitations/accept',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PartnershipState> managePartnership(
+    PartnershipAction body,
+    String token,
+  ) async {
+    return PartnershipState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/partnership',
         body: body.toJson(),
         token: token,
       ),

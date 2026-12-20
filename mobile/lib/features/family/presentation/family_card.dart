@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../children/presentation/parent_actions.dart';
 import 'elder_invitation_card.dart';
+import 'partnership.dart';
 
 class FamilyCard extends StatelessWidget {
   const FamilyCard({
@@ -51,7 +52,7 @@ class FamilyCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           home.children.isEmpty
-              ? '${home.members.length} 位成员 · 已确认伴侣关系'
+              ? '${home.members.length} 位成员 · ${home.members.any((m) => m.relation == 'partner') ? '已确认伴侣关系' : '情侣关系已解除'}'
               : '${home.members.length + home.children.length} 位成员 · ${home.members.length + home.children.where((c) => c.parentRole == 'account_member').length} 个账号',
         ),
         const SizedBox(height: 10),
@@ -108,6 +109,14 @@ class FamilyCard extends StatelessWidget {
             ],
           ),
         ],
+        if (refresh != null)
+          for (final m in home.members.where((m) => m.relation == 'partner'))
+            PartnershipPanel(
+              home.familyId,
+              m.profile.nickname,
+              refresh!,
+              key: ValueKey(home.familyId),
+            ),
         for (final (index, child) in home.children.indexed) ...[
           const Divider(height: 30),
           if (selectedRef == child.childRef)

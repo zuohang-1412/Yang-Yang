@@ -136,7 +136,8 @@ def family_relations(body: HouseholdSelection, current: Current, db: DB) -> Rela
 
     if pair:
         group.update({pair.first_id: "adult", pair.second_id: "adult"})
-        add(pair.first_id, pair.second_id, "partner")
+        if pair.ended_at is None:
+            add(pair.first_id, pair.second_id, "partner")
     for edge in db.scalars(
         select(ParentLink)
         .where(ParentLink.family_id == home.family_id)

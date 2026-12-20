@@ -1336,6 +1336,7 @@
             "enum": [
               "me",
               "partner",
+              "member",
               "elder",
               "parent"
             ],
@@ -2256,6 +2257,60 @@
           "intent"
         ],
         "title": "PartnerRequest",
+        "type": "object"
+      },
+      "PartnershipAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "preview",
+              "stop",
+              "end"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "action"
+        ],
+        "title": "PartnershipAction",
+        "type": "object"
+      },
+      "PartnershipState": {
+        "additionalProperties": false,
+        "properties": {
+          "incoming": {
+            "title": "Incoming",
+            "type": "string"
+          },
+          "outgoing": {
+            "title": "Outgoing",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outgoing",
+          "incoming",
+          "rosterVersion"
+        ],
+        "title": "PartnershipState",
         "type": "object"
       },
       "PendingElderInvitation": {
@@ -6965,6 +7020,79 @@
           }
         ],
         "summary": "Withdraw"
+      }
+    },
+    "/v1/partnership": {
+      "post": {
+        "operationId": "managePartnership",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnershipAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnershipState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Manage Partnership"
       }
     },
     "/v1/recover/phone": {

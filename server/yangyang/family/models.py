@@ -77,6 +77,9 @@ class Partnership(Base):
     invitation_id: Mapped[UUID] = mapped_column(
         ForeignKey("partner_invitations.invitation_id"), unique=True
     )
+    first_stopped: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    second_stopped: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

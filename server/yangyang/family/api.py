@@ -176,7 +176,7 @@ class InvitationAction(Model):
 
 class FamilyMember(Model):
     profile: Profile
-    relation: Literal["me", "partner", "elder", "parent"]
+    relation: Literal["me", "partner", "member", "elder", "parent"]
 
 
 class FamilyOverview(Model):
@@ -191,9 +191,11 @@ class FamilyList(Model):
     items: list[FamilyOverview]
 
 
-def overview(db: Session, home: Family, me: Profile, partner: Profile | None) -> FamilyOverview:
+def overview(
+    db: Session, home: Family, me: Profile, partner: Profile | None, ended=False
+) -> FamilyOverview:
     adults = (
-        [FamilyMember(profile=partner, relation="partner")]
+        [FamilyMember(profile=partner, relation="member" if ended else "partner")]
         if partner
         else [
             FamilyMember(profile=profile(a, p), relation="parent")
@@ -243,7 +245,7 @@ def families(current: Current, db: DB) -> FamilyList:
     _, actor, person = current
     # 两个关系端点都通过成员外键约束。按当前档案限定家庭后，只读取对端的公开资料。
     stmt = (
-        select(Family, Account, Person)
+        select(Family, Account, Person, Partnership.ended_at)
         .join_from(Family, Partnership, Partnership.family_id == Family.family_id)
         .join(
             Person,
@@ -274,7 +276,10 @@ def families(current: Current, db: DB) -> FamilyList:
         .order_by(Family.created_at.desc())
     )
     return FamilyList(
-        items=[overview(db, home, me, profile(a, p)) for home, a, p in db.execute(stmt)]
+        items=[
+            overview(db, home, me, profile(a, p), end is not None)
+            for home, a, p, end in db.execute(stmt)
+        ]
         + [overview(db, home, me, None) for home in db.scalars(solo)]
     )
 
@@ -354,7 +359,12 @@ def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     other = profile(*accounts[invite.sender_id])
     first, second = sorted(p.person_id for _, p in accounts.values())
     link = db.get(Partnership, (first, second))
-    if invite.status == "accepted" and link and link.invitation_id == invite.invitation_id:
+    if (
+        invite.status == "accepted"
+        and link
+        and not link.ended_at
+        and link.invitation_id == invite.invitation_id
+    ):
         return overview(db, db.get(Family, link.family_id), me, other)
     if invite.status != "pending" or invite.intent != "new_family" or link:
         raise HTTPException(409, "invitation_unavailable")
@@ -377,5 +387,56 @@ def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     )
     invite.status = "accepted"
     result = overview(db, home, me, other)
+    db.commit()
+    return result
+
+
+class PartnershipAction(Model):
+    family_id: UUID
+    roster_version: int
+    action: Literal["preview", "stop", "end"]
+
+
+class PartnershipState(Model):
+    outgoing: str
+    incoming: str
+    roster_version: int
+
+
+@router.post("/partnership", operation_id="managePartnership")
+def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> PartnershipState:
+    me = current[2].person_id
+    home = db.get(Family, body.family_id, with_for_update=True)
+    pair = db.scalar(
+        select(Partnership)
+        .where(
+            Partnership.family_id == body.family_id,
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+        .with_for_update()
+    )
+    if not home or not pair or not db.get(Membership, (home.family_id, me)):
+        raise HTTPException(404, "partnership_unavailable")
+    first = pair.first_id == me
+    if body.action != "preview":
+        if home.roster_version != body.roster_version or pair.ended_at:
+            raise HTTPException(409, "partnership_changed")
+        now = db.scalar(select(func.clock_timestamp()))
+        if body.action == "end":
+            pair.ended_at = now
+        elif first:
+            pair.first_stopped = pair.first_stopped or now
+        else:
+            pair.second_stopped = pair.second_stopped or now
+        home.roster_version += 1
+
+    def status(is_first):
+        if pair.ended_at:
+            return "ended"
+        return "stopped" if (pair.first_stopped if is_first else pair.second_stopped) else "active"
+
+    result = PartnershipState(
+        outgoing=status(first), incoming=status(not first), roster_version=home.roster_version
+    )
     db.commit()
     return result
