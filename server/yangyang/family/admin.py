@@ -2,16 +2,22 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from yangyang.care.models import CareGrant
-from yangyang.children.models import ChildOrigin, ParentLink
+from yangyang.children.models import (
+    ChildManager,
+    ChildOrigin,
+    HomeJoin,
+    ParentInvitation,
+    ParentLink,
+)
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
 from .elder_models import ElderInvitation, ElderLink
-from .models import Family
+from .models import Family, Partnership
 from .models import Membership as M
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
@@ -41,7 +47,7 @@ class Rosters(Model):
 class RosterChange(Model):
     family_id: UUID
     roster_version: int
-    action: Literal["assign", "cancel", "remove"]
+    action: Literal["assign", "cancel", "remove", "leave"]
     target: UUID
 
 
@@ -72,6 +78,142 @@ def delegated(db, m):
     )
 
 
+class Departure(Model):
+    family_id: UUID
+    name: str
+    roster_version: int
+    target: UUID
+    block: str
+
+
+class Departures(Model):
+    items: list[Departure]
+
+
+def protection(db, m):
+    fid = m.family_id
+    if not adult(db, m):
+        return "儿童档案需由监护人另行核对，不能直接退出。"
+    if db.scalar(
+        select(Partnership).where(
+            Partnership.family_id == fid,
+            Partnership.ended_at.is_(None),
+            or_(Partnership.first_id == m.person_id, Partnership.second_id == m.person_id),
+        )
+    ):
+        return "请先解除情侣关系，再核对退家影响。"
+    uid = db.get(Person, m.person_id).account_id
+    if db.scalar(
+        select(ChildManager)
+        .join(M, M.person_id == ChildManager.child_id)
+        .where(
+            M.family_id == fid,
+            ChildManager.account_id == uid,
+            or_(ChildManager.ends_at.is_(None), ChildManager.ends_at > func.now()),
+        )
+        .with_for_update(of=ChildManager)
+    ):
+        return "请先移交或结束本家孩子的代管，再退出。"
+    if m.manages_roster and not db.scalar(
+        select(M).where(M.family_id == fid, M.manages_roster, M.person_id != m.person_id)
+    ):
+        return "本家需保留一位建家人。"
+    return ""
+
+
+@router.get("/departures", operation_id="myDepartures")
+def departures(current: Current, db: DB) -> Departures:
+    return Departures(
+        items=[
+            Departure(
+                family_id=h.family_id,
+                name=h.name,
+                roster_version=h.roster_version,
+                target=m.member_ref,
+                block=protection(db, m),
+            )
+            for h, m in db.execute(
+                select(Family, M)
+                .join(M)
+                .where(M.person_id == current[2].person_id)
+                .order_by(Family.family_id)
+                .with_for_update(read=True, of=Family)
+            )
+        ]
+    )
+
+
+def depart(db, target):
+    fid, pid = target.family_id, target.person_id
+    uid = db.get(Person, pid).account_id
+    if protection(db, target):
+        raise HTTPException(409, "departure_blocked")
+    if target.delegate_ref:
+        delegate = db.scalar(
+            select(Person.account_id).join(M).where(M.member_ref == target.delegate_ref)
+        )
+        db.execute(
+            update(ElderInvitation)
+            .where(
+                ElderInvitation.family_id == fid,
+                ElderInvitation.sender_id == delegate,
+                ElderInvitation.status == "pending",
+            )
+            .values(status="stale")
+        )
+    db.execute(
+        update(M)
+        .where(M.family_id == fid, M.delegate_ref == target.member_ref)
+        .values(delegate_ref=None)
+    )
+    db.execute(
+        update(ElderInvitation)
+        .where(
+            ElderInvitation.family_id == fid,
+            ElderInvitation.recipient_id == uid,
+            ElderInvitation.status == "accepted",
+        )
+        .values(status="stale")
+    )
+    for invite in (ElderInvitation, ParentInvitation):
+        db.execute(
+            update(invite)
+            .where(
+                invite.family_id == fid,
+                invite.status == "pending",
+                or_(invite.sender_id == uid, invite.recipient_id == uid),
+            )
+            .values(status="stale")
+        )
+    db.execute(
+        update(HomeJoin)
+        .where(
+            HomeJoin.family_id == fid,
+            HomeJoin.status.in_(["invited", "review"]),
+            or_(HomeJoin.sender == uid, HomeJoin.recipient == uid),
+        )
+        .values(status="stale")
+    )
+    db.execute(
+        update(CareGrant)
+        .where(
+            CareGrant.family_id == fid,
+            CareGrant.status.in_(["pending", "accepted"]),
+            or_(CareGrant.sender_id == uid, CareGrant.recipient_id == uid),
+        )
+        .values(status="revoked", revoked_at=func.now())
+    )
+    db.execute(delete(ElderLink).where(ElderLink.family_id == fid, ElderLink.elder_id == pid))
+    db.execute(delete(ParentLink).where(ParentLink.family_id == fid, ParentLink.parent_id == pid))
+    db.execute(
+        delete(Partnership).where(
+            Partnership.family_id == fid,
+            or_(Partnership.first_id == pid, Partnership.second_id == pid),
+        )
+    )
+    db.delete(target)
+
+
 def describe(db, actor, rows):
     fid = actor.family_id
     assigned = {m.delegate_ref for m in rows if m.manages_roster}
@@ -94,9 +236,7 @@ def describe(db, actor, rows):
             and not db.scalar(
                 select(ParentLink).where(ParentLink.family_id == fid, ParentLink.parent_id == pid)
             )
-            and not db.scalar(
-                select(CareGrant).where(CareGrant.family_id == fid, CareGrant.elder_id == pid)
-            )
+            and not protection(db, m)
         )
         people.append(
             RosterPerson(
@@ -141,7 +281,9 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
     h = db.get(Family, fid, with_for_update=True)
     actor = db.get(M, (fid, current[2].person_id))
     if not actor or not (
-        actor.manages_roster or (body.action == "remove" and delegated(db, actor))
+        body.action == "leave"
+        or actor.manages_roster
+        or (body.action == "remove" and delegated(db, actor))
     ):
         raise HTTPException(404, "family_unavailable")
     if h.roster_version != body.roster_version:
@@ -156,23 +298,9 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
     elif body.action == "cancel" and person.mine:
         actor.delegate_ref = None
     elif body.action == "remove" and person.removable:
-        target = next(m for m in rows if m.member_ref == body.target)
-        db.execute(
-            delete(ElderLink).where(
-                ElderLink.family_id == fid, ElderLink.elder_id == target.person_id
-            )
-        )
-        # 旧的关联邀请不能在移除后把长辈重新加回名单。
-        db.execute(
-            update(ElderInvitation)
-            .where(
-                ElderInvitation.family_id == fid,
-                ElderInvitation.recipient_id == db.get(Person, target.person_id).account_id,
-                ElderInvitation.status == "pending",
-            )
-            .values(status="stale")
-        )
-        db.delete(target)
+        depart(db, next(m for m in rows if m.member_ref == body.target))
+    elif body.action == "leave" and actor.member_ref == body.target:
+        depart(db, actor)
     else:
         raise HTTPException(409, "roster_changed")
     if old and old != actor.delegate_ref:

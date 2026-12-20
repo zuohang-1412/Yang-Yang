@@ -7,7 +7,7 @@ from pydantic import Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from yangyang.children.models import ParentLink, SoloStart
+from yangyang.children.models import ParentLink
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
@@ -91,14 +91,12 @@ def participant(db: Session, viewer: UUID, home_id: UUID):
     if not home or (
         not pair
         and not db.scalar(
-            select(SoloStart.consent_id)
-            .join(Person, Person.account_id == SoloStart.account_id)
-            .join(Membership, Membership.person_id == Person.person_id)
+            select(Membership.member_ref)
             .where(
-                SoloStart.family_id == home_id,
                 Membership.family_id == home_id,
                 Membership.manages_roster,
-                Person.person_id == viewer,
+                ~Membership.family_id.in_(select(Partnership.family_id)),
+                Membership.person_id == viewer,
             )
             .with_for_update(read=True, of=Membership)
         )

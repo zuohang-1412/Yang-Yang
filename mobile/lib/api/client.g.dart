@@ -689,6 +689,48 @@ final class ConfirmedParent {
   Map<String, dynamic> toJson() => {'nickname': nickname, 'role': role};
 }
 
+final class Departure {
+  const Departure({
+    required this.familyId,
+    required this.name,
+    required this.rosterVersion,
+    required this.target,
+    required this.block,
+  });
+  final String familyId;
+  final String name;
+  final int rosterVersion;
+  final String target;
+  final String block;
+  factory Departure.fromJson(Map<String, dynamic> data) => Departure(
+    familyId: data['familyId'] as String,
+    name: data['name'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    target: data['target'] as String,
+    block: data['block'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'name': name,
+    'rosterVersion': rosterVersion,
+    'target': target,
+    'block': block,
+  };
+}
+
+final class Departures {
+  const Departures({required this.items});
+  final List<Departure> items;
+  factory Departures.fromJson(Map<String, dynamic> data) => Departures(
+    items: (data['items'] as List)
+        .map((item) => Departure.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ElderCandidate {
   const ElderCandidate({
     required this.familyId,
@@ -2773,6 +2815,12 @@ final class ApiClient {
   Future<ElderFamilies> myElderFamilies(String token) async {
     return ElderFamilies.fromJson(
       await transport.send('GET', '/v1/elder-families', token: token),
+    );
+  }
+
+  Future<Departures> myDepartures(String token) async {
+    return Departures.fromJson(
+      await transport.send('GET', '/v1/departures', token: token),
     );
   }
 

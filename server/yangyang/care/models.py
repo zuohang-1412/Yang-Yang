@@ -5,7 +5,6 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
-    ForeignKeyConstraint,
     String,
     UniqueConstraint,
     func,
@@ -33,10 +32,6 @@ class CareGrant(Base):
     status: Mapped[str] = mapped_column(String(12), default="pending")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["family_id", "child_id", "elder_id"],
-            ["elder_links.family_id", "elder_links.child_id", "elder_links.elder_id"],
-        ),
         UniqueConstraint("sender_id", "request_id", name="care_request_once"),
         CheckConstraint("sender_id <> recipient_id", name="care_two_accounts"),
         CheckConstraint("category IN ('sleep','food')", name="care_category"),

@@ -88,7 +88,13 @@ def inbox(current: Current, db: DB) -> ElderList:
         .join(other, other.account_id == Account.account_id)
         .join(Family, Family.family_id == Invite.family_id)
         .join(child, child.person_id == Invite.child_id)
-        .where(Account.active)
+        .where(
+            Account.active,
+            (Invite.recipient_id == actor)
+            | Invite.family_id.in_(
+                select(Membership.family_id).where(Membership.person_id == current[2].person_id)
+            ),
+        )
         .order_by(Invite.created_at.desc(), Invite.invitation_id)
     )
     return ElderList(
@@ -253,6 +259,8 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
     family, kid, allowed = household(db, sender[1], invite.family_id, child_id=invite.child_id)
     now = db.scalar(select(func.clock_timestamp()))
     terminal = {"accept": "accepted", "decline": "declined", "withdraw": "withdrawn"}[body.decision]
+    if withdrawing and not allowed:
+        raise HTTPException(409, "invitation_unavailable")
     if invite.status == "pending" and invite.expires_at <= now:
         invite.status = "expired"
         db.commit()
