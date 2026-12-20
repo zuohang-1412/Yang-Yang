@@ -130,6 +130,14 @@ def test_batch(client, engine):
         assert key in run(a, [group], "preview")["result"]
         run(b, [group], "use")
         run(z, [group], "use", 404)
+        task = group | {"key": key, "revision": 0}
+        post(client, b, URL + "/pending", task)
+        consent("甲", False)
+        post(client, b, URL + "/pending", task, 404)
+        consent("甲", True)
+        run(a, [group], "allow")
+        post(client, b, URL + "/pending", task, 404)
+        post(client, b, URL + "/pending", task | {"revision": 1})
         consent("甲", False)
         run(a, [group], "allow", 422)
         run(b, [group], "use", 404)

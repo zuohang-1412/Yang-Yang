@@ -768,6 +768,7 @@ final class ContentRow {
     required this.home,
     required this.name,
     required this.outgoing,
+    required this.grants,
     required this.permissions,
     required this.approvals,
   });
@@ -779,6 +780,7 @@ final class ContentRow {
   final String home;
   final String name;
   final bool outgoing;
+  final List<Grant> grants;
   final String permissions;
   final String approvals;
   factory ContentRow.fromJson(Map<String, dynamic> data) => ContentRow(
@@ -790,6 +792,9 @@ final class ContentRow {
     home: data['home'] as String,
     name: data['name'] as String,
     outgoing: data['outgoing'] as bool,
+    grants: (data['grants'] as List)
+        .map((item) => Grant.fromJson(item as Map<String, dynamic>))
+        .toList(),
     permissions: data['permissions'] as String,
     approvals: data['approvals'] as String,
   );
@@ -802,6 +807,7 @@ final class ContentRow {
     'home': home,
     'name': name,
     'outgoing': outgoing,
+    'grants': grants.map((item) => item.toJson()).toList(),
     'permissions': permissions,
     'approvals': approvals,
   };
@@ -1158,6 +1164,15 @@ final class FamilyRename {
     'previousName': previousName,
     'name': name,
   };
+}
+
+final class Grant {
+  const Grant({required this.key, required this.revision});
+  final String key;
+  final int revision;
+  factory Grant.fromJson(Map<String, dynamic> data) =>
+      Grant(key: data['key'] as String, revision: data['revision'] as int);
+  Map<String, dynamic> toJson() => {'key': key, 'revision': revision};
 }
 
 final class GrowthCard {
@@ -1815,6 +1830,39 @@ final class PartnershipState {
     'outgoing': outgoing,
     'incoming': incoming,
     'rosterVersion': rosterVersion,
+  };
+}
+
+final class Pending {
+  const Pending({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.asset,
+    required this.key,
+    required this.revision,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String asset;
+  final String key;
+  final int revision;
+  factory Pending.fromJson(Map<String, dynamic> data) => Pending(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    asset: data['asset'] as String,
+    key: data['key'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'asset': asset,
+    'key': key,
+    'revision': revision,
   };
 }
 
@@ -3102,6 +3150,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/batch',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> sendPending(Pending body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/pending',
         body: body.toJson(),
         token: token,
       ),

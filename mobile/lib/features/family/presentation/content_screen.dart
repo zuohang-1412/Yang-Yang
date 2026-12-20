@@ -1,8 +1,45 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../identity/data/identity_repository.dart';
+
+typedef Access = ({
+  String family,
+  String owner,
+  String recipient,
+  String asset,
+  String key,
+  int revision,
+});
+
+Access access(ContentRow row, String key) => (
+  family: row.familyId,
+  owner: row.creator,
+  recipient: row.recipient,
+  asset: row.asset,
+  key: key,
+  revision: row.grants.firstWhere((g) => g.key == key).revision,
+);
+
+class ContentCache {
+  final index = <Access>{};
+  final pending = <Access>{};
+  final previews = <Access, String>{};
+  void reconcile(List<ContentRow> rows) {
+    index
+      ..clear()
+      ..addAll([
+        for (final r in rows)
+          if (!r.outgoing)
+            for (final g in r.grants) access(r, g.key),
+      ]);
+    pending.retainAll(index);
+    previews.removeWhere((a, _) => !index.contains(a));
+  }
+}
 
 class ContentScreen extends ConsumerStatefulWidget {
   const ContentScreen({super.key});
@@ -21,6 +58,71 @@ class _ContentState extends ConsumerState<ContentScreen> {
     'export': '导出',
     'transfer': '转交',
   };
+  final cache = ContentCache();
+  Timer? timer;
+  bool checking = false;
+  bool offline = false;
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> refresh({bool send = false}) async {
+    if (busy || checking) return;
+    checking = true;
+    final repo = ref.read(identityProvider);
+    try {
+      final data = await repo.authenticated((api, t) => api.contentList(t));
+      if (!mounted) return;
+      setState(() {
+        offline = false;
+        cache.reconcile(data.items);
+        rows = [
+          ...data.items.where((r) => !r.outgoing),
+          ...rows.where((r) => r.outgoing),
+        ];
+        if (send) message = '没有仍有效的待发任务';
+      });
+      if (send) {
+        for (final a in cache.pending.toList()) {
+          if (!mounted) return;
+          final result = await repo.authenticated(
+            (api, t) => api.sendPending(
+              Pending(
+                familyId: a.family,
+                creator: a.owner,
+                recipient: a.recipient,
+                asset: a.asset,
+                key: a.key,
+                revision: a.revision,
+              ),
+              t,
+            ),
+          );
+          if (!mounted) return;
+          setState(() {
+            cache.pending.remove(a);
+            cache.previews[a] = result.result;
+            message = '';
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          offline = true;
+          rows.removeWhere((r) => !r.outgoing);
+          cache.index.clear();
+          cache.previews.clear();
+          message = '请联网核权后重试';
+        });
+      }
+    } finally {
+      checking = false;
+    }
+  }
+
   List<ContentRow> rows = [];
   String message = '';
   bool busy = false;
@@ -28,10 +130,15 @@ class _ContentState extends ConsumerState<ContentScreen> {
   void initState() {
     super.initState();
     load();
+    timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (offline || cache.index.isNotEmpty || cache.pending.isNotEmpty) {
+        refresh();
+      }
+    });
   }
 
-  Future<void> load([ContentAction? action]) async {
-    if (busy) return;
+  Future<void> load([ContentAction? action, Access? used]) async {
+    if (busy || checking) return;
     setState(() {
       busy = true;
       message = '';
@@ -46,6 +153,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
       if (!mounted) return;
       final previous = chosen.toList();
       rows = data.items;
+      offline = false;
+      cache.reconcile(rows);
+      if (used != null && cache.index.contains(used)) {
+        cache.previews[used] = result;
+      }
       chosen
         ..clear()
         ..addAll(
@@ -58,10 +170,13 @@ class _ContentState extends ConsumerState<ContentScreen> {
             ),
           ),
         );
-      message = result;
+      message = used == null ? result : '';
     } catch (_) {
       chosen.clear();
       rows = [];
+      offline = true;
+      cache.index.clear();
+      cache.previews.clear();
       message = '无法核实权限，请刷新后重试。';
     } finally {
       if (mounted) {
@@ -76,7 +191,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
   String permission = 'view';
 
   Future<void> submit(List<ContentRow> items, String mode, String key) async {
-    if (busy || items.isEmpty) return;
+    if (busy || checking || items.isEmpty) return;
     setState(() {
       busy = true;
       message = '';
@@ -101,6 +216,13 @@ class _ContentState extends ConsumerState<ContentScreen> {
       if (!mounted) return;
       busy = false;
       await load();
+      if (mounted && mode == 'use') {
+        final a = access(items.single, key);
+        if (cache.index.contains(a)) {
+          setState(() => cache.previews[a] = response.result);
+        }
+        return;
+      }
       if (mounted && rows.isNotEmpty) {
         setState(
           () => message = response.result.split('\n').toSet().join(' · '),
@@ -222,10 +344,28 @@ class _ContentState extends ConsumerState<ContentScreen> {
         const Divider(),
         if (row.asset == "home") const Text("居家阅读"),
         if (row.asset == "group") const Text("甲乙合影"),
+        if (!row.outgoing)
+          for (final g in row.grants)
+            if (cache.previews[access(row, g.key)] case final value?)
+              Text(value),
         Text('${row.home} · ${row.familyId.substring(0, 6)}'),
         Text('${row.outgoing ? "授权给" : "来自"} ${row.name} · $id'),
         Wrap(
           children: [
+            if (!row.outgoing)
+              for (final k in ['share', 'transfer'])
+                if (granted.contains(k))
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            final a = access(row, k);
+                            if (!cache.pending.add(a)) cache.pending.remove(a);
+                          }),
+                    child: Text(
+                      '${cache.pending.contains(access(row, k)) ? "取消暂存" : "暂存"}${labels[k]}',
+                    ),
+                  ),
             for (final e in labels.entries)
               if (row.outgoing || granted.contains(e.key))
                 TextButton(
@@ -245,6 +385,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
                                 ? 'deny'
                                 : 'allow',
                           ),
+                          row.outgoing ? null : access(row, e.key),
                         ),
                   child: Text(
                     '${row.outgoing ? (granted.contains(e.key) ? "撤销" : "允许") : "使用"}${e.value}',
@@ -270,6 +411,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
     body: SafeArea(
       child: Column(
         children: [
+          if (cache.pending.isNotEmpty)
+            TextButton(
+              onPressed: busy ? null : () => refresh(send: true),
+              child: Text('核权并发送（${cache.pending.length}）'),
+            ),
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) Text(message),
           Expanded(
@@ -277,7 +423,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 const Text(
-                  '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。',
+                  '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。暂存仅在本页有效。',
                 ),
                 if (!busy && rows.isEmpty && message.isEmpty)
                   const Text('暂无可授权的成年家人'),

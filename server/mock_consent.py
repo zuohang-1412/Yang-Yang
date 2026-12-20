@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from yangyang.family.content import GUARDED, Selection
+from yangyang.family.content import GUARDED, Selection, revoke
 from yangyang.family.models import Family, Membership
 from yangyang.main import create_app
 
@@ -36,7 +36,7 @@ def record(db, item, person, key, approved):
         approvals.add(person + key)
     else:
         approvals.discard(person + key)
-        data[ref] = sorted(set(data.get(ref, [])) - {key})
+        revoke(data, ref, key)
     data["approvals:" + ref] = sorted(approvals)
     owner.sample = owner.sample | {"group": data}
 
