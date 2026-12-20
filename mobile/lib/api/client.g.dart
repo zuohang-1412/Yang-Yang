@@ -1440,6 +1440,14 @@ final class ManagerSummary {
   };
 }
 
+final class Nickname {
+  const Nickname({required this.nickname});
+  final String nickname;
+  factory Nickname.fromJson(Map<String, dynamic> data) =>
+      Nickname(nickname: data['nickname'] as String);
+  Map<String, dynamic> toJson() => {'nickname': nickname};
+}
+
 final class ParentCandidate {
   const ParentCandidate({
     required this.familyId,
@@ -1698,6 +1706,17 @@ final class PhoneChallenge {
     'retryAfter': retryAfter,
     'developmentCode': developmentCode,
   };
+}
+
+final class PhoneProof {
+  const PhoneProof({required this.challengeId, required this.code});
+  final String challengeId;
+  final String code;
+  factory PhoneProof.fromJson(Map<String, dynamic> data) => PhoneProof(
+    challengeId: data['challengeId'] as String,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {'challengeId': challengeId, 'code': code};
 }
 
 final class PhoneRecovery {
@@ -2572,6 +2591,39 @@ final class ApiClient {
   Future<SignIn> recoverReview(ReviewRecovery body) async {
     return SignIn.fromJson(
       await transport.send('POST', '/v1/recover/review', body: body.toJson()),
+    );
+  }
+
+  Future<Profile> renameSelf(Nickname body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/nickname',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhoneChallenge> changeCode(PhoneRequest body, String token) async {
+    return PhoneChallenge.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/challenge',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Profile> changePhone(PhoneProof body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/phone',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

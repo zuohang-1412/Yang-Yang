@@ -339,6 +339,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     const SizedBox(height: 18),
     const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
     const SizedBox(height: 32),
+    ProfileEditor(
+      key: ValueKey('edit-${profile.yangyangId}'),
+      onSaved: (updated) => setState(() => _profile = updated),
+    ),
     ChildPhoneForm(key: ValueKey(profile.yangyangId)),
     OutlinedButton(
       onPressed: _busy
@@ -529,4 +533,142 @@ class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
       ],
     );
   }
+}
+
+class ProfileEditor extends ConsumerStatefulWidget {
+  const ProfileEditor({super.key, required this.onSaved});
+  final ValueChanged<Profile> onSaved;
+  @override
+  ConsumerState<ProfileEditor> createState() => _ProfileEditorState();
+}
+
+class _ProfileEditorState extends ConsumerState<ProfileEditor> {
+  final name = TextEditingController(),
+      phone = TextEditingController(),
+      code = TextEditingController();
+  PhoneChallenge? challenge;
+  bool busy = false;
+  String message = '';
+  @override
+  void dispose() {
+    name.dispose();
+    phone.dispose();
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<String> Function(IdentityRepository) action) async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      message = await action(ref.read(identityProvider));
+    } on ApiFailure catch (e) {
+      message = switch (e.code) {
+        'phone_unavailable' => '号码已绑定，请换一个号码。',
+        'binding_required' => '请先在下方绑定手机号。',
+        'wrong_code' => '验证码不对，请重试。',
+        'code_expired' => '验证码已失效，请重新获取。',
+        'resend_later' => '请等待一分钟再发送。',
+        'sign_in_required' => '请重新登录。',
+        _ => '未能确认结果，请检查输入和连接后重试。',
+      };
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: const Text('本人资料与换绑'),
+    children: [
+      TextField(
+        controller: name,
+        enabled: !busy,
+        maxLength: 24,
+        decoration: const InputDecoration(labelText: '新昵称'),
+      ),
+      TextButton(
+        onPressed: busy
+            ? null
+            : () => run((repo) async {
+                if (name.text.trim().isEmpty) return '请输入昵称';
+                final result = await repo.authenticated(
+                  (api, t) =>
+                      api.renameSelf(Nickname(nickname: name.text.trim()), t),
+                );
+                if (mounted) {
+                  widget.onSaved(result);
+                  name.clear();
+                }
+                return '昵称已更新';
+              }),
+        child: const Text('保存昵称'),
+      ),
+      const Text('仅限模拟号码。换绑后旧号不能登录或找回本账号，其他设备将退出。档案、秧秧 ID 和家庭关系不变。'),
+      TextField(
+        controller: phone,
+        enabled: !busy,
+        keyboardType: TextInputType.phone,
+        onChanged: (_) => setState(() {
+          challenge = null;
+          code.clear();
+          message = '';
+        }),
+        decoration: const InputDecoration(labelText: '新手机号（1000000 开头）'),
+      ),
+      TextButton(
+        onPressed: busy
+            ? null
+            : () => run((repo) async {
+                if (!RegExp(r'^1000000[0-9]{4}$').hasMatch(phone.text)) {
+                  return '请输入 11 位模拟号码';
+                }
+                code.clear();
+                challenge = await repo.authenticated(
+                  (api, t) =>
+                      api.changeCode(PhoneRequest(phone: phone.text), t),
+                );
+                return '';
+              }),
+        child: const Text('获取换绑验证码'),
+      ),
+      if (challenge case final proof?) ...[
+        Text('模拟换绑码 ${proof.developmentCode}'),
+        TextField(
+          controller: code,
+          enabled: !busy,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '换绑验证码'),
+        ),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () => run((repo) async {
+                  final result = await repo.authenticated(
+                    (api, t) => api.changePhone(
+                      PhoneProof(
+                        challengeId: proof.challengeId,
+                        code: code.text,
+                      ),
+                      t,
+                    ),
+                  );
+                  if (mounted) {
+                    widget.onSaved(result);
+                    challenge = null;
+                    phone.clear();
+                    code.clear();
+                  }
+                  return '已换绑，今后请用新号登录';
+                }),
+          child: const Text('确认换绑'),
+        ),
+      ],
+      if (message.isNotEmpty) Text(message),
+    ],
+  );
 }
