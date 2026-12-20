@@ -25,6 +25,7 @@ from .config import Settings
 from .family import face  # noqa: F401
 from .family.admin import router as admin_router
 from .family.api import router as family_router
+from .family.content import router as content_router
 from .family.elders import router as elder_router
 from .family.relations import router as relations_router
 from .identity.api import router
@@ -50,6 +51,7 @@ def create_app(*, engine=None):
     app.include_router(family_router)
     app.include_router(elder_router)
     app.include_router(admin_router)
+    app.include_router(content_router)
     app.include_router(relations_router)
     app.include_router(child_router)
     app.include_router(joins_router)

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 
 import '../../identity/data/identity_repository.dart';
+import 'content_screen.dart';
 import 'elder_invitation_screen.dart';
 
 class RosterScreen extends ConsumerStatefulWidget {
@@ -170,6 +171,12 @@ class _RosterState extends ConsumerState<RosterScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ContentScreen()),
+              ),
+              child: const Text("内容权限"),
+            ),
             if (busy)
               const LinearProgressIndicator()
             else if (exits.isEmpty && homes.isEmpty)
