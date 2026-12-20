@@ -89,3 +89,50 @@ def test_recheck_before_sending(client, engine):
         )
     assert client.post(INVITES, json=invitation(b), headers=bearer(a)).status_code == 404
     assert inbox(client, a) == []
+
+
+def test_sent_only(client, engine):
+    a, b, c = [register(client, n) for n in (81, 82, 83)]
+
+    def check(user=a, partner=b, original=None):
+        path = INVITES + "/sent"
+        body = target(partner)
+        if original:
+            path += "/detail"
+            body["invitationId"] = original
+        response = client.post(path, json=body, headers=bearer(user))
+        assert response.status_code == 200
+        return response.json()["items"]
+
+    assert check() == []
+    for action, actor in [("decline", b), ("withdraw", a), ("expire", a)]:
+        sent = client.post(INVITES, json=invitation(b), headers=bearer(a)).json()
+        key = sent["invitationId"]
+        assert check() == check() == check(original=key) == [sent]
+        assert check(b, a) == check(c) == check(a, c) == check(c, b, key) == []
+        assert inbox(client, a) == [sent]
+        if action == "expire":
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE partner_invitations SET created_at=now()-interval '8 days',expires_at=now() WHERE invitation_id=:id"
+                    ),
+                    {"id": key},
+                )
+        else:
+            assert (
+                client.post(
+                    INVITES + "/" + action, json={"invitationId": key}, headers=bearer(actor)
+                ).status_code
+                == 200
+            )
+        assert check() == check(original=key) == []
+    assert inbox(client, a) == []
+    client.post(INVITES, json=invitation(b), headers=bearer(a)).raise_for_status()
+    assert check(original=key) == []
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE accounts SET active=false WHERE public_id=:id"),
+            {"id": b["profile"]["yangyangId"]},
+        )
+    assert check() == []

@@ -16,9 +16,15 @@ void main() {
     testWidgets('切换后旧查询与恢复请求迟到，旧会话失效=$expired', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       final pending = Completer<http.Response>();
+      final sent = Completer<http.Response>();
+      var requested = false;
       var waiting = false;
       var count = 0;
       final client = MockClient((r) async {
+        if (r.url.path == '/v1/partner-invitations/sent') {
+          requested = true;
+          return sent.future;
+        }
         if (r.url.path != '/v1/me') return http.Response('{"items":[]}', 200);
         if (r.headers['Authorization'] == 'Bearer B') {
           return http.Response('{"yangyangId":"B","nickname":"New"}', 200);
@@ -60,17 +66,30 @@ void main() {
       await tap('查询当前对象');
       await tap('选为待办对象');
       expect(find.textContaining('待办对象：Old'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'YY0000000001');
+      await t.ensureVisible(find.text('核对邀请'));
+      await tap('核对邀请');
+      expect(requested, isTrue);
+      await t.ensureVisible(find.text('查询当前对象'));
       waiting = true;
       final restore = repo.restore();
       await tap('查询当前对象');
       expect(count, 2);
       await login('B');
+      sent.complete(
+        http.Response(
+          '{"items":[{"partner":{"yangyangId":"YY0000000001","nickname":"Old"},"invitationId":"1","direction":"sent","status":"pending","intent":"new_family","expiresAt":"2099-01-01T00:00:00Z"}]}',
+          200,
+        ),
+      );
       pending.complete(
         expired
             ? http.Response('{"code":"sign_in_required"}', 401)
             : http.Response('{"yangyangId":"A","nickname":"Old"}', 200),
       );
       await t.pumpAndSettle();
+      expect(find.textContaining('YY0000000001'), findsNothing);
+      expect(find.text('查看待回应邀请'), findsNothing);
       expect(await restore, isNull);
       expect(find.textContaining('账号已切换'), findsOneWidget);
       expect(find.textContaining('Old'), findsNothing);
