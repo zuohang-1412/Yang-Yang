@@ -35,12 +35,12 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.diary.702c';
+    const marker = 'test.diary.703b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000007413' : '10000007414',
+        Platform.isIOS ? '10000007813' : '10000007814',
       );
       await repo.verify(sms, sms.developmentCode, '禾');
     }
@@ -85,24 +85,55 @@ void main() {
     for (int i = 0; i < 60 && find.byType(TextField).evaluate().isEmpty; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
+    String digest(Map<String, dynamic> r) => sha256
+        .convert(
+          utf8.encode(jsonEncode([owner, r['id'], r['time'], r['occurredAt']])),
+        )
+        .toString();
+    final stamp = "${yesterday.toIso8601String().substring(0, 10)} 23:55";
+    Future<void> saveEntry() async {
+      await tap('保存到本机');
+      for (
+        int i = 0;
+        i < 400 &&
+            t
+                    .widget<FilledButton>(
+                      find.widgetWithText(FilledButton, '保存到本机'),
+                    )
+                    .onPressed ==
+                null;
+        i++
+      ) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      await t.pumpAndSettle();
+      expect(find.text('已加密保存在本机'), findsOneWidget);
+    }
+
     if (!cold) {
       await tap('约会');
       await t.enterText(find.byType(TextField).first, '小雨');
       await t.enterText(find.byType(TextField).last, '虚构湖畔初见');
       FocusManager.instance.primaryFocus?.unfocus();
-      await tap('保存到本机');
-      for (
-        int i = 0;
-        i < 100 && find.text('已加密保存在本机').evaluate().isEmpty;
-        i++
-      ) {
-        await t.pump(const Duration(milliseconds: 100));
+      await tap('补记发生时间');
+      for (final invalid in ['2025-02-29 23:55', '9999-12-31 23:55']) {
+        await t.enterText(find.byType(TextField).last, invalid);
+        await tap('确定');
+        expect(find.textContaining('请填写有效时间'), findsOneWidget);
       }
-      expect(find.text('已加密保存在本机'), findsOneWidget);
+      await t.enterText(find.byType(TextField).last, stamp);
+      await tap('确定');
+      await saveEntry();
     }
-    await tap('昨天');
-    expect(find.text('这一天还没有记录'), findsOneWidget);
+    await tap('今天');
+    if (cold) {
+      expect(find.text('取消后今天'), findsOneWidget);
+    } else {
+      expect(find.text('这一天还没有记录'), findsOneWidget);
+    }
+    expect(find.text('保留的虚构约会'), findsNothing);
     expect(find.text('虚构湖畔初见'), findsNothing);
+    await tap('昨天');
     await tap('具体日期');
     await tap(old.day.toString());
     await tap('确定');
@@ -117,7 +148,14 @@ void main() {
     await tap('今天');
     expect(find.text(title(now)), findsOneWidget);
     expect(find.text('旧日散步'), findsNothing);
+    await tap('昨天');
     if (cold) {
+      expect(find.text('保留的虚构约会'), findsOneWidget);
+      expect(find.text('取消后今天'), findsNothing);
+      final saved = prior.singleWhere((r) => r['body'] == '保留的虚构约会');
+      expect(digest(saved), await vault.read(key: '$marker.live'));
+      await vault.delete(key: '$marker.live');
+      debugPrint('LIVE_EVENT_COLD_OK');
       expect(find.text('虚构湖畔重逢'), findsNothing);
       expect(
         prior.any(
@@ -131,6 +169,10 @@ void main() {
         (r) =>
             sha256.convert(utf8.encode("$owner/${r['id']}")).toString() ==
             previous,
+      );
+      expect(
+        DateTime.parse(deleted['occurredAt']),
+        DateTime(now.year, now.month, now.day - 1, 23, 55),
       );
       expect(deleted['version'], 2);
       expect(
@@ -177,6 +219,14 @@ void main() {
       }
       final updated = (await diaryRows(owner)).first;
       expect(updated['id'], first['id']);
+      expect(updated['time'], first['time']);
+      expect(updated['occurredAt'], first['occurredAt']);
+      expect(DateUtils.isSameDay(DateTime.parse(first['time']), now), isTrue);
+      expect(
+        DateTime.parse(first['occurredAt']),
+        DateTime(now.year, now.month, now.day - 1, 23, 55),
+      );
+      expect(find.textContaining('23:55 · 创建于'), findsWidgets);
       expect(updated['version'], 1);
       expect(updated['body'], '虚构湖畔重逢');
       await t.pumpAndSettle();
@@ -201,11 +251,42 @@ void main() {
       await tap('确认删除');
       await t.pumpAndSettle();
       expect((await diaryRows(owner)).length, prior.length);
+      Future<void> write(String text, bool cancel) async {
+        final body = find.byType(TextField).last;
+        await t.ensureVisible(body);
+        await t.pumpAndSettle();
+        await t.tap(body);
+        await t.pumpAndSettle();
+        await t.enterText(body, text);
+        await t.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pumpAndSettle();
+        await tap('补记发生时间');
+        await t.enterText(find.byType(TextField).last, stamp);
+        await tap(cancel ? '取消' : '确定');
+        expect(t.widget<TextField>(body).controller!.text, text);
+        await saveEntry();
+      }
+
+      await write('取消后今天', true);
+      final normal = (await diaryRows(owner)).first;
+      expect(normal['occurredAt'], isNull);
+      expect(DateUtils.isSameDay(DateTime.parse(normal['time']), now), isTrue);
+      await tap('约会');
+      await write('保留的虚构约会', false);
+      final live = (await diaryRows(owner)).first;
+      expect(live['date'], true);
+      expect(
+        DateTime.parse(live['occurredAt']),
+        DateTime(now.year, now.month, now.day - 1, 23, 55),
+      );
+      expect(DateUtils.isSameDay(DateTime.parse(live['time']), now), isTrue);
+      await vault.write(key: '$marker.live', value: digest(live));
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000007403' : '10000007404'),
+        PhoneRequest(phone: Platform.isIOS ? '10000007803' : '10000007804'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
