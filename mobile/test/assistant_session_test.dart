@@ -12,6 +12,61 @@ import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('同家庭同人数仅名单版本变化也要拒绝确认', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var version = 1;
+    var reads = 0;
+    final client = MockClient((r) async {
+      expect(r.method, 'GET');
+      if (r.url.path == '/v1/me') {
+        return http.Response('{"yangyangId":"A","nickname":"Old"}', 200);
+      }
+      reads++;
+      return http.Response(
+        '{"items":[{"familyId":"F","name":"Home","members":[],"children":[],"rosterVersion":$version}]}',
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final repo = IdentityRepository(
+      ApiClient(Transport(client)),
+      const FlutterSecureStorage(),
+    );
+    await repo.saveSession(
+      const SignIn(
+        token: 'A',
+        profile: Profile(yangyangId: 'A', nickname: 'Old'),
+        created: false,
+      ),
+    );
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [identityProvider.overrideWithValue(repo)],
+        child: const MaterialApp(
+          home: Scaffold(body: AssistantButton(fromFamily: true)),
+        ),
+      ),
+    );
+    Future<void> tap(String s) async {
+      final f = find.text(s);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('我的助手');
+    await tap('按操作确认（模拟）');
+    await t.enterText(find.byType(TextField).first, 'T01');
+    await t.enterText(find.byType(TextField).at(1), '散步');
+    await tap('预览本次操作');
+    expect(reads, 2);
+    version++;
+    await tap('本人确认家庭待办');
+    expect(reads, 3);
+    expect(find.textContaining('核对失败'), findsOneWidget);
+    expect(find.textContaining('已确认一次'), findsNothing);
+  });
   for (final expired in [false, true]) {
     testWidgets('切换后旧查询与恢复请求迟到，旧会话失效=$expired', (t) async {
       FlutterSecureStorage.setMockInitialValues({});

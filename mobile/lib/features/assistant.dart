@@ -1,3 +1,5 @@
+import 'action_check.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,6 +40,7 @@ class _AssistantState extends ConsumerState<_Assistant> {
     final homes = await api.myFamilies(token);
     return (
       profile: profile,
+      rosters: {for (final h in homes.items) h.familyId: h.rosterVersion},
       homes: {for (final h in homes.items) h.familyId: h.name},
     );
   });
@@ -102,7 +105,10 @@ class _AssistantState extends ConsumerState<_Assistant> {
                 if (id == null) return '${me.nickname} · ${me.yangyangId}';
                 final home = (await api.myFamilies(token)).items
                     .singleWhere((h) => h.familyId == id);
-                if (home.name != value.homes[id]) throw StateError('family');
+                if (home.rosterVersion != value.rosters[id] ||
+                    home.name != value.homes[id]) {
+                  throw StateError('family');
+                }
                 return '${home.name} · ${home.members.length + home.children.length} 位成员';
               }),
             );
@@ -298,6 +304,12 @@ class _PanelState extends State<AssistantPanel> {
                     check: checkPreference,
                   ),
               ],
+            ),
+            ActionCheck(
+              owner: widget.profile.yangyangId,
+              space: selected,
+              label: label(selected),
+              lookup: widget.lookup,
             ),
             if (selected == null && widget.invitations != null)
               SentInvitationCheck(widget.invitations!),
