@@ -17,7 +17,17 @@ class _BindingState extends ConsumerState<BindingScreen> {
   List<BindingItem> pending = [];
   String message = '', code = '', password = '', phone = '', sms = '', id = '';
   bool busy = false, existing = false, login = false;
+  String nickname = '', repeat = '';
+  bool usePhone = false;
   BindingItem? preview;
+
+  void clearForm() {
+    preview = null;
+    challenge = null;
+    usePhone = existing = false;
+    password = repeat = code = sms = phone = nickname = id = message = '';
+  }
+
   PhoneChallenge? challenge;
   @override
   void initState() {
@@ -111,7 +121,7 @@ class _BindingState extends ConsumerState<BindingScreen> {
             : () => setState(() {
                 login = !login;
                 message = '';
-                password = code = id = '';
+                clearForm();
               }),
         child: Text(login ? '返回开通' : '已有儿童密码，去登录'),
       ),
@@ -124,14 +134,22 @@ class _BindingState extends ConsumerState<BindingScreen> {
       }),
     ] else if (preview == null) ...[
       field('一次性开通码', (v) => code = v.trim()),
+      field('档案昵称', (v) => nickname = v.trim()),
       button('核对原档案', (r) async {
-        preview = await r.preview(code);
+        preview = await r.preview(code, nickname);
       }),
     ] else ...[
       Text('请确认这是你的档案\n${preview!.name}'),
-      if (challenge == null) ...[
-        field('无手机可设置密码（至少 10 位）', (v) => password = v, secret: true),
-        const Text('或验证本人模拟手机，已有账号请勾选登录。'),
+      button('不是我，返回', (_) async => clearForm()),
+      if (!usePhone) ...[
+        const Text('无需手机号。请自己设置密码，不要告诉别人。'),
+        field('设置密码（至少 10 位）', (v) => password = v, secret: true),
+        field('再次输入密码', (v) => repeat = v, secret: true),
+        button('改用模拟手机号', (_) async {
+          password = repeat = '';
+          usePhone = true;
+        }),
+      ] else if (challenge == null) ...[
         field('虚构号码 1000000 开头共 11 位', (v) => phone = v.trim()),
         CheckboxListTile(
           title: const Text('登录已有手机账号'),
@@ -145,29 +163,31 @@ class _BindingState extends ConsumerState<BindingScreen> {
         Text('模拟验证码 ${challenge!.developmentCode}'),
         field('验证码', (v) => sms = v.trim()),
       ],
-      button(challenge == null ? '同意绑定并设置密码' : '验证手机并同意绑定', (r) async {
-        if (challenge == null && (existing || phone.isNotEmpty)) {
-          message = '请先获取模拟验证码';
-          return;
-        }
-        final result = await r.accept(
-          AcceptBinding(
-            code: code,
-            password: challenge == null ? password : '',
-            challenge: challenge?.challengeId ?? '',
-            sms: sms,
-            existing: existing,
-            consent: true,
-          ),
-        );
-        message =
-            '请记下秧秧 ID ${result.target}。全部监护人复核后再用${challenge == null ? "秧秧 ID 和密码" : "手机号"}登录。';
-        login = challenge == null;
-        preview = null;
-        challenge = null;
-        existing = false;
-        password = code = sms = phone = '';
-      }),
+      if (!usePhone || challenge != null)
+        button(challenge == null ? '同意绑定并设置密码' : '验证手机并同意绑定', (r) async {
+          if (!usePhone &&
+              (password.trim().length < 10 || password != repeat)) {
+            message = '请两次输入相同的密码，至少 10 位';
+            return;
+          }
+          final result = await r.accept(
+            AcceptBinding(
+              ref: preview!.ref,
+              code: code,
+              password: challenge == null ? password : '',
+              challenge: challenge?.challengeId ?? '',
+              sms: sms,
+              existing: existing,
+              consent: true,
+            ),
+          );
+          message =
+              '请记下秧秧 ID ${result.target}。全部监护人复核后再用${challenge == null ? "秧秧 ID 和密码" : "手机号"}登录。';
+          login = challenge == null;
+          final notice = message;
+          clearForm();
+          message = notice;
+        }),
     ],
   ];
   @override

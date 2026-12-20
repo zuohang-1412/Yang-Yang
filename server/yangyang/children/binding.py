@@ -61,6 +61,7 @@ class BindingQueue(Model):
 
 
 class AcceptBinding(Model):
+    ref: UUID
     code: str = Field(min_length=16, max_length=64)
     password: str = Field(max_length=128)
     challenge: str = Field(max_length=36)
@@ -191,7 +192,7 @@ def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
         select(Binding).where(Binding.key == digest(request, "bind", body.code)).with_for_update()
     )
     check(db, b)
-    if not body.consent:
+    if b.ref != body.ref or not body.consent:
         stop()
     b.target = f"YY{secrets.randbelow(10**10):010d}"
     if body.challenge:
@@ -212,7 +213,7 @@ def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
             b.target = a.public_id
             b.existing = True
     else:
-        if body.existing or len(body.password.strip()) < 10:
+        if body.sms or body.existing or len(body.password.strip()) < 10:
             stop()
         b.password = derive(body.password, b.ref)
     if b.expires <= now(db):
@@ -319,6 +320,7 @@ def login(body: ChildLogin, db: DB, request: Request) -> SignIn:
 
 
 class CodeCheck(Model):
+    nickname: str = Field(min_length=1, max_length=128)
     code: str = Field(min_length=16, max_length=64)
 
 
@@ -328,4 +330,6 @@ def preview(body: CodeCheck, db: DB, request: Request) -> BindingItem:
         select(Binding).where(Binding.key == digest(request, "bind", body.code)).with_for_update()
     )
     check(db, b)
+    if body.nickname != b.snapshot["name"]:
+        stop()
     return item(b)

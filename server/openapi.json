@@ -28,6 +28,11 @@
             "title": "Password",
             "type": "string"
           },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
           "sms": {
             "maxLength": 6,
             "title": "Sms",
@@ -35,6 +40,7 @@
           }
         },
         "required": [
+          "ref",
           "code",
           "password",
           "challenge",
@@ -864,9 +870,16 @@
             "minLength": 16,
             "title": "Code",
             "type": "string"
+          },
+          "nickname": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Nickname",
+            "type": "string"
           }
         },
         "required": [
+          "nickname",
           "code"
         ],
         "title": "CodeCheck",

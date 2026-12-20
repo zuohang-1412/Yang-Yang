@@ -11,7 +11,7 @@ URL = "/v1/bindings"
 
 def test_binding(client, engine):
     parent, other = [register(client, i) for i in (7311, 7312)]
-    post(client, parent, SOLO, permit(engine, parent))
+    post(client, parent, SOLO, permit(engine, parent) | {"nickname": "豆豆"})
     with engine.begin() as c:
         a = actor_id(c, parent)
         kid = c.scalar(text("select child_id from child_managers where account_id=:a"), {"a": a})
@@ -40,6 +40,7 @@ def test_binding(client, engine):
     ref = client.get("/v1/home-joins", headers=bearer(parent)).json()["choices"][0]["authorization"]
     start = post(client, parent, URL, {"authorization": ref})
     body = {
+        "ref": start["ref"],
         "code": start["code"],
         "password": "fictional-123",
         "challenge": "",
@@ -49,7 +50,7 @@ def test_binding(client, engine):
     }
     for outcome in ("expired", "denied"):
         trial = post(client, parent, URL, {"authorization": ref})
-        data = body | {"code": trial["code"]}
+        data = body | {"ref": trial["ref"], "code": trial["code"]}
         if outcome == "expired":
             with engine.begin() as c:
                 c.execute(
@@ -62,6 +63,14 @@ def test_binding(client, engine):
             deny = {"ref": trial["ref"], "target": got["target"], "approve": False}
             assert post(client, other, URL + "/review", deny)["status"] == "denied"
             post(client, parent, URL + "/review", deny | {"approve": True}, 409)
+    lookup = {"code": start["code"], "nickname": "小满"}
+    assert client.post(URL + "/preview", json=lookup).status_code == 409
+    assert (
+        client.post(URL + "/preview", json=lookup | {"nickname": "豆豆"}).json()["ref"]
+        == start["ref"]
+    )
+    for change in ({"ref": trial["ref"]}, {"password": "short"}, {"sms": "123456"}):
+        assert client.post(URL + "/accept", json=body | change).status_code == 409
     target = client.post(URL + "/accept", json=body)
     assert target.status_code == 200, target.text
     assert client.post(URL + "/accept", json=body).status_code == 409
@@ -78,6 +87,13 @@ def test_binding(client, engine):
         == 401
     )
     assert post(client, other, URL + "/review", vote)["status"] == "bound"
+    assert (
+        client.post(
+            URL + "/login",
+            json={"publicId": vote["target"], "password": "fictional-wrong", "device": "android"},
+        ).status_code
+        == 401
+    )
     with engine.begin() as c:
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
         assert (
@@ -99,7 +115,7 @@ def test_binding(client, engine):
         assert (
             c.scalar(
                 text(
-                    "select public_id from accounts join people using(account_id) where person_id=:k"
+                    "select public_id from accounts join people using(account_id) where person_id=:k and phone_key is null"
                 ),
                 {"k": kid},
             )
@@ -158,6 +174,7 @@ def test_phone_paths_and_stale_authority(client, engine):
                     )
         proof = request_code(client, n + 1)
         body = {
+            "ref": issued["ref"],
             "code": issued["code"],
             "password": "",
             "challenge": proof["challengeId"],

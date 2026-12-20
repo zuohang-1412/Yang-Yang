@@ -3,6 +3,7 @@ import 'transport.dart';
 
 final class AcceptBinding {
   const AcceptBinding({
+    required this.ref,
     required this.code,
     required this.password,
     required this.challenge,
@@ -10,6 +11,7 @@ final class AcceptBinding {
     required this.existing,
     required this.consent,
   });
+  final String ref;
   final String code;
   final String password;
   final String challenge;
@@ -17,6 +19,7 @@ final class AcceptBinding {
   final bool existing;
   final bool consent;
   factory AcceptBinding.fromJson(Map<String, dynamic> data) => AcceptBinding(
+    ref: data['ref'] as String,
     code: data['code'] as String,
     password: data['password'] as String,
     challenge: data['challenge'] as String,
@@ -25,6 +28,7 @@ final class AcceptBinding {
     consent: data['consent'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'ref': ref,
     'code': code,
     'password': password,
     'challenge': challenge,
@@ -621,11 +625,14 @@ final class ChildSummary {
 }
 
 final class CodeCheck {
-  const CodeCheck({required this.code});
+  const CodeCheck({required this.nickname, required this.code});
+  final String nickname;
   final String code;
-  factory CodeCheck.fromJson(Map<String, dynamic> data) =>
-      CodeCheck(code: data['code'] as String);
-  Map<String, dynamic> toJson() => {'code': code};
+  factory CodeCheck.fromJson(Map<String, dynamic> data) => CodeCheck(
+    nickname: data['nickname'] as String,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {'nickname': nickname, 'code': code};
 }
 
 final class ConfirmedLink {
