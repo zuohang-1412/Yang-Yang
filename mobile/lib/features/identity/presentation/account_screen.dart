@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/identity_repository.dart';
+import '../../children/presentation/binding_screen.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
@@ -193,6 +194,25 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   List<Widget> _form() {
     final challenge = _challenge;
     return [
+      OutlinedButton(
+        onPressed: _busy
+            ? null
+            : () => _run((repo) async {
+                final session = await Navigator.of(context).push<SignIn>(
+                  MaterialPageRoute(
+                    builder: (_) => const BindingScreen(child: true),
+                  ),
+                );
+                if (session != null && mounted) {
+                  final result = await repo.saveSession(session);
+                  if (mounted) {
+                    _profile = result.profile;
+                    _created = false;
+                  }
+                }
+              }),
+        child: const Text('孩子开通或用秧秧 ID 登录'),
+      ),
       const _Title('手机号登录或注册'),
       const SizedBox(height: 10),
       const Text('首次验证后领取你的秧秧 ID。已有账号会沿用原来的档案。', style: _hint),

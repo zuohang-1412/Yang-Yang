@@ -69,7 +69,11 @@ def find_or_create(db: Session, phone_key: bytes, nickname: str):
     if account is not None:
         if not account.active:
             raise HTTPException(401, "account_unavailable")
-        person = db.scalars(select(Person).where(Person.account_id == account.account_id)).one()
+        person = db.scalars(
+            select(Person).where(Person.account_id == account.account_id)
+        ).one_or_none()
+        if person is None:
+            raise HTTPException(409, "binding_required")
         return account, person, False
     if not nickname:
         raise HTTPException(422, "nickname_required")
@@ -95,20 +99,7 @@ def profile(account: Account, person: Person) -> Profile:
 
 @router.post("/sessions", operation_id="verifyCode")
 def verify_code(body: VerifyRequest, request: Request, db: DB) -> SignIn:
-    challenge = db.scalar(
-        select(Challenge).where(Challenge.challenge_id == body.challenge_id).with_for_update()
-    )
-    now = db.scalar(select(func.clock_timestamp()))
-    if not challenge or challenge.expires_at <= now or challenge.attempts >= MAX_ATTEMPTS:
-        raise HTTPException(401, "code_expired")
-    if not hmac.compare_digest(
-        challenge.code_key, digest(request, str(body.challenge_id), body.code)
-    ):
-        challenge.attempts += 1
-        exhausted = challenge.attempts >= MAX_ATTEMPTS
-        db.commit()
-        raise HTTPException(401, "code_expired" if exhausted else "wrong_code")
-
+    challenge, now = authenticate_phone(body, request, db)
     account, person, created = find_or_create(db, challenge.phone_key, body.nickname)
     token = secrets.token_urlsafe(32)
     db.add(
@@ -119,7 +110,6 @@ def verify_code(body: VerifyRequest, request: Request, db: DB) -> SignIn:
             expires_at=now + timedelta(days=30),
         )
     )
-    challenge.expires_at = now
     result = SignIn(token=token, profile=profile(account, person), created=created)
     db.commit()
     return result
@@ -160,3 +150,22 @@ def me(current: Current) -> Profile:
 def logout(db: DB, current: Current):
     db.delete(current[0])
     db.commit()
+
+
+def authenticate_phone(body, request, db):
+    challenge = db.scalar(
+        select(Challenge).where(Challenge.challenge_id == body.challenge_id).with_for_update()
+    )
+    now = db.scalar(select(func.clock_timestamp()))
+    if not challenge or challenge.expires_at <= now or challenge.attempts >= MAX_ATTEMPTS:
+        raise HTTPException(401, "code_expired")
+    if not hmac.compare_digest(
+        challenge.code_key, digest(request, str(body.challenge_id), body.code)
+    ):
+        challenge.attempts += 1
+        exhausted = challenge.attempts >= MAX_ATTEMPTS
+        db.commit()
+        raise HTTPException(401, "code_expired" if exhausted else "wrong_code")
+
+    challenge.expires_at = now
+    return challenge, now
