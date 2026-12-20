@@ -15,11 +15,13 @@ import '../features/family/presentation/invitations_screen.dart';
 import '../features/family/presentation/relations_screen.dart';
 import '../features/family/presentation/elder_invitation_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
+import '../features/startup/presentation/demo_screen.dart';
 import '../features/startup/presentation/startup_screen.dart';
 
 final _routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     routes: [
+      GoRoute(path: '/demo', builder: (_, _) => const DemoScreen()),
       GoRoute(path: "/growth", builder: (_, _) => const GrowthScreen()),
       GoRoute(path: '/home-joins', builder: (_, _) => const HomeJoinScreen()),
       GoRoute(

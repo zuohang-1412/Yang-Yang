@@ -120,6 +120,10 @@ class _Brand extends StatelessWidget {
                 onPressed: () => context.push('/account'),
                 child: const Text('进入秧秧'),
               ),
+              TextButton(
+                onPressed: () => context.push("/demo"),
+                child: const Text("试用示例家庭"),
+              ),
             ],
           ),
         ),
