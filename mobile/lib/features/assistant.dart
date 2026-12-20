@@ -1,0 +1,184 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/client.g.dart';
+import 'identity/data/identity_repository.dart';
+
+class AssistantButton extends StatelessWidget {
+  const AssistantButton({this.fromFamily = false, super.key});
+  final bool fromFamily;
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    icon: const Icon(Icons.chat_bubble_outline),
+    label: const Text('我的助手'),
+    onPressed: () {
+      final revision = IdentityRepository.sessionRevision.value;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _Assistant(fromFamily, revision),
+        ),
+      );
+    },
+  );
+}
+
+class _Assistant extends ConsumerStatefulWidget {
+  const _Assistant(this.fromFamily, this.revision);
+  final bool fromFamily;
+  final int revision;
+  @override
+  ConsumerState<_Assistant> createState() => _AssistantState();
+}
+
+class _AssistantState extends ConsumerState<_Assistant> {
+  late final repo = ref.read(identityProvider);
+  late final data = repo.authenticated((api, token) async {
+    final profile = await api.myProfile(token);
+    final homes = await api.myFamilies(token);
+    return (
+      profile: profile,
+      homes: {for (final h in homes.items) h.familyId: h.name},
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(identityProvider);
+    return ValueListenableBuilder(
+      valueListenable: IdentityRepository.sessionRevision,
+      builder: (_, revision, _) {
+        if (revision != widget.revision) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('账号已切换，请重新打开助手。')),
+          );
+        }
+        return FutureBuilder(
+          future: data,
+          builder: (_, snapshot) {
+            final value = snapshot.data;
+            if (value == null) {
+              return Scaffold(
+                body: Center(
+                  child: Text(snapshot.hasError ? '无法核对身份，请返回重试。' : '正在核对身份…'),
+                ),
+                appBar: AppBar(),
+              );
+            }
+            return AssistantPanel(
+              profile: value.profile,
+              homes: value.homes,
+              fromFamily: widget.fromFamily,
+              lookup: (id) => repo.authenticated((api, token) async {
+                final me = await api.myProfile(token);
+                if (me.yangyangId != value.profile.yangyangId) {
+                  throw StateError('session');
+                }
+                if (id == null) return '${me.nickname} · ${me.yangyangId}';
+                final home = (await api.myFamilies(token)).items
+                    .singleWhere((h) => h.familyId == id);
+                if (home.name != value.homes[id]) throw StateError('family');
+                return '${home.name} · ${home.members.length + home.children.length} 位成员';
+              }),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class AssistantPanel extends StatefulWidget {
+  const AssistantPanel({
+    required this.profile,
+    required this.homes,
+    required this.lookup,
+    this.fromFamily = false,
+    super.key,
+  });
+  final Profile profile;
+  final Map<String, String> homes;
+  final Future<String> Function(String?) lookup;
+  final bool fromFamily;
+  @override
+  State<AssistantPanel> createState() => _PanelState();
+}
+
+class _PanelState extends State<AssistantPanel> {
+  late String? selected = widget.fromFamily && widget.homes.length == 1
+      ? widget.homes.keys.first
+      : null;
+  String? result, target;
+  bool failed = false;
+  int generation = 0;
+  void clear() {
+    generation++;
+    result = target = null;
+    failed = false;
+  }
+
+  Future<void> query() async {
+    setState(clear);
+    final ticket = generation;
+    try {
+      final answer = await widget.lookup(selected);
+      if (mounted && ticket == generation) setState(() => result = answer);
+    } catch (_) {
+      if (mounted && ticket == generation) setState(() => failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = <String?>[null, ...widget.homes.keys];
+    String label(String? id) =>
+        id == null ? '个人空间' : '${widget.homes[id]} · ${ids.indexOf(id)}';
+    return Scaffold(
+      appBar: AppBar(title: const Text('我的助手')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '登录人：${widget.profile.nickname} · ${widget.profile.yangyangId}',
+            ),
+            const SizedBox(height: 16),
+            Text('当前空间：${label(selected)}'),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final id in ids)
+                  ChoiceChip(
+                    label: Text(label(id)),
+                    selected: selected == id,
+                    onSelected: (yes) {
+                      if (yes) {
+                        setState(() {
+                          clear();
+                          selected = id;
+                        });
+                      }
+                    },
+                  ),
+              ],
+            ),
+            Text(selected == null ? '用途：核对本人身份' : '用途：核对家庭成员数量'),
+            const Text('仅本次使用。切换空间或退出后清空，不会发送或创建任务。'),
+            FilledButton(onPressed: query, child: const Text('查询当前对象')),
+            if (failed) const Text('无法核对，请返回并重新打开助手。'),
+            if (result != null) ...[
+              Text('查询结果：$result'),
+              if (target == null)
+                OutlinedButton(
+                  onPressed: () => setState(() => target = result),
+                  child: const Text('选为待办对象'),
+                ),
+              if (target != null) Text('待办对象：$target'),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

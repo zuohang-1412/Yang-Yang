@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
+import '../../assistant.dart';
 import '../data/invitation_repository.dart';
 import 'elder_family_card.dart';
 import 'elder_invitation_card.dart';
@@ -306,6 +307,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (candidate == null) ...[
+                    const AssistantButton(fromFamily: true),
                     for (final item in _elders.where(
                       (i) => i.direction == 'received',
                     ))
