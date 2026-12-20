@@ -52,7 +52,7 @@ class FamilyCard extends StatelessWidget {
         Text(
           home.children.isEmpty
               ? '${home.members.length} 位成员 · 已确认伴侣关系'
-              : '${home.members.length + home.children.length} 位成员 · ${home.members.length} 个账号',
+              : '${home.members.length + home.children.length} 位成员 · ${home.members.length + home.children.where((c) => c.parentRole == 'account_member').length} 个账号',
         ),
         const SizedBox(height: 10),
         FilledButton.tonalIcon(
@@ -133,7 +133,9 @@ class FamilyCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '家长代管 · ${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
+            child.parentNickname.isEmpty
+                ? '仅家庭成员 · 未确认亲属关系，未共享内容'
+                : '家长代管 · ${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
           ),
           ParentActions(
             key: ValueKey(child.childRef),

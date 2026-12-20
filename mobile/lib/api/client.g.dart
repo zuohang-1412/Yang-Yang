@@ -920,6 +920,129 @@ final class InvitationList {
   };
 }
 
+final class JoinAction {
+  const JoinAction({
+    required this.ref,
+    required this.action,
+    required this.authorization,
+  });
+  final String ref;
+  final String action;
+  final String authorization;
+  factory JoinAction.fromJson(Map<String, dynamic> data) => JoinAction(
+    ref: data['ref'] as String,
+    action: data['action'] as String,
+    authorization: data['authorization'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'action': action,
+    'authorization': authorization,
+  };
+}
+
+final class JoinChoice {
+  const JoinChoice({required this.authorization, required this.name});
+  final String authorization;
+  final String name;
+  factory JoinChoice.fromJson(Map<String, dynamic> data) => JoinChoice(
+    authorization: data['authorization'] as String,
+    name: data['name'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'authorization': authorization,
+    'name': name,
+  };
+}
+
+final class JoinInvite {
+  const JoinInvite({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.publicId,
+    required this.managed,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String publicId;
+  final bool managed;
+  factory JoinInvite.fromJson(Map<String, dynamic> data) => JoinInvite(
+    familyId: data['familyId'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    publicId: data['publicId'] as String,
+    managed: data['managed'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'publicId': publicId,
+    'managed': managed,
+  };
+}
+
+final class JoinItem {
+  const JoinItem({
+    required this.ref,
+    required this.title,
+    required this.role,
+    required this.status,
+    required this.managed,
+    required this.canVote,
+    required this.progress,
+  });
+  final String ref;
+  final String title;
+  final String role;
+  final String status;
+  final bool managed;
+  final bool canVote;
+  final String progress;
+  factory JoinItem.fromJson(Map<String, dynamic> data) => JoinItem(
+    ref: data['ref'] as String,
+    title: data['title'] as String,
+    role: data['role'] as String,
+    status: data['status'] as String,
+    managed: data['managed'] as bool,
+    canVote: data['canVote'] as bool,
+    progress: data['progress'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'title': title,
+    'role': role,
+    'status': status,
+    'managed': managed,
+    'canVote': canVote,
+    'progress': progress,
+  };
+}
+
+final class JoinList {
+  const JoinList({required this.choices, required this.items});
+  final List<JoinChoice> choices;
+  final List<JoinItem> items;
+  factory JoinList.fromJson(Map<String, dynamic> data) => JoinList(
+    choices: (data['choices'] as List)
+        .map((item) => JoinChoice.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => JoinItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'choices': choices.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class JoinResult {
+  const JoinResult({required this.status});
+  final String status;
+  factory JoinResult.fromJson(Map<String, dynamic> data) =>
+      JoinResult(status: data['status'] as String);
+  Map<String, dynamic> toJson() => {'status': status};
+}
+
 final class LabelChange {
   const LabelChange({
     required this.familyId,
@@ -1942,6 +2065,34 @@ final class ApiClient {
   Future<ChildRoleList> myChildRoles(String token) async {
     return ChildRoleList.fromJson(
       await transport.send('GET', '/v1/child-roles', token: token),
+    );
+  }
+
+  Future<JoinList> homeJoins(String token) async {
+    return JoinList.fromJson(
+      await transport.send('GET', '/v1/home-joins', token: token),
+    );
+  }
+
+  Future<JoinResult> inviteHome(JoinInvite body, String token) async {
+    return JoinResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/home-joins',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<JoinResult> decideHome(JoinAction body, String token) async {
+    return JoinResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/home-joins/decision',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

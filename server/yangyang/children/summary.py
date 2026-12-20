@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -9,7 +10,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Profile
 
 from .guardian_reviews import reviewable_ids
-from .models import ChildManager, ChildOrigin, ParentInvitation, ParentLink
+from .models import ChildManager, ChildOrigin, HomeJoin, ParentInvitation, ParentLink
 from .parents import ParentNotice, Role, can_start_joint, valid_manager
 
 
@@ -67,7 +68,7 @@ class ChildSummary(Model):
     child_ref: UUID
     nickname: str
     parent_nickname: str
-    parent_role: Role
+    parent_role: Literal["mother", "father", "member", "account_member"]
     other_parents: list[ConfirmedParent]
     parent_contacts: list[Profile]
     linked_elders: list[LinkedElder]
@@ -225,6 +226,33 @@ def children_for(db: Session, home: Family, me: Profile):
                 and bool(relation and public_id)
                 and can_start_joint(co, now),
                 parent_invitations=notices,
+            )
+        )
+    # 跨家成员没有本家的亲属关系，不能投射原家的家长或授权。
+    for person, member in db.execute(
+        select(Person, Membership)
+        .join(Membership, Membership.person_id == Person.person_id)
+        .join(
+            HomeJoin,
+            (HomeJoin.child_id == Person.person_id) & (HomeJoin.family_id == Membership.family_id),
+        )
+        .where(HomeJoin.status == "joined", Membership.family_id == home.family_id)
+        .order_by(Membership.joined_at)
+    ):
+        result.append(
+            ChildSummary(
+                child_ref=member.member_ref,
+                nickname=person.nickname,
+                parent_nickname="",
+                parent_role="account_member" if person.account_id else "member",
+                other_parents=[],
+                parent_contacts=[],
+                linked_elders=[],
+                pending_elder_invitations=[],
+                can_invite_elder=False,
+                can_invite_parent=False,
+                can_invite_joint=False,
+                parent_invitations=[],
             )
         )
     return result

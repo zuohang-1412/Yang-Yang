@@ -248,3 +248,37 @@ class ChildReviewEvent(Base):
             name="review_event_origin",
         ),
     )
+
+
+class HomeJoin(Base):
+    """目标家向本人或代管人发出邀请。代管人选定孩子前不绑定档案。"""
+
+    __tablename__ = "child_home_joins"
+    ref: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    family_id: Mapped[UUID] = mapped_column(ForeignKey("families.family_id"))
+    roster_version: Mapped[int]
+    sender: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    recipient: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    managed: Mapped[bool]
+    child_id: Mapped[UUID | None] = mapped_column(ForeignKey("people.person_id"))
+    authorization: Mapped[UUID | None]
+    status: Mapped[str] = mapped_column(String(16), default="invited")
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index(
+            "one_live_join",
+            "family_id",
+            "recipient",
+            "managed",
+            unique=True,
+            postgresql_where=text("status IN ('invited','review')"),
+        ),
+    )
+
+
+class JoinVote(Base):
+    __tablename__ = "child_join_votes"
+    ref: Mapped[UUID] = mapped_column(ForeignKey("child_home_joins.ref"), primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), primary_key=True)
+    version: Mapped[int]
+    agreed: Mapped[bool | None]

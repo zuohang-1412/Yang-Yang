@@ -161,3 +161,7 @@ xcrun simctl runtime match set iphoneos26.2 --default --sdkBuild 23C57
 6. 另用只有一项有效共同代管的模拟监护人账号，设置 `YY_PHONE`、`YY_NICKNAME`、`YY_RETURNING=true` 和 `YY_WITHDRAW_JOINT=true`。先取消，再按授权尾号确认申请撤回。刷新后该项只出现在暂停名单中，不能重复申请。请勿使用真实监护资料。补正、人工处理和申诉均为开发期模拟。
 
 真机、发布签名、上架和独立试用反馈另行核验。当前授权见[交接记录](../docs/HANDOFF.md)。
+
+### v0.4.3 跨家邀请
+
+在「孩子的档案 → 在另一个家沿用档案」处理。使用独立模拟服务和虚构样本，按上面的登录命令附加 --dart-define=YY_HOME_JOIN=manager 测试代管选择并投第一票，换另一名有效监护人以 guardian 投第二票。独立的有账号孩子以 self 核对本人邀请。三种模式均先取消再提交。样本准备见 server/tests/test_home_joins.py 的 setup_join，登录时使用被邀请账号当前的昵称。Android 先执行 adb reverse tcp:18742 tcp:18742。
