@@ -764,6 +764,7 @@ final class ContentRow {
     required this.creator,
     required this.recipient,
     required this.asset,
+    required this.album,
     required this.home,
     required this.name,
     required this.outgoing,
@@ -774,6 +775,7 @@ final class ContentRow {
   final String creator;
   final String recipient;
   final String asset;
+  final String album;
   final String home;
   final String name;
   final bool outgoing;
@@ -784,6 +786,7 @@ final class ContentRow {
     creator: data['creator'] as String,
     recipient: data['recipient'] as String,
     asset: data['asset'] as String,
+    album: data['album'] as String,
     home: data['home'] as String,
     name: data['name'] as String,
     outgoing: data['outgoing'] as bool,
@@ -795,6 +798,7 @@ final class ContentRow {
     'creator': creator,
     'recipient': recipient,
     'asset': asset,
+    'album': album,
     'home': home,
     'name': name,
     'outgoing': outgoing,

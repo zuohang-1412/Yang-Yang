@@ -110,6 +110,14 @@ def test_batch(client, engine):
         with Session(engine) as db, db.begin():
             record(db, Selection(**group), person, key, approved)
 
+    key = "view"
+    album = [{k: r[k] for k in spring} for r in rows(a) if r["album"] == "出游" and r["outgoing"]]
+    assert len(album) == 6
+    run(a, album, "allow")
+    for user in (b, x):
+        assert {r["asset"] for r in rows(user) if not r["outgoing"]} == {"spring", "group"}
+        run(user, [item(user, "home")], "use", 404)
+    run(a, album, "deny")
     for key in ("share", "export", "transfer"):
         run(a, [group], "approve", 422)
         run(b, [group], "approve", 422)

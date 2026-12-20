@@ -1092,6 +1092,10 @@
       "ContentRow": {
         "additionalProperties": false,
         "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
           "approvals": {
             "title": "Approvals",
             "type": "string"
@@ -1099,7 +1103,8 @@
           "asset": {
             "enum": [
               "spring",
-              "group"
+              "group",
+              "home"
             ],
             "title": "Asset",
             "type": "string"
@@ -1141,6 +1146,7 @@
           "creator",
           "recipient",
           "asset",
+          "album",
           "home",
           "name",
           "outgoing",
@@ -3515,7 +3521,8 @@
           "asset": {
             "enum": [
               "spring",
-              "group"
+              "group",
+              "home"
             ],
             "title": "Asset",
             "type": "string"

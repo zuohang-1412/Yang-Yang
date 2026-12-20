@@ -5,6 +5,14 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/family/presentation/roster_screen.dart';
 
+Future<void> submitAlbum(WidgetTester t, String label) async {
+  final button = find.textContaining('$label（');
+  await t.ensureVisible(button);
+  await t.pumpAndSettle();
+  await t.tap(button);
+  await t.pumpAndSettle();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('单项查看与撤销、合影受限后改选春游并验证分享', (t) async {
@@ -65,9 +73,28 @@ void main() {
     await showAs(owner, '允许查看');
     await t.tap(find.textContaining('批量核对').first);
     await t.pumpAndSettle();
-    for (final scope in ['家庭全选', '出游相册', '单条 · 合影']) {
-      await press(scope);
-    }
+    await press('家庭全选');
+    int count() => t
+        .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+        .where((i) => i.value == true)
+        .length;
+    final total = count();
+    expect(total, greaterThan(0));
+    await press('出游相册');
+    expect(count() * 3, total * 2);
+    await submitAlbum(t, '允许查看');
+    await waitFor('已授权');
+    await showAs(admin, '使用查看');
+    expect(find.text('使用查看'), findsNWidgets(2));
+    expect(find.text('甲乙合影'), findsOneWidget);
+    expect(find.text('居家阅读'), findsNothing);
+    await showAs(owner, '撤销查看');
+    await t.tap(find.textContaining('批量核对').first);
+    await t.pumpAndSettle();
+    await press('出游相册');
+    await submitAlbum(t, '撤销查看');
+    await waitFor('已撤销');
+    await press('单条 · 合影');
     await t.ensureVisible(find.textContaining('成员 · ').first);
     await t.pumpAndSettle();
     await t.tap(find.textContaining('成员 · ').first);
@@ -76,7 +103,7 @@ void main() {
     expect(find.textContaining('缺甲、乙'), findsWidgets);
     expect(
       t
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '允许分享（2项）'))
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '允许分享（3项）'))
           .onPressed,
       isNull,
     );

@@ -27,7 +27,7 @@ class Pair(Model):
 
 
 class Selection(Pair):
-    asset: Literal["spring", "group"]
+    asset: Literal["spring", "group", "home"]
 
 
 class Batch(Model):
@@ -37,6 +37,7 @@ class Batch(Model):
 
 
 class ContentRow(Selection):
+    album: str
     home: str
     name: str
     outgoing: bool
@@ -76,8 +77,8 @@ def content_list(current: Current, db: DB) -> ContentList:
             if other == me or not adult(db, other):
                 continue
             for owner, target in [(me, other), (other, me)]:
-                for asset in ("spring", "group"):
-                    data = owner.sample if asset == "spring" else owner.sample.get("group", {})
+                for asset in ("spring", "group", "home"):
+                    data = owner.sample if asset == "spring" else owner.sample.get(asset, {})
                     ref = str(target.member_ref)
                     rights = effective(data, ref, asset)
                     if owner == me or rights:
@@ -87,6 +88,7 @@ def content_list(current: Current, db: DB) -> ContentList:
                                 creator=owner.member_ref,
                                 recipient=target.member_ref,
                                 asset=asset,
+                                album="居家" if asset == "home" else "出游",
                                 home=db.get(Family, me.family_id).name,
                                 name=db.get(Person, other.person_id).nickname,
                                 outgoing=owner == me,
@@ -162,10 +164,10 @@ def apply_action(body, current, db, asset, mode=None):
     if actor.person_id != current[2].person_id:
         raise unavailable
     ref = str(target.member_ref)
-    group = asset == "group"
-    data = owner.sample.get("group", {}).copy() if group else owner.sample.copy()
-    if group:
-        data.setdefault("title", "甲乙合影")
+    nested = asset != "spring"
+    data = owner.sample.get(asset, {}).copy() if nested else owner.sample.copy()
+    if nested:
+        data.setdefault("title", "甲乙合影" if asset == "group" else "居家阅读")
     rights = set(data.get(ref, []))
     key = body.key
     if mode == "preview":
@@ -185,7 +187,8 @@ def apply_action(body, current, db, asset, mode=None):
         if key not in effective(data, ref, asset):
             raise unavailable
         title = data.get("title", "春游")
-        original = f"原件 · {title} · 湖边野餐"
+        detail = "睡前故事" if asset == "home" else "湖边野餐"
+        original = f"原件 · {title} · {detail}"
         if key == "view":
             result = f"预览 · {title}"
         elif key == "download":
@@ -199,21 +202,21 @@ def apply_action(body, current, db, asset, mode=None):
             data["likes"] = data.get("likes", 0) + 1
             result = f"已点赞 · {data['likes']}"
         elif key == "edit":
-            data["title"] = "春日合影" if group else "春日出游"
+            data["title"] = {"group": "春日合影", "spring": "春日出游", "home": "亲子阅读"}[asset]
             result = "已改名为" + data["title"]
         elif key == "record":
-            data["note"] = "看见白鹭"
-            result = "已代记看见白鹭"
+            data["note"] = "一起读书" if asset == "home" else "看见白鹭"
+            result = "已代记" + data["note"]
         else:
             # 本地模拟收件箱，不生成可复用的原件链接。
             target.sample = target.sample | {
-                (asset + key if group else key): f"摘要 · {title}" if key == "share" else original
+                (asset + key if nested else key): f"摘要 · {title}" if key == "share" else original
             }
             result = (
                 "已分享摘要到本人模拟收件箱" if key == "share" else "已转交副本到本人模拟收件箱"
             )
-    if group:
-        data = owner.sample | {"group": data}
+    if nested:
+        data = owner.sample | {asset: data}
     if data != owner.sample:
         owner.sample = data
     db.flush()

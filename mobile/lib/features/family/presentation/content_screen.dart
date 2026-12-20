@@ -145,7 +145,9 @@ class _ContentState extends ConsumerState<ContentScreen> {
                 '成员 · ${r.name} ${r.recipient.substring(0, 6)}',
                 family.where((i) => i.recipient == r.recipient),
               ),
-            pick('出游相册', family),
+            for (final album in family.map((r) => r.album).toSet())
+              pick('$album相册', family.where((r) => r.album == album)),
+            pick('单条 · 阅读', family.where((r) => r.asset == 'home')),
             pick('单条 · 春游', family.where((r) => r.asset == 'spring')),
             pick('单条 · 合影', family.where((r) => r.asset == 'group')),
             pick('清空', []),
@@ -177,7 +179,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
                     }
                   }),
             title: Text(
-              '${r.name} · ${r.recipient.substring(0, 6)} · ${r.asset == "spring" ? "春游" : "甲乙合影"}',
+              '${r.name} · ${r.recipient.substring(0, 6)} · ${r.asset == "spring"
+                  ? "春游"
+                  : r.asset == "home"
+                  ? "居家阅读"
+                  : "甲乙合影"}',
             ),
             subtitle: Text(
               '当前：${r.permissions.isEmpty ? "无" : r.permissions.split(",").map((k) => labels[k]).join("、")}${missing(r).isEmpty ? "" : " · 缺${missing(r).join("、")}的${labels[permission]}授权，可取消此项"}',
@@ -214,6 +220,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(),
+        if (row.asset == "home") const Text("居家阅读"),
         if (row.asset == "group") const Text("甲乙合影"),
         Text('${row.home} · ${row.familyId.substring(0, 6)}'),
         Text('${row.outgoing ? "授权给" : "来自"} ${row.name} · $id'),
@@ -224,7 +231,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
                 TextButton(
                   onPressed: busy
                       ? null
-                      : row.asset == "group"
+                      : row.asset != "spring"
                       ? () => submit([row], "use", e.key)
                       : () => load(
                           ContentAction(
