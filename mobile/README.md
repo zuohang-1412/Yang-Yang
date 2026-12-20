@@ -179,3 +179,9 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 ```
 
 脚本从名单页开始，用模拟安全存储切换账号。测试结束销毁临时会话、测试库和文件。仅用于隔离的调试构建。
+
+## v0.5.7 伴侣配对
+
+在「小家与邀请」生成配对码，保留页面。另一账号选择「输入配对码」，提交后核对伴侣资料。发起人点「核对接收人」，确认发送。对方刷新并接受。发错时在原页撤回配对码。头像沿用默认芽苗，请同时核对昵称和完整 ID。
+
+本地模拟服务启动后，Android 先执行 adb reverse tcp:18742 tcp:18742。两端依次运行 flutter test --no-pub integration_test/pair_test.dart -d 设备号 --dart-define=YY_N=四位数字，每次选择不同的虚构尾号和相邻尾号。发起人在界面操作，接收人由测试客户端模拟。

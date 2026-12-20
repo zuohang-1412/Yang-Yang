@@ -1255,6 +1255,7 @@
           "action": {
             "enum": [
               "issue",
+              "pair",
               "claim",
               "check",
               "send",

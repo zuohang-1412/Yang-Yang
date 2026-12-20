@@ -18,6 +18,7 @@ class FaceCard extends ConsumerStatefulWidget {
 class _FaceState extends ConsumerState<FaceCard> {
   String code = '', note = '';
   Profile? peer;
+  bool get pairing => code.length == 10;
   bool sharing = false;
   bool busy = false;
   Future<void> run(String action, {String? scanned}) async {
@@ -40,10 +41,13 @@ class _FaceState extends ConsumerState<FaceCard> {
       if (!mounted) return;
       peer = response.peer.firstOrNull;
       note = switch (action) {
+        'pair' => '仅发给伴侣，5 分钟内有效。保留此页以便核对或撤回。',
         'issue' =>
           sharing ? '请在 5 分钟内私发给一人，保留此页以便核对或撤回。' : '仅给当面的伴侣扫码，5 分钟内有效。请勿转发。',
         'check' =>
-          sharing
+          pairing
+              ? (peer == null ? '等待对方输入短码。' : '请核对伴侣的头像、昵称和完整 ID。')
+              : sharing
               ? (peer == null ? '等待对方登录并提交链接。' : '请核对接收人的昵称和完整 ID。')
               : peer == null
               ? '还没有人扫码，请稍后再核对。'
@@ -73,12 +77,12 @@ class _FaceState extends ConsumerState<FaceCard> {
     }
   }
 
-  Future<void> receive() async {
+  Future<void> receive({bool short = false}) async {
     String input = '';
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('接收伴侣建家邀请'),
+        title: Text(short ? '输入伴侣的配对码' : '接收伴侣建家邀请'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -87,7 +91,9 @@ class _FaceState extends ConsumerState<FaceCard> {
               autocorrect: false,
               enableSuggestions: false,
               onChanged: (v) => input = v,
-              decoration: const InputDecoration(hintText: '粘贴专属邀请链接'),
+              decoration: InputDecoration(
+                hintText: short ? '10 位配对码' : '粘贴专属邀请链接',
+              ),
             ),
           ],
         ),
@@ -104,6 +110,15 @@ class _FaceState extends ConsumerState<FaceCard> {
       ),
     );
     if (!mounted || value == null) return;
+    if (short) {
+      final key = value.trim().toUpperCase();
+      if (!RegExp(r'^[2-9A-HJ-NP-Z]{10}$').hasMatch(key)) {
+        setState(() => note = '请核对 10 位配对码。');
+        return;
+      }
+      await run('claim', scanned: key);
+      return;
+    }
     final raw = parseInvite(value);
     if (raw == null) {
       setState(() => note = '请粘贴完整的秧秧邀请链接。');
@@ -149,7 +164,12 @@ class _FaceState extends ConsumerState<FaceCard> {
       const Text('伴侣一起新建两人小家，不加入已有家庭。双方同意才生效。'),
       if (note.isNotEmpty) Text(note),
       if (peer case final person?)
-        Text('${person.nickname} · ${person.yangyangId}'),
+        Column(
+          children: [
+            CircleAvatar(child: Image.asset('assets/sprout.png', width: 28)),
+            Text('伴侣 · ${person.nickname} · ${person.yangyangId}'),
+          ],
+        ),
       if (code.isEmpty)
         Wrap(
           children: [
@@ -175,22 +195,45 @@ class _FaceState extends ConsumerState<FaceCard> {
               onPressed: busy ? null : receive,
               child: const Text('粘贴邀请链接'),
             ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () {
+                      sharing = false;
+                      run('pair');
+                    },
+              child: const Text('生成配对码'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => receive(short: true),
+              child: const Text('输入配对码'),
+            ),
             TextButton(onPressed: busy ? null : scan, child: const Text('扫一扫')),
           ],
         )
       else ...[
         if (peer == null && sharing) InviteShare(link: invitePrefix + code),
-        if (peer == null && !sharing)
+        if (pairing)
+          SelectableText(code, key: const ValueKey('pairCode'))
+        else if (peer == null && !sharing)
           QrImageView(data: code, size: 210, backgroundColor: Colors.white),
         FilledButton(
           onPressed: busy ? null : () => run(peer == null ? 'check' : 'send'),
           child: Text(
-            peer == null ? (sharing ? '核对接收人' : '核对扫码人') : '确认是本人，发送伴侣邀请',
+            peer == null
+                ? (pairing || sharing ? '核对接收人' : '核对扫码人')
+                : '确认是本人，发送伴侣邀请',
           ),
         ),
         TextButton(
           onPressed: busy ? null : () => run('cancel'),
-          child: Text(sharing ? '撤回链接' : '作废二维码'),
+          child: Text(
+            pairing
+                ? '撤回配对码'
+                : sharing
+                ? '撤回链接'
+                : '作废二维码',
+          ),
         ),
       ],
     ],
