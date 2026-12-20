@@ -49,3 +49,18 @@ class SignIn(Model):
 
 class Problem(Model):
     code: str
+
+
+class Recovery(Model):
+    public_id: str = Field(pattern=r"^YY[0-9]{10}$")
+    device: Literal["ios", "android"]
+    confirmed: bool
+
+
+class PhoneRecovery(Recovery):
+    challenge_id: UUID
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ReviewRecovery(Recovery):
+    receipt: str = Field(pattern=r"^[a-f0-9]{24}$")

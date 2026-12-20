@@ -181,3 +181,7 @@ python -m pytest tests/test_parent_invitations.py -q
 ### 扫码图像集成测试
 
 仅限单台已启动的专用模拟器与虚构账号。另建临时 Python 环境安装 zxing-cpp 和 Pillow，在仓库根运行 `python tools/face_screenshot.py`。脚本按请求在内存解码模拟器当前整屏，仅向本机测试客户端返回伴侣码，测试后立即停止。Android 另用 adb reverse 转发 18742 和 18743 同号端口。启动本地身份服务，在 mobile 执行 `flutter test integration_test/face_test.dart -d 设备ID --dart-define=YY_N=5300`，每次换用两个相邻未用四位尾号。发起人操作界面，另一账号用 API 提交图像解码结果并接受。没有调用相机。
+
+## 本地模拟本人复核
+
+在上述开发环境中，仅对虚构账号模拟复核员已独立核验本人。运行 `python mock_review.py YY0000000000 android`，替换为测试账号的秧秧 ID 和目标平台（android 或 ios）。将一次性复核码交给本人在「找回本人账号 → 改用本人复核」输入。未通过则不签发。旧码在重新签发或成功恢复后作废。禁止把凭证写入仓库。

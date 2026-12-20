@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/identity_repository.dart';
+import 'recovery_screen.dart';
 import '../../children/presentation/binding_screen.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
@@ -191,26 +192,31 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
+  void _open(Widget page) => _run((repo) async {
+    final session = await Navigator.of(context)
+        .push<SignIn>(MaterialPageRoute(builder: (_) => page));
+    if (session == null || !mounted) return;
+    final result = await repo.saveSession(session);
+    if (!mounted) return;
+    _timer?.cancel();
+    _wait = 0;
+    _challenge = null;
+    _phone.clear();
+    _code.clear();
+    _nickname.clear();
+    _profile = result.profile;
+    _created = false;
+  });
+
   List<Widget> _form() {
     final challenge = _challenge;
     return [
+      TextButton(
+        onPressed: _busy ? null : () => _open(const RecoveryScreen()),
+        child: const Text('找回本人账号'),
+      ),
       OutlinedButton(
-        onPressed: _busy
-            ? null
-            : () => _run((repo) async {
-                final session = await Navigator.of(context).push<SignIn>(
-                  MaterialPageRoute(
-                    builder: (_) => const BindingScreen(child: true),
-                  ),
-                );
-                if (session != null && mounted) {
-                  final result = await repo.saveSession(session);
-                  if (mounted) {
-                    _profile = result.profile;
-                    _created = false;
-                  }
-                }
-              }),
+        onPressed: _busy ? null : () => _open(const BindingScreen(child: true)),
         child: const Text('孩子开通或用秧秧 ID 登录'),
       ),
       const _Title('手机号登录或注册'),

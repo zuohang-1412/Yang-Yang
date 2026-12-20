@@ -65,6 +65,8 @@ class IdentityRepository {
     return saveSession(session);
   }
 
+  Future<SignIn> recoverPhone(PhoneRecovery body) => _api.recoverPhone(body);
+  Future<SignIn> recoverReview(ReviewRecovery body) => _api.recoverReview(body);
   Future<BindingItem> preview(String code, String nickname) =>
       _api.previewBinding(CodeCheck(code: code, nickname: nickname));
   Future<BindingItem> accept(AcceptBinding body) => _api.acceptBinding(body);

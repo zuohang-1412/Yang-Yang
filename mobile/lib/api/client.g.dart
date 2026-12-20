@@ -1614,6 +1614,35 @@ final class PhoneChallenge {
   };
 }
 
+final class PhoneRecovery {
+  const PhoneRecovery({
+    required this.publicId,
+    required this.device,
+    required this.confirmed,
+    required this.challengeId,
+    required this.code,
+  });
+  final String publicId;
+  final String device;
+  final bool confirmed;
+  final String challengeId;
+  final String code;
+  factory PhoneRecovery.fromJson(Map<String, dynamic> data) => PhoneRecovery(
+    publicId: data['publicId'] as String,
+    device: data['device'] as String,
+    confirmed: data['confirmed'] as bool,
+    challengeId: data['challengeId'] as String,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'publicId': publicId,
+    'device': device,
+    'confirmed': confirmed,
+    'challengeId': challengeId,
+    'code': code,
+  };
+}
+
 final class PhoneRequest {
   const PhoneRequest({required this.phone});
   final String phone;
@@ -1904,6 +1933,31 @@ final class ReviewProposal {
     'managerName': managerName,
     'createdAt': createdAt,
     'status': status,
+  };
+}
+
+final class ReviewRecovery {
+  const ReviewRecovery({
+    required this.publicId,
+    required this.device,
+    required this.confirmed,
+    required this.receipt,
+  });
+  final String publicId;
+  final String device;
+  final bool confirmed;
+  final String receipt;
+  factory ReviewRecovery.fromJson(Map<String, dynamic> data) => ReviewRecovery(
+    publicId: data['publicId'] as String,
+    device: data['device'] as String,
+    confirmed: data['confirmed'] as bool,
+    receipt: data['receipt'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'publicId': publicId,
+    'device': device,
+    'confirmed': confirmed,
+    'receipt': receipt,
   };
 }
 
@@ -2301,6 +2355,18 @@ final class ApiClient {
 
   Future<void> signOut(String token) async {
     await transport.send('DELETE', '/v1/session', token: token);
+  }
+
+  Future<SignIn> recoverPhone(PhoneRecovery body) async {
+    return SignIn.fromJson(
+      await transport.send('POST', '/v1/recover/phone', body: body.toJson()),
+    );
+  }
+
+  Future<SignIn> recoverReview(ReviewRecovery body) async {
+    return SignIn.fromJson(
+      await transport.send('POST', '/v1/recover/review', body: body.toJson()),
+    );
   }
 
   Future<BindingQueue> bindingQueue(String token) async {

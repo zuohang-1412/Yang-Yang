@@ -126,6 +126,23 @@ def test_binding(client, engine):
 
     login = {"publicId": vote["target"], "password": body["password"], "device": "ios"}
     child = client.post(URL + "/login", json=login).json()
+    from mock_review import approve
+
+    recovery = {"publicId": vote["target"], "device": "android", "confirmed": True}
+    route = "/v1/recover/review"
+    assert (
+        client.post(
+            route, headers=bearer(parent), json=recovery | {"receipt": "0" * 24}
+        ).status_code
+        == 401
+    )
+    recovery["receipt"] = approve(client.app, vote["target"], "android")
+    recovered = client.post(route, json=recovery).json()
+    assert set(recovered) == {"profile", "token", "created"}
+    assert recovered["profile"] == child["profile"]
+    assert client.get("/v1/me", headers=bearer(child)).status_code == 401
+    assert client.get("/v1/me", headers=bearer(parent)).json() == parent["profile"]
+    child = client.post(URL + "/login", json=login).json()
     path = URL + "/phone"
 
     def proof(n):
