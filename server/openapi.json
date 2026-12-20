@@ -1208,6 +1208,65 @@
         "title": "ElderTie",
         "type": "object"
       },
+      "FaceAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "issue",
+              "claim",
+              "check",
+              "send",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "relation": {
+            "const": "partner_new_home",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "relation",
+          "code",
+          "expected"
+        ],
+        "title": "FaceAction",
+        "type": "object"
+      },
+      "FaceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "peer": {
+            "items": {
+              "$ref": "#/components/schemas/Profile"
+            },
+            "title": "Peer",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "peer"
+        ],
+        "title": "FaceResult",
+        "type": "object"
+      },
       "FamilyList": {
         "additionalProperties": false,
         "properties": {
@@ -4962,6 +5021,79 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/face-code": {
+      "post": {
+        "operationId": "faceCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Face Code"
       }
     },
     "/v1/families": {

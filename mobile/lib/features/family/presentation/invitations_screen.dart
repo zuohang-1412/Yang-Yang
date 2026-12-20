@@ -9,6 +9,7 @@ import '../../../api/transport.dart';
 import '../data/invitation_repository.dart';
 import 'elder_family_card.dart';
 import 'elder_invitation_card.dart';
+import 'face_card.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
 
@@ -350,6 +351,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       )
                     else ...[
                       const Text('邀请伴侣一起建家', style: _title),
+                      FaceCard(refresh: _refresh),
                       const SizedBox(height: 10),
                       const Text(
                         '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',

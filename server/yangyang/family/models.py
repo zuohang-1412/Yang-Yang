@@ -108,3 +108,12 @@ class PersonalLabel(Base):
         CheckConstraint("viewer_id <> target_id", name="label_for_another_member"),
         CheckConstraint("length(trim(label))>0", name="nonempty_personal_label"),
     )
+
+
+class FaceCode(Base):
+    __tablename__ = "face_codes"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    owner: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    receiver: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.account_id"))
+    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed: Mapped[bool] = mapped_column(default=False)
