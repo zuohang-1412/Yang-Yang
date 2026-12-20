@@ -59,6 +59,25 @@ final class AddChildPhone {
   };
 }
 
+final class Batch {
+  const Batch({required this.items, required this.key, required this.mode});
+  final List<Selection> items;
+  final String key;
+  final String mode;
+  factory Batch.fromJson(Map<String, dynamic> data) => Batch(
+    items: (data['items'] as List)
+        .map((item) => Selection.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    key: data['key'] as String,
+    mode: data['mode'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'key': key,
+    'mode': mode,
+  };
+}
+
 final class BindingItem {
   const BindingItem({
     required this.ref,
@@ -744,35 +763,47 @@ final class ContentRow {
     required this.familyId,
     required this.creator,
     required this.recipient,
+    required this.asset,
+    required this.album,
     required this.home,
     required this.name,
     required this.outgoing,
     required this.permissions,
+    required this.approvals,
   });
   final String familyId;
   final String creator;
   final String recipient;
+  final String asset;
+  final String album;
   final String home;
   final String name;
   final bool outgoing;
   final String permissions;
+  final String approvals;
   factory ContentRow.fromJson(Map<String, dynamic> data) => ContentRow(
     familyId: data['familyId'] as String,
     creator: data['creator'] as String,
     recipient: data['recipient'] as String,
+    asset: data['asset'] as String,
+    album: data['album'] as String,
     home: data['home'] as String,
     name: data['name'] as String,
     outgoing: data['outgoing'] as bool,
     permissions: data['permissions'] as String,
+    approvals: data['approvals'] as String,
   );
   Map<String, dynamic> toJson() => {
     'familyId': familyId,
     'creator': creator,
     'recipient': recipient,
+    'asset': asset,
+    'album': album,
     'home': home,
     'name': name,
     'outgoing': outgoing,
     'permissions': permissions,
+    'approvals': approvals,
   };
 }
 
@@ -2426,6 +2457,31 @@ final class SampleRequest {
   };
 }
 
+final class Selection {
+  const Selection({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.asset,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String asset;
+  factory Selection.fromJson(Map<String, dynamic> data) => Selection(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    asset: data['asset'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'asset': asset,
+  };
+}
+
 final class SignIn {
   const SignIn({
     required this.token,
@@ -3035,6 +3091,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> batchContent(Batch body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/batch',
         body: body.toJson(),
         token: token,
       ),
