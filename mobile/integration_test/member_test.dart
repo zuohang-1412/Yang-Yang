@@ -15,7 +15,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
-void main() {
+void main() => exercise(false);
+void exercise(bool visibility) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
   setUpAll(() async {
@@ -31,14 +32,17 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.diary.704b';
+    final marker = visibility ? 'test.diary.705' : 'test.diary.704b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
-    final elapsed = Stopwatch()..start();
+    late final Future<void> resendReady;
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009813' : '10000009814',
+        Platform.isIOS
+            ? (visibility ? '10000009613' : '10000009813')
+            : (visibility ? '10000009614' : '10000009814'),
       );
+      resendReady = Future<void>.delayed(Duration(seconds: sms.retryAfter + 3));
       await repo.verify(sms, sms.developmentCode, '禾');
     }
     final owner = (await repo.diaryOwner())!;
@@ -47,7 +51,11 @@ void main() {
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000009803' : '10000009804'),
+        PhoneRequest(
+          phone: Platform.isIOS
+              ? (visibility ? '10000009603' : '10000009803')
+              : (visibility ? '10000009604' : '10000009804'),
+        ),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -125,6 +133,11 @@ void main() {
       await tap('选择家庭成员');
       await hit(find.textContaining('小禾 ·').first);
       await t.enterText(find.byType(TextField).last, '虚构风筝');
+      if (visibility) {
+        expect(find.text('可见范围 · 仅自己'), findsOneWidget);
+        await tap('选择接收人');
+        await hit(find.textContaining('接收人 · 小禾'));
+      }
       await tap('保存到本机');
       for (
         var i = 0;
@@ -145,6 +158,11 @@ void main() {
     await tap('今天');
     expect(find.text('虚构风筝'), findsOneWidget);
     final row = (await diaryRows(owner)).first;
+    if (visibility) {
+      expect(row['recipients'], hasLength(1));
+      expect(find.textContaining('未发送'), findsWidgets);
+      expect((await diaryRows(owner)).last['recipients'], isNull);
+    }
     expect(row['author'], owner);
     expect(row['memberKey'], startsWith('member:'));
     if (!cold) {
@@ -153,15 +171,19 @@ void main() {
       expect(find.text('全部对象'), findsNothing);
       expect(find.text('虚构风筝'), findsNothing);
       final other = await repo.sendCode(
-        Platform.isIOS ? '10000009823' : '10000009824',
+        Platform.isIOS
+            ? (visibility ? '10000009623' : '10000009823')
+            : (visibility ? '10000009624' : '10000009824'),
       );
       await repo.verify(other, other.developmentCode, '阿远');
       expect(await diaryRows((await repo.diaryOwner())!), isEmpty);
       await repo.signOut();
       // 本地模拟短信同号重发间隔为一分钟。
-      await Future<void>.delayed(const Duration(seconds: 62) - elapsed.elapsed);
+      await resendReady;
       final again = await repo.sendCode(
-        Platform.isIOS ? '10000009813' : '10000009814',
+        Platform.isIOS
+            ? (visibility ? '10000009613' : '10000009813')
+            : (visibility ? '10000009614' : '10000009814'),
       );
       await repo.verify(again, again.developmentCode, '禾');
       expect((await diaryRows((await repo.diaryOwner())!)).first, row);
