@@ -38,6 +38,27 @@ final class AcceptBinding {
   };
 }
 
+final class AddChildPhone {
+  const AddChildPhone({
+    required this.challengeId,
+    required this.code,
+    required this.password,
+  });
+  final String challengeId;
+  final String code;
+  final String password;
+  factory AddChildPhone.fromJson(Map<String, dynamic> data) => AddChildPhone(
+    challengeId: data['challengeId'] as String,
+    code: data['code'] as String,
+    password: data['password'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'challengeId': challengeId,
+    'code': code,
+    'password': password,
+  };
+}
+
 final class BindingItem {
   const BindingItem({
     required this.ref,
@@ -2223,6 +2244,17 @@ final class ApiClient {
   Future<BindingItem> previewBinding(CodeCheck body) async {
     return BindingItem.fromJson(
       await transport.send('POST', '/v1/bindings/preview', body: body.toJson()),
+    );
+  }
+
+  Future<BindingStatus> addChildPhone(AddChildPhone body, String token) async {
+    return BindingStatus.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bindings/phone',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

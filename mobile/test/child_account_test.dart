@@ -11,6 +11,8 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/children/presentation/binding_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'package:yangyang/features/identity/presentation/account_screen.dart';
+
 import 'family_support.dart';
 
 void main() {
@@ -70,5 +72,52 @@ void main() {
     await tapText(t, '同意绑定并设置密码');
     expect(accepted, isTrue);
     expect(find.text('登录原档案'), findsOneWidget);
+  });
+
+  testWidgets('补绑遇已有账号，先提示复核，换号清空原凭据', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'yangyang.development.session': 'demo',
+    });
+    final client = MockClient((r) async {
+      if (r.url.path.endsWith('/challenges')) {
+        return Response(
+          '{"challengeId":"demo","developmentCode":"123456","retryAfter":60,"expiresIn":300}',
+          200,
+        );
+      }
+      expect(r.url.path, '/v1/bindings/phone');
+      expect(jsonDecode(r.body), {
+        'challengeId': 'demo',
+        'code': '123456',
+        'password': 'fictional-055',
+      });
+      return Response('{"code":"phone_review"}', 409);
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWith(
+            (ref) => IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: ChildPhoneForm())),
+        ),
+      ),
+    );
+    await tapText(t, '儿童账号补绑手机号');
+    await t.enterText(find.byType(TextField), '10000005555');
+    await tapText(t, '获取模拟短信');
+    await tapText(t, '填入模拟短信验证码');
+    await t.enterText(find.byType(TextField).last, 'fictional-055');
+    await tapText(t, '验证并补绑');
+    expect(find.textContaining('请先核对原账号'), findsOneWidget);
+    await tapText(t, '换号码或重新获取');
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('获取模拟短信'), findsOneWidget);
   });
 }

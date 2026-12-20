@@ -65,5 +65,27 @@ void main() {
     );
     expect(session.profile.nickname, '豆豆');
     expect((await api.homeJoins(token)).choices, isEmpty);
+    const phone = String.fromEnvironment('YY_PHONE');
+    final sms = await api.sendCode(PhoneRequest(phone: phone));
+    final result = await api.addChildPhone(
+      AddChildPhone(
+        challengeId: sms.challengeId,
+        code: sms.developmentCode,
+        password: password,
+      ),
+      session.token,
+    );
+    expect(result.status, 'bound');
+    expect((await api.myProfile(session.token)).yangyangId, item.target);
+    expect(
+      (await api.childLogin(
+        ChildLogin(
+          publicId: item.target,
+          password: password,
+          device: Platform.isIOS ? 'ios' : 'android',
+        ),
+      )).profile.yangyangId,
+      item.target,
+    );
   });
 }
