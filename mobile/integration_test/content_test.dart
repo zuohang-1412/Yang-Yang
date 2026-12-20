@@ -1,3 +1,6 @@
+import 'package:http/http.dart' as http;
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,8 +125,35 @@ void main() {
     await showAs(admin, '使用分享');
     expect(find.text('使用分享'), findsOneWidget);
     expect(find.text('甲乙合影'), findsNothing);
-    await press('使用分享');
+    await press('暂存分享');
+    await press('核权并发送（1）');
     await waitFor('已分享摘要到本人模拟收件箱');
+    await press('暂存分享');
+    final client = http.Client();
+    final api = ApiClient(Transport(client));
+    final item = (await api.contentList(admin)).items
+        .firstWhere((r) => !r.outgoing);
+    Future<void> change(String mode) async {
+      await api.contentAction(
+        ContentAction(
+          familyId: item.familyId,
+          creator: item.creator,
+          recipient: item.recipient,
+          key: 'share',
+          mode: mode,
+        ),
+        owner,
+      );
+    }
+
+    await change('deny');
+    await press('核权并发送（1）');
+    await waitFor('没有仍有效的待发任务');
+    expect(find.text('使用分享'), findsNothing);
+    expect(find.text('已分享摘要到本人模拟收件箱'), findsNothing);
+    expect(find.text('核权并发送（1）'), findsNothing);
+    await change('allow');
+    client.close();
     await showAs(owner, '撤销分享');
     await t.tap(find.textContaining('批量核对').first);
     await t.pumpAndSettle();

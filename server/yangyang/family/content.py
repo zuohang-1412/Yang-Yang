@@ -36,11 +36,22 @@ class Batch(Model):
     mode: Literal["allow", "deny", "use", "preview"]
 
 
+class Grant(Model):
+    key: str
+    revision: int
+
+
+class Pending(Selection):
+    key: Literal["share", "transfer", "export"]
+    revision: int
+
+
 class ContentRow(Selection):
     album: str
     home: str
     name: str
     outgoing: bool
+    grants: list[Grant]
     permissions: str
     approvals: str
 
@@ -92,6 +103,10 @@ def content_list(current: Current, db: DB) -> ContentList:
                                 home=db.get(Family, me.family_id).name,
                                 name=db.get(Person, other.person_id).nickname,
                                 outgoing=owner == me,
+                                grants=[
+                                    Grant(key=k, revision=revision(data, ref, k))
+                                    for k in sorted(rights)
+                                ],
                                 permissions=",".join(sorted(rights)),
                                 approvals=",".join(data.get("approvals:" + ref, []))
                                 if owner == me
@@ -144,7 +159,32 @@ def batch_content(body: Batch, current: Current, db: DB) -> ContentResult:
     return ContentResult(result="\n".join(results))
 
 
-def apply_action(body, current, db, asset, mode=None):
+def revision(data, ref, key):
+    return data.get(f"revision:{ref}:{key}", 0)
+
+
+def revoke(data, ref, key):
+    rights = set(data.get(ref, []))
+    if key in rights:
+        data[f"revision:{ref}:{key}"] = revision(data, ref, key) + 1
+        data[ref] = sorted(rights - {key})
+
+
+@router.post("/content/pending", operation_id="sendPending")
+def send_pending(body: Pending, current: Current, db: DB) -> ContentResult:
+    action = ContentAction(
+        family_id=body.family_id,
+        creator=body.creator,
+        recipient=body.recipient,
+        key=body.key,
+        mode="use",
+    )
+    result = apply_action(action, current, db, body.asset, expected=body.revision)
+    db.commit()
+    return ContentResult(result=result)
+
+
+def apply_action(body, current, db, asset, mode=None, expected=None):
     mode = mode or body.mode
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
@@ -177,14 +217,16 @@ def apply_action(body, current, db, asset, mode=None):
             raise unavailable
         if body.mode == "allow":
             rights.add(key)
-            if key not in effective(data | {ref: list(rights)}, ref, asset):
+            data[ref] = sorted(rights)
+            if key not in effective(data, ref, asset):
                 raise HTTPException(422, "missing_approval")
         else:
-            rights.discard(key)
-        data[ref] = sorted(rights)
+            revoke(data, ref, key)
         result = "已授权" if body.mode == "allow" else "已撤销"
     else:
-        if key not in effective(data, ref, asset):
+        if key not in effective(data, ref, asset) or (
+            expected is not None and expected != revision(data, ref, key)
+        ):
             raise unavailable
         title = data.get("title", "春游")
         detail = "睡前故事" if asset == "home" else "湖边野餐"

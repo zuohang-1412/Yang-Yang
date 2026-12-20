@@ -1119,6 +1119,13 @@
             "title": "Familyid",
             "type": "string"
           },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
           "home": {
             "title": "Home",
             "type": "string"
@@ -1150,6 +1157,7 @@
           "home",
           "name",
           "outgoing",
+          "grants",
           "permissions",
           "approvals"
         ],
@@ -1658,6 +1666,25 @@
           "name"
         ],
         "title": "FamilyRename",
+        "type": "object"
+      },
+      "Grant": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "revision"
+        ],
+        "title": "Grant",
         "type": "object"
       },
       "GrowthCard": {
@@ -2594,6 +2621,58 @@
           "rosterVersion"
         ],
         "title": "PartnershipState",
+        "type": "object"
+      },
+      "Pending": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group",
+              "home"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "share",
+              "transfer",
+              "export"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "recipient",
+          "asset",
+          "key",
+          "revision"
+        ],
+        "title": "Pending",
         "type": "object"
       },
       "PendingElderInvitation": {
@@ -5967,6 +6046,69 @@
           }
         ],
         "summary": "Batch Content"
+      }
+    },
+    "/v1/content/pending": {
+      "post": {
+        "operationId": "sendPending",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pending"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Pending"
       }
     },
     "/v1/content/{family_id}/{creator}/{recipient}/album/item": {
