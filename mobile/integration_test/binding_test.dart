@@ -24,12 +24,14 @@ void main() {
       token,
     );
     expect(
-      (await api.previewBinding(CodeCheck(code: issued.code))).name,
-      contains('小满'),
+      (await api.previewBinding(CodeCheck(code: issued.code, nickname: "豆豆")))
+          .name,
+      contains('豆豆'),
     );
     const password = 'fictional-only-051';
     final item = await api.acceptBinding(
       AcceptBinding(
+        ref: issued.ref,
         code: issued.code,
         password: password,
         challenge: '',
@@ -61,7 +63,7 @@ void main() {
         device: Platform.isIOS ? 'ios' : 'android',
       ),
     );
-    expect(session.profile.nickname, '小满');
+    expect(session.profile.nickname, '豆豆');
     expect((await api.homeJoins(token)).choices, isEmpty);
   });
 }
