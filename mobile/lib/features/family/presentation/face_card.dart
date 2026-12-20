@@ -1,3 +1,4 @@
+import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -17,6 +18,7 @@ class FaceCard extends ConsumerStatefulWidget {
 class _FaceState extends ConsumerState<FaceCard> {
   String code = '', note = '';
   Profile? peer;
+  bool sharing = false;
   bool busy = false;
   Future<void> run(String action, {String? scanned}) async {
     if (busy) return;
@@ -38,11 +40,17 @@ class _FaceState extends ConsumerState<FaceCard> {
       if (!mounted) return;
       peer = response.peer.firstOrNull;
       note = switch (action) {
-        'issue' => '仅给当面的伴侣扫码，5 分钟内有效。请勿转发。',
-        'check' => peer == null ? '还没有人扫码，请稍后再核对。' : '请当面核对扫码人的昵称和完整 ID。',
-        'claim' => '已扫码。请让对方核对后发送邀请，再刷新邀请并决定是否接受。',
+        'issue' =>
+          sharing ? '请在 5 分钟内私发给一人，保留此页以便核对或撤回。' : '仅给当面的伴侣扫码，5 分钟内有效。请勿转发。',
+        'check' =>
+          sharing
+              ? (peer == null ? '等待对方登录并提交链接。' : '请核对接收人的昵称和完整 ID。')
+              : peer == null
+              ? '还没有人扫码，请稍后再核对。'
+              : '请当面核对扫码人的昵称和完整 ID。',
+        'claim' => '已提交账号。请让对方核对后发送邀请，再刷新邀请并决定是否接受。',
         'send' => '已发送，等待对方接受。',
-        _ => '二维码已作废。',
+        _ => '邀请凭据已作废。',
       };
       if (action != 'check') code = response.code;
       if (action == 'send' || action == 'cancel') {
@@ -52,7 +60,7 @@ class _FaceState extends ConsumerState<FaceCard> {
     } on ApiFailure catch (e) {
       if (!mounted) return;
       note = switch (e.code) {
-        'face_unavailable' => '二维码已过期、已使用或账号不符，请重新出示。',
+        'face_unavailable' => '邀请凭据已过期、已使用或账号不符，请重新生成。',
         'already_invited' || 'already_partners' => '已有邀请或已是伴侣，请刷新查看。',
         _ => '操作未完成，请检查网络和登录状态后重试。',
       };
@@ -63,6 +71,45 @@ class _FaceState extends ConsumerState<FaceCard> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> receive() async {
+    String input = '';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('接收伴侣建家邀请'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('提交后对方可核对你的昵称和秧秧 ID。收到正式邀请后可接受或拒绝。'),
+            TextField(
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (v) => input = v,
+              decoration: const InputDecoration(hintText: '粘贴专属邀请链接'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, input),
+            child: const Text('提交账号'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || value == null) return;
+    final raw = parseInvite(value);
+    if (raw == null) {
+      setState(() => note = '请粘贴完整的秧秧邀请链接。');
+      return;
+    }
+    await run('claim', scanned: raw);
   }
 
   Future<void> scan() async {
@@ -99,7 +146,7 @@ class _FaceState extends ConsumerState<FaceCard> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const Text('当面邀请 · 伴侣一起新建两人小家，不加入已有家庭。双方同意才生效。'),
+      const Text('伴侣一起新建两人小家，不加入已有家庭。双方同意才生效。'),
       if (note.isNotEmpty) Text(note),
       if (peer case final person?)
         Text('${person.nickname} · ${person.yangyangId}'),
@@ -107,24 +154,79 @@ class _FaceState extends ConsumerState<FaceCard> {
         Wrap(
           children: [
             TextButton(
-              onPressed: busy ? null : () => run('issue'),
+              onPressed: busy
+                  ? null
+                  : () {
+                      sharing = false;
+                      run('issue');
+                    },
               child: const Text('出示伴侣建家码'),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () {
+                      sharing = true;
+                      run('issue');
+                    },
+              child: const Text('分享专属邀请链接'),
+            ),
+            TextButton(
+              onPressed: busy ? null : receive,
+              child: const Text('粘贴邀请链接'),
             ),
             TextButton(onPressed: busy ? null : scan, child: const Text('扫一扫')),
           ],
         )
       else ...[
-        if (peer == null)
+        if (peer == null && sharing) InviteShare(link: invitePrefix + code),
+        if (peer == null && !sharing)
           QrImageView(data: code, size: 210, backgroundColor: Colors.white),
         FilledButton(
           onPressed: busy ? null : () => run(peer == null ? 'check' : 'send'),
-          child: Text(peer == null ? '核对扫码人' : '确认是本人，发送伴侣邀请'),
+          child: Text(
+            peer == null ? (sharing ? '核对接收人' : '核对扫码人') : '确认是本人，发送伴侣邀请',
+          ),
         ),
         TextButton(
           onPressed: busy ? null : () => run('cancel'),
-          child: const Text('作废二维码'),
+          child: Text(sharing ? '撤回链接' : '作废二维码'),
         ),
       ],
     ],
+  );
+}
+
+const invitePrefix = 'yangyang://invite/';
+String? parseInvite(String input) {
+  final value = input.trim();
+  if (!value.startsWith(invitePrefix)) return null;
+  final code = value.substring(invitePrefix.length);
+  return RegExp(r'^YYP1-[A-Za-z0-9_-]{43}$').hasMatch(code) ? code : null;
+}
+
+class InviteShare extends StatelessWidget {
+  const InviteShare({super.key, required this.link});
+  final String link;
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: () async {
+      final box = context.findRenderObject()! as RenderBox;
+      try {
+        await SharePlus.instance.share(
+          ShareParams(
+            text: link,
+            subject: '登录秧秧后在小家与邀请中粘贴链接',
+            sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+          ),
+        );
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('无法打开系统分享，请重试。')));
+        }
+      }
+    },
+    child: const Text('打开系统分享'),
   );
 }
