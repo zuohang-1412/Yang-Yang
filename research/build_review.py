@@ -42,7 +42,11 @@ def read_review():
             _release, tag, title, check = [part.strip() for part in line.strip('|').split('|')]
             require(tag not in roadmap, tag)
             roadmap[tag] = [title, check]
-    require(len(roadmap) == 374, '路线图基线')
+    # M00 复审只覆盖原 374 项，后续负责人新增的两组需求另行验收。
+    additions = {f'v2.{group}.{i}' for group in (13, 14) for i in range(4)}
+    require(additions <= roadmap.keys(), '宠物与密码管理排期')
+    roadmap = {tag: row for tag, row in roadmap.items() if tag not in additions}
+    require(len(roadmap) == 374, 'M00 复审基线')
 
     prd = (ROOT / 'docs/PRD.md').read_text(encoding='utf-8').splitlines()
     require(set(plans) == {f'R{i:02}' for i in range(1, 23)}, '复审编号')
