@@ -1118,6 +1118,125 @@
         "title": "FamilyOverview",
         "type": "object"
       },
+      "GrowthCard": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "title": "Child",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthRecord"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "viewers": {
+            "title": "Viewers",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "child",
+          "viewers",
+          "shared",
+          "ticket",
+          "entries"
+        ],
+        "title": "GrowthCard",
+        "type": "object"
+      },
+      "GrowthInput": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "enum": [
+              "walk",
+              "read"
+            ],
+            "title": "Activity",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "activity"
+        ],
+        "title": "GrowthInput",
+        "type": "object"
+      },
+      "GrowthList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthCard"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GrowthList",
+        "type": "object"
+      },
+      "GrowthRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "enum": [
+              "walk",
+              "read"
+            ],
+            "title": "Activity",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "activity",
+          "createdAt"
+        ],
+        "title": "GrowthRecord",
+        "type": "object"
+      },
+      "GrowthResult": {
+        "additionalProperties": false,
+        "properties": {
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "GrowthResult",
+        "type": "object"
+      },
       "GuardianProgress": {
         "additionalProperties": false,
         "properties": {
@@ -2685,7 +2804,7 @@
   },
   "info": {
     "title": "秧秧开发服务",
-    "version": "0.4.3"
+    "version": "0.4.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4421,6 +4540,100 @@
           }
         ],
         "summary": "Family Relations"
+      }
+    },
+    "/v1/growth": {
+      "get": {
+        "operationId": "myGrowth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Growth"
+      },
+      "post": {
+        "operationId": "addGrowth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Growth"
       }
     },
     "/v1/guardian-reviews": {

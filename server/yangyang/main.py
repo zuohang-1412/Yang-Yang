@@ -6,6 +6,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from yangyang.children.growth import router as growth_router
+
 from .care.api import router as care_router
 from .children.api import router as child_router
 from .children.authorizations import router as authorizations_router
@@ -33,7 +35,7 @@ def create_app(*, engine=None):
         if engine is None:
             db.dispose()
 
-    app = FastAPI(title="秧秧开发服务", version="0.4.3", lifespan=lifespan)
+    app = FastAPI(title="秧秧开发服务", version="0.4.4", lifespan=lifespan)
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
@@ -42,6 +44,7 @@ def create_app(*, engine=None):
     app.include_router(relations_router)
     app.include_router(child_router)
     app.include_router(joins_router)
+    app.include_router(growth_router)
     app.include_router(authorizations_router)
     app.include_router(child_reviews_router)
     app.include_router(checks_router)

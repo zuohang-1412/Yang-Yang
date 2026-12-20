@@ -173,3 +173,7 @@ python -m pytest tests/test_parent_invitations.py -q
 ## 跨家沿用档案
 
 迁移至 0018 后，用 pytest tests/test_home_joins.py 在隔离 schema 验证。GET /v1/home-joins 读取本人参与的邀请和代管候选，POST 同路径发送邀请，POST /v1/home-joins/decision 提交本人确认、代管选择、监护答复或取消。测试中的账号绑定和监护资格均为临时虚构样本。
+
+### 本家成长代记
+
+迁移至 0019 增加 growth_entries。使用 pytest -q tests/test_home_joins.py 核对两家分别记录、交接后两张旧凭据失效及无代管授权的伴侣被拒。仅在隔离测试库模拟交接生效。

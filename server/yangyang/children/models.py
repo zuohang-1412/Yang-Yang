@@ -282,3 +282,12 @@ class JoinVote(Base):
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), primary_key=True)
     version: Mapped[int]
     agreed: Mapped[bool | None]
+
+
+class GrowthEntry(Base):
+    __tablename__ = "growth_entries"
+    entry_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    member_ref: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), index=True)
+    author: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    activity: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

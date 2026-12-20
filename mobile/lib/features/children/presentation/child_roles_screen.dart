@@ -77,6 +77,13 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
                     style: _note,
                   ),
                   const SizedBox(height: 20),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await context.push("/growth");
+                      if (context.mounted) refresh();
+                    },
+                    child: const Text("本家成长代记"),
+                  ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       await context.push('/home-joins');

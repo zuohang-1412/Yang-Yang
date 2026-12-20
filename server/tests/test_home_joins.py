@@ -161,3 +161,68 @@ def test_qualification_change_on_refresh(client, engine):
     assert listing(client, m)["items"][0]["status"] == "stale"
     assert act(client, m, r, "approve") == "stale"
     assert len(home(client, a)["children"]) == 1
+
+
+def test_shared_authority(client, engine):
+    a, m, g, k, r = setup_join(client, engine, 8500)
+    act(client, m, r, "select", listing(client, m)["choices"][0]["authorization"])
+    for u in [g, m]:
+        act(client, u, r, "approve")
+    url = "/v1/growth"
+
+    def items(u):
+        return client.get(url, headers=bearer(u)).json()["items"]
+
+    assert len(items(a)) == 1  # 本家的另一位孩子
+    with engine.begin() as c:
+        c.execute(
+            text("insert into child_managers(child_id,account_id,role) values (:k,:a,'joint')"),
+            {"k": k, "a": actor_id(c, a)},
+        )
+
+    def body(u):
+        return {"ticket": next(x["ticket"] for x in items(u) if x["shared"]), "activity": "walk"}
+
+    first, second = body(m), body(a)
+    for user in [m, a]:
+        assert next(x for x in items(user) if x["shared"])["viewers"] == "我"
+    post(client, a, url, first, 409)
+    post(client, m, url, first)
+    assert next(x for x in items(a) if x["shared"])["entries"] == []
+    post(client, a, url, second | {"activity": "read"})
+    assert items(m)[0]["entries"][0]["activity"] == "walk"
+    with engine.begin() as c:
+        c.execute(
+            text("update child_managers set ends_at=now() where child_id=:k and role='primary'"),
+            {"k": k},
+        )
+        c.execute(
+            text("update child_managers set role='primary' where child_id=:k and role='joint'"),
+            {"k": k},
+        )
+    for u, b in [(m, first), (a, second)]:
+        post(client, u, url, b, 409)
+    assert not items(m)
+    assert next(x for x in items(a) if x["shared"])["entries"][0]["activity"] == "read"
+
+
+def test_partner_has_no_growth_access(client, engine):
+    from .test_child_registration import pair
+
+    parent, partner, target = pair(client, 8510)
+    manager = register(client, 8512)
+    post(client, manager, SOLO, permit(engine, manager))
+    with engine.begin() as c:
+        account = actor_id(c, manager)
+        kid = c.scalar(
+            text("select child_id from child_managers where account_id=:a"), {"a": account}
+        )
+        verify(c, kid, account)
+    post(client, parent, URL, context(target) | {"managed": True, "publicId": public(manager)})
+    ref = listing(client, parent)["items"][0]["ref"]
+    act(client, manager, ref, "select", listing(client, manager)["choices"][0]["authorization"])
+    assert act(client, manager, ref, "approve") == "joined"
+    assert home(client, partner)["children"]
+    assert client.get("/v1/growth", headers=bearer(partner)).json() == {"items": []}
+    ticket = client.get("/v1/growth", headers=bearer(manager)).json()["items"][0]["ticket"]
+    post(client, partner, "/v1/growth", {"ticket": ticket, "activity": "walk"}, 409)

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/client.g.dart';
+import "../features/children/presentation/growth_screen.dart";
 import '../features/children/presentation/home_join_screen.dart';
 import '../features/care/presentation/care_screen.dart';
 import '../features/children/presentation/child_registration_screen.dart';
@@ -19,6 +20,7 @@ import '../features/startup/presentation/startup_screen.dart';
 final _routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     routes: [
+      GoRoute(path: "/growth", builder: (_, _) => const GrowthScreen()),
       GoRoute(path: '/home-joins', builder: (_, _) => const HomeJoinScreen()),
       GoRoute(
         path: '/',

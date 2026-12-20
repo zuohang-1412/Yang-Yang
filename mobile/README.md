@@ -165,3 +165,7 @@ xcrun simctl runtime match set iphoneos26.2 --default --sdkBuild 23C57
 ### v0.4.3 跨家邀请
 
 在「孩子的档案 → 在另一个家沿用档案」处理。使用独立模拟服务和虚构样本，按上面的登录命令附加 --dart-define=YY_HOME_JOIN=manager 测试代管选择并投第一票，换另一名有效监护人以 guardian 投第二票。独立的有账号孩子以 self 核对本人邀请。三种模式均先取消再提交。样本准备见 server/tests/test_home_joins.py 的 setup_join，登录时使用被邀请账号当前的昵称。Android 先执行 adb reverse tcp:18742 tcp:18742。
+
+### 跨家核对代管权
+
+从「孩子的档案」进入「本家成长代记」。本地临时库按 server/tests/test_home_joins.py 的 test_shared_authority 准备至两家都有代管人的步骤。将两个虚构会话分别置于仓库外临时 JSON 的 YY_DEMO 字段。Android 执行 adb reverse tcp:18742 tcp:18742。两端分别执行 flutter test integration_test/growth_test.dart -d 设备号 --dart-define-from-file=临时文件路径。iOS 用原家，Android 用加入家，依次记录散步、共读。测试后销毁临时库和会话文件。
