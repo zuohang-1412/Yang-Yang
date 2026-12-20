@@ -20,7 +20,9 @@ void main() {
       var requested = false;
       var waiting = false;
       var count = 0;
+      final requests = <String>[];
       final client = MockClient((r) async {
+        requests.add('${r.method} ${r.url.path}');
         if (r.url.path == '/v1/partner-invitations/sent') {
           requested = true;
           return sent.future;
@@ -63,7 +65,13 @@ void main() {
       }
 
       await tap('我的助手');
+      requests.clear();
+      const storage = FlutterSecureStorage();
+      final before = await storage.readAll();
+      await tap('起草本次摘要');
       await tap('查询当前对象');
+      expect(requests, ['GET /v1/me', 'GET /v1/me']);
+      expect(await storage.readAll(), before);
       await tap('选为待办对象');
       expect(find.textContaining('待办对象：Old'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'YY0000000001');
