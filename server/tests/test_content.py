@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -145,3 +145,55 @@ def test_batch(client, engine):
         run(a, [spring], "deny")
         consent("乙", False)
         run(a, [group | {"familyId": str(UUID(int=1))}], "allow", 404)
+
+
+def test_edit_record(client, engine):
+    a, b, x, _, _ = seed(client, engine, 8790)
+
+    def item(user, outgoing):
+        rows = client.get(URL, headers=bearer(user)).json()["items"]
+        return next(
+            r
+            for r in rows
+            if r["outgoing"] == outgoing
+            and r["asset"] == "spring"
+            and r["name"] == (b if outgoing else a)["profile"]["nickname"]
+        )
+
+    row = item(a, True)
+    pair = {k: row[k] for k in ("familyId", "creator", "recipient")}
+    edit = pair | {
+        "operation": str(uuid4()),
+        "asset": "spring",
+        "text": "虚构春游",
+        "version": 0,
+        "viewRevision": 0,
+        "editRevision": 0,
+    }
+
+    def grant(key, mode="allow"):
+        post(client, a, URL, pair | {"key": key, "mode": mode})
+
+    grant("record")
+    grant("view")
+    post(client, b, URL + "/edit", edit, 404)
+    grant("edit")
+    for other in (x, a):
+        post(client, other, URL + "/edit", edit, 404)
+    post(client, b, URL + "/edit", edit)
+    post(client, b, URL + "/edit", edit | {"text": "覆盖"}, 404)
+    post(client, b, URL + "/edit", edit)
+    edit["operation"] = str(uuid4())
+    post(client, b, URL + "/edit", edit, 404)
+    edit["version"] = 1
+    grant("edit", "deny")
+    post(client, b, URL + "/edit", edit, 404)
+    grant("edit")
+    post(client, b, URL + "/edit", edit, 404)
+    for current in (item(a, True), item(b, False)):
+        assert current["recordText"] == "虚构春游"
+        assert current["recordVersion"] == 1
+        assert all(current[k] == v for k, v in pair.items())
+    grant("view", "deny")
+    hidden = item(b, False)
+    assert hidden["recordText"] == "" and hidden["recordVersion"] == 0

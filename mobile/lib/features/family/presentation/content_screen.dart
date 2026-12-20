@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,6 +68,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
   bool offline = false;
   @override
   void dispose() {
+    IdentityRepository.sessionRevision.removeListener(lockRecords);
     timer?.cancel();
     super.dispose();
   }
@@ -129,6 +134,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
   @override
   void initState() {
     super.initState();
+    IdentityRepository.sessionRevision.addListener(lockRecords);
     load();
     timer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (offline || cache.index.isNotEmpty || cache.pending.isNotEmpty) {
@@ -335,6 +341,71 @@ class _ContentState extends ConsumerState<ContentScreen> {
     );
   }
 
+  final session = IdentityRepository.sessionRevision.value;
+  void lockRecords() {
+    timer?.cancel();
+    setState(() {
+      rows.clear();
+      message = '账号变化，请重新打开';
+    });
+  }
+
+  Future<bool> updateRecord(ContentRow row, String text) async {
+    if (busy || text.trim().isEmpty) return false;
+    setState(() => busy = true);
+    bool staged = false;
+    bool saved = false;
+    try {
+      final key = draftKey(row);
+      final old = await drafts.read(key: key);
+      final previous = old == null ? null : jsonDecode(old);
+      final operation =
+          previous?['text'] == text && previous?['version'] == row.recordVersion
+          ? previous['operation'] as String
+          : const Uuid().v4();
+      await drafts.write(
+        key: key,
+        value: jsonEncode({
+          'operation': operation,
+          'text': text,
+          'version': row.recordVersion,
+        }),
+      );
+      staged = true;
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return false;
+      }
+      final change = RecordEdit(
+        operation: operation,
+        familyId: row.familyId,
+        creator: row.creator,
+        recipient: row.recipient,
+        asset: row.asset,
+        text: text,
+        version: row.recordVersion,
+        editRevision: access(row, 'edit').revision,
+        viewRevision: access(row, 'view').revision,
+      );
+      final result = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.editRecord(change, t));
+      saved = true;
+      await drafts.delete(key: key);
+      if (mounted) setState(() => message = result.result);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => message = staged ? '未确认保存，本机已留私密草稿，请核对最新内容' : '草稿写入失败，未提交，请重试',
+        );
+      }
+      if (!staged) return false;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (mounted) await refresh();
+    return saved;
+  }
+
   Widget controls(ContentRow row) {
     final granted = row.permissions.split(',');
     final id = (row.outgoing ? row.recipient : row.creator).substring(0, 6);
@@ -348,6 +419,22 @@ class _ContentState extends ConsumerState<ContentScreen> {
           for (final g in row.grants)
             if (cache.previews[access(row, g.key)] case final value?)
               Text(value),
+        if (row.recordText.isNotEmpty) Text('共同记录 · ${row.recordText}'),
+        if (!row.outgoing &&
+            granted.contains('view') &&
+            granted.contains('edit'))
+          _Editor(
+            key: ValueKey((access(row, 'view'), access(row, 'edit'))),
+            row: row,
+            save: busy ? null : updateRecord,
+            invalidate: () {
+              setState(() {
+                rows.removeWhere((r) => !r.outgoing);
+                cache.previews.clear();
+                message = '记录或权限已变化，请刷新核对';
+              });
+            },
+          ),
         Text('${row.home} · ${row.familyId.substring(0, 6)}'),
         Text('${row.outgoing ? "授权给" : "来自"} ${row.name} · $id'),
         Wrap(
@@ -398,53 +485,188 @@ class _ContentState extends ConsumerState<ContentScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('内容权限'),
-      actions: [
-        IconButton(
-          onPressed: busy ? null : () => load(),
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: Column(
-        children: [
-          if (cache.pending.isNotEmpty)
-            TextButton(
-              onPressed: busy ? null : () => refresh(send: true),
-              child: Text('核权并发送（${cache.pending.length}）'),
-            ),
-          if (busy) const LinearProgressIndicator(),
-          if (message.isNotEmpty) Text(message),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) =>
+      session != IdentityRepository.sessionRevision.value
+      ? Scaffold(appBar: AppBar(title: const Text('账号变化，请重新打开')))
+      : Scaffold(
+          appBar: AppBar(
+            title: const Text('内容权限'),
+            actions: [
+              IconButton(
+                onPressed: busy ? null : () => load(),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Column(
               children: [
-                const Text(
-                  '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。暂存仅在本页有效。',
-                ),
-                if (!busy && rows.isEmpty && message.isEmpty)
-                  const Text('暂无可授权的成年家人'),
-                for (final row in rows.where((r) => !r.outgoing)) controls(row),
-                for (final id
-                    in rows
-                        .where((r) => r.outgoing)
-                        .map((r) => r.familyId)
-                        .toSet())
-                  batch(
-                    rows.where((r) => r.outgoing && r.familyId == id).toList(),
+                if (cache.pending.isNotEmpty)
+                  TextButton(
+                    onPressed: busy ? null : () => refresh(send: true),
+                    child: Text('核权并发送（${cache.pending.length}）'),
                   ),
-                for (final row in rows.where(
-                  (r) => r.outgoing && r.asset == "spring",
-                ))
-                  controls(row),
+                if (busy) const LinearProgressIndicator(),
+                if (message.isNotEmpty) Text(message),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      const Text(
+                        '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。暂存仅在本页有效。',
+                      ),
+                      if (!busy && rows.isEmpty && message.isEmpty)
+                        const Text('暂无可授权的成年家人'),
+                      for (final row in rows.where((r) => !r.outgoing))
+                        controls(row),
+                      for (final id
+                          in rows
+                              .where((r) => r.outgoing)
+                              .map((r) => r.familyId)
+                              .toSet())
+                        batch(
+                          rows
+                              .where((r) => r.outgoing && r.familyId == id)
+                              .toList(),
+                        ),
+                      for (final row in rows.where(
+                        (r) => r.outgoing && r.asset == "spring",
+                      ))
+                        controls(row),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
+        );
+}
+
+const drafts = FlutterSecureStorage(
+  iOptions: IOSOptions(
+    accessibility: KeychainAccessibility.unlocked_this_device,
+  ),
+);
+String draftKey(ContentRow r) =>
+    'yy.edit.${r.familyId}.${r.recipient}.${r.creator}.${r.asset}.${access(r, 'view').revision}.${access(r, 'edit').revision}';
+
+bool matchesDraft(ContentRow row, ContentRow next) =>
+    !next.outgoing &&
+    next.grants.any((g) => g.key == 'view') &&
+    next.grants.any((g) => g.key == 'edit') &&
+    draftKey(row) == draftKey(next) &&
+    next.recordVersion == row.recordVersion;
+
+class _Editor extends ConsumerStatefulWidget {
+  const _Editor({
+    super.key,
+    required this.row,
+    required this.save,
+    required this.invalidate,
+  });
+  final ContentRow row;
+  final VoidCallback invalidate;
+  final Future<bool> Function(ContentRow, String)? save;
+  @override
+  ConsumerState<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends ConsumerState<_Editor> {
+  final body = TextEditingController();
+  bool open = false;
+  late ContentRow base;
+  Future<void> restore() async {
+    try {
+      final session = IdentityRepository.sessionRevision.value;
+      final original = widget.row;
+      final raw = await drafts.read(key: draftKey(original));
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
+      final fresh = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.contentList(t));
+      if (!mounted ||
+          !open ||
+          session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
+      if (!fresh.items.any((r) => matchesDraft(original, r))) {
+        setState(() {
+          open = false;
+          body.clear();
+        });
+        widget.invalidate();
+        return;
+      }
+      if (raw != null) {
+        final draft = jsonDecode(raw);
+        setState(() {
+          base = widget.row;
+          body.text = draft['text'] as String;
+        });
+        if (draft['version'] != widget.row.recordVersion) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('草稿基于旧版，请对照上方最新正文后再保存')));
+        }
+        return;
+      }
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请联网刷新核权，或检查本机是否有草稿')));
+    }
+  }
+
+  @override
+  void dispose() {
+    body.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!open) {
+      return TextButton(
+        onPressed: () => setState(() {
+          base = widget.row;
+          body.text = base.recordText;
+          open = true;
+        }),
+        child: const Text('修改共同记录'),
+      );
+    }
+    return Column(
+      children: [
+        TextField(
+          controller: body,
+          maxLength: 500,
+          enabled: widget.save != null,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: '共同记录正文'),
+        ),
+        TextButton(
+          onPressed: widget.save == null
+              ? null
+              : () async {
+                  final saved = await widget.save!(base, body.text);
+                  if (saved && mounted) setState(() => open = false);
+                },
+          child: const Text('保存共同记录'),
+        ),
+        if (base.recordVersion != widget.row.recordVersion)
+          const Text('正文已更新，旧版不能覆盖。保存后可恢复私密草稿并核对。'),
+        TextButton(
+          onPressed: widget.save == null ? null : restore,
+          child: const Text('恢复本机私密草稿'),
+        ),
+        TextButton(
+          onPressed: () => setState(() => open = false),
+          child: const Text('取消修改'),
+        ),
+      ],
+    );
+  }
 }

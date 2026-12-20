@@ -12,8 +12,138 @@ import 'package:yangyang/features/family/presentation/content_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('共同记录冲突保留输入，恢复前检查最新权限，换号立即锁定', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'yangyang.development.session': 'mock',
+    });
+    var version = 0;
+    var allowed = true;
+    var offline = false;
+    final operations = <String>[];
+    final client = MockClient((r) async {
+      if (offline) throw http.ClientException('offline');
+      if (r.method == 'POST') {
+        final body = jsonDecode(r.body);
+        operations.add(body['operation']);
+        version = 1;
+        return http.Response('{}', 404);
+      }
+      final row = ContentRow(
+        familyId: 'home01',
+        creator: 'owner1',
+        recipient: 'editor',
+        asset: 'spring',
+        album: 'a',
+        home: 'h',
+        name: 'n',
+        outgoing: false,
+        permissions: 'view,edit',
+        approvals: '',
+        recordText: 'original$version',
+        recordVersion: version,
+        grants: const [
+          Grant(key: 'view', revision: 0),
+          Grant(key: 'edit', revision: 0),
+        ],
+      );
+      return http.Response(
+        jsonEncode({
+          'items': [if (allowed) row.toJson()],
+        }),
+        200,
+      );
+    });
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: ContentScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final target = find.text(label);
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    await tap('修改共同记录');
+    await t.enterText(find.byType(TextField), 'private');
+    await tap('保存共同记录');
+    await tap('保存共同记录');
+    expect(operations, hasLength(2));
+    expect(operations.first, operations.last);
+    expect(find.text('private'), findsOneWidget);
+    await tap('取消修改');
+    await tap('修改共同记录');
+    offline = true;
+    await tap('恢复本机私密草稿');
+    expect(find.text('private'), findsNothing);
+    offline = false;
+    await tap('恢复本机私密草稿');
+    expect(find.text('private'), findsOneWidget);
+    allowed = false;
+    await tap('恢复本机私密草稿');
+    expect(find.text('private'), findsNothing);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.textContaining('original'), findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('私密草稿恢复绑定成员、家庭、条目、版本和两项有效授权', () {
+    ContentRow item({
+      int version = 0,
+      int edit = 0,
+      int view = 0,
+      String home = 'a',
+      String who = 'b',
+      String asset = 'spring',
+      bool revoked = false,
+    }) => ContentRow(
+      recordText: '示例',
+      recordVersion: version,
+      familyId: home,
+      creator: 'author',
+      recipient: who,
+      asset: asset,
+      album: 'a',
+      home: 'h',
+      name: 'n',
+      outgoing: false,
+      permissions: 'view,edit',
+      approvals: '',
+      grants: [
+        Grant(key: 'view', revision: view),
+        if (!revoked) Grant(key: 'edit', revision: edit),
+      ],
+    );
+    expect(matchesDraft(item(), item()), isTrue);
+    for (final next in [
+      item(version: 1),
+      item(edit: 1),
+      item(view: 1),
+      item(home: 'x'),
+      item(who: 'y'),
+      item(asset: 'group'),
+      item(revoked: true),
+    ]) {
+      expect(matchesDraft(item(), next), isFalse);
+    }
+  });
+
   test('重授权不复活旧索引、预览和待发，另一动作保留', () {
     ContentRow row(int revision) => ContentRow(
+      recordText: "",
+      recordVersion: 0,
       familyId: 'family',
       creator: 'owner1',
       recipient: 'target',
@@ -58,6 +188,8 @@ void main() {
           jsonEncode({
             'items': [
               {
+                'recordText': '',
+                'recordVersion': 0,
                 'creator': 'owner1',
                 'recipient': 'target',
                 'familyId': 'family',

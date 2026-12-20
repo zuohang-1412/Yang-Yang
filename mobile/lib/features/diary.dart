@@ -16,6 +16,20 @@ class _DiaryState extends ConsumerState<Diary> {
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
   String? owner;
+  Map<String, dynamic>? editing;
+  final scroll = ScrollController();
+  void select(Map<String, dynamic>? row) {
+    setState(() {
+      editing = row;
+      body.text = row?['draft'] ?? row?['body'] ?? '';
+      subject.text = row?['subject'] ?? '';
+      date = row?['date'] ?? false;
+      backup = row?['backup'] ?? false;
+      status = row?['draft'] == null ? '' : '已恢复旧版草稿，请核对下方最新正文';
+    });
+    scroll.jumpTo(0);
+  }
+
   String status = '正在打开…';
   bool date = false, backup = false, busy = false;
   List<Map<String, dynamic>> entries = [];
@@ -31,6 +45,7 @@ class _DiaryState extends ConsumerState<Diary> {
     subject.clear();
     setState(() {
       owner = null;
+      editing = null;
       entries = [];
       status = '账号已变化，请重新打开';
     });
@@ -39,6 +54,7 @@ class _DiaryState extends ConsumerState<Diary> {
   @override
   void dispose() {
     IdentityRepository.sessionRevision.removeListener(lock);
+    scroll.dispose();
     body.dispose();
     subject.dispose();
     super.dispose();
@@ -87,15 +103,32 @@ class _DiaryState extends ConsumerState<Diary> {
         if (active) lock();
         return;
       }
-      final next = await diaryRows(id, append: entry);
+      final old = editing;
+      final next = await diaryRows(
+        id,
+        append: old == null ? entry : null,
+        edit: old == null
+            ? null
+            : (
+                id: old['id'] as String,
+                version: (old['version'] ?? 0) as int,
+                text: entry['body'] as String,
+                active: () => active && owner == id,
+              ),
+      );
       if (active) {
         setState(() {
           entries = next;
+          editing = null;
           body.clear();
           subject.clear();
           date = false;
           backup = false;
-          status = '已加密保存在本机';
+          status =
+              old != null &&
+                  next.any((r) => r['id'] == old['id'] && r['draft'] != null)
+              ? '记录已更新，改动另存为本机私密草稿'
+              : '已加密保存在本机';
         });
       }
     } catch (_) {
@@ -109,6 +142,7 @@ class _DiaryState extends ConsumerState<Diary> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('私人日记')),
     body: ListView(
+      controller: scroll,
       padding: const EdgeInsets.all(20),
       children: [
         if (owner != null) ...[
@@ -120,13 +154,13 @@ class _DiaryState extends ConsumerState<Diary> {
               ButtonSegment(value: true, label: Text('约会')),
             ],
             selected: {date},
-            onSelectionChanged: busy
+            onSelectionChanged: editing != null || busy
                 ? null
                 : (s) => setState(() => date = s.single),
           ),
           TextField(
             controller: subject,
-            enabled: !busy,
+            enabled: !busy && editing == null,
             enableSuggestions: false,
             autocorrect: false,
             maxLength: 40,
@@ -147,13 +181,20 @@ class _DiaryState extends ConsumerState<Diary> {
             title: const Text('本篇加入个人备份'),
             subtitle: const Text('仅记录选择，尚未上传。卸载前请留意数据丢失风险。'),
             value: backup,
-            onChanged: busy ? null : (v) => setState(() => backup = v!),
+            onChanged: editing != null || busy
+                ? null
+                : (v) => setState(() => backup = v!),
           ),
           FilledButton(
             onPressed: busy ? null : save,
-            child: const Text('保存到本机'),
+            child: Text(editing == null ? '保存到本机' : '保存修改'),
           ),
         ],
+        if (editing != null)
+          TextButton(
+            onPressed: busy ? null : () => select(null),
+            child: const Text('取消修改'),
+          ),
         Text(status),
         for (final row in entries)
           Card(
@@ -166,6 +207,39 @@ class _DiaryState extends ConsumerState<Diary> {
                     "${row['time'].toString().substring(0, 10)} · ${row['date'] == true ? '约会' : '记事'} · ${row['subject']}",
                   ),
                   Text(row['body'] as String),
+                  if (editing == null)
+                    TextButton(
+                      key: ValueKey(row['id']),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              if (body.text.isNotEmpty ||
+                                  subject.text.isNotEmpty ||
+                                  date ||
+                                  backup) {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (c) => AlertDialog(
+                                    title: const Text('放弃未保存的新记录？'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(c, false),
+                                        child: const Text('继续填写'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(c, true),
+                                        child: const Text('放弃'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true || !active || busy) return;
+                              }
+                              select(row);
+                            },
+                      child: Text(row['draft'] == null ? '修改记录' : '核对私密草稿'),
+                    ),
                   Text(
                     "作者 ${row['author']} · ${row['backup'] == true ? '个人备份待处理' : '仅本机'}",
                   ),
