@@ -11,6 +11,7 @@ from yangyang.children.growth import router as growth_router
 from .care.api import router as care_router
 from .children.api import router as child_router
 from .children.authorizations import router as authorizations_router
+from .children.binding import router as binding_router
 from .children.child_reviews import router as child_reviews_router
 from .children.guardian_reviews import router as reviews_router
 from .children.joins import router as joins_router
@@ -39,6 +40,7 @@ def create_app(*, engine=None):
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
+    app.include_router(binding_router)
     app.include_router(family_router)
     app.include_router(elder_router)
     app.include_router(relations_router)

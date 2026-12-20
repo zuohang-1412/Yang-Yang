@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/child_roles_repository.dart';
+import 'binding_screen.dart';
 
 class ChildRolesScreen extends ConsumerStatefulWidget {
   const ChildRolesScreen({super.key});
@@ -83,6 +84,17 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
                       if (context.mounted) refresh();
                     },
                     child: const Text("本家成长代记"),
+                  ),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const BindingScreen(),
+                        ),
+                      );
+                      if (context.mounted) refresh();
+                    },
+                    child: const Text('为原档案绑定本人账号'),
                   ),
                   const Text('邀请已有账号的孩子或处理本人邀请'),
                   OutlinedButton.icon(

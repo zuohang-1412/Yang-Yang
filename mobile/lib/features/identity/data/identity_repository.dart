@@ -62,6 +62,21 @@ class IdentityRepository {
         device: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
       ),
     );
+    return saveSession(session);
+  }
+
+  Future<BindingItem> preview(String code) =>
+      _api.previewBinding(CodeCheck(code: code));
+  Future<BindingItem> accept(AcceptBinding body) => _api.acceptBinding(body);
+  Future<SignIn> childLogin(String id, String password) => _api.childLogin(
+    ChildLogin(
+      publicId: id,
+      password: password,
+      device: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+    ),
+  );
+
+  Future<({Profile profile, bool created})> saveSession(SignIn session) async {
     try {
       await _store.write(key: _sessionKey, value: session.token);
     } catch (_) {
