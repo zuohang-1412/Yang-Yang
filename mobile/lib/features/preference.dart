@@ -31,6 +31,8 @@ class _PreferenceState extends State<PreferenceBox> {
   final input = TextEditingController();
   bool opened = false, busy = false, allowed = false, proxy = false;
   String? saved, temporary, error;
+  String? snapshot, content, suggestion;
+  bool correcting = false;
   int? days;
   Timer? expiry;
   @override
@@ -40,9 +42,14 @@ class _PreferenceState extends State<PreferenceBox> {
     super.dispose();
   }
 
-  Future<void> refresh({bool confirm = false}) async {
+  Future<void> refresh({bool confirm = false, bool suggest = false}) async {
     if (busy) return;
+    final previous = snapshot;
+    final replace = correcting && confirm;
     setState(() {
+      if (correcting && !confirm) input.clear();
+      correcting = false;
+      snapshot = content = suggestion = null;
       opened = busy = true;
       error = saved = null;
       allowed = false;
@@ -56,7 +63,27 @@ class _PreferenceState extends State<PreferenceBox> {
         return;
       }
       allowed = true;
-      if (confirm && !proxy && days != null && input.text.trim().isNotEmpty) {
+      if (replace) {
+        final current = await storage.read(key: slot);
+        if (!mounted) return;
+        if (current == null || current != previous || proxy) {
+          throw const FormatException();
+        }
+        final data = jsonDecode(current) as Map<String, dynamic>;
+        if (DateTime.parse(data['until'] as String).isAfter(widget.clock())) {
+          data['content'] = input.text.trim();
+          data['source'] = '本人更正';
+          await storage.write(key: slot, value: jsonEncode(data));
+          if (!mounted) return;
+          if (!await widget.check() || !mounted) {
+            allowed = false;
+            return;
+          }
+        }
+      } else if (confirm &&
+          !proxy &&
+          days != null &&
+          input.text.trim().isNotEmpty) {
         final end = widget.clock().toUtc().add(Duration(days: days!));
         await storage.write(
           key: slot,
@@ -91,14 +118,21 @@ class _PreferenceState extends State<PreferenceBox> {
         await storage.delete(key: slot);
         return;
       }
+      snapshot = raw;
+      content = data['content'] as String;
+      if (suggest) suggestion = content;
       saved =
-          "已记住：${data['content']}\n到期：${end.toLocal().toString().split('.').first}";
+          "已记住：${data['content']}\n来源：${data['source']}\n用途：安排建议 · ${widget.label} · 仅本人可见\n到期：${end.toLocal().toString().split('.').first}";
       expiry = Timer(left, refresh);
     } catch (_) {
       days = null;
       allowed = false;
       error = '无法核对本机偏好，请重试。';
     } finally {
+      if (replace && mounted) {
+        input.clear();
+        temporary = null;
+      }
       if (mounted) setState(() => busy = false);
     }
   }
@@ -110,18 +144,24 @@ class _PreferenceState extends State<PreferenceBox> {
     }
     if (busy) return const Text('正在核对偏好…');
 
-    if (days != null && allowed) {
+    if ((correcting || days != null) && allowed) {
       return Column(
         children: [
           Text(
-            '内容：${input.text.trim()}\n来源：本人输入\n用途：安排建议\n空间：${widget.label} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
+            correcting
+                ? '$saved\n更正为：${input.text.trim()}\n来源：本人更正 · 原期限不变，仅保存在本机。只影响新建议，已定日程和原记录不变。'
+                : '内容：${input.text.trim()}\n来源：本人输入\n用途：安排建议\n空间：${widget.label} · 仅本人可见\n期限：确认后 $days 天\n仅保存在本机，不外发。',
           ),
           FilledButton(
             onPressed: () => refresh(confirm: true),
-            child: const Text('确认保存在本机'),
+            child: Text(correcting ? '确认更正' : '确认保存在本机'),
           ),
           TextButton(
-            onPressed: () => setState(() => days = null),
+            onPressed: () => setState(() {
+              if (correcting) input.clear();
+              correcting = false;
+              days = null;
+            }),
             child: const Text('取消'),
           ),
         ],
@@ -139,6 +179,7 @@ class _PreferenceState extends State<PreferenceBox> {
                 label: Text(value ? '代记' : '本人'),
                 selected: proxy == value,
                 onSelected: (_) => setState(() {
+                  suggestion = null;
                   proxy = value;
                   input.clear();
                   temporary = null;
@@ -147,13 +188,22 @@ class _PreferenceState extends State<PreferenceBox> {
           ],
         ),
         if (proxy || !allowed) const Text('代记或未核实成年资格时仅本次使用。'),
-        if (!proxy && saved != null) Text(saved!),
+        if (!proxy && saved != null) ...[
+          Text(saved!),
+          TextButton(
+            onPressed: () => refresh(suggest: true),
+            child: const Text('生成新建议'),
+          ),
+          if (suggestion != null) Text('建议安排：$suggestion'),
+        ],
         TextField(
           controller: input,
           maxLength: 100,
           enableSuggestions: false,
           autocorrect: false,
-          decoration: const InputDecoration(labelText: '输入安排偏好'),
+          decoration: InputDecoration(
+            labelText: !proxy && saved != null ? '输入新的安排偏好' : '输入安排偏好',
+          ),
           onChanged: (_) => setState(() => temporary = null),
         ),
         Wrap(
@@ -167,6 +217,14 @@ class _PreferenceState extends State<PreferenceBox> {
                     }),
               child: const Text('仅本次使用'),
             ),
+            if (!proxy && saved != null)
+              OutlinedButton(
+                onPressed:
+                    input.text.trim().isEmpty || input.text.trim() == content
+                    ? null
+                    : () => setState(() => correcting = true),
+                child: const Text('更正偏好'),
+              ),
             if (!proxy && allowed && saved == null)
               for (final n in [1, 7])
                 OutlinedButton(
