@@ -689,6 +689,93 @@ final class ConfirmedParent {
   Map<String, dynamic> toJson() => {'nickname': nickname, 'role': role};
 }
 
+final class ContentAction {
+  const ContentAction({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.key,
+    required this.mode,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String key;
+  final String mode;
+  factory ContentAction.fromJson(Map<String, dynamic> data) => ContentAction(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    key: data['key'] as String,
+    mode: data['mode'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'key': key,
+    'mode': mode,
+  };
+}
+
+final class ContentList {
+  const ContentList({required this.items});
+  final List<ContentRow> items;
+  factory ContentList.fromJson(Map<String, dynamic> data) => ContentList(
+    items: (data['items'] as List)
+        .map((item) => ContentRow.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ContentResult {
+  const ContentResult({required this.result});
+  final String result;
+  factory ContentResult.fromJson(Map<String, dynamic> data) =>
+      ContentResult(result: data['result'] as String);
+  Map<String, dynamic> toJson() => {'result': result};
+}
+
+final class ContentRow {
+  const ContentRow({
+    required this.familyId,
+    required this.creator,
+    required this.recipient,
+    required this.home,
+    required this.name,
+    required this.outgoing,
+    required this.permissions,
+  });
+  final String familyId;
+  final String creator;
+  final String recipient;
+  final String home;
+  final String name;
+  final bool outgoing;
+  final String permissions;
+  factory ContentRow.fromJson(Map<String, dynamic> data) => ContentRow(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    recipient: data['recipient'] as String,
+    home: data['home'] as String,
+    name: data['name'] as String,
+    outgoing: data['outgoing'] as bool,
+    permissions: data['permissions'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'recipient': recipient,
+    'home': home,
+    'name': name,
+    'outgoing': outgoing,
+    'permissions': permissions,
+  };
+}
+
 final class Departure {
   const Departure({
     required this.familyId,
@@ -2931,6 +3018,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/rosters/name',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentList> contentList(String token) async {
+    return ContentList.fromJson(
+      await transport.send('GET', '/v1/content', token: token),
+    );
+  }
+
+  Future<ContentResult> contentAction(ContentAction body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content',
         body: body.toJson(),
         token: token,
       ),

@@ -77,6 +77,10 @@ def lines(spec):
     yield "final class ApiClient { const ApiClient(this.transport); final Transport transport;"
     for path, operations in spec["paths"].items():
         for verb, operation in operations.items():
+            if operation.get(
+                "x-attachment"
+            ):  # Dart transport 只接收 JSON，文件接口保留在 OpenAPI。
+                continue
             yield from method(path, verb, operation)
     yield "}"
 
