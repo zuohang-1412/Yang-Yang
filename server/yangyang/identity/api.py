@@ -112,6 +112,7 @@ def current_session(
                 == digest(request, "password-session", credentials.credentials),
                 DeviceSession.expires_at > func.now(),
                 Account.active,
+                Account.phone_key.is_not(None),
                 Account.password_hash.is_not(None),
             )
         ).one_or_none()

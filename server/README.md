@@ -26,6 +26,8 @@ python -m uvicorn yangyang.main:create_app --factory --host 127.0.0.1 --port 187
 - 迁移 `0038` 前备份数据库并停止旧进程。升级会撤销全部旧会话和未完成的儿童绑定申请，保留已有档案、关系与已设置的儿童密码。原先仅使用模拟短信的账号没有密码，禁止默认密码和自助认领。测试时请注册新账号。降级会丢失新密码，回退需恢复备份。
 - 同步升级 App 和服务端。短信和模拟复核找回接口已下线，旧客户端需要升级。无需配置 `YY_SMS`。本服务仅在显式指定的开发或测试环境启动，明文 HTTP 限本机调试。
 
+- 儿童绑定由登录后的监护人发起。调用 `POST /v1/bindings/accept` 必须传入本人手机号。旧无手机号账号须核对原密码并经监护人复核，旧会话不再可用。已移除 `/v1/bindings/login` 和 `/v1/bindings/phone`。
+
 ## 验证
 
 在已激活上述环境的 `server` 目录执行。生成客户端时需先在 `mobile` 运行 `flutter pub get --enforce-lockfile`，并将 Dart 加入 PATH。

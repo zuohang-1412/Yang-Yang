@@ -798,7 +798,7 @@ function familyAction(action, el) {
   const hidden=note('家人的日记、相册、账本和病历均不可见。','lock');
   const showChild=()=>sheet('豆豆的档案',who('dou','豆豆 · 5 岁','向阳小家 · 由妈妈小禾代管')+
     `<div class="fam-box">${mom?line('永久档案号','P3001'):''}${line('本人账号','尚未开通')}${line('当前阶段','儿童成长模式')}${line('成长日常代记','小禾、阿远已获授权')}</div>`+
-    (mom?note('现在由家长代管，可以共读选定的内容。满 7 岁后，经监护人授权可用原档案开通本人登录。','info')+
+    (mom?note('现在由家长代管，可以共读选定的内容。满 7 岁后，有本人手机号且经监护人授权可从原档案开通登录。','info')+
       btn('future',f.future===3?'查看 7 岁开通结果':f.future?'继续模拟开通':'模拟 7 岁开通登录','dou')+
       btn('rights','核对豆豆的授权','dou','btn soft wide'):note('你是豆豆的爸爸。开通登录和照护授权由代管人小禾办理。')));
   const manage=()=>sheet(`${role}的照护权限`,detail(key,`向阳小家 · ${summary(key)}`)+
@@ -809,16 +809,15 @@ function familyAction(action, el) {
     const tip=`<div class="fam-small">${icon('clock',16)} 未来演示 · 豆豆 7 岁</div>`;
     const info=who('dou','豆豆 · P3001','沿用原档案，仍由小禾代管');
     const back=btn('person','回到今天的档案','dou','btn quiet wide');
-    if(f.future===0) sheet('家长授权开通',tip+info+note('此处模拟年龄与监护资格已核验。用一次性开通码设置本人的密码，无需手机号。')+btn('code','模拟监护人同意并生成开通码','dou')+back);
-    if(f.future===1) sheet('交给豆豆本人',tip+`<div class="fam-code"><small>示例开通码 · 仅限豆豆</small><b>62 81 09</b></div>`+
-      note('只用于本次开通，使用后失效。家长无法用开通码长期登录。','lock')+
-      btn('redeem','模拟豆豆输入开通码','dou')+btn('resetCode','作废开通码','dou','btn quiet wide'));
-    if(f.future===2) sheet('豆豆确认绑定',tip+info+`<div class="fam-box">${line('开通码','已核验')}${line('我的秧秧 ID','YY3001')}${line('本人密码','模拟设置 · 不收集')}</div>`+
+    if(f.future===0) sheet('家长授权开通',tip+info+note('没有本人手机号时继续由家长代管。这里模拟豆豆已有本人手机号，年龄和监护资格已核验。')+btn('code','从原档案发起绑定','dou')+back);
+    if(f.future===1) sheet('交给豆豆本人',tip+info+note('请核对原档案，填写本人手机号。复核后用手机号和密码登录。','lock')+
+      btn('redeem','模拟豆豆填写本人手机号','dou')+btn('resetCode','取消绑定','dou','btn quiet wide'));
+    if(f.future===2) sheet('豆豆确认绑定',tip+info+`<div class="fam-box">${line('本人手机号','模拟填写')}${line('我的秧秧 ID','YY3001')}${line('本人密码','模拟设置 · 不收集')}</div>`+
       note('你可以自己写日记，选择想分享给谁。妈妈仍能帮你维护基础资料。')+
       btn('agreeChild','模拟设置密码并同意绑定','dou')+btn('resetCode','以后再说','dou','btn quiet wide'));
-    if(f.future===4) sheet('小禾复核账号',tip+info+`<div class="fam-box">${line('孩子本人','已同意')}${line('登录账号','YY3001')}${line('关联档案','P3001')}</div>`+
+    if(f.future===4) sheet('小禾复核账号',tip+info+`<div class="fam-box">${line('孩子本人','已同意')}${line('秧秧 ID','YY3001')}${line('关联档案','P3001')}</div>`+
       note('只新增登录方式，家庭成员人数和代管权限保持不变。')+btn('bind','模拟家长确认开通','dou')+btn('resetCode','账号有误，取消绑定','dou','btn quiet wide'));
-    if(f.future===3) sheet('本人登录，家长协助',tip+info+`<div class="fam-box">${line('秧秧 ID','YY3001')}${line('手机号','可日后补绑')}${line('私人日记','仅豆豆本人可见')}</div>`+
+    if(f.future===3) sheet('本人登录，家长协助',tip+info+`<div class="fam-box">${line('秧秧 ID','YY3001')}${line('手机号','已绑定本人手机号')}${line('私人日记','仅豆豆本人可见')}</div>`+
       note('结束代管需另行办理。14～17 岁由本人申请、全部有效监护人确认。满 18 岁后本人核验即可。')+
       note('仅模拟未来结果。今天的豆豆仍是 5 岁，尚未开通账号。','clock')+btn('person','回到今天的档案','dou')+btn('restart','重新演示','dou','btn quiet wide'));
   };

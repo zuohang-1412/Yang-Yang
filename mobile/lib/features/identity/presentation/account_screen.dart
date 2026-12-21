@@ -12,7 +12,6 @@ import '../data/identity_repository.dart';
 import 'closure_screen.dart';
 import 'independent_screen.dart';
 import 'primary_screen.dart';
-import '../../children/presentation/binding_screen.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key, this.showStartup = false});
@@ -67,6 +66,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         'login_limited' => '尝试次数过多，请 5 分钟后再试。',
         'phone_unavailable' => '该手机号无法注册。已有账号请返回登录。',
         'network' => '暂时连不上服务，请检查连接后重试。',
+        'binding_required' => '请由监护人从原档案发起绑定。',
         'nickname_required' => '请填写昵称',
         'disabled' => '当前版本未配置登录服务。',
         'invalid_input' => '请检查手机号、密码和昵称。',
@@ -263,18 +263,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  void _open(Widget page) => _run((repo) async {
-    final session = await Navigator.of(context)
-        .push<SignIn>(MaterialPageRoute(builder: (_) => page));
-    if (session == null || !mounted) return;
-    final result = await repo.saveSession(session);
-    if (!mounted) return;
-    _phone.clear();
-    _resetForm();
-    _profile = result.profile;
-    _created = false;
-  });
-
   List<Widget> _status() => [
     if (_busy)
       const Padding(
@@ -399,19 +387,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             },
       child: Text(_register ? '返回登录' : '注册新账号'),
     ),
-    if (!_register) ...[
-      const Divider(),
-      OutlinedButton.icon(
-        onPressed: _busy
-            ? null
-            : () {
-                _resetForm();
-                _open(const BindingScreen(child: true));
-              },
-        icon: const Icon(Icons.face_outlined),
-        label: const Text('孩子开通或用秧秧 ID 登录'),
-      ),
-    ],
   ];
 
   List<Widget> _signedIn(Profile profile) => [
@@ -442,7 +417,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       onSaved: (updated) => setState(() => _profile = updated),
     ),
     const SizedBox(height: 8),
-    ChildPhoneForm(key: ValueKey(profile.yangyangId)),
     const Section('档案管理'),
     Surface(
       padding: 2,
@@ -521,92 +495,6 @@ class _Title extends StatelessWidget {
   );
 }
 
-class ChildPhoneForm extends ConsumerStatefulWidget {
-  const ChildPhoneForm({super.key});
-  @override
-  ConsumerState<ChildPhoneForm> createState() => _ChildPhoneFormState();
-}
-
-class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
-  final phone = TextEditingController(), password = TextEditingController();
-  bool busy = false, done = false;
-  String message = '';
-  @override
-  void dispose() {
-    phone.dispose();
-    password.dispose();
-    super.dispose();
-  }
-
-  Future<void> submit() async {
-    setState(() {
-      busy = true;
-      message = '';
-    });
-    try {
-      final repo = ref.read(identityProvider);
-      final body = PhonePassword(
-        phone: phone.text.trim(),
-        password: password.text,
-      );
-      await repo.authenticated((api, token) => api.addChildPhone(body, token));
-      if (!mounted) return;
-      password.clear();
-      phone.clear();
-      done = true;
-    } on ApiFailure catch (e) {
-      message = switch (e.code) {
-        'login_limited' => '尝试次数过多，请 5 分钟后再试。',
-        'phone_review' => '号码已有账号，请先核对原账号。未覆盖任何资料，可换号重试。',
-        'phone_unavailable' => '仅限尚未绑定手机的儿童本人账号，不能换绑。',
-        'invalid_login' => '请核对原账号密码。',
-        'invalid_input' => '请检查手机号和原账号密码。',
-        _ => '暂时无法确认，请检查登录和网络。',
-      };
-    } on PlatformException {
-      message = '请解锁设备后重试。';
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (done) return const Text('已补绑，可用手机号或原秧秧 ID 登录。家长协助范围不变。');
-    return ExpansionTile(
-      leading: const Icon(Icons.phone_iphone_rounded),
-      title: const Text('儿童账号补绑手机号'),
-      children: [
-        const Note(Icons.lock_outline, '仅供孩子本人操作。只增加登录方式，原记录和家长协助不变。'),
-        TextField(
-          controller: phone,
-          enabled: !busy,
-          keyboardType: TextInputType.phone,
-          onChanged: (_) => setState(() {
-            password.clear();
-            message = '';
-          }),
-          decoration: const InputDecoration(labelText: '手机号'),
-        ),
-        TextField(
-          controller: password,
-          enabled: !busy,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(labelText: '原秧秧账号密码'),
-        ),
-        if (message.isNotEmpty) Text(message),
-        const SizedBox(height: 12),
-        FilledButton(
-          onPressed: busy ? null : submit,
-          child: const Text('验证并补绑'),
-        ),
-      ],
-    );
-  }
-}
-
 class ProfileEditor extends ConsumerStatefulWidget {
   const ProfileEditor({super.key, required this.onSaved});
   final ValueChanged<Profile> onSaved;
@@ -641,7 +529,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
       message = switch (e.code) {
         'login_limited' => '尝试次数过多，请 5 分钟后再试。',
         'phone_unavailable' => '号码已绑定，请换一个号码。',
-        'binding_required' => '请先在下方绑定手机号。',
+        'binding_required' => '请由监护人从原档案发起绑定。',
         'invalid_login' => '当前密码有误。',
         'invalid_input' => '请检查新手机号和当前密码。',
         'sign_in_required' => '请重新登录。',

@@ -31,12 +31,13 @@ void main() {
       contains('豆豆'),
     );
     const password = 'fictional-only-051';
+    const phone = String.fromEnvironment('YY_PHONE');
     final item = await api.acceptBinding(
       AcceptBinding(
         ref: issued.ref,
         code: issued.code,
         password: password,
-        phone: '',
+        phone: phone,
         existing: false,
         consent: true,
       ),
@@ -52,31 +53,15 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(find.text('已绑定，沿用原档案'), findsOneWidget);
-    final session = await api.childLogin(
-      ChildLogin(
-        publicId: item.target,
+    final session = await api.login(
+      PasswordLogin(
+        phone: phone,
         password: password,
         device: Platform.isIOS ? 'ios' : 'android',
       ),
     );
     expect(session.profile.nickname, '豆豆');
     expect((await api.homeJoins(token)).choices, isEmpty);
-    const phone = String.fromEnvironment('YY_PHONE');
-    final result = await api.addChildPhone(
-      PhonePassword(phone: phone, password: password),
-      session.token,
-    );
-    expect(result.status, 'bound');
-    expect((await api.myProfile(session.token)).yangyangId, item.target);
-    expect(
-      (await api.childLogin(
-        ChildLogin(
-          publicId: item.target,
-          password: password,
-          device: Platform.isIOS ? 'ios' : 'android',
-        ),
-      )).profile.yangyangId,
-      item.target,
-    );
+    expect(session.profile.yangyangId, item.target);
   });
 }

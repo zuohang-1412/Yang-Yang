@@ -140,7 +140,7 @@ const other=()=>state.me===4?5:4
 const accepted=i=>state.rel[i]==='joined'
 function reset(n){
  origin=n
- state={me:4,registered:n>0,pair:n>0?'joined':'none',child:n?'豆豆':'',co:n>=2,parent:n>=2,bound:n>=3,independent:n===4,phone:n===4,
+ state={me:4,registered:n>0,pair:n>0?'joined':'none',child:n?'豆豆':'',co:n>=2,parent:n>=2,bound:n>=3,independent:n===4,
    newHome:false,baby:false,grand:false,mother:true,helper:false,
    rel:elders.map(()=>n>=2?'joined':'none'),care:elders.map(()=>false)}
  go(n===4?'adult':n?'home':'register')
@@ -256,10 +256,10 @@ function go(page,message=''){
   const childAction=state.independent?button('result','档案状态'):state.bound?button('handoff','结束代管'):button('bind','开通本人登录')
   show(3,name(6)+'的家人',name(manager)+(state.independent?'管理本人档案。':'负责代管。')+'亲属关系和照护权限分别确认。',
     slot(name(6),'P3001 · '+status,childAction)+
-    (state.bound?slot(id(6),state.phone?'已验证本人手机':'儿童账号 · 未绑手机',state.phone?'':button('phone','孩子补绑手机')):'')+
+    (state.bound?slot(id(6),'已绑定本人手机号'):'')+
     (state.pair==='joined'?slot(name(partner),state.parent?(state.co&&!state.independent?'已共同代管':'已确认亲子关系'):'伴侣 · 尚未确认亲子关系',state.co||state.independent?'':button('coInvite','邀请共同代管')):'')+
     list+slot('临时照护',state.helper?'周阿姨 · 今日可代记':'不加入家庭，仅本次授权',button('helper',state.helper?'停止照护':'请人帮忙'))+
-    note(state.independent?'亲属称呼和记录署名不变。':state.bound?'孩子能自己写日记。结束代管需要另外确认，和生日、成长礼无关。':'没有手机号也可以开通儿童账号。'))
+    note(state.independent?'亲属称呼和记录署名不变。':state.bound?'孩子能自己写日记。结束代管需要另外确认，和生日、成长礼无关。':'没有本人手机号时，由家长继续代管。'))
  }else if(page==='helper'||page==='helperReply'){
   show(3,page==='helper'?'请周阿姨帮忙':'周阿姨的照护端','只读写'+name(6)+'今天的睡眠，到今晚结束。没有家庭名单、账本和相册权限。',
     who(9,'照护身份 · 不加入家庭')+(page==='helper'?actions(home,button('helperReply','模拟确认码关联',true)):actions(button('home','拒绝'),button('helpYes','接受照护',true))))
@@ -280,23 +280,21 @@ function go(page,message=''){
    who(6,'永久档案号 P3001 · '+name(me)+'代管')+
    actions(home,button(state.co?'coBind':'verify',state.co?'请另一位家长确认':'切到孩子的设备',true)))
  }else if(page==='coBind'){
-  show(4,name(partner)+'的手机','是否同意为孩子开通登录？共同代管保持不变。',who(6,'P3001')+actions(button('later','暂缓'),button('verify','同意，切到孩子的设备',true)))
+  show(4,name(partner)+'的手机','是否同意为孩子开通登录？共同代管保持不变。',who(6,'P3001')+actions(button('later','暂缓'),button('verify','同意，请孩子确认',true)))
  }else if(page==='verify'){
-  show(4,name(6)+'的设备','家长可以发一次性开通码。使用开通码后，由你自己设置登录凭据，以后还可以补绑手机。',
-   who(6,'永久档案号 P3001')+'<label for="method">模拟验证方式</label><select id="method"><option value="code">使用开通码，自己设置登录凭据</option><option value="phone">验证本人手机号</option><option value="known">登录已有账号并核对原档案</option></select>'+
+  show(4,name(6)+'本人确认','请核对原档案并绑定本人手机号。复核通过后用手机号和密码登录。',
+   who(6,'永久档案号 P3001')+'<label for="method">模拟验证方式</label><select id="method"><option value="phone">绑定本人手机号并设置密码</option><option value="known">核对已有手机账号及原档案</option></select>'+
    note('无需输入真实密码或手机号。家长仍需核对你的账号。')+actions(button('later','以后再说'),button('review','模拟验证并同意绑定',true)))
  }else if(page==='review'){
   show(4,name(me)+'的手机','请核对目标账号。绑定不会增加家庭人数，也不会结束代管。',who(6,'档案 P3001 · 账号 '+id(6))+
    actions(button('later','取消'),button('linkAccount','确认绑定账号',true)))
- }else if(page==='phone'){
-  show(4,name(6)+'的设备','验证手机只改变登录方式，档案和管理状态不变。',who(6,'档案 P3001 · 账号 '+id(6))+actions(home,button('addPhone','模拟验证本人手机',true)))
  }else if(page==='handoff'){
   show(5,'现在要结束代管吗？','确认后家长不能再替孩子管理档案。依赖代管的照护授权暂停，亲属关系和原署名不变。',
    who(6,'P3001 · '+id(6))+
    note('暂缓后仍可登录写作。是否接收成长礼可以另行决定。')+
    actions(home,button(state.co?'coCheck':'consent',state.co?'请另一位家长确认':'切到孩子的设备',true)))
  }else if(page==='coCheck'){
-  show(5,name(partner)+'的手机','作为共同代管人，请确认是否结束代管。',who(6,'P3001')+actions(button('later','暂缓'),button('consent','同意，切到孩子的设备',true)))
+  show(5,name(partner)+'的手机','作为共同代管人，请确认是否结束代管。',who(6,'P3001')+actions(button('later','暂缓'),button('consent','同意，请孩子确认',true)))
  }else if(page==='consent'){
   show(5,name(6)+'的设备','是否由你自己管理原档案？暂缓不影响你写日记，父母继续协助。',who(6,'P3001 · '+id(6))+
    actions(button('later','以后再说'),button('reviewTransfer','同意自己管理',true)))
@@ -353,13 +351,12 @@ document.addEventListener('click',e=>{
   case 'helpYes':state.helper=true;go('home','周阿姨已接受，仅在今天协助。');break
   case 'parent':state.parent=true;go('home','已确认亲子关系，未增加代管人。');break
   case 'review':state.method=$('method').value;go('review');break
-  case 'linkAccount':state.bound=true;state.phone=state.method!=='code';go('home','孩子已能登录。家长仍可协助，孩子的私人日记只对自己可见。');break
-  case 'addPhone':state.phone=true;go('home','手机已绑定，档案号不变。');break
+  case 'linkAccount':state.bound=true;go('home','孩子已能登录。家长仍可协助，孩子的私人日记只对自己可见。');break
   case 'newJoin':state.newHome=true;go('newFamily','两人已确认，原家庭保留。');break
   case 'addBaby':state.baby=true;state.mother=$('parentRole').selectedIndex===0;go('newFamily','暖暖已加入新家。');break
   case 'joinGrand':state.grand=true;go('newFamily','小禾已加入新家，原家庭没有变化。');break
   case 'signup':state.registered=true;go('partner');break
-  case 'joinChild':state.child=profiles[6][0];state.bound=true;state.independent=true;state.phone=true;go('home','豆豆已确认加入，继续使用本人原账号。');break
+  case 'joinChild':state.child=profiles[6][0];state.bound=true;state.independent=true;go('home','豆豆已确认加入，继续使用本人原账号。');break
   case 'fill':$('target').value=id(view==='partner'?other():view==='existing'?6:r);$('target').focus();break
   case 'sendPair':state.pair='pending';go('waiting');break
   case 'rejectPair':case 'cancelPair':state.pair='none';go('partner',a==='rejectPair'?'邀请未被接受。双方仍保留个人账号。':'邀请已撤回，没有建立家庭。');break
