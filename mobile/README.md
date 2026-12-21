@@ -241,3 +241,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### 可见范围复测
 
 沿用上节双端命令、保留安装和断网步骤，将两处 member_test.dart 换为 visibility_test.dart。使用独立的虚构号码组 100000096xx，仍查 MEMBER_OK 和 All tests passed。首次启动从私人日记选择记录对象，核对默认仅自己，再逐人勾选，保存后核对原选择与未发送。换号核对隔离，返回后停止服务或撤转发，离线重启核对原选择及旧记录，再删除本次记录。
+
+### 纪念日复测
+
+沿用按成员筛选的两次启动命令，将构建入口换为 integration_test/anniversary_test.dart，日志过滤 MEMBER_OK 换为 ANNIVERSARY_OK。每端用独立虚构号码组 100000094xx。首次从私人日记底部打开纪念日，保存相识日和领证日，经本机模拟接口更改家庭个人备注并回读，再改昵称后重开面板核对两项日期与天数，再切换账号并返回。保留安装，Android 撤转发、iOS 停本机服务后分别重启应用，确认新进程 cold=true 和 All tests passed。重复首次测试请使用新样本，避免旧昵称和重发间隔干扰。
