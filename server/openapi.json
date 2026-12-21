@@ -1418,6 +1418,82 @@
         "title": "Departures",
         "type": "object"
       },
+      "DeviceApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          },
+          "recover": {
+            "title": "Recover",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "password",
+          "recover",
+          "code"
+        ],
+        "title": "DeviceApproval",
+        "type": "object"
+      },
+      "DeviceBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "canRecover": {
+            "title": "Canrecover",
+            "type": "boolean"
+          },
+          "here": {
+            "$ref": "#/components/schemas/DeviceInfo"
+          },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceInfo"
+            },
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "here",
+          "pending",
+          "canRecover"
+        ],
+        "title": "DeviceBoard",
+        "type": "object"
+      },
+      "DeviceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device",
+          "code",
+          "trusted"
+        ],
+        "title": "DeviceInfo",
+        "type": "object"
+      },
       "EditTodo": {
         "additionalProperties": false,
         "properties": {
@@ -7845,6 +7921,140 @@
           }
         ],
         "summary": "Departures"
+      }
+    },
+    "/v1/devices": {
+      "get": {
+        "operationId": "deviceBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Device Board"
+      },
+      "post": {
+        "operationId": "approveDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Device"
       }
     },
     "/v1/elder-candidates": {

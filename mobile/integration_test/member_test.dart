@@ -61,6 +61,23 @@ void exercise(bool visibility, {bool sync = false}) {
         '禾',
       );
     }
+    Future<void> prepareSync() async {
+      await repo.authenticated((api, token) async {
+        final board = await api.deviceBoard(token);
+        if (board.here.trusted) return;
+        expect(board.canRecover, isTrue);
+        await api.approveDevice(
+          DeviceApproval(
+            password: testPassword,
+            code: board.here.code,
+            recover: true,
+          ),
+          token,
+        );
+      });
+    }
+
+    if (sync) await prepareSync();
     final owner = (await repo.diaryOwner())!;
     if (!cold) {
       final client = http.Client();
@@ -97,6 +114,7 @@ void exercise(bool visibility, {bool sync = false}) {
           ),
         );
       }
+      if (sync) await api.signOut(author.token);
     }
     if (!cold) {
       final home = (await repo.authenticated((a, t) => a.myRosters(t)))
@@ -240,6 +258,7 @@ void exercise(bool visibility, {bool sync = false}) {
           Platform.isIOS ? '13900008503' : '13900008504',
           testPassword,
         );
+        await prepareSync();
         await t.pumpWidget(const SizedBox());
         await t.pumpAndSettle();
         final reader = ProviderContainer();

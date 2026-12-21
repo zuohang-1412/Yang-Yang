@@ -1,4 +1,5 @@
 import '../api/client.g.dart';
+import '../api/transport.dart';
 import '../app/design.dart';
 import 'todo.dart';
 import 'anniversary.dart';
@@ -372,6 +373,11 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  String syncFailure(Object error, String fallback) =>
+      error is ApiFailure && error.code == 'trusted_device_required'
+      ? '请先到「个人空间 → 我的设备」开通本机同步'
+      : fallback;
+
   Future<void> showLife() async {
     final id = owner;
     if (id == null || busy || !active) return;
@@ -412,8 +418,10 @@ class _DiaryState extends ConsumerState<Diary> {
         },
       );
       syncDialog = null;
-    } catch (_) {
-      if (active) setState(() => status = '无法在线核对，暂不展示同步文字');
+    } catch (error) {
+      if (active) {
+        setState(() => status = syncFailure(error, '无法在线核对，暂不展示同步文字'));
+      }
     } finally {
       if (active) setState(() => busy = false);
     }
@@ -507,8 +515,8 @@ class _DiaryState extends ConsumerState<Diary> {
         );
       });
       if (active) syncStatus[key] = '已同步所选文字';
-    } catch (_) {
-      if (active) syncStatus[key] = '未能确认同步结果，请联网重新核对范围';
+    } catch (error) {
+      if (active) syncStatus[key] = syncFailure(error, '未能确认同步结果，请联网重新核对范围');
     } finally {
       if (active) setState(() => busy = false);
     }
