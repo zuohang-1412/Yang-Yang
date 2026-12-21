@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/design.dart';
+import '../../../app/privacy.dart';
 import '../../../api/client.g.dart';
 import '../../assistant.dart';
 import '../../diary.dart';
@@ -111,6 +112,30 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
+    if (simpleHome(context)) {
+      return Scaffold(
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text('简明首页', style: Theme.of(context).textTheme.headlineMedium),
+              for (final action in <String, VoidCallback>{
+                '私人日记': () => _open(DiaryView.write),
+                '全部待办': () => _open(DiaryView.todos),
+                '个人空间': widget.openAccount,
+              }.entries)
+                Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: FilledButton(
+                    onPressed: action.value,
+                    child: Text(action.key),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     final date =
         '${_now.month} 月 ${_now.day} 日   星期${"一二三四五六日"[_now.weekday - 1]}';
     final name = widget.created
