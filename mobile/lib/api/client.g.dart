@@ -2300,11 +2300,14 @@ final class ProfileReview {
 }
 
 final class Receipt {
-  const Receipt({required this.submitted});
+  const Receipt({required this.submitted, required this.report});
   final bool submitted;
-  factory Receipt.fromJson(Map<String, dynamic> data) =>
-      Receipt(submitted: data['submitted'] as bool);
-  Map<String, dynamic> toJson() => {'submitted': submitted};
+  final String report;
+  factory Receipt.fromJson(Map<String, dynamic> data) => Receipt(
+    submitted: data['submitted'] as bool,
+    report: data['report'] as String,
+  );
+  Map<String, dynamic> toJson() => {'submitted': submitted, 'report': report};
 }
 
 final class RecordDelete {

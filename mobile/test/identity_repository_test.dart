@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -13,6 +14,42 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
+
+  for (final lost in [false, true]) {
+    test('注销回执丢失=$lost，换号后不返回旧回执或删除新身份', () async {
+      FlutterSecureStorage.setMockInitialValues({
+        IdentityRepository.sessionKey: 'old',
+      });
+      final sent = Completer<void>();
+      final result = Completer<http.Response>();
+      final client = MockClient((request) async {
+        sent.complete();
+        return result.future;
+      });
+      addTearDown(client.close);
+      final repo = IdentityRepository(ApiClient(Transport(client)), store);
+      final pending = repo.decideClosure(
+        const Decision(ticket: 'test', confirmed: true),
+      );
+      await sent.future;
+      await repo.saveSession(
+        const SignIn(
+          token: 'new',
+          profile: Profile(yangyangId: 'YY0000000002', nickname: 'B'),
+          created: false,
+        ),
+      );
+      if (lost) {
+        result.completeError(http.ClientException('offline'));
+      } else {
+        result.complete(
+          http.Response('{"submitted":true,"report":"old"}', 200),
+        );
+      }
+      await expectLater(pending, throwsA(isA<ApiFailure>()));
+      expect(await repo.diaryOwner(), 'YY0000000002');
+    });
+  }
 
   test('旧版短信会话不能恢复登录或解锁离线日记', () async {
     FlutterSecureStorage.setMockInitialValues({

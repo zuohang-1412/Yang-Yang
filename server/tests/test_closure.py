@@ -37,10 +37,39 @@ def test_closure(client, engine):
     assert p["ready"]
     data = {"ticket": p["ticket"], "confirmed": True}
     assert post("decision", data, b).status_code == 401
-    assert post("decision", data).status_code == 200
+    report = post("decision", data).json()["report"]
+    assert "密码摘要已删除" in report and "待处理" in report
+    assert "已登记保护" in report
+    with engine.begin() as c:
+        assert c.scalar(
+            text(
+                "select password_hash is null and phone_key is null and not active from accounts where account_id=:a"
+            ),
+            values,
+        )
+    assert client.post("/v1/sessions", json=credentials(8392)).status_code == 401
     assert client.get("/v1/me", headers=bearer(a)).status_code == 401
     assert client.get("/v1/me", headers=bearer(second)).status_code == 401
-    assert client.get("/v1/me", headers=bearer(kid)).status_code == 200
+    assert client.get("/v1/me", headers=bearer(kid)).json() == kid["profile"]
+    with engine.begin() as c:
+        assert (
+            c.scalar(text("select handover->>'state' from child_origins where child_id=:p"), values)
+            == "protected"
+        )
+    child_ticket = post("preview", {"password": credentials(8391)["password"]}, kid).json()[
+        "ticket"
+    ]
+    assert post("decision", {"ticket": child_ticket, "confirmed": True}, kid).status_code == 200
+    with engine.begin() as c:
+        assert (
+            c.scalar(
+                text(
+                    "select nickname from people join child_origins on person_id=child_id where person_id=:p"
+                ),
+                values,
+            )
+            == kid["profile"]["nickname"]
+        )
 
 
 def test_export_and_cancel(client, engine):
@@ -156,4 +185,49 @@ def test_transfer_before_closure(client, engine):
         )
         assert c.scalar(
             text("select closure_requested_at from accounts where account_id=:a"), values
+        )
+
+
+def test_closed_owner_isolated_but_recipient_keeps_copy(client, engine):
+    from .test_admin import seed
+    from .test_parent_invitations import post
+
+    b, a, *_ = seed(client, engine, 9360)
+    url = "/v1/content"
+
+    def rows():
+        return client.get(url, headers=bearer(b)).json()["items"]
+
+    row = next(
+        r
+        for r in client.get(url, headers=bearer(a)).json()["items"]
+        if r["outgoing"] and r["name"] == b["profile"]["nickname"] and r["asset"] == "spring"
+    )
+    pair = {k: row[k] for k in ("familyId", "creator", "recipient")}
+    prefix = url + "/{familyId}/{creator}/{recipient}/".format(**pair)
+    keys = ["download", "export", "transfer", "view"]
+    for key in keys:
+        post(client, a, url, pair | {"key": key, "mode": "allow"})
+        post(client, b, url, pair | {"key": key, "mode": "use"})
+    paths = ["original", "album/item", "export"]
+    for path in paths:
+        assert client.get(prefix + path, headers=bearer(b)).status_code == 200
+    root = "/v1/me/closure/"
+    ticket = post(client, a, root + "preview", {"password": credentials(9361)["password"]})[
+        "ticket"
+    ]
+    result = post(client, a, root + "decision", {"ticket": ticket, "confirmed": True})
+    assert "原家庭保留" in result["report"]
+    assert rows() and all(r["creator"] != pair["creator"] for r in rows())
+    for key in keys:
+        post(client, b, url, pair | {"key": key, "mode": "use"}, 404)
+    for path in paths:
+        assert client.get(prefix + path, headers=bearer(b)).status_code == 404
+    with engine.begin() as c:
+        assert (
+            c.scalar(
+                text("select sample->>'transfer' from memberships where member_ref=:recipient"),
+                pair,
+            )
+            == "原件 · 春游 · 湖边野餐"
         )

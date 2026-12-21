@@ -14,7 +14,8 @@ class ClosureScreen extends ConsumerStatefulWidget {
 }
 
 class _ClosureState extends ConsumerState<ClosureScreen> {
-  String password = '', message = '';
+  final initialRevision = IdentityRepository.sessionRevision.value;
+  String report = '', password = '', message = '';
   Preview? preview;
   bool busy = false, confirm = false, done = false;
   Future<void> run(Future<void> Function(IdentityRepository) action) async {
@@ -47,22 +48,45 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
   }
 
   Future<void> decide(bool submit) => run((repo) async {
-    final receipt = await repo.authenticated(
-      (a, t) => a.closureDecision(
-        Decision(ticket: preview!.ticket, confirmed: submit),
-        t,
-      ),
+    final receipt = await repo.decideClosure(
+      Decision(ticket: preview!.ticket, confirmed: submit),
     );
     if (receipt.submitted) {
       done = true;
       preview = null;
-      await repo.restore();
+      report = receipt.report;
+      password = '';
     } else if (mounted) {
       Navigator.pop(context, false);
     }
   });
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: IdentityRepository.sessionRevision,
+    builder: (context, revision, _) {
+      if (revision != initialRevision + (done ? 1 : 0)) {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (popped, result) {
+            if (!popped && !busy) Navigator.pop(context, true);
+          },
+          child: Scaffold(
+            body: Center(
+              child: busy
+                  ? const CircularProgressIndicator()
+                  : FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('会话已变化，未核实注销结果。返回登录'),
+                    ),
+            ),
+          ),
+        );
+      }
+      return _page();
+    },
+  );
+
+  Widget _page() => PopScope(
     canPop: !busy && !done && preview == null,
     onPopInvokedWithResult: (popped, result) {
       if (!popped && !busy) {
@@ -86,11 +110,12 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
               if (done) ...[
                 const Note(
                   Icons.task_alt_rounded,
-                  '已提交注销申请，所有设备已退出。资料尚未删除。',
-                  title: '申请已提交',
+                  '仅本次显示。所有在线会话已停用。离线设备联网后核验。',
+                  title: '注销处理回执',
                   tone: Leaf.green,
                   tint: Leaf.mint,
                 ),
+                Text(report, style: const TextStyle(height: 1.6)),
                 FilledButton(
                   onPressed: () => Navigator.pop(context, true),
                   child: const Text('返回登录'),

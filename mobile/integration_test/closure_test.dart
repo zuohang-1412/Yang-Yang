@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +10,7 @@ import 'accounts.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('申请注销', (t) async {
-    FlutterSecureStorage.setMockInitialValues({});
+    await Future<void>.delayed(const Duration(seconds: 2));
     final c = ProviderContainer();
     addTearDown(c.dispose);
     c.listen(identityProvider, (_, _) {});
@@ -58,7 +57,9 @@ void main() {
     await preview();
     await tap('继续确认');
     await tap('确认提交注销申请');
-    await wait('已提交');
+    await wait('密码摘要已删除');
+    await wait('待处理');
+    await tap('返回登录');
     expect(await repo.restore(), isNull);
   });
 }
