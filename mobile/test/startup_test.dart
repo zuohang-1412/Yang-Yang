@@ -15,6 +15,7 @@ import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
+import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/startup/presentation/startup_screen.dart';
 
 void main() {
@@ -22,6 +23,7 @@ void main() {
     WidgetTester t, {
     Future<Response> Function(Request)? onRequest,
     bool simple = false,
+    Future<void>? gate,
   }) async {
     FlutterSecureStorage.setMockInitialValues({
       if (simple) 'yangyang.device.display.v1': '14',
@@ -33,10 +35,21 @@ void main() {
     });
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
+    var seeded = false;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
-      (call) async => dir.path,
+      (call) async {
+        if (seeded) await gate;
+        return dir.path;
+      },
     );
+    if (gate != null) {
+      const id = 'YY0000000001';
+      Future<bool> verify() async => true;
+      final row = (await todoRows(id, append: '旧账号标题', verify: verify)).first;
+      await todoDue(id, row.id, DateTime.now().millisecondsSinceEpoch, verify);
+      seeded = true;
+    }
     final client = MockClient(onRequest ?? (_) async => fail('未登录时不应请求网络'));
     addTearDown(client.close);
     await t.pumpWidget(
@@ -145,6 +158,64 @@ void main() {
     expect(find.text('最近时光'), findsOneWidget);
     expect(find.text('申请注销'), findsNothing);
     expect(find.text('手机号登录'), findsNothing);
+  });
+
+  for (final changeAccount in [false, true]) {
+    testWidgets('首页读取期间撤销绑定或换号，晚到结果不可见 $changeAccount', (t) async {
+      final gate = Completer<void>();
+      await start(
+        t,
+        gate: gate.future,
+        onRequest: (_) async =>
+            Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('正在读取本机记录…'), findsWidgets);
+      const vault = FlutterSecureStorage();
+      await vault.delete(key: IdentityRepository.bindingKey);
+      if (changeAccount) {
+        await vault.write(key: IdentityRepository.sessionKey, value: 'other');
+        IdentityRepository.sessionRevision.value++;
+      }
+      gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('旧账号标题'), findsNothing);
+      expect(find.textContaining('今天记录'), findsNothing);
+      expect(find.text('今天还没有到期的待办'), findsNothing);
+      expect(find.text('未能读取本机记录，点此重试'), findsWidgets);
+    });
+  }
+
+  testWidgets('首页先按授权过滤再统计，预览只取三项', (t) async {
+    await start(t);
+    Future<bool> verify() async => true;
+    final day = DateTime(2026, 12, 21);
+    for (final title in ['共享缓存', '一', '二', '三', '四']) {
+      final row = (await todoRows('禾', append: title, verify: verify)).first;
+      await todoDue('禾', row.id, day.millisecondsSinceEpoch, verify);
+      if (title == '共享缓存') {
+        await todoState('禾', row.id, 'sent', verify);
+      }
+    }
+    for (final kind in ['今天', '补记', '回收站']) {
+      await diaryRows(
+        '禾',
+        append: {
+          'author': '禾',
+          'subject': kind,
+          'date': false,
+          'time': day.toIso8601String(),
+          if (kind == '补记') 'occurredAt': '2026-12-20T12:00:00',
+          if (kind == '回收站') 'trashedAt': day.toIso8601String(),
+        },
+      );
+    }
+    final data = await homeSummary('禾', day);
+    expect(data.todayRecords, 1);
+    expect(data.todayTodos, 4);
+    expect(data.todos.map((e) => e.title), ['一', '二', '三']);
+    expect(data.recent.map((e) => e.subject), ['补记', '今天']);
+    expect((await homeSummary('远', day)).todayTodos, 0);
   });
 
   testWidgets('慢网不阻塞闪屏，恢复失败能打开本机入口或重试', (t) async {

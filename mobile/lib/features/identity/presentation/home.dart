@@ -58,7 +58,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+    } else {
+      _midnight?.cancel();
+      _lock();
+    }
+  }
+
+  @override
+  void didUpdateWidget(Home oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.yangyangId != widget.profile.yangyangId ||
+        oldWidget.repository != widget.repository) {
+      _refresh();
+    }
   }
 
   void _lock() {
@@ -75,12 +89,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     _midnight?.cancel();
     _midnight = Timer(tomorrow.difference(now), _refresh);
-    if (!DateUtils.isSameDay(now, _now)) {
-      setState(() {
-        _now = now;
-        _summary = null;
-      });
-    }
+    setState(() {
+      _now = now;
+      _summary = null;
+      _failed = false;
+    });
     final id = widget.profile.yangyangId;
     try {
       if (await widget.repository.diaryOwner() != id ||
@@ -90,7 +103,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         return;
       }
       final data = await homeSummary(id, now);
+      if (await widget.repository.diaryOwner() != id) {
+        if (mounted && request == _request) _lock();
+        return;
+      }
       if (mounted &&
+          id == widget.profile.yangyangId &&
           request == _request &&
           IdentityRepository.sessionRevision.value == _revision) {
         setState(() {
@@ -257,6 +275,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _Heading('今日待办', '全部待办', () => _open(DiaryView.todos)),
+                        if (summary != null)
+                          Text(
+                            '今天记录 ${summary.todayRecords} 条 · 待办 ${summary.todayTodos} 项',
+                            style: Leaf.caption,
+                          ),
                         if (summary == null)
                           _status()
                         else if (summary.todos.isEmpty)
