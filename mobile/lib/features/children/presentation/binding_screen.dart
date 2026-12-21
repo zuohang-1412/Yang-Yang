@@ -7,8 +7,8 @@ import '../../../api/transport.dart';
 import '../../identity/data/identity_repository.dart';
 
 class BindingScreen extends ConsumerStatefulWidget {
-  const BindingScreen({super.key, this.child = false});
-  final bool child;
+  const BindingScreen({super.key, this.bindingCode});
+  final String? bindingCode;
   @override
   ConsumerState<BindingScreen> createState() => _BindingState();
 }
@@ -16,28 +16,30 @@ class BindingScreen extends ConsumerStatefulWidget {
 class _BindingState extends ConsumerState<BindingScreen> {
   List<JoinChoice> choices = [];
   List<BindingItem> pending = [];
-  String message = '', code = '', password = '', phone = '', id = '';
-  bool busy = false, existing = false, login = false;
+  String message = '', password = '', phone = '';
+  bool busy = false, existing = false;
   String nickname = '', repeat = '';
-  bool usePhone = false;
+
   BindingItem? preview;
 
   void clearForm() {
     preview = null;
-    usePhone = existing = false;
-    password = repeat = code = phone = nickname = id = message = '';
+    existing = false;
+    password = repeat = phone = nickname = message = '';
   }
 
   @override
   void initState() {
     super.initState();
-    if (!widget.child) run(load);
+    if (widget.bindingCode == null) run(load);
   }
 
   Future<void> load(IdentityRepository repo) async {
     await repo.authenticated((api, t) async {
       choices = (await api.homeJoins(t)).choices;
-      pending = (await api.bindingQueue(t)).items;
+      final queue = await api.bindingQueue(t);
+      choices = [...choices, ...queue.legacy];
+      pending = queue.items;
     });
   }
 
@@ -77,17 +79,28 @@ class _BindingState extends ConsumerState<BindingScreen> {
     autocorrect: false,
     enableSuggestions: false,
     decoration: InputDecoration(labelText: label),
+    keyboardType: label == '本人手机号' ? TextInputType.phone : null,
     onChanged: change,
   );
   List<Widget> parentForm() => [
-    const Text('限已核验的 7～17 岁档案，由有代管权的监护人发起。开通码仅交给本人，15 分钟内完成全部复核。'),
+    const Text(
+      '没有本人手机号时，由家长继续代管。已满 7 岁、未满 18 岁且通过核验的孩子，可由监护人发起绑定。请孩子当面填写本人手机号和密码，15 分钟内完成复核。',
+    ),
     for (final c in choices)
-      button('为 ${c.name} 生成开通码', (r) async {
+      button('为 ${c.name} 绑定本人手机号', (r) async {
         final issued = await r.authenticated(
           (api, t) =>
               api.startBinding(StartBinding(authorization: c.authorization), t),
         );
-        message = '${c.name}\n一次性开通码\n${issued.code}\n请孩子在登录页选择孩子开通。';
+        if (!mounted) return;
+        final target = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            builder: (_) => BindingScreen(bindingCode: issued.code),
+          ),
+        );
+        if (!mounted || target == null) return;
+        await load(r);
+        message = '孩子已确认账号 $target。请家长复核，全部通过后孩子可用本人手机号和密码登录。';
       }),
     button('刷新待复核申请', load),
     if (!busy && pending.isEmpty) const Text('暂无待复核申请'),
@@ -116,47 +129,19 @@ class _BindingState extends ConsumerState<BindingScreen> {
       ),
   ];
   List<Widget> childForm() => [
-    if (preview == null)
-      TextButton(
-        onPressed: busy
-            ? null
-            : () => setState(() {
-                login = !login;
-                message = '';
-                clearForm();
-              }),
-        child: Text(login ? '返回开通' : '已有儿童密码，去登录'),
-      ),
-    if (login) ...[
-      field('秧秧 ID', (v) => id = v.trim()),
-      field('儿童密码', (v) => password = v, secret: true),
-      button('登录原档案', (r) async {
-        final session = await r.childLogin(id, password);
-        if (mounted) Navigator.pop(context, session);
-      }),
-    ] else if (preview == null) ...[
-      field('一次性开通码', (v) => code = v.trim()),
+    if (preview == null) ...[
+      const Text('请孩子本人核对原档案并填写信息。完成后请把设备交还家长。'),
       field('档案昵称', (v) => nickname = v.trim()),
       button('核对原档案', (r) async {
-        preview = await r.preview(code, nickname);
+        preview = await r.preview(widget.bindingCode!, nickname);
       }),
     ] else ...[
       Text('请确认这是你的档案\n${preview!.name}'),
       button('不是我，返回', (_) async => clearForm()),
-      SwitchListTile(
-        value: usePhone,
-        title: const Text('用手机号登录'),
-        onChanged: busy
-            ? null
-            : (v) => setState(() {
-                usePhone = v;
-                if (existing) password = repeat = '';
-                existing = false;
-                phone = '';
-              }),
-      ),
-      if (usePhone) ...[
-        field('手机号', (v) => phone = v.trim()),
+      field('本人手机号', (v) => phone = v.trim()),
+      if (preview!.legacy)
+        const Text('请用原儿童账号密码确认，绑定后沿用原账号。')
+      else
         CheckboxListTile(
           title: const Text('使用已有手机账号'),
           value: existing,
@@ -168,20 +153,22 @@ class _BindingState extends ConsumerState<BindingScreen> {
                   message = '';
                 }),
         ),
-      ] else
-        const Text('无需手机号。请自己设置密码，不要告诉别人。'),
       field(
-        existing ? '当前登录密码' : '设置密码（至少 10 位）',
+        existing || preview!.legacy ? '当前登录密码' : '设置密码（至少 10 位）',
         (v) => password = v,
         secret: true,
       ),
-      if (!existing) field('再次输入密码', (v) => repeat = v, secret: true),
-      button(existing ? '验证密码并同意绑定' : '同意绑定并设置密码', (r) async {
-        if (usePhone && !RegExp(r'^1[3-9][0-9]{9}$').hasMatch(phone)) {
+      if (!existing && !preview!.legacy)
+        field('再次输入密码', (v) => repeat = v, secret: true),
+      button(existing || preview!.legacy ? '验证密码并同意绑定' : '同意绑定并设置密码', (
+        r,
+      ) async {
+        if (!RegExp(r'^1[3-9][0-9]{9}$').hasMatch(phone)) {
           message = '请输入正确的 11 位手机号';
           return;
         }
         if (!existing &&
+            !preview!.legacy &&
             (password.trim().runes.length < 10 ||
                 password.runes.length > 128 ||
                 password != repeat)) {
@@ -191,17 +178,14 @@ class _BindingState extends ConsumerState<BindingScreen> {
         final result = await r.accept(
           AcceptBinding(
             ref: preview!.ref,
-            code: code,
+            code: widget.bindingCode!,
             password: password,
             phone: phone,
             existing: existing,
             consent: true,
           ),
         );
-        final method = usePhone ? '手机号' : '秧秧 ID';
-        login = !usePhone;
-        clearForm();
-        message = '请记下秧秧 ID ${result.target}。全部监护人复核后再用$method和密码登录。';
+        if (mounted) Navigator.pop(context, result.target);
       }),
     ],
   ];
@@ -209,7 +193,9 @@ class _BindingState extends ConsumerState<BindingScreen> {
   Widget build(BuildContext context) {
     ref.watch(identityProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.child ? '孩子本人开通与登录' : '原档案绑定')),
+      appBar: AppBar(
+        title: Text(widget.bindingCode != null ? '孩子本人确认' : '原档案绑定'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -225,7 +211,7 @@ class _BindingState extends ConsumerState<BindingScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
-            children: widget.child ? childForm() : parentForm(),
+            children: widget.bindingCode != null ? childForm() : parentForm(),
           ),
         ],
       ),

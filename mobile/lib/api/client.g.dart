@@ -4,31 +4,31 @@ import 'transport.dart';
 final class AcceptBinding {
   const AcceptBinding({
     required this.password,
+    required this.phone,
     required this.ref,
     required this.code,
-    required this.phone,
     required this.existing,
     required this.consent,
   });
   final String password;
+  final String phone;
   final String ref;
   final String code;
-  final String phone;
   final bool existing;
   final bool consent;
   factory AcceptBinding.fromJson(Map<String, dynamic> data) => AcceptBinding(
     password: data['password'] as String,
+    phone: data['phone'] as String,
     ref: data['ref'] as String,
     code: data['code'] as String,
-    phone: data['phone'] as String,
     existing: data['existing'] as bool,
     consent: data['consent'] as bool,
   );
   Map<String, dynamic> toJson() => {
     'password': password,
+    'phone': phone,
     'ref': ref,
     'code': code,
-    'phone': phone,
     'existing': existing,
     'consent': consent,
   };
@@ -143,28 +143,41 @@ final class BindingItem {
     required this.ref,
     required this.name,
     required this.target,
+    required this.legacy,
   });
   final String ref;
   final String name;
   final String target;
+  final bool legacy;
   factory BindingItem.fromJson(Map<String, dynamic> data) => BindingItem(
     ref: data['ref'] as String,
     name: data['name'] as String,
     target: data['target'] as String,
+    legacy: data['legacy'] as bool,
   );
-  Map<String, dynamic> toJson() => {'ref': ref, 'name': name, 'target': target};
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'name': name,
+    'target': target,
+    'legacy': legacy,
+  };
 }
 
 final class BindingQueue {
-  const BindingQueue({required this.items});
+  const BindingQueue({required this.items, required this.legacy});
   final List<BindingItem> items;
+  final List<JoinChoice> legacy;
   factory BindingQueue.fromJson(Map<String, dynamic> data) => BindingQueue(
     items: (data['items'] as List)
         .map((item) => BindingItem.fromJson(item as Map<String, dynamic>))
         .toList(),
+    legacy: (data['legacy'] as List)
+        .map((item) => JoinChoice.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+    'legacy': legacy.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -555,27 +568,6 @@ final class ChildAuthorizations {
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
     'suspended': suspended.map((item) => item.toJson()).toList(),
-  };
-}
-
-final class ChildLogin {
-  const ChildLogin({
-    required this.password,
-    required this.publicId,
-    required this.device,
-  });
-  final String password;
-  final String publicId;
-  final String device;
-  factory ChildLogin.fromJson(Map<String, dynamic> data) => ChildLogin(
-    password: data['password'] as String,
-    publicId: data['publicId'] as String,
-    device: data['device'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'password': password,
-    'publicId': publicId,
-    'device': device,
   };
 }
 
@@ -3318,26 +3310,9 @@ final class ApiClient {
     );
   }
 
-  Future<SignIn> childLogin(ChildLogin body) async {
-    return SignIn.fromJson(
-      await transport.send('POST', '/v1/bindings/login', body: body.toJson()),
-    );
-  }
-
   Future<BindingItem> previewBinding(CodeCheck body) async {
     return BindingItem.fromJson(
       await transport.send('POST', '/v1/bindings/preview', body: body.toJson()),
-    );
-  }
-
-  Future<BindingStatus> addChildPhone(PhonePassword body, String token) async {
-    return BindingStatus.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/bindings/phone',
-        body: body.toJson(),
-        token: token,
-      ),
     );
   }
 

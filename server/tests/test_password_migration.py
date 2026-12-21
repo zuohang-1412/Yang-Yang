@@ -44,9 +44,9 @@ def test_upgrade_keeps_child_password_and_invalidates_legacy_sessions():
                 "/v1/bindings/login",
                 json={"publicId": public, "password": password, "device": "ios"},
             )
-            assert response.json()["profile"] == {"yangyangId": public, "nickname": "禾"}
+            assert response.status_code == 404
         with db.connect() as c:
-            assert c.scalar(text("select password_hash from accounts")).startswith(b"v1")
+            assert c.scalar(text("select password_hash from accounts")).startswith(b"v0")
             assert c.scalar(text("select password from child_bindings")) is None
     finally:
         db.dispose()

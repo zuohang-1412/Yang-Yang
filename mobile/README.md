@@ -36,6 +36,12 @@ flutter run -d "模拟器标识"
 3. 在独立测试模拟器运行 `flutter test integration_test/identity_test.dart -d "模拟器标识" --dart-define=YY_PHONE=13900000001`。使用未注册过的测试号，重复登录时追加 `--dart-define=YY_RETURNING=true`。脚本会退出测试设备上的原会话。
 4. 无设备时可运行 `flutter test --no-pub test/password_live.dart --dart-define=YY_PHONE=13900000002`。测试使用内存代替设备安全存储，实际访问本地服务并创建账号。请使用隔离库和未注册的虚构号码。测试密码只在测试代码中使用。
 
+## D02 孩子绑定本人手机号联调
+
+1. 仅在隔离的本地测试库运行。服务端加载本机开发配置后设置 `YY_ENV=test` 和 `PGOPTIONS="-c search_path=yy_binding_test"`，使用预先创建的独立空 schema。在 server 目录运行 `python -m alembic upgrade head`、`python -m tests.seed_binding 7301 7302`，再用相同配置启动服务。每个四位编号准备一位家长、已核验的九岁孩子和一条原档案共读记录。
+2. 在 mobile 目录运行 `flutter test integration_test/binding_test.dart -d 设备号 --dart-define=YY_FIXTURE=7301`。另一台模拟器使用 7302，并追加 `--dart-define=YY_OTHER_CHILD=7301` 检查跨设备登录。服务地址和 Android 端口转发同上。每次重新绑定请使用新编号。
+3. 脚本在页面上核对错误密码、家长登录、从原档案绑定、空号拦截、监护人复核、孩子登录、重建应用后的会话恢复、秧秧 ID 和退出。复核前通过接口检查登录被拒绝。完成后核对原档案、代管人和共读记录仍然存在。
+
 ## v0.1.1 起邀请联调
 
 1. 用同一个本地服务、两个不同的虚构号码注册。分别保留昵称和公开 ID。

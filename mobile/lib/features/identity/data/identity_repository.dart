@@ -126,10 +126,6 @@ class IdentityRepository {
   Future<BindingItem> preview(String code, String nickname) =>
       _api.previewBinding(CodeCheck(code: code, nickname: nickname));
   Future<BindingItem> accept(AcceptBinding body) => _api.acceptBinding(body);
-  Future<SignIn> childLogin(String id, String password) => _api.childLogin(
-    ChildLogin(publicId: id, password: password, device: _device),
-  );
-
   Future<({Profile profile, bool created})> saveSession(SignIn session) async {
     if (session.token.trim().isEmpty ||
         !RegExp(r'^YY[0-9]{10}$').hasMatch(session.profile.yangyangId)) {
