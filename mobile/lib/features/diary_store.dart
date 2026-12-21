@@ -13,7 +13,7 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
   Future<void> createRetention() async {
     await customStatement(
       "CREATE TABLE IF NOT EXISTS policy_log(event TEXT NOT NULL, at_ms INTEGER NOT NULL)",
@@ -35,6 +35,9 @@ class _Database extends GeneratedDatabase {
     );
     await customStatement(
       "CREATE TABLE IF NOT EXISTS derivatives(kind TEXT,id TEXT,search TEXT,preview BLOB,recommendation TEXT,copy_id TEXT)",
+    );
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS life_out(id TEXT PRIMARY KEY,pending INTEGER NOT NULL)',
     );
     for (final event in ['INSERT', 'UPDATE']) {
       // A merge must admit an owned record and its reference before its bytes.
@@ -211,6 +214,9 @@ Future<List<Map<String, dynamic>>> diaryRows(
         if (trash) {
           if (![7, 30].contains(trashDays)) throw StateError("days");
           final now = DateTime.now().toUtc();
+          await db.customStatement('UPDATE life_out SET pending=1 WHERE id=?', [
+            edit.id,
+          ]);
           payload['trashedAt'] = now.toIso8601String();
           payload['expiresAt'] = now
               .add(Duration(days: trashDays))
@@ -800,6 +806,9 @@ Future<void> _remove(
   String id,
   String reason,
 ) async {
+  if (kind == 'diary') {
+    await db.customStatement('UPDATE life_out SET pending=1 WHERE id=?', [id]);
+  }
   await db.customStatement('INSERT INTO erased VALUES(?,?,?)', [
     kind,
     id,
@@ -932,4 +941,36 @@ Future<int> managePreviewCache(
   }
   if (!await verify()) throw StateError('session');
   return n;
+});
+
+Future<List<String>> pendingLife(
+  String owner, {
+  String? complete,
+  String? begin,
+}) => _queued(owner, (db) async {
+  if (begin != null) {
+    final row = await db
+        .customSelect(
+          "SELECT payload FROM diary WHERE id=? AND author=?",
+          variables: [Variable.withString(begin), Variable.withString(owner)],
+        )
+        .getSingle();
+    final data = jsonDecode(row.read<String>('payload'));
+    if (data['trashedAt'] != null || data['recipients'] == null) {
+      throw StateError('deleted');
+    }
+    await db.customStatement('INSERT OR IGNORE INTO life_out VALUES(?,0)', [
+      begin,
+    ]);
+  }
+  if (complete != null) {
+    await db.customStatement('DELETE FROM life_out WHERE id=? AND pending=1', [
+      complete,
+    ]);
+  }
+  return (await db
+          .customSelect('SELECT id FROM life_out WHERE pending=1')
+          .get())
+      .map((r) => r.read<String>('id'))
+      .toList();
 });

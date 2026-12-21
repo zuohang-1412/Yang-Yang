@@ -18,13 +18,16 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'accounts.dart';
 
 void main() => exercise(false);
-void exercise(bool visibility) {
+void exercise(bool visibility, {bool sync = false}) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
   setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
   });
   testWidgets('成员回看与换号', (t) async {
+    final story = sync
+        ? '虚构风筝 ${DateTime.now().microsecondsSinceEpoch}'
+        : '虚构风筝';
     final c = ProviderContainer();
     addTearDown(c.dispose);
     c.listen(identityProvider, (_, _) {});
@@ -34,15 +37,27 @@ void exercise(bool visibility) {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    final marker = visibility ? 'test.diary.705' : 'test.diary.704b';
+    final marker = sync
+        ? "test.life.800"
+        : visibility
+        ? 'test.diary.705'
+        : 'test.diary.704b';
     final previous = await vault.read(key: marker);
-    final cold = previous != null;
+    final cold = !sync && previous != null;
     if (!cold) {
       await testAccount(
         repo,
         Platform.isIOS
-            ? (visibility ? '13900009613' : '13900009813')
-            : (visibility ? '13900009614' : '13900009814'),
+            ? (sync
+                  ? '13900008513'
+                  : visibility
+                  ? '13900009613'
+                  : '13900009813')
+            : (sync
+                  ? '13900008514'
+                  : visibility
+                  ? '13900009614'
+                  : '13900009814'),
         '禾',
       );
     }
@@ -54,8 +69,16 @@ void exercise(bool visibility) {
       final author = await testSession(
         api,
         Platform.isIOS
-            ? (visibility ? '13900009603' : '13900009803')
-            : (visibility ? '13900009604' : '13900009804'),
+            ? (sync
+                  ? '13900008503'
+                  : visibility
+                  ? '13900009603'
+                  : '13900009803')
+            : (sync
+                  ? '13900008504'
+                  : visibility
+                  ? '13900009604'
+                  : '13900009804'),
         '小禾',
       );
       if ((await api.myFamilies(author.token)).items.isEmpty) {
@@ -125,7 +148,7 @@ void exercise(bool visibility) {
     if (!cold) {
       await tap('选择家庭成员');
       await hit(find.textContaining('小禾 ·').first);
-      await t.enterText(find.byType(TextField).last, '虚构风筝');
+      await t.enterText(find.byType(TextField).last, story);
       if (visibility) {
         expect(find.text('可见范围 · 仅自己'), findsOneWidget);
         await tap('选择接收人');
@@ -149,12 +172,28 @@ void exercise(bool visibility) {
     await tap('昨天');
     expect(find.text('该对象在当前范围内没有记录'), findsOneWidget);
     await tap('今天');
-    expect(find.text('虚构风筝'), findsOneWidget);
+    expect(find.text(story), findsOneWidget);
     final row = (await diaryRows(owner)).first;
     if (visibility) {
       expect(row['recipients'], hasLength(1));
       expect(find.textContaining('未发送'), findsWidgets);
       expect((await diaryRows(owner)).last['recipients'], isNull);
+    }
+    if (sync) {
+      Future<int> copies() async =>
+          (await repo.authenticated((a, t) => a.lifeBoard(t))).items
+              .where((e) => e.record == row['id'])
+              .length;
+      await hit(find.text('预览生活内容同步').first);
+      await hit(find.text('取消'));
+      expect(await copies(), 0);
+      await hit(find.text('预览生活内容同步').first);
+      await hit(find.text('确认同步'));
+      for (var i = 0; i < 100 && find.text('已同步所选文字').evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('已同步所选文字'), findsOneWidget);
+      expect(await copies(), 1);
     }
     expect(row['author'], owner);
     expect(row['memberKey'], startsWith('member:'));
@@ -162,23 +201,81 @@ void exercise(bool visibility) {
       await repo.signOut();
       await t.pumpAndSettle();
       expect(find.text('全部对象'), findsNothing);
-      expect(find.text('虚构风筝'), findsNothing);
+      expect(find.text(story), findsNothing);
       await testAccount(
         repo,
         Platform.isIOS
-            ? (visibility ? '13900009623' : '13900009823')
-            : (visibility ? '13900009624' : '13900009824'),
+            ? (sync
+                  ? '13900008523'
+                  : visibility
+                  ? '13900009623'
+                  : '13900009823')
+            : (sync
+                  ? '13900008524'
+                  : visibility
+                  ? '13900009624'
+                  : '13900009824'),
         '阿远',
       );
       expect(await diaryRows((await repo.diaryOwner())!), isEmpty);
       await repo.signOut();
       await repo.login(
         Platform.isIOS
-            ? (visibility ? '13900009613' : '13900009813')
-            : (visibility ? '13900009614' : '13900009814'),
+            ? (sync
+                  ? '13900008513'
+                  : visibility
+                  ? '13900009613'
+                  : '13900009813')
+            : (sync
+                  ? '13900008514'
+                  : visibility
+                  ? '13900009614'
+                  : '13900009814'),
         testPassword,
       );
       expect((await diaryRows((await repo.diaryOwner())!)).first, row);
+      if (sync) {
+        await repo.signOut();
+        await repo.login(
+          Platform.isIOS ? '13900008503' : '13900008504',
+          testPassword,
+        );
+        await t.pumpWidget(const SizedBox());
+        await t.pumpAndSettle();
+        final reader = ProviderContainer();
+        addTearDown(reader.dispose);
+        await t.pumpWidget(
+          UncontrolledProviderScope(
+            container: reader,
+            child: const YangYangApp(),
+          ),
+        );
+        await t.pumpAndSettle();
+        await hit(find.text('私人日记'));
+        for (
+          var i = 0;
+          i < 50 && find.text('联网核对同步文字').evaluate().isEmpty;
+          i++
+        ) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(
+          find.text('联网核对同步文字'),
+          findsOneWidget,
+          reason: t
+              .widgetList<Text>(find.byType(Text))
+              .map((e) => e.data)
+              .join('|'),
+        );
+        await hit(find.text('联网核对同步文字'));
+        for (var i = 0; i < 100 && find.text(story).evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text(story), findsOneWidget);
+        await hit(find.text('关闭'));
+        await repo.signOut();
+        return;
+      }
       await vault.write(key: marker, value: owner);
     } else {
       expect(previous, owner);
@@ -197,7 +294,7 @@ void exercise(bool visibility) {
       expect(find.text('手填旧事'), findsNothing);
       await tap('全部对象');
       expect(find.text('乙的纸船'), findsWidgets);
-      expect(find.text('虚构风筝'), findsNothing);
+      expect(find.text(story), findsNothing);
       await vault.delete(key: marker);
     }
     debugPrint('MEMBER_OK cold=$cold');

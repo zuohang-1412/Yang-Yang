@@ -199,3 +199,5 @@ python -m pytest tests/test_parent_invitations.py -q
 ## 换绑验证
 
 运行 `python -m pytest -q tests/test_profile.py` 验证冲突、错误密码、撤销其他设备和换号后的档案连续性。移动端 `profile_test.dart` 使用未用过的两位 `PREFIX`，先提交错误密码，再以正确密码确认新号码。
+
+v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加撤销标记。两项须一并升级，禁止在保留请求或副本的情况下回退丢弃撤销标记。

@@ -22,7 +22,10 @@ from .children.profile_checks import router as checks_router
 from .children.registration import router as registration_router
 from .children.solo import router as solo_router
 from .config import Settings
-from .family import face  # noqa: F401
+from .family import (
+    face,  # noqa: F401
+    life,  # noqa: F401
+)
 from .family.admin import router as admin_router
 from .family.api import router as family_router
 from .family.assign import router as assign_router
