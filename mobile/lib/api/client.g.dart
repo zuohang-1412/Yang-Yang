@@ -1453,6 +1453,15 @@ final class FamilyRename {
   };
 }
 
+final class FreeQuota {
+  const FreeQuota({required this.owner, required this.freeGb});
+  final String owner;
+  final int freeGb;
+  factory FreeQuota.fromJson(Map<String, dynamic> data) =>
+      FreeQuota(owner: data['owner'] as String, freeGb: data['freeGb'] as int);
+  Map<String, dynamic> toJson() => {'owner': owner, 'freeGb': freeGb};
+}
+
 final class Grant {
   const Grant({required this.key, required this.revision});
   final String key;
@@ -3648,6 +3657,12 @@ final class ApiClient {
   Future<SignIn> login(PasswordLogin body) async {
     return SignIn.fromJson(
       await transport.send('POST', '/v1/sessions', body: body.toJson()),
+    );
+  }
+
+  Future<FreeQuota> freeQuota(String token) async {
+    return FreeQuota.fromJson(
+      await transport.send('GET', '/v1/me/quota', token: token),
     );
   }
 

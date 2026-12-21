@@ -50,6 +50,37 @@ class IdentityRepository {
     return binding.substring(prefix.length);
   }
 
+  // Only the session-bound account can own a grant. Family and profile
+  // identifiers are deliberately absent from this interface.
+  Future<PersonalQuota?> personalQuota({bool? ownDevice}) async {
+    final revision = sessionRevision.value;
+    final owner = await diaryOwner();
+    if (owner == null || owner.isEmpty || revision != sessionRevision.value) {
+      return null;
+    }
+    final key = '$_scope.originals.$owner';
+    if (ownDevice != null) {
+      await _store.write(key: key, value: ownDevice.toString());
+    }
+    final own = await _store.read(key: key) == 'true';
+    if (revision != sessionRevision.value ||
+        await diaryOwner() != owner ||
+        revision != sessionRevision.value) {
+      return null;
+    }
+    return PersonalQuota(owner, own);
+  }
+
+  Future<int?> freeGB() async {
+    final revision = sessionRevision.value;
+    final owner = await diaryOwner();
+    if (owner == null) return null;
+    final grant = await authenticated((api, token) => api.freeQuota(token));
+    return revision == sessionRevision.value && grant.owner == owner
+        ? grant.freeGb
+        : null;
+  }
+
   Future<T> authenticated<T>(
     Future<T> Function(ApiClient, String) request,
   ) async {
@@ -182,4 +213,10 @@ class IdentityRepository {
     }
     await _clear(revision);
   }
+}
+
+class PersonalQuota {
+  const PersonalQuota(this.owner, this.ownDevice);
+  final String owner;
+  final bool ownDevice;
 }

@@ -15,6 +15,32 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
 
+  test('原件选择仅随账号保存在本机，无会话不分配', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final client = MockClient((_) async => fail('无需联网'));
+    addTearDown(client.close);
+    final repo = IdentityRepository(ApiClient(Transport(client)), store);
+    Future<void> login(String id) async {
+      await repo.saveSession(
+        SignIn(
+          token: id,
+          profile: Profile(yangyangId: id, nickname: '禾'),
+          created: false,
+        ),
+      );
+    }
+
+    expect(await repo.personalQuota(ownDevice: true), isNull);
+    await login('YY0000000001');
+
+    await repo.personalQuota(ownDevice: true);
+    await login('YY0000000002');
+    expect((await repo.personalQuota())!.ownDevice, isFalse);
+    await login('YY0000000001');
+    expect((await repo.personalQuota())!.ownDevice, isTrue);
+    expect((await repo.personalQuota(ownDevice: false))!.ownDevice, isFalse);
+  });
+
   for (final lost in [false, true]) {
     test('注销回执丢失=$lost，换号后不返回旧回执或删除新身份', () async {
       FlutterSecureStorage.setMockInitialValues({
