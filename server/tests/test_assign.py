@@ -235,6 +235,11 @@ def test_complete(client, engine):
             )
         )
     assert codes == [200, 200]
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT title,due_ms,history FROM assignments WHERE todo=:todo"),
+            {"todo": row["todo"]},
+        ).one() == ("", 0, [])
     receipt = read(a)["deleted"]
     assert receipt[0]["todo"] == row["todo"] and receipt[0]["deletedMs"] > 0
     assert post(client, a, trash, snapshot)["deleted"] == receipt

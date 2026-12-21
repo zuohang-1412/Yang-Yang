@@ -276,6 +276,10 @@ def update_content(body, current, db):
             raise HTTPException(404, "unavailable")
         if row.deleted_ms:
             return board(current, db)
+        # Recovery uses the encrypted local original. Keep only replay checks here.
+        row.title = ""
+        row.due_ms = 0
+        row.history = []
         row.deleted_ms = time_ns() // 1000000
     elif isinstance(body, ChangeDue):
         row.due_ms = body.due_ms

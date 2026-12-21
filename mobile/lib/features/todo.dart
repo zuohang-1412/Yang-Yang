@@ -1,3 +1,4 @@
+import 'delete_dialog.dart';
 import '../app/design.dart';
 
 import 'dart:async';
@@ -127,7 +128,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   ({TodoRow row, AssignedTodo? sent, String status})? deleting;
 
   int days = 30;
-  Future<void> recover(TodoRow r) async {
+  Future<void> recover(TodoRow r, String? reason) async {
     if (busy) return;
     setState(() => busy = true);
     try {
@@ -137,10 +138,23 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         receipt = b.deleted.where((d) => d.todo == r.id).firstOrNull?.deletedMs;
       }
       if (!mounted) return;
-      await restoreTodo(widget.owner, r, widget.verify, receipt: receipt);
-      if (mounted) setState(() => message = '已恢复为私人待办，未恢复指派');
+      if (reason != null) {
+        await eraseTrash(
+          widget.owner,
+          r.id,
+          reason,
+          widget.verify,
+          todo: r,
+          receipt: receipt,
+        );
+      } else {
+        await restoreTodo(widget.owner, r, widget.verify, receipt: receipt);
+      }
+      if (mounted) {
+        setState(() => message = reason != null ? '已永久清除' : '已恢复为私人待办，未恢复指派');
+      }
     } catch (_) {
-      if (mounted) setState(() => message = '未恢复，请核对期限、权限和网络');
+      if (mounted) setState(() => message = '操作未完成，请核对期限、权限和网络');
     }
     if (mounted) await load();
   }
@@ -787,16 +801,14 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                 title: Text('待办回收站（${bin.length}）'),
                 children: [
                   for (final r in bin)
-                    ListTile(
-                      trailing:
-                          DateTime.now().millisecondsSinceEpoch < trashEnd(r)
-                          ? TextButton(
-                              onPressed: busy ? null : () => recover(r),
-                              child: const Text('恢复为私人'),
-                            )
-                          : const Text('已到期'),
-                      title: Text(r.title),
-                      subtitle: Text('回收站到期 · ${time(trashEnd(r))}（本地时间）'),
+                    TrashTile(
+                      key: ValueKey(r.id),
+                      end: DateTime.fromMillisecondsSinceEpoch(trashEnd(r)),
+                      title: r.title,
+                      subtitle: '回收站到期 · ${time(trashEnd(r))}（本地时间）',
+                      restore: '恢复为私人',
+                      expired: load,
+                      onAction: busy ? null : (reason) => recover(r, reason),
                     ),
                 ],
               ),

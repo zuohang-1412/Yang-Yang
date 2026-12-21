@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 Future<bool?> confirmRemoval(
@@ -42,4 +44,127 @@ String trashTiming(String start, String end) {
   String local(String value) =>
       DateTime.parse(value).toLocal().toString().substring(0, 16);
   return '移入 ${local(start)} · 到期 ${local(end)}';
+}
+
+class TrashTile extends StatefulWidget {
+  const TrashTile({
+    super.key,
+    required this.end,
+    required this.title,
+    required this.subtitle,
+    required this.restore,
+    required this.onAction,
+    required this.expired,
+    this.clock = DateTime.now,
+  });
+  final DateTime end;
+  final String title, subtitle, restore;
+  final ValueChanged<String?>? onAction;
+  final VoidCallback expired;
+  final DateTime Function() clock;
+  @override
+  State<TrashTile> createState() => _TrashTileState();
+}
+
+class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
+  Timer? timer;
+  bool hidden = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    schedule();
+  }
+
+  @override
+  void didUpdateWidget(TrashTile old) {
+    super.didUpdateWidget(old);
+    if (old.end != widget.end) schedule();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) setState(schedule);
+  }
+
+  void schedule() {
+    timer?.cancel();
+    final delay = widget.end.difference(widget.clock());
+    hidden = delay <= Duration.zero;
+    if (hidden) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && hidden) widget.expired();
+      });
+    } else {
+      timer = Timer(delay, () => setState(schedule));
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  static const reasons = {
+    'permanent': '永久删除',
+    'legal': '依法删除',
+    'withdraw': '撤回同意',
+  };
+  Future<void> confirm(String reason) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${reasons[reason]}？'),
+        content: const Text('立即清除这条原件和无其他引用的应用内副本，无法恢复。不会删除系统相册或他人已另存的副本。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('确认永久清除'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && ok == true && widget.clock().isBefore(widget.end)) {
+      widget.onAction?.call(reason);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (hidden || !widget.clock().isBefore(widget.end)) {
+      return const SizedBox.shrink();
+    }
+    return ListTile(
+      title: Text(widget.title),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.subtitle),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: widget.onAction == null
+                    ? null
+                    : () => widget.onAction?.call(null),
+                child: Text(widget.restore),
+              ),
+              for (final e in reasons.entries)
+                TextButton(
+                  onPressed: widget.onAction == null
+                      ? null
+                      : () => confirm(e.key),
+                  child: Text(e.value),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

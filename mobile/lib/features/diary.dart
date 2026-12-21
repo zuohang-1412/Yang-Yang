@@ -265,23 +265,38 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  Future<void> recover(Map<String, dynamic> row) async {
+  Future<void> recover(Map<String, dynamic> row, String? reason) async {
     final id = owner;
     if (id == null || busy || !active) return;
     setState(() => busy = true);
     try {
-      await restoreDiary(
-        id,
-        row,
-        () async =>
-            await ref.read(identityProvider).diaryOwner() == id &&
-            active &&
-            owner == id,
-      );
+      if (reason != null) {
+        await eraseTrash(
+          id,
+          row['id'],
+          reason,
+          () async =>
+              await ref.read(identityProvider).diaryOwner() == id &&
+              active &&
+              owner == id,
+          diaryVersion: row['version'],
+        );
+      } else {
+        await restoreDiary(
+          id,
+          row,
+          () async =>
+              await ref.read(identityProvider).diaryOwner() == id &&
+              active &&
+              owner == id,
+        );
+      }
       if (active) await load();
-      if (active) setState(() => status = '已恢复为私人日记');
+      if (active) {
+        setState(() => status = reason == null ? '已恢复为私人日记' : '已永久清除');
+      }
     } catch (_) {
-      if (active) setState(() => status = '已到期或权限变化，无法恢复');
+      if (active) setState(() => status = '已到期或权限变化，操作未完成');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -890,20 +905,19 @@ class _DiaryState extends ConsumerState<Diary> {
                         for (final r in entries.where(
                           (r) => r['trashedAt'] != null,
                         ))
-                          ListTile(
-                            trailing:
-                                DateTime.now().isBefore(
-                                  DateTime.parse(r['expiresAt']),
-                                )
-                                ? TextButton(
-                                    onPressed: busy ? null : () => recover(r),
-                                    child: const Text('恢复'),
-                                  )
-                                : const Text('已到期'),
-                            title: Text(r['body']),
-                            subtitle: Text(
-                              trashTiming(r['trashedAt'], r['expiresAt']),
+                          TrashTile(
+                            key: ValueKey(r['id']),
+                            end: DateTime.parse(r['expiresAt']),
+                            title: r['body'],
+                            subtitle: trashTiming(
+                              r['trashedAt'],
+                              r['expiresAt'],
                             ),
+                            restore: '恢复',
+                            expired: load,
+                            onAction: busy
+                                ? null
+                                : (reason) => recover(r, reason),
                           ),
                       ],
                     ),

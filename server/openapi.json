@@ -1725,6 +1725,52 @@
         "title": "ElderTie",
         "type": "object"
       },
+      "EraseRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group",
+              "home"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "permanent",
+              "legal",
+              "withdraw"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "asset",
+          "version",
+          "reason"
+        ],
+        "title": "EraseRecord",
+        "type": "object"
+      },
       "ExportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -7124,6 +7170,69 @@
           }
         ],
         "summary": "Edit Record"
+      }
+    },
+    "/v1/content/erase": {
+      "post": {
+        "operationId": "eraseRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Erase Record"
       }
     },
     "/v1/content/pending": {

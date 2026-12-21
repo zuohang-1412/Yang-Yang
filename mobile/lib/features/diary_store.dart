@@ -13,7 +13,7 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
   Future<void> createRetention() async {
     await customStatement(
       'CREATE TABLE IF NOT EXISTS todo_bin(id TEXT PRIMARY KEY,days INTEGER NOT NULL)',
@@ -24,7 +24,41 @@ class _Database extends GeneratedDatabase {
     await customStatement(
       'CREATE TABLE IF NOT EXISTS recorded(kind TEXT,id TEXT,day TEXT,PRIMARY KEY(kind,id))',
     );
+    await customStatement(
+      "CREATE TABLE IF NOT EXISTS erased(kind TEXT,id TEXT,reason TEXT NOT NULL,PRIMARY KEY(kind,id))",
+    );
+    await customStatement(
+      "CREATE TABLE IF NOT EXISTS copies(id TEXT PRIMARY KEY,content BLOB NOT NULL)",
+    );
+    await customStatement(
+      "CREATE TABLE IF NOT EXISTS derivatives(kind TEXT,id TEXT,search TEXT,preview BLOB,recommendation TEXT,copy_id TEXT)",
+    );
+    for (final event in ['INSERT', 'UPDATE']) {
+      // A merge must admit an owned record and its reference before its bytes.
+      await customStatement(
+        "CREATE TRIGGER IF NOT EXISTS live_copy_$event BEFORE $event ON copies WHEN NOT EXISTS (SELECT 1 FROM derivatives WHERE copy_id=new.id) BEGIN SELECT RAISE(ABORT,'orphan'); END",
+      );
+      await customStatement(
+        "CREATE TRIGGER IF NOT EXISTS live_reference_$event BEFORE $event ON derivatives WHEN NOT ((new.kind='diary' AND EXISTS(SELECT 1 FROM diary WHERE id=new.id)) OR (new.kind='todos' AND EXISTS(SELECT 1 FROM todos WHERE id=new.id))) BEGIN SELECT RAISE(ABORT,'orphan'); END",
+      );
+      for (final table in ['derivatives', 'recorded', 'drafts', 'todo_bin']) {
+        final match = switch (table) {
+          'drafts' =>
+            "new.id=CASE WHEN kind='todos' THEN 'todo:'||id ELSE id END",
+          'todo_bin' => "kind='todos' AND id=new.id",
+          _ => "kind=new.kind AND id=new.id",
+        };
+        await customStatement(
+          "CREATE TRIGGER IF NOT EXISTS block_${table}_$event BEFORE $event ON $table WHEN EXISTS(SELECT 1 FROM erased WHERE $match) BEGIN SELECT RAISE(ABORT,'erased'); END",
+        );
+      }
+    }
     for (final kind in ['diary', 'todos']) {
+      for (final event in ['INSERT', 'UPDATE']) {
+        await customStatement(
+          "CREATE TRIGGER IF NOT EXISTS block_${kind}_$event BEFORE $event ON $kind WHEN EXISTS(SELECT 1 FROM erased WHERE kind='$kind' AND id=new.id) BEGIN SELECT RAISE(ABORT,'erased'); END",
+        );
+      }
       await customStatement(
         "CREATE TRIGGER IF NOT EXISTS stamp_$kind AFTER INSERT ON $kind BEGIN INSERT OR REPLACE INTO recorded VALUES('$kind',new.id,date('now','localtime')); END",
       );
@@ -190,7 +224,9 @@ Future<List<Map<String, dynamic>>> diaryRows(
       }
     }
     if (append != null) {
-      if (append['author'] != owner) throw StateError('author');
+      if (append.containsKey('id') || append['author'] != owner) {
+        throw StateError('author');
+      }
       await db.customStatement('INSERT INTO diary VALUES (?, ?, ?)', [
         const Uuid().v4(),
         owner,
@@ -551,7 +587,32 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   );
   try {
     return await db.transaction(() async {
-      return action(db);
+      // Keep only opaque identities outside the replaceable account database.
+      // Verify the action before publishing new barriers. A failed commit after
+      // publication is completed on the next open, never by restoring content.
+      final key = 'erased-$name';
+      final saved = await vault.read(key: key);
+      final barriers = saved == null
+          ? <String>{}
+          : (jsonDecode(saved) as List).cast<String>().toSet();
+      Future<Set<String>> markers() async =>
+          (await db.customSelect('SELECT kind,id FROM erased').get())
+              .map((r) => "${r.data['kind']}:${r.data['id']}")
+              .toSet();
+      final existing = await markers();
+      for (final item in barriers.difference(existing)) {
+        final split = item.indexOf(':');
+        final kind = item.substring(0, split);
+        if (kind != 'diary' && kind != 'todos') throw StateError('marker');
+        await _remove(db, kind, item.substring(split + 1), 'replay');
+      }
+      await _sweep(db, owner, DateTime.now());
+      final result = await action(db);
+      final current = await markers();
+      if (current.difference(barriers).isNotEmpty) {
+        await vault.write(key: key, value: jsonEncode(current.toList()));
+      }
+      return result;
     });
   } finally {
     await db.close();
@@ -721,4 +782,108 @@ Future<Plan> retention(
     digest: digest,
     items: next == 0 ? <String>[] : items,
   );
+});
+
+Future<void> _remove(
+  _Database db,
+  String kind,
+  String id,
+  String reason,
+) async {
+  await db.customStatement('INSERT INTO erased VALUES(?,?,?)', [
+    kind,
+    id,
+    reason,
+  ]);
+  await db.customStatement('DELETE FROM $kind WHERE id=?', [id]);
+  await db.customStatement('DELETE FROM drafts WHERE id=?', [
+    kind == 'todos' ? 'todo:$id' : id,
+  ]);
+  if (kind == 'todos') {
+    await db.customStatement('DELETE FROM todo_bin WHERE id=?', [id]);
+  }
+  await db.customStatement('DELETE FROM recorded WHERE kind=? AND id=?', [
+    kind,
+    id,
+  ]);
+  await db.customStatement(
+    'DELETE FROM copies WHERE id IN (SELECT copy_id FROM derivatives WHERE kind=? AND id=?) AND NOT EXISTS (SELECT 1 FROM derivatives WHERE copy_id=copies.id AND (kind<>? OR id<>?))',
+    [kind, id, kind, id],
+  );
+  await db.customStatement('DELETE FROM derivatives WHERE kind=? AND id=?', [
+    kind,
+    id,
+  ]);
+}
+
+Future<void> _sweep(_Database db, String owner, DateTime now) async {
+  final rows = await db
+      .customSelect(
+        r'''SELECT id,'diary' kind,json_extract(payload,'$.expiresAt') expiry FROM diary WHERE author=? AND json_type(payload,'$.trashedAt') IS NOT NULL
+  UNION ALL SELECT id,'todos',NULL FROM todos WHERE author=? AND deleted_ms>0 AND deleted_ms+86400000*COALESCE((SELECT days FROM todo_bin WHERE id=todos.id),30)<=?''',
+        variables: [
+          Variable.withString(owner),
+          Variable.withString(owner),
+          Variable.withInt(now.millisecondsSinceEpoch),
+        ],
+      )
+      .get();
+  for (final row in rows) {
+    final kind = row.read<String>('kind');
+    if (kind == 'diary') {
+      final end = DateTime.tryParse(row.readNullable<String>('expiry') ?? '');
+      if (end == null || now.isBefore(end)) continue;
+    }
+    await _remove(db, kind, row.read<String>('id'), 'expired');
+  }
+}
+
+Future<void> eraseTrash(
+  String owner,
+  String id,
+  String reason,
+  Future<bool> Function() verify, {
+  int? diaryVersion,
+  TodoRow? todo,
+  int? receipt,
+}) => _queued(owner, (db) async {
+  if (!['legal', 'withdraw', 'permanent'].contains(reason) || !await verify()) {
+    throw StateError('owner');
+  }
+  final args = [Variable.withString(owner), Variable.withString(id)];
+  if (todo != null) {
+    if (todo.id != id ||
+        todo.deletedMs <= 0 ||
+        remoteTodo(todo) && receipt != todo.deletedMs) {
+      throw StateError('receipt');
+    }
+    final row = await db
+        .customSelect(
+          'SELECT deleted_ms,assignment_state FROM todos WHERE author=? AND id=?',
+          variables: args,
+        )
+        .getSingleOrNull();
+    if (row == null ||
+        row.data['deleted_ms'] != todo.deletedMs ||
+        row.data['assignment_state'] != todo.state) {
+      throw StateError('changed');
+    }
+  } else {
+    final row = await db
+        .customSelect(
+          'SELECT payload FROM diary WHERE author=? AND id=?',
+          variables: args,
+        )
+        .getSingleOrNull();
+    if (row == null) throw StateError('missing');
+    final data = jsonDecode(row.read<String>('payload'));
+    if (data['author'] != owner ||
+        data['trashedAt'] == null ||
+        diaryVersion == null ||
+        data['version'] != diaryVersion) {
+      throw StateError('changed');
+    }
+  }
+  await _remove(db, todo == null ? 'diary' : 'todos', id, reason);
+  if (!await verify()) throw StateError('revoked');
 });
