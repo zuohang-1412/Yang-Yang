@@ -34,6 +34,23 @@ def test_assign(client, engine):
     for _ in range(2):
         assert post(client, b, URL + "/accept", accept)["items"][0]["accepted"]
     assert len(board(a)["items"]) == 1 and board(a)["items"][0]["accepted"]
+    due = dict(accept, revision=0, dueMs=1800000000000)
+    for user in (x, b):
+        post(client, user, URL + "/due", due, 404)
+    post(client, a, URL + "/due", due)
+    assert board(b)["items"][0]["dueMs"] == due["dueMs"]
+    post(client, a, URL + "/due", dict(due, dueMs=0), 404)
+    post(client, a, URL, body, 404)
+    post(client, a, URL + "/due", dict(due, revision=1, dueMs=0))
+    assert board(b)["items"][0]["dueMs"] == 0
+    post(client, a, URL + "/due", due, 404)
+    newer = post(client, a, URL, dict(body, todo=str(uuid4()), dueMs=due["dueMs"]))["items"]
+    req = next(r for r in newer if not r["accepted"])
+    stale = {"requestId": req["requestId"], "revision": 1}
+    post(client, a, URL + "/due", dict(stale, dueMs=0))
+    post(client, b, URL + "/accept", stale, 404)
+    post(client, b, URL + "/accept", {"requestId": req["requestId"]}, 404)
+    post(client, b, URL + "/accept", dict(stale, revision=2))
     assert devices() == before
     pending = post(client, a, URL, dict(body, todo=str(uuid4())))["items"]
     with engine.begin() as conn:

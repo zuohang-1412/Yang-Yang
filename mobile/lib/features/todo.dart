@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -5,13 +7,36 @@ import 'package:material_ui/material_ui.dart';
 
 import 'diary_store.dart';
 
+String dueText(DateTime d) =>
+    d.toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+String dueLabel(int ms, DateTime now) {
+  if (ms == 0) return '未设到期时间';
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  final status = ms <= now.millisecondsSinceEpoch
+      ? '逾期'
+      : DateUtils.isSameDay(d, now.toLocal())
+      ? '今天到期'
+      : '未到期';
+  return '$status · ${dueText(d)}（本地时间）';
+}
+
+int? parseDue(String raw) {
+  final d = DateTime.tryParse(raw);
+  if (d == null || d.year < 1971 || d.year > 2100 || dueText(d) != raw) {
+    return null;
+  }
+  return d.millisecondsSinceEpoch;
+}
+
 class Todos extends StatefulWidget {
   const Todos({
     super.key,
     required this.repo,
     required this.owner,
     required this.verify,
+    this.clock = DateTime.now,
   });
+  final DateTime Function() clock;
   final IdentityRepository repo;
   final String owner;
   final Future<bool> Function() verify;
@@ -19,7 +44,60 @@ class Todos extends StatefulWidget {
   State<Todos> createState() => _TodosState();
 }
 
-class _TodosState extends State<Todos> {
+class _TodosState extends State<Todos> with WidgetsBindingObserver {
+  Timer? tick;
+  void refresh() {
+    tick?.cancel();
+    if (!mounted) return;
+    setState(() {});
+    tick = Timer(
+      Duration(
+        milliseconds: 60000 - widget.clock().millisecondsSinceEpoch % 60000,
+      ),
+      refresh,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) refresh();
+    if (state == AppLifecycleState.paused) tick?.cancel();
+  }
+
+  final date = TextEditingController();
+  String? editing;
+  String? error;
+  Future<void> updateDue(TodoRow row, AssignedTodo? sent, int? ms) async {
+    if (ms == null) {
+      setState(() => error = '请按示例填写有效日期和时间（1971 至 2100 年）');
+      return;
+    }
+    if (busy) return;
+    setState(() {
+      editing = null;
+      message = '';
+    });
+    if (sent != null) {
+      await change(
+        due: ChangeDue(
+          requestId: sent.requestId,
+          revision: sent.revision,
+          dueMs: ms,
+        ),
+      );
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await todoDue(widget.owner, row.id, ms, widget.verify);
+      if (mounted) await load();
+    } catch (_) {
+      if (mounted) setState(() => message = '保存失败，请重新打开待办');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   final input = TextEditingController();
   List<TodoRow> items = [];
   bool busy = true;
@@ -27,11 +105,16 @@ class _TodosState extends State<Todos> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
     load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    tick?.cancel();
+    date.dispose();
     draft.dispose();
     input.dispose();
     super.dispose();
@@ -59,6 +142,7 @@ class _TodosState extends State<Todos> {
       return;
     }
     setState(() {
+      editing = null;
       busy = true;
       message = '';
     });
@@ -91,9 +175,11 @@ class _TodosState extends State<Todos> {
     String? local,
     Candidate? to,
     AssignedTodo? accept,
+    ChangeDue? due,
   }) async {
     if (busy) return;
     setState(() {
+      editing = null;
       busy = true;
       message = '';
     });
@@ -120,15 +206,24 @@ class _TodosState extends State<Todos> {
         }
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
+          if (due != null) return api.changeDue(due, token);
           if (accept != null) {
             return api.acceptTodo(
-              AcceptTodo(requestId: accept.requestId),
+              AcceptTodo(
+                revision: accept.revision,
+                requestId: accept.requestId,
+              ),
               token,
             );
           }
           if (to != null) {
             return api.sendTodo(
-              SendTodo(todo: item!.id, title: item.title, recipient: to.ref),
+              SendTodo(
+                todo: item!.id,
+                title: item.title,
+                dueMs: item.due,
+                recipient: to.ref,
+              ),
               token,
             );
           }
@@ -142,6 +237,15 @@ class _TodosState extends State<Todos> {
           if (match != null && row.state != 'sent') {
             await todoState(widget.owner, row.id, 'sent', widget.verify);
           }
+          if (match != null && match.dueMs != row.due) {
+            await todoDue(
+              widget.owner,
+              row.id,
+              match.dueMs,
+              widget.verify,
+              synced: true,
+            );
+          }
         }
         board = result;
       }
@@ -152,7 +256,7 @@ class _TodosState extends State<Todos> {
       if (mounted) {
         setState(() {
           board = null;
-          message = '未能核对指派，请联网刷新后确认结果';
+          message = '指派或期限可能已变化，请重新开启同步，刷新后再确认';
         });
       }
     } finally {
@@ -182,6 +286,46 @@ class _TodosState extends State<Todos> {
         : '待确认 · ${sent.name}';
     return [
       Text('${row.title} · $status'),
+      Text(dueLabel(sent?.dueMs ?? row.due, widget.clock())),
+      if (sent == null && !editable) const Text('上次记录，联网核对后可改期'),
+      if ((editable || sent != null) && editing != row.id)
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  editing = row.id;
+                  error = null;
+                  final ms = sent?.dueMs ?? row.due;
+                  date.text = ms == 0
+                      ? ''
+                      : dueText(DateTime.fromMillisecondsSinceEpoch(ms));
+                }),
+          child: const Text('设定到期时间'),
+        ),
+      if (editing == row.id) ...[
+        TextField(
+          controller: date,
+          decoration: InputDecoration(
+            labelText: '本地时间，例如 2027-05-01 18:30',
+            errorText: error,
+          ),
+        ),
+        if (sent != null) const Text('修改会同步给对方'),
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => updateDue(row, sent, parseDue(date.text.trim())),
+          child: const Text('保存到期时间'),
+        ),
+        TextButton(
+          onPressed: busy ? null : () => updateDue(row, sent, 0),
+          child: const Text('清除到期时间'),
+        ),
+        TextButton(
+          onPressed: () => setState(() => editing = null),
+          child: const Text('取消改期'),
+        ),
+      ],
       if (sent == null && retry != null)
         TextButton(
           onPressed: busy ? null : () => change(item: row, to: retry),
@@ -230,11 +374,12 @@ class _TodosState extends State<Todos> {
       ),
       FilledButton(onPressed: busy ? null : save, child: const Text('保存待办')),
       if (message.isNotEmpty) Text(message),
-      const Text('仅同步指派申请。发送后对方可见待办标题，接受不会授予设备权限。'),
+      const Text('仅同步指派申请。发送后对方可见待办标题和到期时间，接受不会授予设备权限。'),
       TextButton(
         onPressed: busy
             ? null
             : () => setState(() {
+                editing = null;
                 if (board != null) {
                   board = null;
                   choosing = null;
@@ -252,6 +397,7 @@ class _TodosState extends State<Todos> {
       for (final r in board?.items ?? <AssignedTodo>[])
         if (r.incoming) ...[
           Text('${r.title} · 来自 ${r.name} · ${r.accepted ? "负责人 · 我" : "待确认"}'),
+          Text(dueLabel(r.dueMs, widget.clock())),
           if (!r.accepted)
             TextButton(
               onPressed: busy ? null : () => change(accept: r),

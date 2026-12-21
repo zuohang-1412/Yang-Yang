@@ -25,6 +25,8 @@ class LostReply extends Fake implements Transport {
       sends++;
       saved = AssignedTodo(
         requestId: 'one',
+        dueMs: 0,
+        revision: 0,
         todo: body!['todo'] as String,
         title: '取件',
         incoming: false,
@@ -67,17 +69,47 @@ void main() {
     );
     FlutterSecureStorage.setMockInitialValues({});
     final repo = OfflineRepo();
-    await todoRows('禾', append: '取件', verify: () async => true);
+    final row = (await todoRows(
+      '禾',
+      append: '取件',
+      verify: () async => true,
+    )).single;
+    var now = DateTime(2027, 1, 1, 23, 59);
+    await todoDue(
+      '禾',
+      row.id,
+      DateTime(2027, 1, 2, 0, 1).millisecondsSinceEpoch,
+      () async => true,
+    );
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: Todos(owner: '禾', repo: repo, verify: () async => true),
+            child: Todos(
+              clock: () => now,
+              owner: '禾',
+              repo: repo,
+              verify: () async => true,
+            ),
           ),
         ),
       ),
     );
     await t.pumpAndSettle();
+    expect(find.textContaining('未到期 ·'), findsOneWidget);
+    now = DateTime(2027, 1, 2);
+    await t.pump(const Duration(minutes: 1));
+    expect(find.textContaining('今天到期 ·'), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    now = DateTime(2027, 1, 2, 0, 2);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(find.textContaining('逾期 ·'), findsOneWidget);
     Future<void> tap(String text) async {
       await t.tap(find.text(text));
       await t.pumpAndSettle();

@@ -58,6 +58,12 @@
             "format": "uuid",
             "title": "Requestid",
             "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
@@ -115,6 +121,10 @@
             "title": "Accepted",
             "type": "boolean"
           },
+          "dueMs": {
+            "title": "Duems",
+            "type": "integer"
+          },
           "incoming": {
             "title": "Incoming",
             "type": "boolean"
@@ -128,6 +138,10 @@
             "title": "Requestid",
             "type": "string"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -139,7 +153,9 @@
           }
         },
         "required": [
+          "revision",
           "requestId",
+          "dueMs",
           "todo",
           "title",
           "incoming",
@@ -661,6 +677,35 @@
           "samples"
         ],
         "title": "CareView",
+        "type": "object"
+      },
+      "ChangeDue": {
+        "additionalProperties": false,
+        "properties": {
+          "dueMs": {
+            "maximum": 4134076800000.0,
+            "minimum": 0.0,
+            "multipleOf": 60000.0,
+            "title": "Duems",
+            "type": "integer"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "requestId",
+          "dueMs"
+        ],
+        "title": "ChangeDue",
         "type": "object"
       },
       "CheckedChild": {
@@ -3966,6 +4011,14 @@
       "SendTodo": {
         "additionalProperties": false,
         "properties": {
+          "dueMs": {
+            "default": 0,
+            "maximum": 4134076800000.0,
+            "minimum": 0.0,
+            "multipleOf": 60000.0,
+            "title": "Duems",
+            "type": "integer"
+          },
           "recipient": {
             "format": "uuid",
             "title": "Recipient",
@@ -4612,6 +4665,69 @@
           }
         ],
         "summary": "Accept"
+      }
+    },
+    "/v1/assignments/due": {
+      "post": {
+        "operationId": "changeDue",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Due"
       }
     },
     "/v1/bindings": {

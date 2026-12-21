@@ -13,7 +13,10 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
+  Future<void> addDue() => customStatement(
+    'ALTER TABLE todos ADD COLUMN due_ms INTEGER NOT NULL DEFAULT 0',
+  );
   Future<void> addAssignment() =>
       customStatement('ALTER TABLE todos ADD COLUMN assignment_state TEXT');
   Future<void> createTodos() => customStatement(
@@ -29,7 +32,8 @@ class _Database extends GeneratedDatabase {
     onUpgrade: (_, from, to) async {
       if (from < 2) await createDrafts();
       if (from < 3) await createTodos();
-      await addAssignment();
+      if (from < 4) await addAssignment();
+      await addDue();
     },
     onCreate: (_) async {
       await customStatement(
@@ -38,6 +42,7 @@ class _Database extends GeneratedDatabase {
       await createDrafts();
       await createTodos();
       await addAssignment();
+      await addDue();
     },
   );
 }
@@ -149,7 +154,28 @@ String? todoTitle(String raw) {
   return s;
 }
 
-typedef TodoRow = ({String id, String title, String? state});
+typedef TodoRow = ({String id, String title, String? state, int due});
+Future<void> todoDue(
+  String owner,
+  String id,
+  int due,
+  Future<bool> Function() verify, {
+  bool synced = false,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  final filter = synced
+      ? "assignment_state='sent'"
+      : "(assignment_state IS NULL OR assignment_state LIKE 'draft:%')";
+  final count = await db.customUpdate(
+    'UPDATE todos SET due_ms=? WHERE author=? AND id=? AND $filter',
+    variables: [
+      Variable.withInt(due),
+      Variable.withString(owner),
+      Variable.withString(id),
+    ],
+  );
+  if (count != 1) throw StateError('assignment');
+});
 Future<void> todoState(
   String owner,
   String id,
@@ -179,7 +205,7 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title,assignment_state FROM todos WHERE author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state,due_ms FROM todos WHERE author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
@@ -188,6 +214,7 @@ Future<List<TodoRow>> todoRows(
         (r) => (
           id: r.read<String>('id'),
           title: r.read<String>('title'),
+          due: r.read<int>('due_ms'),
           state: r.readNullable<String>('assignment_state'),
         ),
       )

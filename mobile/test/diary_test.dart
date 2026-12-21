@@ -46,7 +46,7 @@ void main() {
       findsNWidgets(2),
       reason: t.widgetList<Text>(find.byType(Text)).map((w) => w.data).join(),
     );
-    for (final s in ['晴', '雨']) {
+    for (final s in ['晴天的虚构日记样本', '雨']) {
       await t.enterText(find.byType(TextField).last, s);
       if (s == '雨') {
         await t.ensureVisible(find.text('本篇加入个人备份'));
@@ -70,7 +70,7 @@ void main() {
     expect(latin1.decode(bytes), isNot(contains('SQLite format')));
     expect(
       latin1.decode(bytes),
-      isNot(contains(latin1.decode(utf8.encode('晴')))),
+      isNot(contains(latin1.decode(utf8.encode('晴天的虚构日记样本')))),
     );
     final file = dir.listSync().single as File;
     final slot = values.keys.singleWhere(
@@ -109,14 +109,26 @@ void main() {
     ]);
     await todoState('禾', todos.first.id, 'draft:阿远', () async => true);
     expect((await todoRows('禾')).first.state, 'draft:阿远');
+    await todoDue('禾', todos.first.id, 1800000000000, () async => true);
+    expect((await todoRows('禾')).first.due, 1800000000000);
+    expect(await todoRows('远'), isEmpty);
     await todoState('禾', todos.first.id, 'retry:ref', () async => true);
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 4);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 5);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
+    v3.execute('ALTER TABLE todos DROP COLUMN due_ms');
+    v3.execute('PRAGMA user_version=4');
     v3.close();
+    final upgraded = await todoRows('禾');
+    expect(upgraded.first.state, 'retry:ref');
+    expect(upgraded.first.due, 0);
+    await expectLater(
+      todoDue('禾', upgraded.first.id, 1800000000000, () async => true),
+      throwsStateError,
+    );
     expect(await diaryRows('禾'), rows);
     Future<List<Map<String, dynamic>>> edit(
       String text, {
