@@ -2,7 +2,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import ForeignKey, UniqueConstraint, select
+from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -29,6 +29,8 @@ class Assignment(Base):
     recipient: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE")
     )
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    due_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     title: Mapped[str]
     accepted: Mapped[bool] = mapped_column(default=False)
 
@@ -39,16 +41,25 @@ class Candidate(Model):
 
 
 class SendTodo(Model):
+    due_ms: int = Field(default=0, ge=0, le=4134076800000, multiple_of=60000, strict=True)
     todo: UUID
     recipient: UUID
     title: str = Field(min_length=1, max_length=2048, pattern=r"^[^\r\n\x00]+$")
 
 
 class AcceptTodo(Model):
+    revision: int = Field(default=0, ge=0, strict=True)
     request_id: UUID
 
 
+class ChangeDue(AcceptTodo):
+    revision: int = Field(ge=0, strict=True)
+    due_ms: int = Field(ge=0, le=4134076800000, multiple_of=60000, strict=True)
+
+
 class AssignedTodo(AcceptTodo):
+    revision: int
+    due_ms: int
     todo: UUID
     title: str
     incoming: bool
@@ -105,6 +116,8 @@ def board(current: Current, db: DB) -> TodoBoard:
                     request_id=r.request_id,
                     todo=r.todo,
                     title=r.title,
+                    due_ms=r.due_ms,
+                    revision=r.revision,
                     incoming=incoming,
                     name=pairs[peer][1],
                     accepted=r.accepted,
@@ -125,10 +138,22 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
         )
     )
     if old:
-        if old.sender != sender or old.recipient != body.recipient or old.title != body.title:
+        if (
+            old.due_ms != body.due_ms
+            or old.sender != sender
+            or old.recipient != body.recipient
+            or old.title != body.title
+        ):
             raise HTTPException(404, "unavailable")
     else:
-        db.add(Assignment(author=current[2].person_id, sender=sender, **body.model_dump()))
+        db.add(
+            Assignment(
+                revision=int(body.due_ms != 0),
+                author=current[2].person_id,
+                sender=sender,
+                **body.model_dump(),
+            )
+        )
     db.commit()
     return board(current, db)
 
@@ -139,6 +164,26 @@ def accept(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
     row = db.get(Assignment, body.request_id)
     if not row or row.sender not in pairs or pairs[row.sender][0] != row.recipient:
         raise HTTPException(404, "unavailable")
+    if row.revision != body.revision:
+        raise HTTPException(404, "unavailable")
     row.accepted = True
+    db.commit()
+    return board(current, db)
+
+
+@router.post("/due", operation_id="changeDue")
+def change_due(body: ChangeDue, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    row = db.get(Assignment, body.request_id, with_for_update=True)
+    if (
+        not row
+        or row.recipient not in pairs
+        or pairs[row.recipient][0] != row.sender
+        or row.author != current[2].person_id
+        or row.revision != body.revision
+    ):
+        raise HTTPException(404, "unavailable")
+    row.revision += 1
+    row.due_ms = body.due_ms
     db.commit()
     return board(current, db)

@@ -30,13 +30,13 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.708g';
+    const marker = 'test.709b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
 
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009253' : '10000009254',
+        Platform.isIOS ? '10000009173' : '10000009174',
       );
 
       await repo.verify(sms, sms.developmentCode, '禾');
@@ -94,11 +94,17 @@ void main() {
 
     if (!cold) {
       await create('周末去看海');
+      await tap('设定到期时间');
+      await t.enterText(find.byType(TextField).at(1), '2030-05-01 12:00');
+      await tap('保存到期时间');
+      await waitFor(
+        () => find.textContaining('未到期 · 2030').evaluate().isNotEmpty,
+      );
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000009263' : '10000009264'),
+        PhoneRequest(phone: Platform.isIOS ? '10000009183' : '10000009184'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -141,9 +147,10 @@ void main() {
         () => find.textContaining('待确认 · 阿远').evaluate().isNotEmpty,
       );
       final incoming = (await api.todoBoard(author.token)).items.single;
+      expect(incoming.dueMs, DateTime(2030, 5, 1, 12).millisecondsSinceEpoch);
       expect(incoming.accepted, isFalse);
       await api.acceptTodo(
-        AcceptTodo(requestId: incoming.requestId),
+        AcceptTodo(revision: incoming.revision, requestId: incoming.requestId),
         author.token,
       );
       await api.sendTodo(
@@ -157,6 +164,18 @@ void main() {
       await tap('刷新指派');
       await waitFor(
         () => find.textContaining('负责人 · 阿远').evaluate().isNotEmpty,
+      );
+      await tap('设定到期时间');
+      await t.enterText(find.byType(TextField).at(1), '2020-05-01 12:00');
+      await tap('保存到期时间');
+      await waitFor(
+        () => find.textContaining('逾期 · 2020').evaluate().isNotEmpty,
+      );
+      expect(
+        (await api.todoBoard(author.token)).items
+            .firstWhere((r) => r.incoming)
+            .dueMs,
+        DateTime(2020, 5, 1, 12).millisecondsSinceEpoch,
       );
       await tap('接受指派');
       await waitFor(() => find.textContaining('负责人 · 我').evaluate().isNotEmpty);
@@ -175,10 +194,25 @@ void main() {
       await vault.write(key: marker, value: owner);
     } else {
       expect(previous, owner);
+      expect(find.textContaining('逾期 · 2020'), findsOneWidget);
       expect(find.text('离线买水 · 待发送草稿 · 阿远'), findsOneWidget);
       expect(find.text('周末去看海 · 指派状态待联网核对'), findsOneWidget);
       expect(find.text('接受指派'), findsNothing);
-      await vault.delete(key: marker);
+      if (await vault.read(key: '$marker.offline') == null) {
+        await tap('设定到期时间');
+        await t.enterText(find.byType(TextField).at(1), '2031-01-01 08:00');
+        await tap('保存到期时间');
+        await waitFor(
+          () => find.textContaining('未到期 · 2031').evaluate().isNotEmpty,
+        );
+        await vault.write(key: '$marker.offline', value: 'yes');
+        debugPrint('OFFLINE_SAVED');
+      } else {
+        expect(find.textContaining('未到期 · 2031'), findsOneWidget);
+        await vault.delete(key: '$marker.offline');
+        await vault.delete(key: marker);
+        debugPrint('OFFLINE_RESTORED');
+      }
     }
     debugPrint('ASSIGN_OK cold=$cold');
   });

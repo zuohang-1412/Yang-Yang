@@ -253,3 +253,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### 指派负责人复测
 
 沿用按成员筛选的保留安装命令，两端入口均换为 integration_test/assign_test.dart，日志查 ASSIGN_OK 和 All tests passed。用新的 100000092xx 虚构号码组，串行构建。首次从私人日记打开待办，保存草稿后用阿远独立会话核对空收件箱。开启本次同步，明确选择家庭成员发送，核对待确认、对方接受后刷新、反向收到取件并点击接受。关闭同步再留买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装终止重启，核对 cold=true 时草稿仍在、原申请待联网核对且不能离线接受。
+
+### v0.7.9 到期时间复测
+
+沿用上节 assign_test.dart 串行构建和安装，两端分别用新的虚构 100000091xx 号码组和独立本机会话。首次从私人日记打开待办，设 2030 年期限并发送，接收人核对同一时刻后接受。作者改到 2020 年，核对逾期和对方回读。保留安装，Android 撤转发、iOS 停本机 API 后分别终止并重启两次。第一次离线给买水草稿设 2031 年期限，第二次读回。核对 ASSIGN_OK、OFFLINE_SAVED、OFFLINE_RESTORED 以及三次 All tests passed。Android 每次通过后等 15 秒再终止。重复全流程前更换样本。时钟测试可在 mobile 运行 `TZ=America/New_York yangyang --here flutter test --no-pub test/due_test.dart test/assignment_test.dart`。

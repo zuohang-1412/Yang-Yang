@@ -39,11 +39,17 @@ final class AcceptBinding {
 }
 
 final class AcceptTodo {
-  const AcceptTodo({required this.requestId});
+  const AcceptTodo({this.revision = 0, required this.requestId});
+  final int revision;
   final String requestId;
-  factory AcceptTodo.fromJson(Map<String, dynamic> data) =>
-      AcceptTodo(requestId: data['requestId'] as String);
-  Map<String, dynamic> toJson() => {'requestId': requestId};
+  factory AcceptTodo.fromJson(Map<String, dynamic> data) => AcceptTodo(
+    revision: (data['revision'] ?? 0) as int,
+    requestId: data['requestId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+  };
 }
 
 final class AddChildPhone {
@@ -77,21 +83,27 @@ final class Archive {
 
 final class AssignedTodo {
   const AssignedTodo({
+    required this.revision,
     required this.requestId,
+    required this.dueMs,
     required this.todo,
     required this.title,
     required this.incoming,
     required this.name,
     required this.accepted,
   });
+  final int revision;
   final String requestId;
+  final int dueMs;
   final String todo;
   final String title;
   final bool incoming;
   final String name;
   final bool accepted;
   factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
+    revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    dueMs: data['dueMs'] as int,
     todo: data['todo'] as String,
     title: data['title'] as String,
     incoming: data['incoming'] as bool,
@@ -99,7 +111,9 @@ final class AssignedTodo {
     accepted: data['accepted'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'revision': revision,
     'requestId': requestId,
+    'dueMs': dueMs,
     'todo': todo,
     'title': title,
     'incoming': incoming,
@@ -445,6 +459,27 @@ final class CareView {
   Map<String, dynamic> toJson() => {
     'category': category,
     'samples': samples.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ChangeDue {
+  const ChangeDue({
+    required this.revision,
+    required this.requestId,
+    required this.dueMs,
+  });
+  final int revision;
+  final String requestId;
+  final int dueMs;
+  factory ChangeDue.fromJson(Map<String, dynamic> data) => ChangeDue(
+    revision: data['revision'] as int,
+    requestId: data['requestId'] as String,
+    dueMs: data['dueMs'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+    'dueMs': dueMs,
   };
 }
 
@@ -2757,19 +2792,23 @@ final class Selection {
 
 final class SendTodo {
   const SendTodo({
+    this.dueMs = 0,
     required this.todo,
     required this.recipient,
     required this.title,
   });
+  final int dueMs;
   final String todo;
   final String recipient;
   final String title;
   factory SendTodo.fromJson(Map<String, dynamic> data) => SendTodo(
+    dueMs: (data['dueMs'] ?? 0) as int,
     todo: data['todo'] as String,
     recipient: data['recipient'] as String,
     title: data['title'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'dueMs': dueMs,
     'todo': todo,
     'recipient': recipient,
     'title': title,
@@ -3461,6 +3500,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/accept',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> changeDue(ChangeDue body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/due',
         body: body.toJson(),
         token: token,
       ),
