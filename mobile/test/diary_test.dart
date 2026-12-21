@@ -16,6 +16,122 @@ import 'package:yangyang/features/diary.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('已发送待办核对删除回执、撤权回滚、旧指派隔离', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+
+    for (final days in [7, 30]) {
+      final owner = '禾$days';
+      final row = (await todoRows(owner, append: '虚构待办', verify: ok)).single;
+      await todoState(owner, row.id, 'sent', ok);
+      final sent = (await todoRows(owner)).single;
+      const stamp = 1770000000000;
+      await rememberTrashDays(owner, sent, days, ok);
+      await trashRow(owner, sent, ok, remoteMs: stamp);
+      final bin = (await todoRows(owner, trash: true)).single;
+      expect(bin.trashDays, days);
+      final end = stamp + Duration(days: days).inMilliseconds;
+      Future<void> run({
+        int? receipt = stamp,
+        int delta = -1,
+        Future<bool> Function()? verify,
+      }) => restoreTodo(
+        owner,
+        bin,
+        verify ?? ok,
+        receipt: receipt,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(end + delta),
+      );
+      await expectLater(run(receipt: null), throwsStateError);
+      await expectLater(run(receipt: stamp + 1), throwsStateError);
+      await expectLater(run(delta: 0), throwsStateError);
+      await expectLater(run(delta: 1), throwsStateError);
+      int checks = 0;
+      await expectLater(
+        run(verify: () async => ++checks == 1),
+        throwsStateError,
+      );
+      expect(checks, 2);
+      expect(await todoRows(owner), isEmpty);
+      expect((await todoRows(owner, trash: true)).single, bin);
+      await run();
+      await expectLater(run(), throwsStateError);
+      await expectLater(
+        trashRow(owner, sent, ok, remoteMs: stamp),
+        throwsStateError,
+      );
+      await todoState(owner, row.id, 'sent', ok);
+      final restored = (await todoRows(owner)).single;
+      expect(restored.id, isNot(row.id));
+      expect(restored.state, isNull);
+      expect(restored.title, row.title);
+      expect(restored.peer, 0);
+      expect(await todoRows(owner, trash: true), isEmpty);
+    }
+  });
+  testWidgets('回收站期限、撤权、换号和重复恢复', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+
+    for (final days in [30, 7]) {
+      final r = (await diaryRows(
+        "甲",
+        append: {
+          "author": "甲",
+          "body": "虚构",
+          "backup": true,
+          "recipients": ["乙"],
+        },
+      )).first;
+      final bin = (await diaryRows(
+        "甲",
+        trash: true,
+        trashDays: days,
+        includeTrash: true,
+        edit: (id: r["id"] as String, text: "", version: 0, active: () => true),
+      )).first;
+      final end = DateTime.parse(bin["expiresAt"]);
+      expect(
+        end.difference(DateTime.parse(bin["trashedAt"])),
+        Duration(days: days),
+      );
+      Future<void> run(
+        int delta, {
+        String owner = "甲",
+        Future<bool> Function()? verify,
+      }) => restoreDiary(
+        owner,
+        bin,
+        verify ?? ok,
+        clock: () => end.add(Duration(microseconds: delta)),
+      );
+      await expectLater(run(0), throwsStateError);
+      await expectLater(run(1), throwsStateError);
+      await expectLater(run(-1, verify: () async => false), throwsStateError);
+      await expectLater(run(-1, owner: "乙"), throwsStateError);
+      await run(-1);
+      await expectLater(run(-1), throwsStateError);
+      final restored = (await diaryRows("甲")).first;
+      expect(restored["id"], r["id"]);
+      expect(restored["backup"], false);
+      expect(restored.containsKey("recipients"), false);
+      expect(restored["version"], 2);
+    }
+  });
   testWidgets('保存期限限定本人本机，预览变化或撤权回滚', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -194,7 +310,7 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 9);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 10);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
     v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
@@ -275,7 +391,7 @@ void main() {
       trashRow('禾', openRow, () async => true),
       throwsStateError,
     );
-    await trashRow('禾', before, () async => true);
+    await trashRow('禾', before, () async => true, days: 7);
     await markTodo('禾', id, 22, () async => true, expectedPast: before.past);
     final removed = (await todoRows('禾', trash: true)).single;
     expect(removed.deletedMs, greaterThan(0));
@@ -288,6 +404,17 @@ void main() {
       throwsStateError,
     );
     expect((await todoDrafts('禾'))[id], '保留草稿');
+    expect(removed.trashDays, 7);
+    await expectLater(
+      restoreTodo('禾', removed, () async => false),
+      throwsStateError,
+    );
+    await restoreTodo('禾', removed, () async => true);
+    await expectLater(
+      restoreTodo('禾', removed, () async => true),
+      throwsStateError,
+    );
+    expect((await todoRows('禾')).singleWhere((r) => r.id == id).state, isNull);
     expect(await diaryRows('禾'), rows);
     Future<List<Map<String, dynamic>>> edit(
       String text, {

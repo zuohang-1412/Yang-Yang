@@ -126,6 +126,25 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   List<TodoRow> bin = [];
   ({TodoRow row, AssignedTodo? sent, String status})? deleting;
 
+  int days = 30;
+  Future<void> recover(TodoRow r) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      int? receipt;
+      if (remoteTodo(r)) {
+        final b = await widget.repo.authenticated((api, t) => api.todoBoard(t));
+        receipt = b.deleted.where((d) => d.todo == r.id).firstOrNull?.deletedMs;
+      }
+      if (!mounted) return;
+      await restoreTodo(widget.owner, r, widget.verify, receipt: receipt);
+      if (mounted) setState(() => message = '已恢复为私人待办，未恢复指派');
+    } catch (_) {
+      if (mounted) setState(() => message = '未恢复，请核对期限、权限和网络');
+    }
+    if (mounted) await load();
+  }
+
   Widget deletion(TodoRow row, AssignedTodo? sent, String status) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -140,6 +159,14 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       if (sent != null) const Text('停止共享，对方将不再看到这项安排。'),
       if (row.state?.startsWith('draft:') == true) const Text('待发送指派一并移入回收站。'),
       const Text('默认保留 30 天。相关日记保留。'),
+      DropdownButton<int>(
+        value: days,
+        items: [
+          for (final d in [30, 7])
+            DropdownMenuItem(value: d, child: Text('回收站 $d 天')),
+        ],
+        onChanged: (v) => setState(() => days = v!),
+      ),
       TextButton(
         onPressed: () => setState(() => deleting = null),
         child: const Text('取消删除'),
@@ -157,6 +184,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     setState(() => deleting = null);
     if (sent != null) {
       await change(
+        item: row,
         remove: TrashTodo(
           requestId: sent.requestId,
           revision: sent.revision,
@@ -174,7 +202,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       message = '';
     });
     try {
-      await trashRow(widget.owner, row, widget.verify);
+      await trashRow(widget.owner, row, widget.verify, days: days);
     } catch (_) {
       if (mounted) setState(() => message = '待办已变化，请重新核对');
     }
@@ -284,7 +312,13 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         }
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
-          if (remove != null) return api.trashTodo(remove, token);
+          if (remove != null) {
+            await rememberTrashDays(widget.owner, item!, days, widget.verify);
+            if (!mounted || !await widget.verify()) {
+              throw StateError('identity');
+            }
+            return api.trashTodo(remove, token);
+          }
           if (edit != null) return api.editTodo(edit, token);
           if (complete != null) {
             return (undo ? api.reopenTodo : api.completeTodo)(
@@ -590,9 +624,10 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               color: Leaf.clay,
               onPressed: busy
                   ? null
-                  : () => openForm(
-                      () => deleting = (row: row, sent: sent, status: status),
-                    ),
+                  : () => openForm(() {
+                      days = 30;
+                      deleting = (row: row, sent: sent, status: status);
+                    }),
               icon: const Icon(Icons.delete_outline_rounded, size: 22),
             ),
           ],
@@ -753,10 +788,15 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                 children: [
                   for (final r in bin)
                     ListTile(
+                      trailing:
+                          DateTime.now().millisecondsSinceEpoch < trashEnd(r)
+                          ? TextButton(
+                              onPressed: busy ? null : () => recover(r),
+                              child: const Text('恢复为私人'),
+                            )
+                          : const Text('已到期'),
                       title: Text(r.title),
-                      subtitle: Text(
-                        '回收站到期 · ${time(r.deletedMs + const Duration(days: 30).inMilliseconds)}（本地时间）',
-                      ),
+                      subtitle: Text('回收站到期 · ${time(trashEnd(r))}（本地时间）'),
                     ),
                 ],
               ),

@@ -63,6 +63,8 @@ class ContentRow(Selection):
 
 
 class TrashEntry(Model):
+    family_id: UUID
+    creator: UUID
     home: str
     asset: str
     text: str
@@ -116,6 +118,8 @@ def content_list(current: Current, db: DB) -> ContentList:
             if "trashed_at" in data:
                 trash.append(
                     TrashEntry(
+                        family_id=me.family_id,
+                        creator=me.member_ref,
                         home=db.get(Family, me.family_id).name,
                         asset=asset,
                         text=data.get("description", "一起阅读" if asset == "home" else "一起出游"),
@@ -259,7 +263,48 @@ def edit_record(body: RecordEdit, current: Current, db: DB) -> ContentResult:
     return ContentResult(result=result)
 
 
+class RestoreRecord(Model):
+    family_id: UUID
+    creator: UUID
+    asset: Literal["spring", "group", "home"]
+    version: int
+
+
+@router.post("/content/restore", operation_id="restoreRecord")
+def restore_record(body: RestoreRecord, current: Current, db: DB) -> ContentResult:
+    unavailable = HTTPException(404, "content_unavailable")
+    db.get(Family, body.family_id, with_for_update=True)
+    owner = db.scalar(
+        select(M)
+        .where(M.family_id == body.family_id, M.member_ref == body.creator)
+        .with_for_update()
+    )
+    if not owner or owner.person_id != current[2].person_id or not adult(db, owner):
+        raise unavailable
+    nested = body.asset != "spring"
+    data = owner.sample.get(body.asset, {}).copy() if nested else owner.sample.copy()
+    if (
+        "trashed_at" not in data
+        or data.get("record_version") != body.version
+        or datetime.now(UTC) >= datetime.fromisoformat(data["expires_at"])
+    ):
+        raise unavailable
+    # Also clear grants left by earlier clients, including dormant member references.
+    for ref in list(data):
+        if ref.startswith("approvals:"):
+            del data[ref]
+        elif isinstance(data[ref], list):
+            for key in KEYS:
+                revoke(data, ref, key)
+    del data["trashed_at"], data["expires_at"]
+    data["record_version"] = body.version + 1
+    owner.sample = owner.sample | {body.asset: data} if nested else data
+    db.commit()
+    return ContentResult(result="已恢复原件，未恢复分享")
+
+
 class RecordDelete(Selection):
+    trash_days: Literal[0, 7, 30] = 0
     version: int
     local_only: bool
     scope: str
@@ -332,7 +377,7 @@ def apply_action(body, current, db, asset, mode=None, expected=None, edit=None, 
                 raise unavailable
             now = datetime.now(UTC)
             data["trashed_at"] = now.isoformat()
-            data["expires_at"] = (now + timedelta(days=30)).isoformat()
+            data["expires_at"] = (now + timedelta(days=deletion.trash_days or 30)).isoformat()
             data["record_version"] = deletion.version + 1
             result = "共同记录已移入回收站"
     elif body.mode != "use":

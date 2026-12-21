@@ -1,5 +1,7 @@
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -147,8 +149,9 @@ def test_batch(client, engine):
         run(a, [group | {"familyId": str(UUID(int=1))}], "allow", 404)
 
 
-def test_edit_record(client, engine):
-    a, b, x, _, _ = seed(client, engine, 8790)
+@pytest.mark.parametrize("days", [7, 30])
+def test_edit_record(client, engine, monkeypatch, days):
+    a, b, x, _, _ = seed(client, engine, 8790 if days == 30 else 8890)
 
     def item(user, outgoing):
         rows = client.get(URL, headers=bearer(user)).json()["items"]
@@ -226,6 +229,8 @@ def test_edit_record(client, engine):
     assert item(x, False)["recordText"] == "虚构春游"
     remove(a, {"localOnly": False})
     delete["scope"] = item(a, True)["scope"]
+    if days == 7:
+        delete["trashDays"] = 7
     remove(a, {"localOnly": False}, 200)
     for key in ("share", "download", "edit"):
         post(client, x, URL, extra | {"key": key, "mode": "use"}, 404)
@@ -246,3 +251,24 @@ def test_edit_record(client, engine):
             all(r[k] == v for k, v in pair.items()) and r["asset"] == "spring"
             for r in client.get(URL, headers=bearer(user)).json()["items"]
         )
+    restore = {k: pair[k] for k in ("familyId", "creator")} | {"asset": "spring", "version": 2}
+    for user in (x, b):
+        post(client, user, URL + "/restore", restore, 404)
+    entry = saved["trash"][0]
+    end = datetime.fromisoformat(entry["expires"])
+    assert end - datetime.fromisoformat(entry["moved"]) == timedelta(days=days)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return end + timedelta(microseconds=offset)
+
+    monkeypatch.setattr("yangyang.family.content.datetime", Clock)
+    for offset in (0, 1):
+        post(client, a, URL + "/restore", restore, 404)
+    offset = -1
+    post(client, a, URL + "/restore", restore, 200)
+    post(client, a, URL + "/restore", restore, 404)
+    assert item(a, True)["recordVersion"] == 3
+    for key in ("view", "share", "download", "edit"):
+        post(client, x, URL, extra | {"key": key, "mode": "use"}, 404)

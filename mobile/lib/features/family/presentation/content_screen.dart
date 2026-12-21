@@ -431,7 +431,36 @@ class _ContentState extends ConsumerState<ContentScreen> {
     return saved;
   }
 
+  Future<void> restore(TrashEntry entry) async {
+    if (busy || session != IdentityRepository.sessionRevision.value) return;
+    setState(() => busy = true);
+    try {
+      final result = await ref
+          .read(identityProvider)
+          .authenticated(
+            (api, t) => api.restoreRecord(
+              RestoreRecord(
+                familyId: entry.familyId,
+                creator: entry.creator,
+                asset: entry.asset,
+                version: entry.version,
+              ),
+              t,
+            ),
+          );
+      if (mounted) setState(() => message = result.result);
+    } catch (_) {
+      if (mounted) setState(() => message = '未恢复，请核对期限、权限和网络');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (mounted && session == IdentityRepository.sessionRevision.value) {
+      await refresh();
+    }
+  }
+
   Future<void> remove(ContentRow row) async {
+    var days = 30;
     final local = !row.outgoing;
     final ok = await confirmRemoval(
       context,
@@ -439,6 +468,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
           ? '你将失去这条记录的全部授权。原件、其他家人的访问和已保存副本不变。'
           : '${row.home} · ${row.recordText}\n原件将移入回收站，默认保留 30 天。${row.affected} 位获授权家人将无法再访问，已保存副本不受影响。',
       localOnly: local,
+      onDays: local ? null : (v) => days = v,
     );
     if (ok != true ||
         !mounted ||
@@ -449,6 +479,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
     setState(() => busy = true);
     try {
       final change = RecordDelete(
+        trashDays: days,
         familyId: row.familyId,
         creator: row.creator,
         recipient: row.recipient,
@@ -599,6 +630,17 @@ class _ContentState extends ConsumerState<ContentScreen> {
                           children: [
                             for (final entry in trash)
                               ListTile(
+                                trailing:
+                                    DateTime.now().isBefore(
+                                      DateTime.parse(entry.expires),
+                                    )
+                                    ? TextButton(
+                                        onPressed: busy
+                                            ? null
+                                            : () => restore(entry),
+                                        child: const Text('恢复原件'),
+                                      )
+                                    : const Text('已到期'),
                                 title: Text('${entry.home} · ${entry.text}'),
                                 subtitle: Text(
                                   trashTiming(entry.moved, entry.expires),
