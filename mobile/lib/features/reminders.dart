@@ -24,11 +24,44 @@ class ReminderRule {
       ? minute >= start && minute < end
       : minute >= start || minute < end;
   bool allows(int minute) => enabled && !quiet(minute);
-  List<Object> toJson() => [enabled, start, end];
+  bool personal = false, lateDay = false;
+  int check = 570, interval = 1440;
+  String? window(DateTime now) {
+    final minute = now.hour * 60 + now.minute;
+    if (!allows(minute)) return null;
+    if (!personal) return 'event';
+    // Local calendar arithmetic keeps windows stable across DST changes.
+    final slot = minute - (minute - check) % interval;
+    // Only carry yesterday's check forward if quiet hours crossed midnight.
+    if (slot < 0 && !(start > end && slot + 1440 >= start)) return null;
+    return DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+      0,
+      slot,
+    ).toIso8601String();
+  }
+
+  List<Object> toJson() => [
+    enabled,
+    start,
+    end,
+    personal,
+    check,
+    interval,
+    lateDay,
+  ];
   void load(List values) {
     enabled = values[0];
     start = values[1];
     end = values[2];
+    if (values.length >= 7) {
+      personal = values[3];
+      check = values[4];
+      interval = values[5];
+      lateDay = values[6];
+    }
   }
 }
 
@@ -72,6 +105,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   final rules = List.generate(3, (_) => ReminderRule());
   final counts = <int, int>{};
   final seen = <String>{};
+  final titles = <String>[];
   String get key => 'reminders.v1.${widget.owner}';
   VoidCallback? changed;
   Timer? timer;
@@ -92,11 +126,12 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   void clear() {
     timer?.cancel();
-    changed?.call();
     setState(() {
       ready = false;
       counts.clear();
+      titles.clear();
     });
+    changed?.call();
     alerts.invokeMethod<void>('clear').catchError((Object _) {});
   }
 
@@ -135,7 +170,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   Future<bool> save() async {
     final data = jsonEncode({'rules': rules, 'seen': seen.toList()});
-    final pending = writes.then((_) => vault.write(key: key, value: data));
+    final ownerKey = key;
+    final pending = writes.then((_) => vault.write(key: ownerKey, value: data));
     writes = pending.catchError((Object _) {});
     try {
       await pending;
@@ -149,7 +185,36 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   Future<List<String>> events(int i) async {
     if (i == 1) {
+      titles.clear();
       final rows = await todoRows(widget.owner);
+      if (!active ||
+          await widget.repo.diaryOwner() != widget.owner ||
+          !active) {
+        titles.clear();
+        return [];
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final due = rows
+          .where(
+            (r) =>
+                r.state != 'sent' &&
+                r.mine == 0 &&
+                r.peer == 0 &&
+                r.due > 0 &&
+                r.due <= now,
+          )
+          .toList();
+      titles
+        ..clear()
+        ..addAll(due.map((r) => r.title));
+      changed?.call();
+      final rule = rules[1];
+      if (rule.personal) {
+        return [
+          for (final r in due)
+            if (!rule.lateDay || now - r.due >= 86400000) r.id,
+        ];
+      }
       final shared = <String>[];
       try {
         final board = await widget.repo.authenticated(
@@ -167,16 +232,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       } catch (_) {
         // Offline checks only cover personal tasks.
       }
-      return [
-        ...shared,
-        for (final r in rows)
-          if (r.state != "sent" &&
-              r.mine == 0 &&
-              r.peer == 0 &&
-              r.due > 0 &&
-              r.due <= DateTime.now().millisecondsSinceEpoch)
-            '${r.id}:${r.due}',
-      ];
+      return [...shared, for (final r in due) '${r.id}:${r.due}'];
     }
     if (i == 0) {
       final board = await widget.repo.authenticated(
@@ -211,17 +267,27 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     if (!active || !ready || busy) return;
     busy = true;
     try {
-      if (await widget.repo.diaryOwner() != widget.owner || !active) return;
+      if (await widget.repo.diaryOwner() != widget.owner) {
+        if (valid) clear();
+        return;
+      }
       for (final i in [1, 0, 2]) {
         if (!active) return;
         try {
+          final config = jsonEncode(rules[i]);
           final items = await events(i);
+          if (config != jsonEncode(rules[i])) continue;
           if (!active) return;
           setState(() => counts[i] = items.length);
           final now = DateTime.now();
-          if (!rules[i].allows(now.hour * 60 + now.minute)) continue;
+          final rule = rules[i];
+          final slot = rule.window(now);
+          if (slot == null) continue;
+
+          String token(String event) =>
+              fingerprint(rule.personal ? 'personal:$slot' : '$i:$event');
           final fresh = items
-              .map((e) => fingerprint('$i:$e'))
+              .map(token)
               .where((e) => !seen.contains(e))
               .toSet();
           if (fresh.isEmpty ||
@@ -240,13 +306,16 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
                 return false;
               }
               final current = await events(i);
-              return current.any((e) => fresh.contains(fingerprint('$i:$e'))) &&
+              return current.any((e) => fresh.contains(token(e))) &&
                   active &&
                   await alerts.invokeMethod<bool>('authorized') == true;
             },
             allowed: () {
               final clock = DateTime.now();
-              return active && rules[i].allows(clock.hour * 60 + clock.minute);
+              return active &&
+                  !failed &&
+                  config == jsonEncode(rule) &&
+                  rule.window(clock) == slot;
             },
             show: () async => await alerts.invokeMethod<bool>('show') == true,
           );
@@ -255,7 +324,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         }
       }
     } catch (_) {
-      if (valid) setState(counts.clear);
+      if (valid) clear();
     } finally {
       busy = false;
       changed?.call();
@@ -274,7 +343,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: '提醒与免打扰',
-    onPressed: ready ? open : null,
+    onPressed: ready && valid ? open : null,
     icon: Badge(
       isLabelVisible: counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
@@ -326,6 +395,61 @@ class _SettingsState extends State<_Settings> {
     await b.save();
   }
 
+  Widget personalSettings(ReminderRule rule) => ExpansionTile(
+    title: const Text('本人规则与到期事项'),
+    onExpansionChanged: (open) {
+      if (open) b.refresh();
+    },
+    children: [
+      SwitchListTile(
+        title: const Text('按本人规则提示'),
+        subtitle: const Text('沿用到期开关和静默时段。开启后仅提示本机私人待办，每个窗口合并一次。'),
+        value: rule.personal,
+        onChanged: (v) {
+          setState(() => rule.personal = v);
+          b.save();
+        },
+      ),
+      if (rule.personal) ...[
+        TextButton(
+          onPressed: () async {
+            final time = await showTimePicker(
+              context: context,
+              initialTime: TimeOfDay(
+                hour: rule.check ~/ 60,
+                minute: rule.check % 60,
+              ),
+            );
+            if (time == null || !mounted || !b.valid) return;
+            setState(() => rule.check = time.hour * 60 + time.minute);
+            await b.save();
+          },
+          child: Text('检查时间 ${label(rule.check)}'),
+        ),
+        SwitchListTile(
+          title: const Text('仅逾期满 24 小时'),
+          subtitle: const Text('关闭时检查全部到期未完成事项'),
+          value: rule.lateDay,
+          onChanged: (v) {
+            setState(() => rule.lateDay = v);
+            b.save();
+          },
+        ),
+        SwitchListTile(
+          title: const Text('每 6 小时检查一次'),
+          subtitle: const Text('关闭时每天一次，回到前台只检查最近一个窗口'),
+          value: rule.interval == 360,
+          onChanged: (v) {
+            setState(() => rule.interval = v ? 360 : 1440);
+            b.save();
+          },
+        ),
+      ],
+      const Text('本机到期未完成 · 无需联网或通知权限'),
+      if (b.titles.isEmpty) const Text('暂无到期事项'),
+      for (final title in b.titles) ListTile(title: Text(title)),
+    ],
+  );
   String label(int m) =>
       '${(m ~/ 60).toString().padLeft(2, "0")}:${(m % 60).toString().padLeft(2, "0")}';
   @override
@@ -390,6 +514,7 @@ class _SettingsState extends State<_Settings> {
                           ),
                         ],
                       ),
+                      if (i == 1) personalSettings(b.rules[i]),
                     ],
                   ),
                 ),

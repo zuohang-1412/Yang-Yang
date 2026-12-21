@@ -6,6 +6,7 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../../../app/design.dart';
 import '../../diary.dart';
+import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
 import 'home.dart';
 import '../data/identity_repository.dart';
@@ -33,7 +34,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   bool _busy = false;
   bool _restoring = true;
   late bool _showStartup = widget.showStartup;
-  bool _hasLocalDiary = false;
+  String? _localOwner;
   String? _error;
 
   @override
@@ -82,7 +83,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Future<void> _restore() => _run((repository) async {
     final local = await repository.diaryOwner();
     if (!mounted) return;
-    if (local != null) setState(() => _hasLocalDiary = true);
+    setState(() => _localOwner = local);
     _profile = await repository.restore();
     _restoring = false;
   });
@@ -136,7 +137,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     _profile = null;
     _created = false;
     _personal = false;
-    _hasLocalDiary = false;
+    _localOwner = null;
     _error = null;
   }
 
@@ -234,7 +235,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           onPressed: _restore,
                           child: const Text('重新连接'),
                         ),
-                      if (_hasLocalDiary) ...[
+                      if (_localOwner case final owner?) ...[
+                        if (!_busy)
+                          ReminderBell(owner, repo, key: ValueKey(owner)),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                           onPressed: () => Navigator.of(context).push(

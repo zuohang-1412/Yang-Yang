@@ -23,9 +23,19 @@ void main() {
     WidgetTester t, {
     Future<Response> Function(Request)? onRequest,
     bool simple = false,
+    bool personal = false,
     Future<void>? gate,
   }) async {
     FlutterSecureStorage.setMockInitialValues({
+      if (personal)
+        'reminders.v1.YY0000000001': jsonEncode({
+          'rules': [
+            [false, 0, 0],
+            [true, 0, 0, true, 0, 1440, false],
+            [false, 0, 0],
+          ],
+          'seen': [],
+        }),
       if (simple) 'yangyang.device.display.v1': '14',
       if (onRequest != null) ...{
         IdentityRepository.sessionKey: 'fixture',
@@ -160,6 +170,65 @@ void main() {
     expect(find.text('最近时光'), findsOneWidget);
     expect(find.text('申请注销'), findsNothing);
     expect(find.text('手机号登录'), findsNothing);
+  });
+
+  testWidgets('离线授权时反复前台核对同一窗口只发一次', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    var sent = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/reminders'),
+      (call) async {
+        if (call.method == 'show') sent++;
+        return true;
+      },
+    );
+    await start(
+      t,
+      personal: true,
+      gate: Future.value(),
+      onRequest: (_) async => throw const SocketException('离线'),
+    );
+    await t.pumpAndSettle();
+    expect(sent, 1);
+    await t.tap(find.byTooltip('提醒与免打扰'));
+    await t.pumpAndSettle();
+    expect(sent, 1);
+    final raw = await const FlutterSecureStorage().read(
+      key: 'reminders.v1.YY0000000001',
+    );
+    expect(jsonDecode(raw!)['seen'], hasLength(1));
+    expect(raw, isNot(contains('旧账号标题')));
+  });
+
+  testWidgets('断网冷启动拒绝通知仍能查看本人到期，换号收起', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/reminders'),
+      (call) async => call.method == 'clear' ? null : false,
+    );
+    await start(
+      t,
+      gate: Future.value(),
+      onRequest: (_) async => throw const SocketException('离线'),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('提醒与免打扰'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('允许系统通知'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('应用内仍可查看'), findsOneWidget);
+    final entry = find.text('本人规则与到期事项');
+    await t.ensureVisible(entry);
+    await t.tap(entry);
+    await t.pumpAndSettle();
+    expect(find.text('旧账号标题'), findsOneWidget);
+    await const FlutterSecureStorage().write(
+      key: IdentityRepository.sessionKey,
+      value: 'other',
+    );
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('旧账号标题'), findsNothing);
   });
 
   for (final changeAccount in [false, true]) {
