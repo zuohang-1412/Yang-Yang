@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'family_space.dart';
 import 'retention.dart';
 
 import 'dart:async';
@@ -465,6 +468,16 @@ class _SettingsState extends State<_Settings> {
       title: const Text('提醒与免打扰'),
       actions: [
         IconButton(
+          tooltip: '免费额度',
+          icon: const Icon(Icons.cloud_outlined),
+          onPressed: !b.valid
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => _QuotaPage(b.widget.repo)),
+                ),
+        ),
+        IconButton(
           tooltip: '保存期限',
           icon: const Icon(Icons.history),
           onPressed: () => Navigator.push(
@@ -534,5 +547,133 @@ class _SettingsState extends State<_Settings> {
                 ),
             ],
           ),
+  );
+}
+
+class _QuotaPage extends StatefulWidget {
+  const _QuotaPage(this.repo);
+  final IdentityRepository repo;
+  @override
+  State<_QuotaPage> createState() => _QuotaPageState();
+}
+
+class _QuotaPageState extends State<_QuotaPage> {
+  final revision = IdentityRepository.sessionRevision.value;
+  PersonalQuota? quota;
+  int? free;
+  Future<void> checkGrant() async {
+    try {
+      final value = await widget.repo.freeGB();
+      if (mounted) setState(() => free = value);
+    } catch (_) {
+      // Local choices remain available even when the service is unreachable.
+    }
+  }
+
+  Future<void> probe(PersonalQuota q) async {
+    setState(() {
+      busy = true;
+      status = '';
+    });
+    Directory? scratch;
+    try {
+      final target = await openAttachments(
+        q.owner,
+        'quota-demo',
+        q.ownDevice ? 'device' : 'local',
+      );
+      scratch = await target.createTemp('probe');
+      final sample = utf8.encode('虚构原件 · 春游');
+      final file = await File('${scratch.path}/sample.txt')
+          .writeAsBytes(sample, flush: true);
+      if (sha256.convert(await file.readAsBytes()) != sha256.convert(sample)) {
+        throw StateError('checksum');
+      }
+      status = q.ownDevice ? '模拟自有设备读回一致，未备份' : '本机读回一致，未备份';
+    } catch (_) {
+      status = '试存失败，未备份';
+    } finally {
+      try {
+        await scratch?.delete(recursive: true);
+      } catch (_) {
+        status = '样例清理失败';
+      }
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  bool busy = false;
+  String status = '';
+  @override
+  void initState() {
+    super.initState();
+    checkGrant();
+    update();
+  }
+
+  Future<void> update([bool? own]) async {
+    if (busy || revision != IdentityRepository.sessionRevision.value) return;
+    setState(() {
+      busy = true;
+      status = '';
+    });
+    try {
+      quota = await widget.repo.personalQuota(ownDevice: own);
+      status = quota == null
+          ? '请重新登录'
+          : own == null
+          ? ''
+          : '已保存到本机';
+    } catch (_) {
+      status = '无法核对，请重新打开';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('免费额度')),
+    body: ValueListenableBuilder(
+      valueListenable: IdentityRepository.sessionRevision,
+      builder: (context, current, _) {
+        final q = quota;
+        if (current != revision) return const Center(child: Text('请重新登录'));
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            if (q != null) ...[
+              Text(
+                free == null ? '个人云空间 · 待联网核对' : '个人云空间 · $free GB',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              Text('秧秧 ID · ${q.owner}'),
+              const SizedBox(height: 12),
+              const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
+              const Divider(height: 36),
+              const Text('原件存放偏好'),
+              for (final own in [false, true])
+                ListTile(
+                  title: Text(own ? '自有设备' : '仅本机'),
+                  leading: Icon(
+                    q.ownDevice == own
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                  ),
+                  selected: q.ownDevice == own,
+                  onTap: busy ? null : () => update(own),
+                ),
+              OutlinedButton(
+                onPressed: busy ? null : () => probe(q),
+                child: const Text('试存并读回虚构样例'),
+              ),
+              const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
+              const Text('仅在本机记住选择。当前原件仍保存在本机，尚未连接自有设备或上传云端。'),
+            ],
+            if (busy) const LinearProgressIndicator(),
+            Text(status),
+          ],
+        );
+      },
+    ),
   );
 }

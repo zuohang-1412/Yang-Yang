@@ -129,6 +129,20 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    await hit(find.byTooltip('提醒与免打扰'));
+    await hit(find.byTooltip('免费额度'));
+    await wait(find.text('个人云空间 · 5 GB'));
+    await wait(find.text('秧秧 ID · $owner'));
+    await hit(find.text('试存并读回虚构样例'));
+    await wait(find.text('本机读回一致，未备份'));
+    await hit(find.text('自有设备'));
+    await wait(find.text('已保存到本机'));
+    await hit(find.text('试存并读回虚构样例'));
+    await wait(find.text('模拟自有设备读回一致，未备份'));
+    await hit(find.byType(BackButton));
+    await t.pumpAndSettle();
+    await hit(find.byTooltip('返回首页'));
+    await t.pumpAndSettle();
     await hit(find.text('小家与邀请'));
     await hit(find.text('切换家庭'));
     for (final (step, i) in [0, 1, 0].indexed) {
@@ -169,8 +183,17 @@ void main() {
     await hit(find.text('关闭'));
     await hit(find.text('时光'));
     await wait(find.text('我的私密记录'));
+    expect(await repo.freeGB(), 5);
+    expect((await repo.personalQuota())!.ownDevice, isTrue);
     await repo.signOut();
     await t.pumpAndSettle();
     expect(find.text('我的私密记录'), findsNothing);
+    expect(await repo.personalQuota(), isNull);
+    await repo.login(phone(1), testPassword);
+    final second = (await repo.personalQuota())!;
+    expect(second.owner, peers.first.profile.yangyangId);
+    expect(await repo.freeGB(), 5);
+    expect(second.ownDevice, isFalse);
+    await repo.signOut();
   });
 }

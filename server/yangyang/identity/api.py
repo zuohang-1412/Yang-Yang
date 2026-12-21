@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .models import Account, Challenge, DeviceSession, Person
 from .passwords import hash_password, verify_password
+from .quota import personal_grants
 from .schema import (
     Model,
     Nickname,
@@ -143,6 +144,20 @@ def current_session(
 
 
 Current = Annotated[tuple[DeviceSession, Account, Person], Depends(current_session)]
+
+
+class FreeQuota(Model):
+    owner: str
+    free_gb: int
+
+
+@router.get("/me/quota", operation_id="freeQuota")
+def free_quota(current: Current, db: DB) -> FreeQuota:
+    _, account, person = current
+    grants = personal_grants(db, {person.person_id})
+    if account.account_id not in grants:
+        raise HTTPException(401, "sign_in_required")
+    return FreeQuota(owner=account.public_id, free_gb=grants[account.account_id])
 
 
 @router.get("/me", operation_id="myProfile")
