@@ -50,3 +50,14 @@ class DeviceSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     trusted: Mapped[bool] = mapped_column(server_default="false")
     pair_code: Mapped[str | None] = mapped_column(String(12), unique=True)
+
+
+class CloudSample(Base):
+    __tablename__ = "cloud_samples"
+
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
+    )
+    sample: Mapped[int] = mapped_column(primary_key=True)
+    size_bytes: Mapped[int]
+    content: Mapped[str]

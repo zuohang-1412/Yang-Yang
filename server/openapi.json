@@ -3780,6 +3780,46 @@
         "title": "ProfileReview",
         "type": "object"
       },
+      "QuotaSample": {
+        "additionalProperties": false,
+        "properties": {
+          "sample": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Sample",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample"
+        ],
+        "title": "QuotaSample",
+        "type": "object"
+      },
+      "QuotaUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 6000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Content",
+            "type": "string"
+          },
+          "sample": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Sample",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample",
+          "content"
+        ],
+        "title": "QuotaUpload",
+        "type": "object"
+      },
       "Receipt": {
         "additionalProperties": false,
         "properties": {
@@ -4534,6 +4574,20 @@
         "title": "Rosters",
         "type": "object"
       },
+      "SampleExport": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "SampleExport",
+        "type": "object"
+      },
       "SampleReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -4882,6 +4936,27 @@
         "title": "StopReceipt",
         "type": "object"
       },
+      "StoredSample": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "sample": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Sample",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample",
+          "checksum"
+        ],
+        "title": "StoredSample",
+        "type": "object"
+      },
       "TodoBoard": {
         "additionalProperties": false,
         "properties": {
@@ -5083,6 +5158,53 @@
           "recipientMs"
         ],
         "title": "TrashTodo",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "checkSpace": {
+            "title": "Checkspace",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/StoredSample"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "limitBytes": {
+            "title": "Limitbytes",
+            "type": "integer"
+          },
+          "migrateFiles": {
+            "title": "Migratefiles",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "usedBytes": {
+            "title": "Usedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "owner",
+          "usedBytes",
+          "limitBytes",
+          "checkSpace",
+          "migrateFiles",
+          "accepted"
+        ],
+        "title": "Usage",
         "type": "object"
       },
       "WithParentRequest": {
@@ -10198,6 +10320,215 @@
           }
         ],
         "summary": "Free Quota"
+      }
+    },
+    "/v1/me/quota/export": {
+      "post": {
+        "operationId": "exportSample",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaSample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Sample"
+      }
+    },
+    "/v1/me/quota/samples": {
+      "post": {
+        "operationId": "uploadSample",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Sample"
+      }
+    },
+    "/v1/me/quota/usage": {
+      "get": {
+        "operationId": "quotaUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quota Usage"
       }
     },
     "/v1/member-labels": {

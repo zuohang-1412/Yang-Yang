@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import secrets
 from datetime import timedelta
@@ -5,12 +6,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import Field
 from sqlalchemy import String, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import Account, Challenge, DeviceSession, Person
+from .models import Account, Challenge, CloudSample, DeviceSession, Person
 from .passwords import hash_password, verify_password
 from .quota import personal_grants
 from .schema import (
@@ -374,3 +376,103 @@ def revoke_device(body: DeviceRevocation, current: Current, db: DB) -> DeviceInf
     db.delete(target)
     db.commit()
     return result
+
+
+class QuotaSample(Model):
+    sample: int = Field(gt=0, le=2147483647)
+
+
+class QuotaUpload(QuotaSample):
+    content: str = Field(min_length=1, max_length=6000, pattern=r"^[^\x00]+$")
+
+
+class StoredSample(QuotaSample):
+    checksum: str
+
+
+class Usage(Model):
+    files: list[StoredSample]
+    owner: str
+    used_bytes: int
+    limit_bytes: int
+    check_space: bool
+    migrate_files: bool
+    accepted: bool
+
+
+def cloud_owner(current):
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
+    return current[1]
+
+
+def sample_usage(db: Session, current, body: QuotaUpload | None = None) -> Usage:
+    account = cloud_owner(current)
+    # Local simulation only: each GB of entitlement supplies 1000 test bytes.
+    limit = free_quota(current, db).free_gb * 1000
+    return account_usage(db, account, limit, body)
+
+
+def account_usage(db: Session, account: Account, limit: int, body: QuotaUpload | None) -> Usage:
+    owner = account.account_id
+    if body:
+        db.execute(select(Account.account_id).where(Account.account_id == owner).with_for_update())
+    # One snapshot for the bounded simulation, including on read-only requests.
+    files = {
+        row.sample: row for row in db.scalars(select(CloudSample).where(CloudSample.owner == owner))
+    }
+    before = used = sum(row.size_bytes for row in files.values())
+    accepted = True
+    if body:
+        existing = files.get(body.sample)
+        size = len(body.content.encode())
+        if existing:
+            if existing.content != body.content:
+                raise HTTPException(409, "file_id_conflict")
+        elif used + size > limit:
+            accepted = False
+        else:
+            files[body.sample] = CloudSample(
+                owner=owner, sample=body.sample, size_bytes=size, content=body.content
+            )
+            db.add(files[body.sample])
+            used += size
+    result = Usage(
+        files=[
+            StoredSample(
+                sample=row.sample, checksum=hashlib.sha256(row.content.encode()).hexdigest()
+            )
+            for row in files.values()
+        ],
+        owner=account.public_id,
+        used_bytes=used,
+        limit_bytes=limit,
+        accepted=accepted,
+        check_space=before * 100 < limit * 80 <= used * 100,
+        migrate_files=before * 100 < limit * 95 <= used * 100,
+    )
+    if body:
+        db.commit()
+    return result
+
+
+@router.get("/me/quota/usage", operation_id="quotaUsage")
+def quota_usage(current: Current, db: DB) -> Usage:
+    return sample_usage(db, current)
+
+
+@router.post("/me/quota/samples", operation_id="uploadSample")
+def upload_sample(body: QuotaUpload, current: Current, db: DB) -> Usage:
+    return sample_usage(db, current, body)
+
+
+class SampleExport(Model):
+    content: str
+
+
+@router.post("/me/quota/export", operation_id="exportSample")
+def export_sample(body: QuotaSample, current: Current, db: DB) -> SampleExport:
+    row = db.get(CloudSample, (cloud_owner(current).account_id, body.sample))
+    if row is None:
+        raise HTTPException(404, "sample_missing")
+    return SampleExport(content=row.content)
