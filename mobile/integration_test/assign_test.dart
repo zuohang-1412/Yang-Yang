@@ -30,13 +30,13 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.709b';
+    const marker = 'test.710d';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
 
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009173' : '10000009174',
+        Platform.isIOS ? '10000009073' : '10000009075',
       );
 
       await repo.verify(sms, sms.developmentCode, '禾');
@@ -104,7 +104,7 @@ void main() {
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000009183' : '10000009184'),
+        PhoneRequest(phone: Platform.isIOS ? '10000009083' : '10000009085'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -183,6 +183,18 @@ void main() {
         (await api.todoBoard(author.token)).items.every((e) => e.accepted),
         isTrue,
       );
+      await tap('完成 · 周末去看海');
+      await waitFor(() => find.text('已完成').evaluate().isNotEmpty);
+      expect(
+        (await api.todoBoard(author.token)).items
+            .firstWhere((r) => r.incoming)
+            .senderMs,
+        greaterThan(0),
+      );
+      await tap('完成 · 取件');
+      await waitFor(
+        () => find.textContaining('完成人 · 我').evaluate().length == 2,
+      );
       await tap('关闭指派同步');
       await create('离线买水');
       await tap('指派负责人');
@@ -194,9 +206,9 @@ void main() {
       await vault.write(key: marker, value: owner);
     } else {
       expect(previous, owner);
-      expect(find.textContaining('逾期 · 2020'), findsOneWidget);
-      expect(find.text('离线买水 · 待发送草稿 · 阿远'), findsOneWidget);
-      expect(find.text('周末去看海 · 指派状态待联网核对'), findsOneWidget);
+      expect(find.textContaining('到期 · 2020'), findsOneWidget);
+      expect(find.textContaining('离线买水 · '), findsOneWidget);
+      expect(find.textContaining('周末去看海 · 负责人'), findsOneWidget);
       expect(find.text('接受指派'), findsNothing);
       if (await vault.read(key: '$marker.offline') == null) {
         await tap('设定到期时间');
@@ -205,10 +217,15 @@ void main() {
         await waitFor(
           () => find.textContaining('未到期 · 2031').evaluate().isNotEmpty,
         );
+        await tap('完成 · 离线买水');
+        await waitFor(
+          () => find.textContaining('完成人 · 我').evaluate().length == 2,
+        );
         await vault.write(key: '$marker.offline', value: 'yes');
         debugPrint('OFFLINE_SAVED');
       } else {
-        expect(find.textContaining('未到期 · 2031'), findsOneWidget);
+        expect(find.textContaining('到期 · 2031'), findsOneWidget);
+        expect(find.textContaining('完成人 · 我'), findsNWidgets(2));
         await vault.delete(key: '$marker.offline');
         await vault.delete(key: marker);
         debugPrint('OFFLINE_RESTORED');

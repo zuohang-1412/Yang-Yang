@@ -1,4 +1,5 @@
-from uuid import UUID, uuid4
+from time import time_ns
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
@@ -29,6 +30,9 @@ class Assignment(Base):
     recipient: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE")
     )
+    completion_round: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    sender_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    recipient_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
     due_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     title: Mapped[str]
@@ -58,6 +62,10 @@ class ChangeDue(AcceptTodo):
 
 
 class AssignedTodo(AcceptTodo):
+    sender_operation: str
+    recipient_operation: str
+    sender_ms: int
+    recipient_ms: int
     revision: int
     due_ms: int
     todo: UUID
@@ -121,6 +129,16 @@ def board(current: Current, db: DB) -> TodoBoard:
                     incoming=incoming,
                     name=pairs[peer][1],
                     accepted=r.accepted,
+                    sender_operation=str(uuid5(r.request_id, f"{r.completion_round}:{r.sender}"))
+                    if r.sender_ms
+                    else "",
+                    recipient_operation=str(
+                        uuid5(r.request_id, f"{r.completion_round}:{r.recipient}")
+                    )
+                    if r.recipient_ms
+                    else "",
+                    sender_ms=r.sender_ms,
+                    recipient_ms=r.recipient_ms,
                 )
             )
     return TodoBoard(people=[Candidate(ref=k, name=v[1]) for k, v in pairs.items()], items=items)
@@ -179,11 +197,38 @@ def change_due(body: ChangeDue, current: Current, db: DB) -> TodoBoard:
         not row
         or row.recipient not in pairs
         or pairs[row.recipient][0] != row.sender
+        or row.sender_ms
+        or row.recipient_ms
         or row.author != current[2].person_id
         or row.revision != body.revision
     ):
         raise HTTPException(404, "unavailable")
     row.revision += 1
     row.due_ms = body.due_ms
+    db.commit()
+    return board(current, db)
+
+
+class CompleteTodo(AcceptTodo):
+    revision: int = Field(ge=0, strict=True)
+
+
+@router.post("/complete", operation_id="completeTodo")
+def complete(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    row = db.get(Assignment, body.request_id, with_for_update=True)
+    if not row or not row.accepted or row.revision != body.revision:
+        raise HTTPException(404, "unavailable")
+    # Each participant has one immutable mark in this round.
+    if (
+        row.recipient in pairs
+        and pairs[row.recipient][0] == row.sender
+        and row.author == current[2].person_id
+    ):
+        row.sender_ms = row.sender_ms or time_ns() // 1000000
+    elif row.sender in pairs and pairs[row.sender][0] == row.recipient:
+        row.recipient_ms = row.recipient_ms or time_ns() // 1000000
+    else:
+        raise HTTPException(404, "unavailable")
     db.commit()
     return board(current, db)

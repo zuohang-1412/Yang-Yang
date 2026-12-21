@@ -24,6 +24,10 @@ class LostReply extends Fake implements Transport {
     if (method == 'POST') {
       sends++;
       saved = AssignedTodo(
+        senderOperation: "",
+        recipientOperation: "",
+        senderMs: 0,
+        recipientMs: 0,
         requestId: 'one',
         dueMs: 0,
         revision: 0,

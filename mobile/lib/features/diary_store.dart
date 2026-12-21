@@ -13,7 +13,15 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
+  Future<void> addMarks() async {
+    for (final field in ['mine', 'peer']) {
+      await customStatement(
+        'ALTER TABLE todos ADD COLUMN $field INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+  }
+
   Future<void> addDue() => customStatement(
     'ALTER TABLE todos ADD COLUMN due_ms INTEGER NOT NULL DEFAULT 0',
   );
@@ -33,7 +41,8 @@ class _Database extends GeneratedDatabase {
       if (from < 2) await createDrafts();
       if (from < 3) await createTodos();
       if (from < 4) await addAssignment();
-      await addDue();
+      if (from < 5) await addDue();
+      await addMarks();
     },
     onCreate: (_) async {
       await customStatement(
@@ -43,6 +52,7 @@ class _Database extends GeneratedDatabase {
       await createTodos();
       await addAssignment();
       await addDue();
+      await addMarks();
     },
   );
 }
@@ -154,7 +164,30 @@ String? todoTitle(String raw) {
   return s;
 }
 
-typedef TodoRow = ({String id, String title, String? state, int due});
+typedef TodoRow = ({
+  String id,
+  String title,
+  String? state,
+  int due,
+  int mine,
+  int peer,
+});
+Future<void> markTodo(
+  String owner,
+  String id,
+  int mine,
+  Future<bool> Function() verify, {
+  int? peer,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  final filter = peer == null
+      ? "(assignment_state IS NULL OR assignment_state LIKE 'draft:%') AND mine=0"
+      : "assignment_state='sent'";
+  await db.customStatement(
+    'UPDATE todos SET mine=?,peer=? WHERE author=? AND id=? AND $filter',
+    [mine, peer ?? 0, owner, id],
+  );
+});
 Future<void> todoDue(
   String owner,
   String id,
@@ -167,7 +200,7 @@ Future<void> todoDue(
       ? "assignment_state='sent'"
       : "(assignment_state IS NULL OR assignment_state LIKE 'draft:%')";
   final count = await db.customUpdate(
-    'UPDATE todos SET due_ms=? WHERE author=? AND id=? AND $filter',
+    'UPDATE todos SET due_ms=? WHERE author=? AND id=? AND mine=0 AND peer=0 AND $filter',
     variables: [
       Variable.withInt(due),
       Variable.withString(owner),
@@ -184,7 +217,7 @@ Future<void> todoState(
 ) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   await db.customStatement(
-    'UPDATE todos SET assignment_state=? WHERE author=? AND id=?',
+    'UPDATE todos SET assignment_state=? WHERE author=? AND id=? AND mine=0 AND peer=0',
     [state, owner, id],
   );
 });
@@ -205,7 +238,7 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title,assignment_state,due_ms FROM todos WHERE author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state,due_ms,mine,peer FROM todos WHERE author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
@@ -214,6 +247,8 @@ Future<List<TodoRow>> todoRows(
         (r) => (
           id: r.read<String>('id'),
           title: r.read<String>('title'),
+          mine: r.read<int>('mine'),
+          peer: r.read<int>('peer'),
           due: r.read<int>('due_ms'),
           state: r.readNullable<String>('assignment_state'),
         ),

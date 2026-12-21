@@ -133,6 +133,14 @@
             "title": "Name",
             "type": "string"
           },
+          "recipientMs": {
+            "title": "Recipientms",
+            "type": "integer"
+          },
+          "recipientOperation": {
+            "title": "Recipientoperation",
+            "type": "string"
+          },
           "requestId": {
             "format": "uuid",
             "title": "Requestid",
@@ -141,6 +149,14 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "senderMs": {
+            "title": "Senderms",
+            "type": "integer"
+          },
+          "senderOperation": {
+            "title": "Senderoperation",
+            "type": "string"
           },
           "title": {
             "title": "Title",
@@ -155,6 +171,10 @@
         "required": [
           "revision",
           "requestId",
+          "senderOperation",
+          "recipientOperation",
+          "senderMs",
+          "recipientMs",
           "dueMs",
           "todo",
           "title",
@@ -1081,6 +1101,27 @@
           "code"
         ],
         "title": "CodeCheck",
+        "type": "object"
+      },
+      "CompleteTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "requestId"
+        ],
+        "title": "CompleteTodo",
         "type": "object"
       },
       "ConfirmedLink": {
@@ -4665,6 +4706,69 @@
           }
         ],
         "summary": "Accept"
+      }
+    },
+    "/v1/assignments/complete": {
+      "post": {
+        "operationId": "completeTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete"
       }
     },
     "/v1/assignments/due": {
