@@ -301,3 +301,90 @@ def test_edit_record(client, engine, monkeypatch, days, action):
     assert item(a, True)["recordVersion"] == 3
     for key in ("view", "share", "download", "edit"):
         post(client, x, URL, extra | {"key": key, "mode": "use"}, 404)
+
+
+@pytest.mark.parametrize("order", ["ios", "android", "race"])
+def test_sync_edits(client, engine, order):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .support import credentials
+
+    n = 9410 + 5 * ["ios", "android", "race"].index(order)
+    a, b, *_ = seed(client, engine, n)
+    second = client.post("/v1/sessions", json=credentials(n + 1) | {"device": "android"}).json()
+    assert second["token"] != b["token"]
+    target = client.get("/v1/devices", headers=bearer(second)).json()["here"]
+
+    def read(user):
+        rows = client.get(URL, headers=bearer(user)).json()["items"]
+        return next(
+            r
+            for r in rows
+            if r["outgoing"] and r["asset"] == "spring" and r["name"] == b["profile"]["nickname"]
+        )
+
+    baseline = read(a)
+    pair = {k: baseline[k] for k in ("familyId", "creator", "recipient")}
+    for key in ("view", "edit"):
+        post(client, a, URL, pair | {"key": key, "mode": "allow"})
+    edits = [
+        pair
+        | {
+            "asset": "spring",
+            "operation": str(uuid4()),
+            "text": text,
+            "version": 0,
+            "viewRevision": 0,
+            "editRevision": 0,
+        }
+        for text in ("散步", "看花")
+    ]
+
+    def submit(i):
+        return client.post(URL + "/edit", headers=bearer([b, second][i]), json=edits[i]).status_code
+
+    assert submit(1) == 409
+    assert read(a)["recordVersion"] == 0
+    post(
+        client,
+        b,
+        "/v1/devices",
+        {"password": credentials(n + 1)["password"], "code": target["code"], "recover": False},
+    )
+
+    if order != "race":
+        assert submit(int(order == "android")) == 200
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(submit, [0, 1] * 2))
+    assert results in ([200, 404] * 2, [404, 200] * 2)
+    i = results.index(200)
+    assert read(a)["recordVersion"] == 1
+    assert read(a)["recordText"] == edits[i]["text"]
+    for device in (b, second):
+        rows = client.get(URL, headers=bearer(device)).json()["items"]
+        (row,) = [
+            r for r in rows if r["asset"] == "spring" and all(r[k] == v for k, v in pair.items())
+        ]
+        assert row["recordText"] == edits[i]["text"] and row["recordVersion"] == 1
+    with Session(engine) as db:
+        sample = db.scalar(
+            select(Membership.sample).where(Membership.member_ref == UUID(pair["recipient"]))
+        )
+        assert sum(key.startswith("operation:") for key in sample) == 1
+    post(
+        client,
+        b,
+        URL + "/edit",
+        edits[i] | {"operation": str(uuid4()), "version": 1, "text": "更新"},
+    )
+    assert submit(i) == 200
+    post(
+        client,
+        b,
+        "/v1/devices/revoke",
+        {"password": credentials(n + 1)["password"], "sessionId": target["sessionId"]},
+    )
+    post(client, second, URL + "/edit", edits[1] | {"operation": str(uuid4()), "version": 2}, 401)
+    assert read(a)["recordVersion"] == 2 and read(a)["recordText"] == "更新"
+    post(client, a, URL, pair | {"key": "edit", "mode": "deny"})
+    assert submit(0) == 404

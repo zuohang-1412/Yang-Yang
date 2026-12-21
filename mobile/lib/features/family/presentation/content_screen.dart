@@ -462,30 +462,40 @@ class _ContentState extends ConsumerState<ContentScreen> {
   }
 
   Future<bool> updateRecord(ContentRow row, String text) async {
-    if (busy || text.trim().isEmpty) return false;
+    if (busy ||
+        checking ||
+        session != IdentityRepository.sessionRevision.value ||
+        text.trim().isEmpty) {
+      return false;
+    }
     setState(() => busy = true);
     bool staged = false;
     bool saved = false;
     try {
       final key = draftKey(row);
-      final old = await drafts.read(key: key);
-      final previous = old == null ? null : jsonDecode(old);
-      final operation =
-          previous?['text'] == text && previous?['version'] == row.recordVersion
-          ? previous['operation'] as String
-          : const Uuid().v4();
-      await drafts.write(
-        key: key,
-        value: jsonEncode({
-          'operation': operation,
-          'text': text,
-          'version': row.recordVersion,
-        }),
-      );
+      final operation = await _withDraftLock(() async {
+        final old = await drafts.read(key: key);
+        final previous = old == null ? null : jsonDecode(old);
+        final operation =
+            previous?['text'] == text &&
+                previous?['version'] == row.recordVersion
+            ? previous['operation'] as String
+            : const Uuid().v4();
+        await drafts.write(
+          key: key,
+          value: jsonEncode({
+            'operation': operation,
+            'text': text,
+            'version': row.recordVersion,
+          }),
+        );
+        return operation;
+      });
       staged = true;
       if (!mounted || session != IdentityRepository.sessionRevision.value) {
         return false;
       }
+      var conflict = false;
       final change = RecordEdit(
         operation: operation,
         familyId: row.familyId,
@@ -507,15 +517,28 @@ class _ContentState extends ConsumerState<ContentScreen> {
             !fresh.items.any((next) => sameEditGrant(row, next))) {
           throw StateError('grant changed');
         }
-        return api.editRecord(change, t);
+        conflict = !fresh.items.any((next) => matchesDraft(row, next));
+        // Retry the original operation even after a lost successful response.
+        try {
+          return await api.editRecord(change, t);
+        } on ApiFailure catch (error) {
+          if (conflict && error.code == 'content_unavailable') {
+            throw const ApiFailure('edit_conflict');
+          }
+          rethrow;
+        }
       });
       saved = true;
-      await drafts.delete(key: key);
+      await acknowledgeDraft(key, operation);
       if (mounted) setState(() => message = result.result);
-    } catch (_) {
-      if (mounted) {
+    } catch (error) {
+      if (mounted && session == IdentityRepository.sessionRevision.value) {
         setState(
-          () => message = staged ? '未确认保存，本机已留私密草稿，请核对最新内容' : '草稿写入失败，未提交，请重试',
+          () => message = error is ApiFailure && error.code == 'edit_conflict'
+              ? '另一端已先保存，你的修改仅留在本机私密草稿中'
+              : staged
+              ? '未确认保存，本机已留私密草稿，请核对最新内容'
+              : '草稿写入失败，未提交，请重试',
         );
       }
       if (!staged) return false;
@@ -643,7 +666,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
             granted.contains('view') &&
             granted.contains('edit'))
           _Editor(
-            key: ValueKey((access(row, 'view'), access(row, 'edit'))),
+            key: ValueKey(draftKey(row)),
             row: row,
             save: busy ? null : updateRecord,
             invalidate: () {
@@ -797,6 +820,29 @@ class _ContentState extends ConsumerState<ContentScreen> {
           ),
         );
 }
+
+// Several routes may share the same secure store. Serialize only local I/O.
+Future<void>? _draftTail;
+Future<T> _withDraftLock<T>(Future<T> Function() action) async {
+  final previous = _draftTail;
+  final done = Completer<void>();
+  _draftTail = done.future;
+  try {
+    if (previous != null) await previous;
+    return await action();
+  } finally {
+    if (identical(_draftTail, done.future)) _draftTail = null;
+    done.complete();
+  }
+}
+
+Future<void> acknowledgeDraft(String key, String operation) =>
+    _withDraftLock(() async {
+      final raw = await drafts.read(key: key);
+      if (raw != null && jsonDecode(raw)['operation'] == operation) {
+        await drafts.delete(key: key);
+      }
+    });
 
 const drafts = FlutterSecureStorage(
   iOptions: IOSOptions(
