@@ -107,9 +107,13 @@ void main() {
       {...original, 'draft': '草稿'},
       ...rows.skip(1),
     ]);
+    await todoState('禾', todos.first.id, 'draft:阿远', () async => true);
+    expect((await todoRows('禾')).first.state, 'draft:阿远');
+    await todoState('禾', todos.first.id, 'retry:ref', () async => true);
+    expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 3);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 4);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
     v3.close();

@@ -51,6 +51,21 @@
         "title": "AcceptBinding",
         "type": "object"
       },
+      "AcceptTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "title": "AcceptTodo",
+        "type": "object"
+      },
       "AddChildPhone": {
         "additionalProperties": false,
         "properties": {
@@ -91,6 +106,47 @@
           "data"
         ],
         "title": "Archive",
+        "type": "object"
+      },
+      "AssignedTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "incoming": {
+            "title": "Incoming",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "todo": {
+            "format": "uuid",
+            "title": "Todo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "todo",
+          "title",
+          "incoming",
+          "name",
+          "accepted"
+        ],
+        "title": "AssignedTodo",
         "type": "object"
       },
       "Batch": {
@@ -207,6 +263,26 @@
           "approve"
         ],
         "title": "BindingVote",
+        "type": "object"
+      },
+      "Candidate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "Candidate",
         "type": "object"
       },
       "CareDecision": {
@@ -3887,6 +3963,35 @@
         "title": "Selection",
         "type": "object"
       },
+      "SendTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$",
+            "title": "Title",
+            "type": "string"
+          },
+          "todo": {
+            "format": "uuid",
+            "title": "Todo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "todo",
+          "recipient",
+          "title"
+        ],
+        "title": "SendTodo",
+        "type": "object"
+      },
       "SentDetail": {
         "additionalProperties": false,
         "properties": {
@@ -4060,6 +4165,31 @@
           "authorization"
         ],
         "title": "StartBinding",
+        "type": "object"
+      },
+      "TodoBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssignedTodo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "items"
+        ],
+        "title": "TodoBoard",
         "type": "object"
       },
       "TransferAction": {
@@ -4307,6 +4437,183 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/assignments": {
+      "get": {
+        "operationId": "todoBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "sendTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send"
+      }
+    },
+    "/v1/assignments/accept": {
+      "post": {
+        "operationId": "acceptTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept"
+      }
+    },
     "/v1/bindings": {
       "get": {
         "operationId": "bindingQueue",

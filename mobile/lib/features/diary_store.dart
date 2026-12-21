@@ -13,7 +13,9 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
+  Future<void> addAssignment() =>
+      customStatement('ALTER TABLE todos ADD COLUMN assignment_state TEXT');
   Future<void> createTodos() => customStatement(
     'CREATE TABLE todos(id TEXT PRIMARY KEY NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, assignee TEXT)',
   );
@@ -26,7 +28,8 @@ class _Database extends GeneratedDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (_, from, to) async {
       if (from < 2) await createDrafts();
-      await createTodos();
+      if (from < 3) await createTodos();
+      await addAssignment();
     },
     onCreate: (_) async {
       await customStatement(
@@ -34,6 +37,7 @@ class _Database extends GeneratedDatabase {
       );
       await createDrafts();
       await createTodos();
+      await addAssignment();
     },
   );
 }
@@ -145,7 +149,19 @@ String? todoTitle(String raw) {
   return s;
 }
 
-typedef TodoRow = ({String id, String title});
+typedef TodoRow = ({String id, String title, String? state});
+Future<void> todoState(
+  String owner,
+  String id,
+  String? state,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  await db.customStatement(
+    'UPDATE todos SET assignment_state=? WHERE author=? AND id=?',
+    [state, owner, id],
+  );
+});
 Future<List<TodoRow>> todoRows(
   String owner, {
   String? append,
@@ -163,12 +179,18 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title FROM todos WHERE author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state FROM todos WHERE author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
   return rows
-      .map((r) => (id: r.read<String>('id'), title: r.read<String>('title')))
+      .map(
+        (r) => (
+          id: r.read<String>('id'),
+          title: r.read<String>('title'),
+          state: r.readNullable<String>('assignment_state'),
+        ),
+      )
       .toList();
 });
 
