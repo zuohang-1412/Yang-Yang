@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
@@ -60,7 +61,16 @@ void main() {
       if (password != testPassword) await tap(find.byTooltip('刷新设备'));
     }
     expect(find.text('已开通设备同步'), findsOneWidget);
-    await repo.authenticated((a, _) => a.signOut(fresh.token));
+    await tap(find.text('撤销访问'));
+    expect(find.textContaining('已保存的副本不能远程收回'), findsOneWidget);
+    await tap(find.text('取消'));
+    expect((await status()).here.trusted, isTrue);
+    await tap(find.text('撤销访问'));
+    await t.enterText(find.byType(TextField).last, testPassword);
+    await tap(find.text('确认撤销'));
+    expect(find.text('已撤销设备访问'), findsOneWidget);
+    expect(find.text('撤销访问'), findsNothing);
+    await expectLater(status(), throwsA(isA<ApiFailure>()));
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await tap(find.text('退出此设备'));

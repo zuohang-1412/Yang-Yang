@@ -11,6 +11,9 @@ class Devices extends ConsumerStatefulWidget {
 }
 
 class _DevicesState extends ConsumerState<Devices> {
+  final revision = IdentityRepository.sessionRevision.value;
+  bool get current =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
   DeviceBoard? board;
   bool busy = false;
   String? notice;
@@ -18,11 +21,25 @@ class _DevicesState extends ConsumerState<Devices> {
   @override
   void initState() {
     super.initState();
+    IdentityRepository.sessionRevision.addListener(lock);
     refresh();
   }
 
-  Future<void> refresh([DeviceApproval? approval]) async {
-    if (busy) return;
+  void lock() {
+    if (mounted) setState(() => board = null);
+  }
+
+  @override
+  void dispose() {
+    IdentityRepository.sessionRevision.removeListener(lock);
+    super.dispose();
+  }
+
+  Future<void> refresh([
+    DeviceApproval? approval,
+    DeviceRevocation? removal,
+  ]) async {
+    if (!current || busy) return;
     setState(() {
       busy = true;
       notice = null;
@@ -32,22 +49,30 @@ class _DevicesState extends ConsumerState<Devices> {
       if (approval != null) {
         await repo.authenticated((api, t) => api.approveDevice(approval, t));
       }
+      if (removal != null) {
+        await repo.authenticated((api, t) {
+          if (!current) throw StateError('session changed');
+          return api.revokeDevice(removal, t);
+        });
+      }
+      if (!current) return;
       final data = await repo.authenticated((api, t) => api.deviceBoard(t));
-      if (mounted) {
+      if (current) {
         setState(() {
           board = data;
           if (approval != null) notice = '已开通设备同步';
+          if (removal != null) notice = '已撤销设备访问';
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (current) {
         setState(() {
           board = null;
-          notice = '未能确认结果，请检查密码和网络，刷新核对设备状态。';
+          notice = '未能确认结果，请检查密码和网络，设备忙时稍后重试，刷新核对设备状态。';
         });
       }
     } finally {
-      if (mounted) {
+      if (current) {
         setState(() {
           busy = false;
         });
@@ -57,6 +82,50 @@ class _DevicesState extends ConsumerState<Devices> {
 
   String label(DeviceInfo d) =>
       '${d.device == "ios" ? "iPhone" : "Android"} · ${d.code}';
+
+  String identity(DeviceInfo d) =>
+      '${d.device == "ios" ? "iPhone" : "Android"} · ${d.sessionId.substring(0, 8)}';
+
+  Future<void> revoke(DeviceInfo d) async {
+    var password = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('撤销设备访问？'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(identity(d)),
+            const Text('这次登录将失效，重连后也不能读写或刷新。其他设备和亲属关系不变。此前已保存的副本不能远程收回。'),
+            TextField(
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              onChanged: (v) => password = v,
+              decoration: const InputDecoration(labelText: '再次输入本人密码'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('确认撤销'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && current) {
+      await refresh(
+        null,
+        DeviceRevocation(password: password, sessionId: d.sessionId),
+      );
+    }
+  }
 
   Future<void> review(DeviceInfo device, bool recover) async {
     var password = '';
@@ -109,6 +178,7 @@ class _DevicesState extends ConsumerState<Devices> {
 
   @override
   Widget build(BuildContext context) {
+    if (!current) return const Scaffold(body: Center(child: Text('登录已变更，请返回')));
     final data = board;
     return Scaffold(
       appBar: AppBar(
@@ -124,9 +194,10 @@ class _DevicesState extends ConsumerState<Devices> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          if (busy) const LinearProgressIndicator(),
+          if (!current || busy) const LinearProgressIndicator(),
           if (notice != null) Text(notice!),
           if (data != null) ...[
+            Text('本机登录 · ${identity(data.here)}'),
             if (data.here.trusted) ...[
               const Text('本机已获准同步'),
               if (data.pending.isEmpty) const Text('暂无待核对设备'),
@@ -135,6 +206,15 @@ class _DevicesState extends ConsumerState<Devices> {
                   title: Text(label(d)),
                   subtitle: const Text('核对新设备'),
                   onTap: busy ? null : () => review(d, false),
+                ),
+              for (final d in data.others)
+                ListTile(
+                  title: Text(identity(d)),
+                  subtitle: Text(d.trusted ? '已开通同步' : '待核对'),
+                  trailing: TextButton(
+                    onPressed: busy ? null : () => revoke(d),
+                    child: const Text('撤销访问'),
+                  ),
                 ),
             ] else ...[
               Text('本机识别码 · ${label(data.here)}'),

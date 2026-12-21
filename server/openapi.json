@@ -1454,6 +1454,13 @@
           "here": {
             "$ref": "#/components/schemas/DeviceInfo"
           },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceInfo"
+            },
+            "title": "Others",
+            "type": "array"
+          },
           "pending": {
             "items": {
               "$ref": "#/components/schemas/DeviceInfo"
@@ -1464,6 +1471,7 @@
         },
         "required": [
           "here",
+          "others",
           "pending",
           "canRecover"
         ],
@@ -1481,17 +1489,43 @@
             "title": "Device",
             "type": "string"
           },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
           "trusted": {
             "title": "Trusted",
             "type": "boolean"
           }
         },
         "required": [
+          "sessionId",
           "device",
           "code",
           "trusted"
         ],
         "title": "DeviceInfo",
+        "type": "object"
+      },
+      "DeviceRevocation": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "sessionId"
+        ],
+        "title": "DeviceRevocation",
         "type": "object"
       },
       "EditTodo": {
@@ -8174,6 +8208,79 @@
           }
         ],
         "summary": "Approve Device"
+      }
+    },
+    "/v1/devices/revoke": {
+      "post": {
+        "operationId": "revokeDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRevocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Device"
       }
     },
     "/v1/elder-candidates": {
