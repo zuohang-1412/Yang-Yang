@@ -44,6 +44,53 @@ void main() {
     expect(find.text('虚构正文'), findsNothing);
     expect(expired, 3);
   });
+  testWidgets('同步撤销独立于恢复、永久清除和换号', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    const owner = '虚构甲';
+    for (final restore in [true, false]) {
+      final id =
+          (await diaryRows(
+                owner,
+                append: {
+                  'author': owner,
+                  'body': '虚构文字',
+                  'recipients': [
+                    {'id': '乙'},
+                  ],
+                },
+              )).first['id']
+              as String;
+      await pendingLife(owner, begin: id);
+      final row = (await diaryRows(
+        owner,
+        trash: true,
+        includeTrash: true,
+        edit: (id: id, version: 0, text: '', active: () => true),
+      )).firstWhere((r) => r['id'] == id);
+      if (restore) {
+        await restoreDiary(owner, row, ok);
+        expect((await diaryRows(owner)).first['recipients'], isNull);
+      } else {
+        await eraseTrash(
+          owner,
+          id,
+          'permanent',
+          ok,
+          diaryVersion: row['version'],
+        );
+      }
+      expect(await pendingLife('虚构乙'), isEmpty);
+      expect(await pendingLife(owner), [id]);
+      expect(await pendingLife(owner, complete: id), isEmpty);
+    }
+  });
   testWidgets('旧备份与离线回写、撤权回滚、引用和到期清理', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));

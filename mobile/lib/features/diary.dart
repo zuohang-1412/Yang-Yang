@@ -1,3 +1,4 @@
+import '../api/client.g.dart';
 import '../app/design.dart';
 import 'todo.dart';
 import 'anniversary.dart';
@@ -214,6 +215,12 @@ class _DiaryState extends ConsumerState<Diary> {
   }
 
   void lock() {
+    final preview = syncDialog;
+    if (preview != null && preview.isActive) {
+      preview.navigator?.removeRoute(preview);
+    }
+    pendingStop = false;
+    syncStatus.clear();
     final dialog = eventDialog;
     if (dialog != null && dialog.isActive) {
       dialog.navigator?.removeRoute(dialog);
@@ -253,6 +260,7 @@ class _DiaryState extends ConsumerState<Diary> {
         return;
       }
       final rows = await diaryRows(id, includeTrash: true);
+      await flushStops(id);
       if (active) {
         setState(() {
           owner = id;
@@ -308,7 +316,7 @@ class _DiaryState extends ConsumerState<Diary> {
     var days = 30;
     final ok = await confirmRemoval(
       context,
-      '这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
+      '${row['recipients'] == null ? '' : '已同步的文字将停止共享。离线时对方仍可能查看，联网后请打开同步核对。恢复不会重新分享。'}这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
       onDays: (v) => days = v,
     );
     if (ok != true || !active || busy) return;
@@ -332,14 +340,177 @@ class _DiaryState extends ConsumerState<Diary> {
       );
       if (active) {
         setState(() {
+          syncStatus.remove(row['id']);
           entries = next;
           status = '已移入本机回收站';
         });
+        await flushStops(id);
       }
     } catch (_) {
       if (active) setState(() => status = '删除未完成，请重新打开核对');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  bool pendingStop = false;
+  Future<void> flushStops(String id) async {
+    if (!active) return;
+    final repo = ref.read(identityProvider);
+    try {
+      for (final key in await pendingLife(id)) {
+        if (!active) return;
+        await repo.authenticated((api, t) {
+          if (!active) throw StateError('session');
+          return api.stopLife(StopLife(author: id, record: key), t);
+        });
+        await pendingLife(id, complete: key);
+      }
+      if (active) setState(() => pendingStop = false);
+    } catch (_) {
+      if (active) setState(() => pendingStop = true);
+    }
+  }
+
+  Future<void> showLife() async {
+    final id = owner;
+    if (id == null || busy || !active) return;
+    setState(() => busy = true);
+    try {
+      await flushStops(id);
+      if (!active) return;
+      final board = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.lifeBoard(t));
+      if (!mounted || !active) return;
+      await showDialog<bool>(
+        context: context,
+        builder: (c) {
+          syncDialog = ModalRoute.of<bool>(c);
+          return AlertDialog(
+            title: const Text('生活内容同步'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (board.items.isEmpty) const Text('暂无可查看的同步文字'),
+                  for (final item in board.items) ...[
+                    Text('${item.incoming ? "来自" : "发给"} · ${item.peer}'),
+                    Text(item.content),
+                    const Divider(),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
+      );
+      syncDialog = null;
+    } catch (_) {
+      if (active) setState(() => status = '无法在线核对，暂不展示同步文字');
+    } finally {
+      if (active) setState(() => busy = false);
+    }
+  }
+
+  ModalRoute<bool>? syncDialog;
+  final syncStatus = <String, String>{};
+  Future<void> syncEntry(Map<String, dynamic> row) async {
+    final id = owner;
+    if (!active || busy || id == null || row['author'] != id) return;
+    final key = row['id'] as String;
+    final repo = ref.read(identityProvider);
+    setState(() => busy = true);
+    try {
+      final people = {
+        for (final p in row['recipients'] as List)
+          Audience(p['family'], p['version'], p['id'], p['name']),
+      };
+      final target = people.first;
+      Future<String> check() async {
+        final options = await repo.authenticated(
+          (api, t) => recipients(api, t, id, target.family),
+        );
+        if (!active ||
+            !allowed(
+              people,
+              options.keys.toSet(),
+              row['memberKey']?.toString().split(':')[1],
+            )) {
+          throw StateError('scope');
+        }
+        return options[target]!;
+      }
+
+      final home = await check();
+      if (!mounted || !active) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) {
+          syncDialog = ModalRoute.of<bool>(c);
+          return AlertDialog(
+            title: const Text('开启生活内容同步'),
+            content: SingleChildScrollView(
+              child: Text(
+                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n仅同步这条文字，接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${row["body"]}',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('确认同步'),
+              ),
+            ],
+          );
+        },
+      );
+      syncDialog = null;
+      if (!active || ok != true) return;
+      if (await check() != home ||
+          !active ||
+          await repo.diaryOwner() != id ||
+          !active) {
+        throw StateError('changed');
+      }
+      await pendingLife(id, begin: key);
+      final latest = (await diaryRows(id)).singleWhere((r) => r['id'] == key);
+      if (!active ||
+          latest['trashedAt'] != null ||
+          latest['version'] != row['version'] ||
+          latest['body'] != row['body'] ||
+          latest['recipients'].toString() != row['recipients'].toString()) {
+        throw StateError('changed');
+      }
+      await repo.authenticated((api, t) {
+        if (!active) throw StateError('session');
+        return api.syncLife(
+          LifeRequest(
+            author: id,
+            family: target.family,
+            rosterVersion: target.version,
+            record: key,
+            version: row['version'] ?? 0,
+            readers: [for (final p in people) LifeReader(publicId: p.id)],
+            content: row['body'],
+          ),
+          t,
+        );
+      });
+      if (active) syncStatus[key] = '已同步所选文字';
+    } catch (_) {
+      if (active) syncStatus[key] = '未能确认同步结果，请联网重新核对范围';
+    } finally {
+      if (active) setState(() => busy = false);
     }
   }
 
@@ -395,6 +566,7 @@ class _DiaryState extends ConsumerState<Diary> {
       if (active) {
         setState(() {
           entries = next;
+          if (old != null) syncStatus.remove(old['id']);
           if (event != null) day = DateUtils.dateOnly(event!);
           editing = null;
           body.clear();
@@ -498,6 +670,15 @@ class _DiaryState extends ConsumerState<Diary> {
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
                   if (owner != null) ...[
+                    if (view == DiaryView.write ||
+                        view == DiaryView.history) ...[
+                      if (pendingStop)
+                        const Text('停止共享待同步，对方可能仍可查看。联网后点下方按钮重试。'),
+                      TextButton(
+                        onPressed: busy ? null : showLife,
+                        child: const Text('联网核对同步文字'),
+                      ),
+                    ],
                     if (view == DiaryView.todos)
                       Todos(
                         repo: ref.read(identityProvider),
@@ -822,8 +1003,22 @@ class _DiaryState extends ConsumerState<Diary> {
                               ),
                               const SizedBox(height: 10),
                               Text(scopeLabel(row), style: Leaf.caption),
+                              if ((row['recipients'] as List?)?.isNotEmpty ==
+                                      true &&
+                                  editing == null) ...[
+                                TextButton(
+                                  onPressed: busy ? null : () => syncEntry(row),
+                                  child: const Text('预览生活内容同步'),
+                                ),
+                                if (syncStatus.containsKey(row['id']))
+                                  Text(syncStatus[row['id']]!),
+                              ],
                               Text(
-                                "作者 ${row['author']} · ${row['backup'] == true ? '个人备份待处理' : '仅本机'}",
+                                "作者 ${row['author']} · ${row['backup'] == true
+                                    ? '个人备份待处理'
+                                    : row['recipients'] == null
+                                    ? '仅本机'
+                                    : '原记录留在本机'}",
                                 style: Leaf.caption,
                               ),
                               if (editing == null)

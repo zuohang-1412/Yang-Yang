@@ -1753,6 +1753,95 @@ final class LabelResult {
   Map<String, dynamic> toJson() => {'label': label};
 }
 
+final class LifeBoard {
+  const LifeBoard({required this.items});
+  final List<LifeItem> items;
+  factory LifeBoard.fromJson(Map<String, dynamic> data) => LifeBoard(
+    items: (data['items'] as List)
+        .map((item) => LifeItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LifeItem {
+  const LifeItem({
+    required this.record,
+    required this.version,
+    required this.content,
+    required this.incoming,
+    required this.peer,
+  });
+  final String record;
+  final int version;
+  final String content;
+  final bool incoming;
+  final String peer;
+  factory LifeItem.fromJson(Map<String, dynamic> data) => LifeItem(
+    record: data['record'] as String,
+    version: data['version'] as int,
+    content: data['content'] as String,
+    incoming: data['incoming'] as bool,
+    peer: data['peer'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'version': version,
+    'content': content,
+    'incoming': incoming,
+    'peer': peer,
+  };
+}
+
+final class LifeReader {
+  const LifeReader({required this.publicId});
+  final String publicId;
+  factory LifeReader.fromJson(Map<String, dynamic> data) =>
+      LifeReader(publicId: data['publicId'] as String);
+  Map<String, dynamic> toJson() => {'publicId': publicId};
+}
+
+final class LifeRequest {
+  const LifeRequest({
+    required this.author,
+    required this.family,
+    required this.rosterVersion,
+    required this.record,
+    required this.version,
+    required this.readers,
+    required this.content,
+  });
+  final String author;
+  final String family;
+  final int rosterVersion;
+  final String record;
+  final int version;
+  final List<LifeReader> readers;
+  final String content;
+  factory LifeRequest.fromJson(Map<String, dynamic> data) => LifeRequest(
+    author: data['author'] as String,
+    family: data['family'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    record: data['record'] as String,
+    version: data['version'] as int,
+    readers: (data['readers'] as List)
+        .map((item) => LifeReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    content: data['content'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'family': family,
+    'rosterVersion': rosterVersion,
+    'record': record,
+    'version': version,
+    'readers': readers.map((item) => item.toJson()).toList(),
+    'content': content,
+  };
+}
+
 final class LinkedElder {
   const LinkedElder({
     required this.profile,
@@ -3049,6 +3138,25 @@ final class StartBinding {
   Map<String, dynamic> toJson() => {'authorization': authorization};
 }
 
+final class StopLife {
+  const StopLife({required this.author, required this.record});
+  final String author;
+  final String record;
+  factory StopLife.fromJson(Map<String, dynamic> data) => StopLife(
+    author: data['author'] as String,
+    record: data['record'] as String,
+  );
+  Map<String, dynamic> toJson() => {'author': author, 'record': record};
+}
+
+final class StopReceipt {
+  const StopReceipt({required this.record});
+  final String record;
+  factory StopReceipt.fromJson(Map<String, dynamic> data) =>
+      StopReceipt(record: data['record'] as String);
+  Map<String, dynamic> toJson() => {'record': record};
+}
+
 final class TodoBoard {
   const TodoBoard({
     required this.deleted,
@@ -3542,6 +3650,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LifeBoard> lifeBoard(String token) async {
+    return LifeBoard.fromJson(
+      await transport.send('GET', '/v1/life', token: token),
+    );
+  }
+
+  Future<LifeBoard> syncLife(LifeRequest body, String token) async {
+    return LifeBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<StopReceipt> stopLife(StopLife body, String token) async {
+    return StopReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/stop',
         body: body.toJson(),
         token: token,
       ),

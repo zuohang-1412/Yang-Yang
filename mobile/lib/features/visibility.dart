@@ -29,7 +29,7 @@ bool allowed(Set<Audience> chosen, Set<Audience> current, String? family) =>
 String scopeLabel(Map<String, dynamic> row) {
   final people = row['recipients'] as List?;
   if (people == null || people.isEmpty) return '仅自己';
-  return '原选接收人 · ${people.map((p) => "${p['name']}（${p['id']}）").join("、")} · 仅本机，未发送';
+  return '原选接收人 · ${people.map((p) => "${p['name']}（${p['id']}）").join("、")} · 本机保存，未发送前需单独确认';
 }
 
 Future<Map<Audience, String>> recipients(
