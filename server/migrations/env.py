@@ -9,6 +9,7 @@ from yangyang.database import Base
 from yangyang.family import (
     assign,  # noqa: F401
     elder_models,  # noqa: F401
+    life,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401
 from yangyang.identity import models  # noqa: F401
