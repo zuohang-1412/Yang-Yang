@@ -85,6 +85,10 @@ final class AssignedTodo {
   const AssignedTodo({
     required this.revision,
     required this.requestId,
+    required this.senderOperation,
+    required this.recipientOperation,
+    required this.senderMs,
+    required this.recipientMs,
     required this.dueMs,
     required this.todo,
     required this.title,
@@ -94,6 +98,10 @@ final class AssignedTodo {
   });
   final int revision;
   final String requestId;
+  final String senderOperation;
+  final String recipientOperation;
+  final int senderMs;
+  final int recipientMs;
   final int dueMs;
   final String todo;
   final String title;
@@ -103,6 +111,10 @@ final class AssignedTodo {
   factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    senderOperation: data['senderOperation'] as String,
+    recipientOperation: data['recipientOperation'] as String,
+    senderMs: data['senderMs'] as int,
+    recipientMs: data['recipientMs'] as int,
     dueMs: data['dueMs'] as int,
     todo: data['todo'] as String,
     title: data['title'] as String,
@@ -113,6 +125,10 @@ final class AssignedTodo {
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
+    'senderOperation': senderOperation,
+    'recipientOperation': recipientOperation,
+    'senderMs': senderMs,
+    'recipientMs': recipientMs,
     'dueMs': dueMs,
     'todo': todo,
     'title': title,
@@ -766,6 +782,20 @@ final class CodeCheck {
     code: data['code'] as String,
   );
   Map<String, dynamic> toJson() => {'nickname': nickname, 'code': code};
+}
+
+final class CompleteTodo {
+  const CompleteTodo({required this.revision, required this.requestId});
+  final int revision;
+  final String requestId;
+  factory CompleteTodo.fromJson(Map<String, dynamic> data) => CompleteTodo(
+    revision: data['revision'] as int,
+    requestId: data['requestId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+  };
 }
 
 final class ConfirmedLink {
@@ -3511,6 +3541,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/due',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> completeTodo(CompleteTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/complete',
         body: body.toJson(),
         token: token,
       ),

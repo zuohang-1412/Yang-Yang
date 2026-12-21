@@ -114,3 +114,35 @@ def test_cross_home(client, engine):
         )
     assert not board(b)["items"]
     post(client, b, URL + "/accept", {"requestId": req["requestId"]}, 404)
+
+
+def test_complete(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 9870, combined=False)
+    x = register(client, 9874)
+
+    def read(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    target = read(a)["people"][0]["ref"]
+    row = post(
+        client, a, URL, {"todo": str(uuid4()), "recipient": target, "title": "取件", "dueMs": 60000}
+    )["items"][0]
+    body = {"requestId": row["requestId"], "revision": 1}
+    path = URL + "/complete"
+    for u in (a, b):
+        post(client, u, path, body, 404)
+    post(client, b, URL + "/accept", body)
+    post(client, x, path, body, 404)
+    post(client, a, path, dict(body, revision=0), 404)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda u: post(client, u, path, body), [a, b, b, a]))
+    (first,) = read(a)["items"]
+    assert first["senderOperation"] and first["recipientOperation"]
+    assert first["senderOperation"] != first["recipientOperation"]
+    assert post(client, b, path, body)["items"] == read(b)["items"]
+    assert first["senderMs"] and first["recipientMs"] and first["dueMs"] == 60000
+    assert post(client, a, path, body)["items"] == [first]
+    assert read(b)["items"][0]["senderMs"] == first["senderMs"]
+    post(client, a, URL + "/due", dict(body, dueMs=0), 404)

@@ -116,15 +116,40 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 5);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 6);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
+    v3.execute('ALTER TABLE todos DROP COLUMN mine');
+    v3.execute('ALTER TABLE todos DROP COLUMN peer');
     v3.execute('ALTER TABLE todos DROP COLUMN due_ms');
     v3.execute('PRAGMA user_version=4');
     v3.close();
     final upgraded = await todoRows('禾');
     expect(upgraded.first.state, 'retry:ref');
     expect(upgraded.first.due, 0);
+    final v5 = sqlite3.open(file.path);
+    v5.execute("PRAGMA key = '${values[slot]}'");
+    v5.execute('ALTER TABLE todos DROP COLUMN mine');
+    v5.execute('ALTER TABLE todos DROP COLUMN peer');
+    v5.execute('PRAGMA user_version=5');
+    v5.close();
+    expect(await todoRows('禾'), upgraded);
+    final id = (await todoRows(
+      '禾',
+      append: '个人',
+      verify: () async => true,
+    )).first.id;
+    await expectLater(
+      markTodo('禾', id, 1, () async => false),
+      throwsStateError,
+    );
+    await markTodo('远', id, 2, () async => true);
+    expect((await todoRows('禾')).first.mine, 0);
+    await Future.wait([
+      for (final ms in [3, 4]) markTodo('禾', id, ms, () async => true),
+    ]);
+    expect((await todoRows('禾')).first.mine, 3);
+    expect(await todoRows('远'), isEmpty);
     await expectLater(
       todoDue('禾', upgraded.first.id, 1800000000000, () async => true),
       throwsStateError,
