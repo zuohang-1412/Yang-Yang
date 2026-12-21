@@ -1,3 +1,5 @@
+import 'backup_window.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'diary_store.dart';
@@ -53,6 +55,22 @@ class _RetentionPageState extends State<RetentionPage> {
       preview = null;
       current = null;
       message = '资料或登录状态有变化，请重新读取';
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  Future<void> manage(bool clear) async {
+    if (busy || !valid) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final n = await managePreviewCache(widget.owner, verify, clear: clear);
+      message = clear ? '已清理 $n 份预览，原件保留' : '可清理 $n 份预览';
+    } catch (_) {
+      message = '未完成，请核对登录状态后重试';
     } finally {
       if (valid) setState(() => busy = false);
     }
@@ -127,6 +145,34 @@ class _RetentionPageState extends State<RetentionPage> {
               ],
             ],
             if (busy) const LinearProgressIndicator(),
+            if (preview == null) ...[
+              const Divider(),
+              Text(
+                '云备份 · 本地模拟规则\n默认保留近 ${BackupWindow.lifetime.inDays} 天的可恢复版本，回收站单独计时。恢复前重验权限与永久清除状态。尚未上传。',
+              ),
+              TextButton(
+                onPressed: () => showBackupDemo(context),
+                child: const Text('试用模拟云版本'),
+              ),
+              const Text('本机日志 · 到期后下次打开资料库清除'),
+              Text('安全日志 · 核查本人访问 · ${PolicyEvent.checked.ttl.inDays} 天'),
+              Text('操作日志 · 核对清缓存操作 · ${PolicyEvent.cleared.ttl.inDays} 天'),
+              const Text(
+                '仅记录事件类型与时间。清预览缓存保留原件和记录。清空助手记忆请到「我的助手 → 我的偏好」，业务记录保留。',
+              ),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: busy ? null : () => manage(false),
+                    child: const Text('检查预览缓存'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => manage(true),
+                    child: const Text('清理预览缓存'),
+                  ),
+                ],
+              ),
+            ],
             Text(message),
             if (current == null && !busy)
               TextButton(onPressed: load, child: const Text('重新读取')),

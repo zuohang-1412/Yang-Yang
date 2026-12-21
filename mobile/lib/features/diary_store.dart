@@ -13,8 +13,11 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
   Future<void> createRetention() async {
+    await customStatement(
+      "CREATE TABLE IF NOT EXISTS policy_log(event TEXT NOT NULL, at_ms INTEGER NOT NULL)",
+    );
     await customStatement(
       'CREATE TABLE IF NOT EXISTS todo_bin(id TEXT PRIMARY KEY,days INTEGER NOT NULL)',
     );
@@ -590,6 +593,13 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
       // Keep only opaque identities outside the replaceable account database.
       // Verify the action before publishing new barriers. A failed commit after
       // publication is completed on the next open, never by restoring content.
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      for (final event in PolicyEvent.values) {
+        await db.customStatement(
+          'DELETE FROM policy_log WHERE event=? AND at_ms<=?',
+          [event.name, nowMs - event.ttl.inMilliseconds],
+        );
+      }
       final key = 'erased-$name';
       final saved = await vault.read(key: key);
       final barriers = saved == null
@@ -886,4 +896,40 @@ Future<void> eraseTrash(
   }
   await _remove(db, todo == null ? 'diary' : 'todos', id, reason);
   if (!await verify()) throw StateError('revoked');
+});
+
+enum PolicyEvent {
+  checked(Duration(days: 90)),
+  cleared(Duration(days: 14));
+
+  const PolicyEvent(this.ttl);
+  final Duration ttl;
+}
+
+Future<int> managePreviewCache(
+  String owner,
+  Future<bool> Function() verify, {
+  required bool clear,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  final n =
+      (await db
+              .customSelect(
+                'SELECT count(*) AS n FROM derivatives WHERE preview IS NOT NULL',
+              )
+              .getSingle())
+          .read<int>('n');
+  if (clear) {
+    await db.customStatement(
+      'UPDATE derivatives SET preview=NULL WHERE preview IS NOT NULL',
+    );
+  }
+  for (final event in [PolicyEvent.checked, if (clear) PolicyEvent.cleared]) {
+    await db.customStatement('INSERT INTO policy_log VALUES(?,?)', [
+      event.name,
+      DateTime.now().millisecondsSinceEpoch,
+    ]);
+  }
+  if (!await verify()) throw StateError('session');
+  return n;
 });
