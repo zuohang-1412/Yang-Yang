@@ -50,6 +50,13 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    Future<void> checkGrowth() async {
+      await tap(find.text('本家成长代记'));
+      expect(find.textContaining('豆豆 · 代管中'), findsOneWidget);
+      expect(find.textContaining('  共读'), findsOneWidget);
+      await tap(find.byType(BackButton));
+    }
+
     app.main();
     await settle();
     if (find.byTooltip('个人空间').evaluate().isNotEmpty) await logout();
@@ -61,6 +68,7 @@ void main() {
     await login('1390000$fixture', 'fictional-test-$fixture');
     expect(find.text('欢迎回来，小禾'), findsOneWidget);
     await tap(find.text('孩子的档案'));
+    await checkGrowth();
     await tap(find.text('为原档案绑定本人账号'));
     await tap(find.textContaining('绑定本人手机号'));
     await fill('档案昵称', '豆豆');
@@ -90,6 +98,7 @@ void main() {
     expect(find.text('已绑定，沿用原档案'), findsOneWidget);
     expect(find.textContaining('绑定本人手机号'), findsNothing);
     await tap(find.byType(BackButton));
+    await checkGrowth();
     await tap(find.byType(BackButton));
     await logout();
     await login(phone, testPassword);

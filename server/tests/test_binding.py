@@ -85,7 +85,7 @@ def test_binding(client, engine, monkeypatch):
     with engine.begin() as c:
         c.execute(
             text(
-                "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'reading' from memberships where person_id=:k"
+                "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'read' from memberships where person_id=:k"
             ),
             {"a": a, "k": kid},
         )
