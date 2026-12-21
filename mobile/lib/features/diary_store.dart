@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -12,7 +13,10 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
+  Future<void> createTodos() => customStatement(
+    'CREATE TABLE todos(id TEXT PRIMARY KEY NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, assignee TEXT)',
+  );
   Future<void> createDrafts() => customStatement(
     'CREATE TABLE drafts(id TEXT PRIMARY KEY, body TEXT NOT NULL)',
   );
@@ -20,12 +24,16 @@ class _Database extends GeneratedDatabase {
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onUpgrade: (_, from, to) => createDrafts(),
+    onUpgrade: (_, from, to) async {
+      if (from < 2) await createDrafts();
+      await createTodos();
+    },
     onCreate: (_) async {
       await customStatement(
         'CREATE TABLE diary(id TEXT PRIMARY KEY, author TEXT NOT NULL, payload TEXT NOT NULL)',
       );
       await createDrafts();
+      await createTodos();
     },
   );
 }
@@ -45,20 +53,132 @@ Future<List<Map<String, dynamic>>> diaryRows(
   bool trash = false,
   bool includeTrash = false,
 }) {
-  final task = _tail.then(
-    (_) => _access(owner, append, edit, trash, includeTrash),
-  );
+  return _queued(owner, (db) async {
+    if (edit != null) {
+      final text = edit.text.trim();
+      if (append != null ||
+          !edit.active() ||
+          (!trash && text.isEmpty) ||
+          text.runes.length > 500) {
+        throw StateError('invalid edit');
+      }
+      final old = await db
+          .customSelect(
+            'SELECT payload FROM diary WHERE id=? AND author=?',
+            variables: [
+              Variable.withString(edit.id),
+              Variable.withString(owner),
+            ],
+          )
+          .getSingle();
+      final payload =
+          jsonDecode(old.read<String>('payload')) as Map<String, dynamic>;
+      if (payload.containsKey('trashedAt') ||
+          payload['author'] != owner ||
+          !edit.active()) {
+        throw StateError('stale');
+      }
+      if ((payload['version'] ?? 0) != edit.version) {
+        if (trash) throw StateError('changed');
+        await db.customStatement('INSERT OR REPLACE INTO drafts VALUES (?,?)', [
+          edit.id,
+          text,
+        ]);
+      } else {
+        await db.customStatement('DELETE FROM drafts WHERE id=?', [edit.id]);
+        if (trash) {
+          final now = DateTime.now().toUtc();
+          payload['trashedAt'] = now.toIso8601String();
+          payload['expiresAt'] = now
+              .add(const Duration(days: 30))
+              .toIso8601String();
+          payload['backup'] = false;
+        } else {
+          payload['body'] = text;
+        }
+        payload['version'] = edit.version + 1;
+        await db.customStatement(
+          'UPDATE diary SET payload=? WHERE id=? AND author=?',
+          [jsonEncode(payload), edit.id, owner],
+        );
+      }
+    }
+    if (append != null) {
+      if (append['author'] != owner) throw StateError('author');
+      await db.customStatement('INSERT INTO diary VALUES (?, ?, ?)', [
+        const Uuid().v4(),
+        owner,
+        jsonEncode(append),
+      ]);
+    }
+    final rows = await db
+        .customSelect(
+          'SELECT diary.id, payload, drafts.body AS draft FROM diary LEFT JOIN drafts USING(id) WHERE author=? ORDER BY diary.rowid DESC',
+          variables: [Variable.withString(owner)],
+        )
+        .get();
+    if (edit != null && !edit.active()) throw StateError("session");
+    return rows
+        .map((row) {
+          final entry =
+              jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+          if (entry['author'] != owner) throw StateError('owner');
+          return {
+            ...entry,
+            if (row.readNullable<String>('draft') case final String draft)
+              'draft': draft,
+            'id': row.read<String>('id'),
+          };
+        })
+        .where((e) => includeTrash || !e.containsKey('trashedAt'))
+        .toList();
+  });
+}
+
+String? todoTitle(String raw) {
+  final s = raw.trim();
+  if (!s.contains(RegExp(r'[^\s\u200b-\u200f\ufeff]')) ||
+      s.contains(RegExp(r'[\x00-\x1f\x7f\u2028\u2029]')) ||
+      s.characters.length > 120) {
+    return null;
+  }
+  return s;
+}
+
+typedef TodoRow = ({String id, String title});
+Future<List<TodoRow>> todoRows(
+  String owner, {
+  String? append,
+  Future<bool> Function()? verify,
+}) => _queued(owner, (db) async {
+  if (append != null) {
+    final title = todoTitle(append);
+    if (title == null || verify == null || !await verify()) {
+      throw StateError('invalid todo');
+    }
+    await db.customStatement(
+      'INSERT INTO todos(id,author,title) VALUES(?,?,?)',
+      [const Uuid().v4(), owner, title],
+    );
+  }
+  final rows = await db
+      .customSelect(
+        'SELECT id,title FROM todos WHERE author=? ORDER BY rowid DESC',
+        variables: [Variable.withString(owner)],
+      )
+      .get();
+  return rows
+      .map((r) => (id: r.read<String>('id'), title: r.read<String>('title')))
+      .toList();
+});
+
+Future<T> _queued<T>(String owner, Future<T> Function(_Database) action) {
+  final task = _tail.then((_) => _access(owner, action));
   _tail = task.then<void>((_) {}, onError: (Object _) {});
   return task;
 }
 
-Future<List<Map<String, dynamic>>> _access(
-  String owner,
-  Map<String, dynamic>? append,
-  DiaryEdit? edit,
-  bool trash,
-  bool includeTrash,
-) async {
+Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   const vault = FlutterSecureStorage(
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.unlocked_this_device,
@@ -91,84 +211,7 @@ Future<List<Map<String, dynamic>>> _access(
   );
   try {
     return await db.transaction(() async {
-      if (edit != null) {
-        final text = edit.text.trim();
-        if (append != null ||
-            !edit.active() ||
-            (!trash && text.isEmpty) ||
-            text.runes.length > 500) {
-          throw StateError('invalid edit');
-        }
-        final old = await db
-            .customSelect(
-              'SELECT payload FROM diary WHERE id=? AND author=?',
-              variables: [
-                Variable.withString(edit.id),
-                Variable.withString(owner),
-              ],
-            )
-            .getSingle();
-        final payload =
-            jsonDecode(old.read<String>('payload')) as Map<String, dynamic>;
-        if (payload.containsKey('trashedAt') ||
-            payload['author'] != owner ||
-            !edit.active()) {
-          throw StateError('stale');
-        }
-        if ((payload['version'] ?? 0) != edit.version) {
-          if (trash) throw StateError('changed');
-          await db.customStatement(
-            'INSERT OR REPLACE INTO drafts VALUES (?,?)',
-            [edit.id, text],
-          );
-        } else {
-          await db.customStatement('DELETE FROM drafts WHERE id=?', [edit.id]);
-          if (trash) {
-            final now = DateTime.now().toUtc();
-            payload['trashedAt'] = now.toIso8601String();
-            payload['expiresAt'] = now
-                .add(const Duration(days: 30))
-                .toIso8601String();
-            payload['backup'] = false;
-          } else {
-            payload['body'] = text;
-          }
-          payload['version'] = edit.version + 1;
-          await db.customStatement(
-            'UPDATE diary SET payload=? WHERE id=? AND author=?',
-            [jsonEncode(payload), edit.id, owner],
-          );
-        }
-      }
-      if (append != null) {
-        if (append['author'] != owner) throw StateError('author');
-        await db.customStatement('INSERT INTO diary VALUES (?, ?, ?)', [
-          const Uuid().v4(),
-          owner,
-          jsonEncode(append),
-        ]);
-      }
-      final rows = await db
-          .customSelect(
-            'SELECT diary.id, payload, drafts.body AS draft FROM diary LEFT JOIN drafts USING(id) WHERE author=? ORDER BY diary.rowid DESC',
-            variables: [Variable.withString(owner)],
-          )
-          .get();
-      if (edit != null && !edit.active()) throw StateError("session");
-      return rows
-          .map((row) {
-            final entry =
-                jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
-            if (entry['author'] != owner) throw StateError('owner');
-            return {
-              ...entry,
-              if (row.readNullable<String>('draft') case final String draft)
-                'draft': draft,
-              'id': row.read<String>('id'),
-            };
-          })
-          .where((e) => includeTrash || !e.containsKey('trashedAt'))
-          .toList();
+      return action(db);
     });
   } finally {
     await db.close();
