@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:yangyang/features/reminders.dart' show alerts;
+import 'package:yangyang/features/reminders.dart' show alerts, vault;
 
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -19,14 +19,41 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'accounts.dart';
 
 import 'package:yangyang/features/family_space.dart';
+import 'package:yangyang/features/backup_scope.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const cold = String.fromEnvironment('YY_SCOPE_COLD');
+  if (cold == 'pair') {
+    // Direct simulator launches deliver platform semantics after main().
+    setUpAll(() async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+  }
   testWidgets('家人入口切家往返', (t) async {
     final c = ProviderContainer();
     addTearDown(c.dispose);
     c.listen(identityProvider, (_, _) {});
     final repo = c.read(identityProvider);
+    // Two launches of the same installation. Stop the local API before read.
+    final marker = '${IdentityRepository.sessionKey}.cold89';
+    if (cold == 'pair' && await vault.read(key: marker) == 'ready') {
+      final saved = (await repo.personalQuota())!;
+      expect(saved.ownDevice, isTrue);
+      final prefix = '${IdentityRepository.sessionKey}.scope.${saved.owner}';
+      expect(await vault.read(key: '$prefix.照片'), '云');
+      expect(await vault.read(key: '$prefix.视频'), '自有设备');
+      final selected = await vault.read(key: '$prefix.个人');
+      final local = await diaryRows(saved.owner);
+      expect(local.map((r) => r['body']), contains('我的私密记录'));
+      expect(
+        personalTexts(saved.owner, selected == '1', local).single.body,
+        '勾选的日记',
+      );
+      await vault.delete(key: marker);
+      debugPrint('BACKUP_SCOPE_COLD_OK');
+      return;
+    }
     final n = DateTime.now().millisecondsSinceEpoch % 1000000;
     String phone(int i) => '139${(n * 10 + i).toString().padLeft(8, "0")}';
 
@@ -105,6 +132,17 @@ void main() {
         'time': DateTime.now().toIso8601String(),
       },
     );
+    await diaryRows(
+      owner,
+      append: {
+        'author': owner,
+        'subject': '禾',
+        'body': '勾选的日记',
+        'date': false,
+        'backup': true,
+        'time': DateTime.now().toIso8601String(),
+      },
+    );
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
@@ -137,6 +175,18 @@ void main() {
     await wait(find.text('秧秧 ID · $owner'));
     await wait(find.textContaining('手机丢失'));
     await wait(find.text('模拟同步进度 0/4'));
+    await hit(find.text('核对同步和备份内容'));
+    await wait(find.text('照片 · 仅本机'));
+    await hit(find.text('照片存到云'));
+    await wait(find.text('照片 · 云'));
+    await hit(find.text('视频存到自有设备'));
+    await wait(find.text('视频 · 自有设备'));
+    await wait(find.text('本机加密，仅含逐篇勾选的 0 篇'));
+    await hit(find.text('个人备份 · 私人日记'));
+    await wait(find.text('本机加密，仅含逐篇勾选的 1 篇'));
+    await hit(find.byKey(ValueKey('backup-${ids.first}')));
+    await wait(find.text('本人已分享文字 1 条'));
+    expect(find.text('本人已分享文字 0 条'), findsOneWidget);
     for (
       var i = 0;
       i < 100 && find.textContaining('秧秧占用').evaluate().isEmpty;
@@ -191,6 +241,10 @@ void main() {
     await t.pumpAndSettle();
     await hit(find.byTooltip('免费额度'));
     await wait(find.text(stamp));
+    await hit(find.text('核对同步和备份内容'));
+    await wait(find.text('照片 · 云'));
+    await wait(find.text('本人已分享文字 1 条'));
+    await wait(find.text('本机加密，仅含逐篇勾选的 1 篇'));
     await wait(find.text('样例 1 · 模拟已备份'));
     await wait(find.text('样例 4 · 未备份'));
     await hit(find.text('上传样例 1 · 4000 字节'));
@@ -221,6 +275,11 @@ void main() {
     await hit(find.text('关闭'));
     final family = (await api.myFamilies(original.token)).items
         .singleWhere((h) => h.familyId == ids.first);
+    final before = await repo.authenticated((a, t) => a.lifeBoard(t));
+    final selected = grantKey(
+      before.scopes.singleWhere((s) => s.family == ids.first),
+    );
+    expect(familyTexts(owner, selected, before).single.body, '分享风筝甲');
     await api.managePartnership(
       PartnershipAction(
         familyId: ids.first,
@@ -229,6 +288,8 @@ void main() {
       ),
       original.token,
     );
+    final after = await repo.authenticated((a, t) => a.lifeBoard(t));
+    expect(familyTexts(owner, selected, after), isEmpty);
     await api.renameSelf(const Nickname(nickname: '纸船乙'), peers.first.token);
     await hit(find.text('联网核对成员授权'));
     await wait(find.text('本机不可发送文字'));
@@ -242,6 +303,11 @@ void main() {
     await wait(find.text('我的私密记录'));
     expect(await repo.freeGB(), 5);
     expect((await repo.personalQuota())!.ownDevice, isTrue);
+    if (cold == 'pair') {
+      await vault.write(key: marker, value: 'ready');
+      debugPrint('BACKUP_SCOPE_WRITE_OK');
+      return;
+    }
     await repo.signOut();
     await t.pumpAndSettle();
     expect(find.text('我的私密记录'), findsNothing);
@@ -271,6 +337,17 @@ void main() {
     await hit(find.byTooltip('免费额度'));
     await wait(find.text('模拟同步进度 0/4'));
     await wait(find.textContaining('本机最近备份成功（模拟样例） · 暂无记录'));
+    await hit(find.text('核对同步和备份内容'));
+    await wait(find.text('照片 · 仅本机'));
+    await wait(find.text('视频 · 仅本机'));
+    expect(
+      t
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, '个人备份 · 私人日记'),
+          )
+          .value,
+      isFalse,
+    );
     expect(find.text(stamp), findsNothing);
     await hit(find.byType(BackButton));
     await hit(find.byTooltip('返回首页'));
