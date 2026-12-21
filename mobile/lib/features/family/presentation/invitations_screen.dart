@@ -1,3 +1,5 @@
+import '../../diary.dart';
+
 import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -312,6 +314,19 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       (i) => i.direction == 'received',
                     ))
                       _elder(item),
+                    OutlinedButton(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const Diary(pickFamily: true),
+                                ),
+                              );
+                              if (mounted) await _refresh();
+                            },
+                      child: const Text('切换家庭'),
+                    ),
                     if (_homes.isNotEmpty || _joined.isNotEmpty)
                       OutlinedButton(
                         onPressed: _busy

@@ -1,3 +1,4 @@
+import 'family_space.dart';
 import '../api/client.g.dart';
 import '../api/transport.dart';
 import '../app/design.dart';
@@ -51,7 +52,12 @@ List<Map<String, dynamic>> onDay(
 enum DiaryView { write, history, todos, anniversaries }
 
 class Diary extends ConsumerStatefulWidget {
-  const Diary({this.initialView = DiaryView.write, super.key});
+  const Diary({
+    this.pickFamily = false,
+    this.initialView = DiaryView.write,
+    super.key,
+  });
+  final bool pickFamily;
   final DiaryView initialView;
   @override
   ConsumerState<Diary> createState() => _DiaryState();
@@ -72,29 +78,55 @@ class _DiaryState extends ConsumerState<Diary> {
     chosen.clear();
   }
 
-  String? get family => selected?.split(':')[1];
+  LocalFamily? home, verified;
+  static final visits = FamilyVisits();
+  late int visit = visits.ticket;
+  Future<void> verifyHome() async {
+    final stillHere = captureVisit();
+
+    verified = null;
+    final expected = home;
+    if (expected == null) return;
+    final result = await ref
+        .read(identityProvider)
+        .authenticated((a, t) => a.localFamilies(t));
+    if (!stillHere()) throw StateError('expired');
+    verified = result.items.singleWhere(
+      (h) => h.familyId == expected.familyId && h.member == expected.member,
+    );
+  }
+
+  static ({int revision, String owner, LocalFamily family})? current;
+
+  String? get family => home?.familyId ?? selected?.split(':')[1];
   Future<Map<Audience, String>> loadScope() => ref
       .read(identityProvider)
       .authenticated((api, token) => recipients(api, token, owner!, family));
   Future<void> chooseScope() async {
+    final stillHere = captureVisit();
+
     setState(() {
       busy = true;
       resetScope();
       status = '正在核对接收人…';
     });
     try {
+      await verifyHome();
+      if (!stillHere()) return;
       final result = await loadScope();
-      if (!active) return;
+      if (!stillHere()) return;
       audienceOptions.addAll(result);
       status = result.isEmpty ? '暂无已确认的接收人' : '请选择同一小家内的接收人';
     } catch (_) {
-      if (active) status = '无法核对接收人，仍可仅自己保存';
+      if (stillHere()) status = '无法核对接收人，仍可仅自己保存';
     } finally {
-      if (active) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
   Future<void> chooseMembers() async {
+    final stillHere = captureVisit();
+
     setState(() {
       busy = true;
       members.clear();
@@ -105,8 +137,13 @@ class _DiaryState extends ConsumerState<Diary> {
       final homes = await ref
           .read(identityProvider)
           .authenticated((api, token) => api.myRosters(token));
-      if (!active) return;
+      if (!stillHere()) return;
       for (final home in homes.items) {
+        if (this.home != null &&
+            (this.home!.familyId != home.familyId ||
+                !home.people.any((p) => p.ref == this.home!.member))) {
+          continue;
+        }
         for (final person in home.people) {
           members[memberKey(home.familyId, person.ref)] =
               '${person.name} · ${home.name} · ${person.ref.substring(0, 8)}';
@@ -114,9 +151,9 @@ class _DiaryState extends ConsumerState<Diary> {
       }
       status = members.isEmpty ? '暂无可选成员' : '请选择记录对象';
     } catch (_) {
-      if (active) status = '名单暂不可用，仍可手填对象或回看本机记录';
+      if (stillHere()) status = '名单暂不可用，仍可手填对象或回看本机记录';
     } finally {
-      if (active) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
@@ -140,7 +177,10 @@ class _DiaryState extends ConsumerState<Diary> {
 
   String status = '正在打开…';
   bool date = false, backup = false, busy = false;
-  List<Map<String, dynamic>> entries = [];
+  List<Map<String, dynamic>> allEntries = [];
+  List<Map<String, dynamic>> get entries =>
+      allEntries.where((r) => inFamily(r, home?.familyId)).toList();
+  set entries(List<Map<String, dynamic>> rows) => allEntries = rows;
   @override
   void initState() {
     super.initState();
@@ -152,6 +192,8 @@ class _DiaryState extends ConsumerState<Diary> {
   DateTime? event;
   ModalRoute<DateTime>? eventDialog;
   Future<void> pickEvent() async {
+    final stillHere = captureVisit();
+
     var input = minuteLabel(event ?? DateTime.now());
     String? error;
     final result = await showDialog<DateTime>(
@@ -196,10 +238,12 @@ class _DiaryState extends ConsumerState<Diary> {
       },
     );
     eventDialog = null;
-    if (active && result != null) setState(() => event = result);
+    if (stillHere() && result != null) setState(() => event = result);
   }
 
   Future<void> pickDay() async {
+    final stillHere = captureVisit();
+
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
@@ -210,12 +254,105 @@ class _DiaryState extends ConsumerState<Diary> {
       cancelText: '取消',
       helpText: '选择回看日期',
     );
-    if (mounted && owner != null && picked != null) {
+    if (stillHere() && owner != null && picked != null) {
       setState(() => day = picked);
     }
   }
 
+  Future<void> switchHome() async {
+    if (!active || (busy && !readingBoard) || owner == null) return;
+    if (editing != null ||
+        body.text.isNotEmpty ||
+        subject.text.isNotEmpty ||
+        chosen.isNotEmpty ||
+        event != null ||
+        selected != null ||
+        date ||
+        backup) {
+      setState(() => status = '请先保存或清空当前日记再切换家庭');
+      return;
+    }
+    setState(() {
+      busy = true;
+      readingBoard = false;
+      visit = visits.advance();
+      verified = null;
+      members.clear();
+      resetScope();
+      selection = null;
+      day = null;
+      reception = '';
+      syncStatus.clear();
+      status = '正在核对家庭…';
+    });
+
+    final stillHere = captureVisit();
+    final repo = ref.read(identityProvider);
+    Future<List<LocalFamily>> fetch() => repo.authenticated(
+      (api, t) async => (await api.localFamilies(t)).items,
+    );
+    try {
+      final list = await fetch();
+      if (!mounted || !stillHere()) return;
+      final pick = await showDialog<LocalFamily>(
+        context: context,
+        builder: (c) {
+          familyDialog = ModalRoute.of<LocalFamily>(c);
+          return SimpleDialog(
+            title: Text(list.isEmpty ? '暂无可切换家庭' : '切换家庭'),
+            children: [
+              for (final h in list)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c, h),
+                  child: Text('${h.name} · ${h.familyId.substring(0, 8)}'),
+                ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+            ],
+          );
+        },
+      );
+      if (!stillHere()) return;
+      final target = pick ?? home;
+      if (target == null) {
+        status = '';
+        return;
+      }
+      final fresh = (await fetch()).singleWhere(
+        (h) => h.familyId == target.familyId,
+      );
+      if (!stillHere()) return;
+
+      if (fresh.member != target.member) {
+        throw StateError('membership');
+      }
+      await openAttachments(owner!, fresh.familyId, fresh.member);
+      if (!stillHere()) return;
+      home = verified = fresh;
+      view = DiaryView.write;
+      current = (revision: revision, owner: owner!, family: fresh);
+      status = '';
+    } catch (_) {
+      if (stillHere()) {
+        status = '无法核对家庭，请重试';
+      }
+    } finally {
+      familyDialog = null;
+      if (stillHere()) setState(() => busy = false);
+    }
+  }
+
+  ModalRoute<LocalFamily>? familyDialog;
   void lock() {
+    final picker = familyDialog;
+    if (picker != null && picker.isActive) {
+      picker.navigator?.removeRoute(picker);
+    }
+    home = verified = null;
+    current = null;
+    reception = '';
     final preview = syncDialog;
     if (preview != null && preview.isActive) {
       preview.navigator?.removeRoute(preview);
@@ -251,32 +388,48 @@ class _DiaryState extends ConsumerState<Diary> {
     super.dispose();
   }
 
+  bool Function() captureVisit() {
+    final issued = visit;
+    return () => active && issued == visit;
+  }
+
   bool get active =>
-      mounted && revision == IdentityRepository.sessionRevision.value;
-  Future<void> load() async {
+      mounted &&
+      visits.accepts(visit) &&
+      revision == IdentityRepository.sessionRevision.value;
+  Future<void> load({bool reloading = false}) async {
+    final stillHere = captureVisit();
+
     try {
       final id = await ref.read(identityProvider).diaryOwner();
       if (id == null) {
-        if (active) setState(() => status = '请先联网登录或进入账号核验身份');
+        if (stillHere()) setState(() => status = '请先联网登录或进入账号核验身份');
         return;
       }
       final rows = await diaryRows(id, includeTrash: true);
       await flushStops(id);
-      if (active) {
+      if (stillHere()) {
         setState(() {
           owner = id;
+          final last = current;
+          if (last != null && last.revision == revision && last.owner == id) {
+            home = last.family;
+          }
           entries = rows;
           status = '';
         });
+        if (!reloading && widget.pickFamily) await switchHome();
       }
     } catch (_) {
-      if (active) setState(() => status = '无法打开日记，请稍后重试');
+      if (stillHere()) setState(() => status = '无法打开日记，请稍后重试');
     }
   }
 
   Future<void> recover(Map<String, dynamic> row, String? reason) async {
+    final stillHere = captureVisit();
+
     final id = owner;
-    if (id == null || busy || !active) return;
+    if (id == null || busy || !stillHere()) return;
     setState(() => busy = true);
     try {
       if (reason != null) {
@@ -286,7 +439,7 @@ class _DiaryState extends ConsumerState<Diary> {
           reason,
           () async =>
               await ref.read(identityProvider).diaryOwner() == id &&
-              active &&
+              stillHere() &&
               owner == id,
           diaryVersion: row['version'],
         );
@@ -296,35 +449,37 @@ class _DiaryState extends ConsumerState<Diary> {
           row,
           () async =>
               await ref.read(identityProvider).diaryOwner() == id &&
-              active &&
+              stillHere() &&
               owner == id,
         );
       }
-      if (active) await load();
-      if (active) {
+      if (stillHere()) await load(reloading: true);
+      if (stillHere()) {
         setState(() => status = reason == null ? '已恢复为私人日记' : '已永久清除');
       }
     } catch (_) {
-      if (active) setState(() => status = '已到期或权限变化，操作未完成');
+      if (stillHere()) setState(() => status = '已到期或权限变化，操作未完成');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
   Future<void> remove(Map<String, dynamic> row) async {
+    final stillHere = captureVisit();
+
     final id = owner;
-    if (id == null || busy || !active) return;
+    if (id == null || busy || !stillHere()) return;
     var days = 30;
     final ok = await confirmRemoval(
       context,
       '${row['recipients'] == null ? '' : '已同步的文字将停止共享。离线时对方仍可能查看，联网后请打开同步核对。恢复不会重新分享。'}这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
       onDays: (v) => days = v,
     );
-    if (ok != true || !active || busy) return;
+    if (ok != true || !stillHere() || busy) return;
     setState(() => busy = true);
     try {
-      if (await ref.read(identityProvider).diaryOwner() != id || !active) {
-        if (active) lock();
+      if (await ref.read(identityProvider).diaryOwner() != id || !stillHere()) {
+        if (stillHere()) lock();
         return;
       }
       final next = await diaryRows(
@@ -336,10 +491,10 @@ class _DiaryState extends ConsumerState<Diary> {
           id: row['id'] as String,
           version: (row['version'] ?? 0) as int,
           text: '',
-          active: () => active && owner == id,
+          active: () => stillHere() && owner == id,
         ),
       );
-      if (active) {
+      if (stillHere()) {
         setState(() {
           syncStatus.remove(row['id']);
           entries = next;
@@ -348,28 +503,30 @@ class _DiaryState extends ConsumerState<Diary> {
         await flushStops(id);
       }
     } catch (_) {
-      if (active) setState(() => status = '删除未完成，请重新打开核对');
+      if (stillHere()) setState(() => status = '删除未完成，请重新打开核对');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
   bool pendingStop = false;
   Future<void> flushStops(String id) async {
-    if (!active) return;
+    final stillHere = captureVisit();
+
+    if (!stillHere()) return;
     final repo = ref.read(identityProvider);
     try {
       for (final key in await pendingLife(id)) {
-        if (!active) return;
+        if (!stillHere()) return;
         await repo.authenticated((api, t) {
-          if (!active) throw StateError('session');
+          if (!stillHere()) throw StateError('session');
           return api.stopLife(StopLife(author: id, record: key), t);
         });
         await pendingLife(id, complete: key);
       }
-      if (active) setState(() => pendingStop = false);
+      if (stillHere()) setState(() => pendingStop = false);
     } catch (_) {
-      if (active) setState(() => pendingStop = true);
+      if (stillHere()) setState(() => pendingStop = true);
     }
   }
 
@@ -378,21 +535,37 @@ class _DiaryState extends ConsumerState<Diary> {
       ? '请先到「个人空间 → 我的设备」开通本机同步'
       : fallback;
 
+  bool readingBoard = false;
   String reception = "";
   Future<void> showLife() async {
+    final stillHere = captureVisit();
+
     final id = owner;
-    if (id == null || busy || !active) return;
+    if (id == null || busy || !stillHere()) return;
     setState(() {
       busy = true;
       reception = "";
     });
     try {
       await flushStops(id);
-      if (!active) return;
+      if (!stillHere()) return;
+      verified = null;
+      await verifyHome();
+      if (!stillHere()) return;
+      setState(() => readingBoard = true);
       final board = await ref
           .read(identityProvider)
           .authenticated((api, t) => api.lifeBoard(t));
-      if (!mounted || !active) return;
+      if (!mounted || !stillHere()) return;
+      readingBoard = false;
+      final scopes = board.scopes.where(
+        (s) =>
+            home == null ||
+            (s.family == home!.familyId && s.member == home!.member),
+      );
+      final items = board.items.where(
+        (i) => scopes.any((s) => s.enabled && s.family == i.family),
+      );
       LifeScope? selected;
       await showDialog<bool>(
         context: context,
@@ -404,7 +577,8 @@ class _DiaryState extends ConsumerState<Diary> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final scope in board.scopes) ...[
+                  for (final scope in scopes) ...[
+                    Text("接收版本 ${scope.generation}"),
                     Text('${scope.name}（${scope.family.substring(0, 8)}）'),
                     Text(
                       '本人 ${scope.account} · 本机 ${scope.device}（${scope.session.substring(0, 8)}）',
@@ -421,8 +595,8 @@ class _DiaryState extends ConsumerState<Diary> {
                     ),
                     const Divider(),
                   ],
-                  if (board.items.isEmpty) const Text('暂无可查看的同步文字'),
-                  for (final item in board.items) ...[
+                  if (items.isEmpty) const Text('暂无可查看的同步文字'),
+                  for (final item in items) ...[
                     Text('${item.incoming ? "来自" : "发给"} · ${item.peer}'),
                     Text(item.content),
                     const Divider(),
@@ -441,7 +615,7 @@ class _DiaryState extends ConsumerState<Diary> {
       );
       syncDialog = null;
       final scope = selected;
-      if (!active || scope == null || scope.account != id) return;
+      if (!stillHere() || scope == null || scope.account != id) return;
       final request = LifeScope.fromJson({
         ...scope.toJson(),
         'enabled': !scope.enabled,
@@ -449,25 +623,32 @@ class _DiaryState extends ConsumerState<Diary> {
       final result = await ref
           .read(identityProvider)
           .authenticated((api, t) => api.changeLifeScope(request, t));
-      if (active) {
+      if (stillHere()) {
         setState(
           () => reception = result.enabled ? '本机已开启接收，仅限之后的新分享' : '本机已停止接收',
         );
       }
     } catch (error) {
-      if (active) {
+      if (stillHere()) {
         setState(() => reception = syncFailure(error, '无法在线核对，暂不展示同步文字'));
       }
     } finally {
-      if (active) setState(() => busy = false);
+      if (stillHere()) {
+        setState(() {
+          readingBoard = false;
+          busy = false;
+        });
+      }
     }
   }
 
   ModalRoute<bool>? syncDialog;
   final syncStatus = <String, String>{};
   Future<void> syncEntry(Map<String, dynamic> row) async {
+    final stillHere = captureVisit();
+
     final id = owner;
-    if (!active || busy || id == null || row['author'] != id) return;
+    if (!stillHere() || busy || id == null || row['author'] != id) return;
     final key = row['id'] as String;
     final repo = ref.read(identityProvider);
     setState(() => busy = true);
@@ -477,11 +658,16 @@ class _DiaryState extends ConsumerState<Diary> {
           Audience(p['family'], p['version'], p['id'], p['name']),
       };
       final target = people.first;
+      if (this.home != null && target.family != this.home!.familyId) {
+        throw StateError('family');
+      }
+      await verifyHome();
+      if (!stillHere()) return;
       Future<String> check() async {
         final options = await repo.authenticated(
           (api, t) => recipients(api, t, id, target.family),
         );
-        if (!active ||
+        if (!stillHere() ||
             !allowed(
               people,
               options.keys.toSet(),
@@ -493,7 +679,7 @@ class _DiaryState extends ConsumerState<Diary> {
       }
 
       final home = await check();
-      if (!mounted || !active) return;
+      if (!mounted || !stillHere()) return;
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) {
@@ -519,16 +705,16 @@ class _DiaryState extends ConsumerState<Diary> {
         },
       );
       syncDialog = null;
-      if (!active || ok != true) return;
+      if (!stillHere() || ok != true) return;
       if (await check() != home ||
-          !active ||
+          !stillHere() ||
           await repo.diaryOwner() != id ||
-          !active) {
+          !stillHere()) {
         throw StateError('changed');
       }
       await pendingLife(id, begin: key);
       final latest = (await diaryRows(id)).singleWhere((r) => r['id'] == key);
-      if (!active ||
+      if (!stillHere() ||
           latest['trashedAt'] != null ||
           latest['version'] != row['version'] ||
           latest['body'] != row['body'] ||
@@ -536,7 +722,7 @@ class _DiaryState extends ConsumerState<Diary> {
         throw StateError('changed');
       }
       await repo.authenticated((api, t) {
-        if (!active) throw StateError('session');
+        if (!stillHere()) throw StateError('session');
         return api.syncLife(
           LifeRequest(
             author: id,
@@ -550,15 +736,19 @@ class _DiaryState extends ConsumerState<Diary> {
           t,
         );
       });
-      if (active) syncStatus[key] = '已同步所选文字';
+      if (stillHere()) syncStatus[key] = '已同步所选文字';
     } catch (error) {
-      if (active) syncStatus[key] = syncFailure(error, '未能确认同步结果，请联网重新核对范围');
+      if (stillHere()) {
+        syncStatus[key] = syncFailure(error, '未能确认同步结果，请联网重新核对范围');
+      }
     } finally {
-      if (active) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
   Future<void> save() async {
+    final stillHere = captureVisit();
+
     final id = owner;
     if (id == null || busy) return;
     if (body.text.trim().isEmpty) {
@@ -578,13 +768,15 @@ class _DiaryState extends ConsumerState<Diary> {
     };
     setState(() => busy = true);
     try {
-      if (await ref.read(identityProvider).diaryOwner() != id || !active) {
-        if (active) lock();
+      if (await ref.read(identityProvider).diaryOwner() != id || !stillHere()) {
+        if (stillHere()) lock();
         return;
       }
       if (chosen.isNotEmpty) {
+        await verifyHome();
+        if (!stillHere()) return;
         final current = await loadScope();
-        if (!active) return;
+        if (!stillHere()) return;
         if (!allowed(chosen, current.keys.toSet(), family)) {
           setState(() {
             resetScope();
@@ -604,10 +796,10 @@ class _DiaryState extends ConsumerState<Diary> {
                 id: old['id'] as String,
                 version: (old['version'] ?? 0) as int,
                 text: entry['body'] as String,
-                active: () => active && owner == id,
+                active: () => stillHere() && owner == id,
               ),
       );
-      if (active) {
+      if (stillHere()) {
         setState(() {
           entries = next;
           if (old != null) syncStatus.remove(old['id']);
@@ -629,14 +821,15 @@ class _DiaryState extends ConsumerState<Diary> {
         });
       }
     } catch (_) {
-      if (active) setState(() => status = '保存失败，请重试');
+      if (stillHere()) setState(() => status = '保存失败，请重试');
     } finally {
-      if (active) setState(() => busy = false);
+      if (stillHere()) setState(() => busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final stillHere = captureVisit();
     final locked = busy || editing != null;
     final visible = onDay(entries, day, filter);
     final options = <String, String>{
@@ -652,6 +845,17 @@ class _DiaryState extends ConsumerState<Diary> {
     }
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          if (owner != null)
+            TextButton(
+              onPressed: busy && !readingBoard ? null : switchHome,
+              child: Text(
+                home == null
+                    ? '切换家庭'
+                    : '切换家庭 · ${home!.familyId.substring(0, 6)}',
+              ),
+            ),
+        ],
         title: Text(switch (view) {
           DiaryView.write => '私人日记',
           DiaryView.history => '我的时光',
@@ -663,6 +867,12 @@ class _DiaryState extends ConsumerState<Diary> {
         top: false,
         child: Column(
           children: [
+            if (verified != null && !busy)
+              Text(
+                '当前家庭 · ${verified!.name} · ${verified!.names}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             if (owner != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
@@ -734,8 +944,8 @@ class _DiaryState extends ConsumerState<Diary> {
                           final id = await ref
                               .read(identityProvider)
                               .diaryOwner();
-                          if (active && id != owner) lock();
-                          return active && id != null && id == owner;
+                          if (stillHere() && id != owner) lock();
+                          return stillHere() && id != null && id == owner;
                         },
                       ),
                     if (view == DiaryView.anniversaries)
@@ -746,8 +956,8 @@ class _DiaryState extends ConsumerState<Diary> {
                           final id = await ref
                               .read(identityProvider)
                               .diaryOwner();
-                          if (active && id != owner) lock();
-                          return active && id != null && id == owner;
+                          if (stillHere() && id != owner) lock();
+                          return stillHere() && id != null && id == owner;
                         },
                       ),
                     if (view == DiaryView.write)
@@ -1119,7 +1329,7 @@ class _DiaryState extends ConsumerState<Diary> {
                                                   ),
                                                 );
                                                 if (ok != true ||
-                                                    !active ||
+                                                    !stillHere() ||
                                                     busy) {
                                                   return;
                                                 }

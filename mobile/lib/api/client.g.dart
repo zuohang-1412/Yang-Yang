@@ -1838,18 +1838,21 @@ final class LifeBoard {
 
 final class LifeItem {
   const LifeItem({
+    required this.family,
     required this.record,
     required this.version,
     required this.content,
     required this.incoming,
     required this.peer,
   });
+  final String family;
   final String record;
   final int version;
   final String content;
   final bool incoming;
   final String peer;
   factory LifeItem.fromJson(Map<String, dynamic> data) => LifeItem(
+    family: data['family'] as String,
     record: data['record'] as String,
     version: data['version'] as int,
     content: data['content'] as String,
@@ -1857,6 +1860,7 @@ final class LifeItem {
     peer: data['peer'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'family': family,
     'record': record,
     'version': version,
     'content': content,
@@ -1975,6 +1979,44 @@ final class LinkedElder {
     'profile': profile.toJson(),
     'role': role,
     'invitationTail': invitationTail,
+  };
+}
+
+final class LocalFamilies {
+  const LocalFamilies({required this.items});
+  final List<LocalFamily> items;
+  factory LocalFamilies.fromJson(Map<String, dynamic> data) => LocalFamilies(
+    items: (data['items'] as List)
+        .map((item) => LocalFamily.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LocalFamily {
+  const LocalFamily({
+    required this.familyId,
+    required this.member,
+    required this.name,
+    required this.names,
+  });
+  final String familyId;
+  final String member;
+  final String name;
+  final String names;
+  factory LocalFamily.fromJson(Map<String, dynamic> data) => LocalFamily(
+    familyId: data['familyId'] as String,
+    member: data['member'] as String,
+    name: data['name'] as String,
+    names: data['names'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'member': member,
+    'name': name,
+    'names': names,
   };
 }
 
@@ -3992,6 +4034,12 @@ final class ApiClient {
   Future<PreferencePolicy> preferencePolicy(String token) async {
     return PreferencePolicy.fromJson(
       await transport.send('GET', '/v1/preference-policy', token: token),
+    );
+  }
+
+  Future<LocalFamilies> localFamilies(String token) async {
+    return LocalFamilies.fromJson(
+      await transport.send('GET', '/v1/spaces', token: token),
     );
   }
 

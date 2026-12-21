@@ -50,6 +50,7 @@ def test_life(client, engine):
     post(client, a, url, body)
     assert post(client, b, change, grant) == receipt
     assert len(board(b)) == 1 and board(b)[0]["content"] == "虚构风筝"
+    assert board(b)[0]["family"] == h["familyId"]
     assert board(x) == [] and home(client, a) == h
     stop = {"author": public(a), "record": body["record"]}
     post(client, x, url + "/stop", stop, 409)
@@ -170,3 +171,17 @@ def test_trusted_sessions_and_two_homes(client, engine):
     assert not board(b)["items"] and len(board(new)["items"]) == 1
     post(client, new, change, second | {"enabled": False})
     assert not board(new)["items"]
+
+    def spaces():
+        return client.get("/v1/spaces", headers=bearer(b)).json()["items"]
+
+    listed = spaces()
+    assert {row["familyId"] for row in listed} == {h["familyId"], other["familyId"]}
+    guest = next(row for row in listed if row["member"] == str(ref))
+    assert guest["names"] == b["profile"]["nickname"]
+    stale = next(s for s in board(b)["scopes"] if s["member"] == str(ref))
+    with engine.begin() as c:
+        c.execute(text("delete from memberships where member_ref=:ref"), {"ref": ref})
+    assert [row["familyId"] for row in spaces()] == [h["familyId"]]
+    post(client, b, change, stale | {"enabled": True}, 409)
+    assert all(s["family"] == h["familyId"] for s in board(b)["scopes"])
