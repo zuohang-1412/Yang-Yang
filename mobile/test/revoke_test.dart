@@ -12,6 +12,16 @@ import 'package:yangyang/features/family/presentation/content_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  test('旧回执不能清除同一记录后写的加密草稿', () async {
+    const key = 'yy.edit.family.editor.author.spring.0.0';
+    final raw = jsonEncode({'operation': 'new', 'text': '虚构新稿', 'version': 1});
+    FlutterSecureStorage.setMockInitialValues({key: raw});
+    await acknowledgeDraft(key, 'old');
+    expect(await drafts.read(key: key), raw);
+    await acknowledgeDraft(key, 'new');
+    expect(await drafts.read(key: key), isNull);
+  });
+
   testWidgets('共同记录冲突保留输入，恢复前检查最新权限，换号立即锁定', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'mock',
@@ -271,6 +281,13 @@ void main() {
     expect(find.text('result-download'), findsNothing);
     expect(find.text('使用查看'), findsOneWidget);
     expect(find.text('使用分享'), findsNothing);
+    offline = true;
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.text('result-download'), findsNothing);
+    offline = false;
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
     await tap('使用查看');
     await tap('暂存转交');
     keys.clear();

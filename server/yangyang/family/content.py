@@ -274,6 +274,8 @@ class RecordEdit(Selection):
 
 @router.post("/content/edit", operation_id="editRecord")
 def edit_record(body: RecordEdit, current: Current, db: DB) -> ContentResult:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     if not body.text.strip():
         raise HTTPException(422, "empty_record")
     action = ContentAction(
