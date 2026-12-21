@@ -90,28 +90,23 @@ class _ContentState extends ConsumerState<ContentScreen> {
         offline = false;
         cache.reconcile(data.items);
         trash = data.trash;
-        rows = data.items
-            .map(
-              (r) => rows.firstWhere(
-                (old) =>
-                    old.outgoing &&
-                    old.creator == r.creator &&
-                    old.familyId == r.familyId &&
-                    old.recipient == r.recipient &&
-                    old.asset == r.asset &&
-                    old.scope == r.scope &&
-                    old.recordVersion == r.recordVersion &&
-                    old.approvals == r.approvals,
-                orElse: () => r,
-              ),
-            )
-            .toList();
+        // Only preserve selections whose complete authorization snapshot is unchanged.
+        final selected = {
+          for (final old in chosen)
+            if (old.outgoing) jsonEncode(old.toJson()): old,
+        };
+        rows = [
+          for (final row in data.items)
+            selected[jsonEncode(row.toJson())] ?? row,
+        ];
         chosen.retainAll(rows);
         if (send) message = '没有仍有效的待发任务';
       });
       if (send) {
         for (final a in cache.pending.toList()) {
-          if (!mounted) return;
+          if (!mounted || session != IdentityRepository.sessionRevision.value) {
+            return;
+          }
           final result = await repo.authenticated(
             (api, t) => api.sendPending(
               Pending(
@@ -125,7 +120,9 @@ class _ContentState extends ConsumerState<ContentScreen> {
               t,
             ),
           );
-          if (!mounted) return;
+          if (!mounted || session != IdentityRepository.sessionRevision.value) {
+            return;
+          }
           setState(() {
             cache.pending.remove(a);
             cache.previews[a] = result.result;
@@ -194,6 +191,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
           rows.where(
             (r) => previous.any(
               (i) =>
+                  i.familyId == r.familyId &&
                   i.creator == r.creator &&
                   i.recipient == r.recipient &&
                   i.asset == r.asset,
