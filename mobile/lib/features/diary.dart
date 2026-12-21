@@ -1,3 +1,4 @@
+import 'todo.dart';
 import 'anniversary.dart';
 import 'visibility.dart';
 import 'delete_dialog.dart';
@@ -53,6 +54,7 @@ class Diary extends ConsumerStatefulWidget {
 class _DiaryState extends ConsumerState<Diary> {
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
+  bool todos = false;
   bool anniversaries = false;
   String? owner, selected;
   MapEntry<String, String>? selection;
@@ -396,7 +398,21 @@ class _DiaryState extends ConsumerState<Diary> {
             TextButton(
               onPressed: () {
                 scroll.jumpTo(0);
-                setState(() => anniversaries = !anniversaries);
+                setState(() {
+                  todos = !todos;
+                  anniversaries = false;
+                });
+              },
+              child: const Text('待办'),
+            ),
+          if (owner != null)
+            TextButton(
+              onPressed: () {
+                scroll.jumpTo(0);
+                setState(() {
+                  anniversaries = !anniversaries;
+                  todos = false;
+                });
               },
               child: const Text('纪念日'),
             ),
@@ -410,6 +426,16 @@ class _DiaryState extends ConsumerState<Diary> {
           if (owner != null) ...[
             Text('作者 · $owner'),
             const Text('仅本人可见，本机加密保存。助手不会记住正文。'),
+            if (todos)
+              Todos(
+                key: ValueKey('todo.$owner'),
+                owner: owner!,
+                verify: () async {
+                  final id = await ref.read(identityProvider).diaryOwner();
+                  if (active && id != owner) lock();
+                  return active && id != null && id == owner;
+                },
+              ),
             if (anniversaries)
               Anniversaries(
                 key: ValueKey(owner),

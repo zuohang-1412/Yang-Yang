@@ -245,3 +245,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### 纪念日复测
 
 沿用按成员筛选的两次启动命令，将构建入口换为 integration_test/anniversary_test.dart，日志过滤 MEMBER_OK 换为 ANNIVERSARY_OK。每端用独立虚构号码组 100000094xx。首次从私人日记底部打开纪念日，保存相识日和领证日，经本机模拟接口更改家庭个人备注并回读，再改昵称后重开面板核对两项日期与天数，再切换账号并返回。保留安装，Android 撤转发、iOS 停本机服务后分别重启应用，确认新进程 cold=true 和 All tests passed。重复首次测试请使用新样本，避免旧昵称和重发间隔干扰。
+
+### 创建待办复测
+
+沿用按成员筛选的构建、安装与日志命令，入口换成 integration_test/todo_test.dart，标记换成 TODO_OK。每端用新的虚构号码组 100000093xx。首次从私人日记顶栏打开待办，输入周末去看海，连续触发保存回调两次，核对仅一条未指派，换号为空再换回。按前述步骤撤 Android 转发或停 iOS 本地 API，保持安装，连续两次终止并重新启动。第一次离线回读并实际点击「保存待办」新增离线买水，第二次核对两条均未指派。核对三个不同进程 cold=false、true、true 及 All tests passed。

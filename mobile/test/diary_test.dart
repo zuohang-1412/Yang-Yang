@@ -78,10 +78,42 @@ void main() {
     );
     final db = sqlite3.open(file.path);
     db.execute("PRAGMA key = '${values[slot]}'");
+    db.execute('DROP TABLE todos');
     db.execute('DROP TABLE drafts');
     db.execute('PRAGMA user_version=1');
     db.close();
     final original = rows.first;
+    expect(await diaryRows('禾'), rows);
+    final v2 = sqlite3.open(file.path);
+    v2.execute("PRAGMA key = '${values[slot]}'");
+    v2.execute('DROP TABLE todos');
+    v2.execute('INSERT INTO drafts VALUES (?, ?)', [original['id'], '草稿']);
+    v2.execute('PRAGMA user_version=2');
+    v2.close();
+    await Future.wait([
+      for (var i = 0; i < 3; i++)
+        todoRows('禾', append: '周末去看海', verify: () async => true),
+    ]);
+    final todos = await todoRows('禾');
+    expect(todos.map((e) => e.id).toSet(), hasLength(3));
+    expect(todos.map((e) => e.title), everyElement('周末去看海'));
+    await expectLater(
+      todoRows('禾', append: '失效', verify: () async => false),
+      throwsStateError,
+    );
+    expect(await todoRows('禾'), todos);
+    expect(await todoRows('远'), isEmpty);
+    expect(await diaryRows('禾'), [
+      {...original, 'draft': '草稿'},
+      ...rows.skip(1),
+    ]);
+    final v3 = sqlite3.open(file.path);
+    v3.execute("PRAGMA key = '${values[slot]}'");
+    expect(v3.select('PRAGMA user_version').single['user_version'], 3);
+    expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
+    v3.execute('DELETE FROM drafts');
+    v3.close();
+    expect(await diaryRows('禾'), rows);
     Future<List<Map<String, dynamic>>> edit(
       String text, {
       String owner = '禾',
