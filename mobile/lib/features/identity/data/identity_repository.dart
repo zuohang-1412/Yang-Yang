@@ -144,6 +144,33 @@ class IdentityRepository {
     return (profile: session.profile, created: session.created);
   }
 
+  Future<Receipt> decideClosure(Decision decision) async {
+    final revision = sessionRevision.value;
+    final token = await _store.read(key: sessionKey);
+    if (token == null || revision != sessionRevision.value) {
+      throw const ApiFailure('sign_in_required');
+    }
+    try {
+      final receipt = await _api.closureDecision(decision, token);
+      if (receipt.submitted) await _clear(revision);
+      if (sessionRevision.value != revision + (receipt.submitted ? 1 : 0) ||
+          (receipt.submitted && await _store.read(key: sessionKey) != null)) {
+        throw const ApiFailure('session_changed');
+      }
+      return receipt;
+    } on ApiFailure catch (error) {
+      if (decision.confirmed &&
+          {
+            'network',
+            'service_error',
+            'sign_in_required',
+          }.contains(error.code)) {
+        await _clear(revision);
+      }
+      rethrow;
+    }
+  }
+
   Future<void> signOut() async {
     final revision = sessionRevision.value;
     final token = await _store.read(key: sessionKey);

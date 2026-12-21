@@ -9,7 +9,7 @@ from pydantic import Field, StrictBool
 from sqlalchemy import delete, func, select
 
 from yangyang.care.models import CareGrant
-from yangyang.children.models import ChildManager, ChildOrigin, GrowthEntry
+from yangyang.children.models import ChildManager, ChildOrigin, GrowthEntry, ParentLink
 from yangyang.family.admin import adult
 from yangyang.family.content import KEYS, content_list
 from yangyang.family.models import Family, Membership
@@ -51,17 +51,20 @@ class Archive(Model):
 
 class Receipt(Model):
     submitted: bool
+    report: str
 
 
 def scope(current):
     return "closure:" + change_scope(current)
 
 
-def impact(db, current):
+def impact(db, current, report=None):
     _, account, person = current
     uid = account.account_id
     personal = f"{person.nickname} · {account.public_id}"
-    lines = [f"个人资料｜{personal}\n确认后停用账号，所有设备退出。资料待处理，暂不删除。"]
+    lines = [
+        f"个人资料｜{personal}\n确认后停用账号，所有设备退出。删除手机号与密码摘要，普通昵称改为已注销，孩子档案保留。"
+    ]
     ready = True
     snapshot = []
     homes = []
@@ -135,6 +138,18 @@ def impact(db, current):
                 ready = False
         kids.append(f"{p.nickname} · {str(m.child_id)[-6:]} · {status}")
     lines.append("代管｜" + ("\n".join(kids) or "无"))
+    if report is not None:
+        report.extend(
+            [
+                "共享空间｜原家庭保留，本人访问及管理权限停用，括号标注原职责\n"
+                + ("、".join(homes) or "无"),
+                "共同记录｜成长代记归孩子档案，保留作者关联\n"
+                + ("、".join(str(e.entry_id)[-6:] for e in entries) or "无成长代记"),
+                "授权｜双方素材访问授权停用，照护撤销。他人原件与有效独立副本保留\n"
+                + ("\n".join(sorted(grants)) or "无"),
+                "孩子独立档案｜保留，代管状态如下\n" + ("、".join(kids) or "无代管"),
+            ]
+        )
     result = Preview(ticket="", ready=ready, impact="\n\n".join(lines))
     return result, json.dumps([result.impact, snapshot], sort_keys=True)
 
@@ -240,13 +255,32 @@ def export(body: ExportRequest, request: Request, db: DB, current: Current) -> A
 def decision(body: Decision, request: Request, db: DB, current: Current) -> Receipt:
     account, challenge = verified(body, request, db, current)
     nonce = body.ticket[:64]
+    report = []
     if body.confirmed:
         check_phone(db, account)
-        latest, snapshot = impact(db, current)
+        latest, snapshot = impact(db, current, report)
         if not latest.ready or not hmac.compare_digest(
             body.ticket[64:], digest(request, scope(current) + nonce, snapshot).hex()
         ):
             raise HTTPException(409, "review_required")
+        person = current[2]
+        child = db.get(ChildOrigin, person.person_id) or db.scalar(
+            select(ParentLink).where(ParentLink.child_id == person.person_id)
+        )
+        if not child:
+            person.nickname = "已注销"
+        account.phone_key = None
+        account.password_hash = None
+        account.failed_attempts = 0
+        account.locked_until = None
+        report.insert(
+            0,
+            "个人信息｜手机号与密码摘要已删除。"
+            + ("孩子档案昵称保留。" if child else "昵称已替换。"),
+        )
+        report.append(
+            "待处理｜原账号素材如有留存，已限制访问，待核对期限。\n待处理｜各设备私密数据按账号隔离，待逐机清理。"
+        )
         account.active = False
         account.closure_requested_at = func.clock_timestamp()
         db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.account_id))
@@ -264,4 +298,4 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
             g.revoked_at = func.now()
     db.delete(challenge)
     db.commit()
-    return Receipt(submitted=body.confirmed)
+    return Receipt(submitted=body.confirmed, report="\n\n".join(report))

@@ -3308,13 +3308,18 @@
       "Receipt": {
         "additionalProperties": false,
         "properties": {
+          "report": {
+            "title": "Report",
+            "type": "string"
+          },
           "submitted": {
             "title": "Submitted",
             "type": "boolean"
           }
         },
         "required": [
-          "submitted"
+          "submitted",
+          "report"
         ],
         "title": "Receipt",
         "type": "object"
