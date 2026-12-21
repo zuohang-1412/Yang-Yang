@@ -1,3 +1,5 @@
+import 'privacy.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +19,7 @@ import '../features/family/presentation/relations_screen.dart';
 import '../features/family/presentation/elder_invitation_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
 
+final _backProvider = Provider((ref) => PrivacyBack());
 final _routerProvider = Provider<GoRouter>((ref) {
   // 会话过期时重新创建账号页，避免复用栈底仍带有旧身份的首页。
   var check = 0;
@@ -88,13 +91,27 @@ class YangYangApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(_routerProvider);
+    final back = ref.watch(_backProvider);
     return MaterialApp.router(
       title: '秧秧',
+      builder: (context, child) => Privacy(
+        back: back,
+        reset: () {
+          final nav = router.routerDelegate.navigatorKey.currentState;
+          nav?.popUntil((route) => route.isFirst);
+          router.go('/');
+        },
+        child: child!,
+      ),
       debugShowCheckedModeBanner: false,
       theme: yangTheme(),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      routerConfig: ref.watch(_routerProvider),
+      routeInformationParser: router.routeInformationParser,
+      routeInformationProvider: router.routeInformationProvider,
+      routerDelegate: router.routerDelegate,
+      backButtonDispatcher: back,
     );
   }
 }

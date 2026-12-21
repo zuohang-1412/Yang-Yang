@@ -21,8 +21,10 @@ void main() {
   Future<void> start(
     WidgetTester t, {
     Future<Response> Function(Request)? onRequest,
+    bool simple = false,
   }) async {
     FlutterSecureStorage.setMockInitialValues({
+      if (simple) 'yangyang.device.display.v1': '14',
       if (onRequest != null) ...{
         IdentityRepository.sessionKey: 'fixture',
         IdentityRepository.bindingKey:
@@ -99,6 +101,28 @@ void main() {
     expect(find.byType(StartupScreen), findsNothing);
   });
 
+  testWidgets('简明首页在大字下直达日记、待办和纪念日', (t) async {
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await start(
+      t,
+      simple: true,
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('简明首页'), findsOneWidget);
+    expect(find.text('最近时光'), findsNothing);
+    await t.tap(find.text('私人日记'));
+    await t.pumpAndSettle();
+    for (final name in ['待办', '纪念日']) {
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+      expect(find.text(name == '待办' ? '待办清单' : '纪念日历'), findsOneWidget);
+    }
+  });
   testWidgets('恢复会话只请求一次，进入当天首页', (t) async {
     var count = 0;
     await start(
