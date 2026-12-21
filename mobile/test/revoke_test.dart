@@ -192,7 +192,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'mock',
     });
-    final keys = ['view', 'share', 'transfer'];
+    final keys = ['view', 'share', 'transfer', 'download'];
     final calls = <String>[];
     var offline = false;
     final client = MockClient((r) async {
@@ -252,6 +252,7 @@ void main() {
     }
 
     await tap('使用查看');
+    await tap('使用下载');
     await tap('暂存分享');
     await tap('暂存转交');
     expect(find.text('result-view'), findsOneWidget);
@@ -260,10 +261,14 @@ void main() {
     await tap('核权并发送（2）');
     expect(calls, isEmpty);
     expect(find.text('result-view'), findsNothing);
+    expect(find.textContaining('授权可能已变'), findsOneWidget);
+    expect(find.text('result-download'), findsOneWidget);
+    keys.remove('download');
     keys.remove('share');
     offline = false;
     await tap('核权并发送（2）');
     expect(calls, ['list', 'transfer']);
+    expect(find.text('result-download'), findsNothing);
     expect(find.text('使用查看'), findsOneWidget);
     expect(find.text('使用分享'), findsNothing);
     await tap('使用查看');

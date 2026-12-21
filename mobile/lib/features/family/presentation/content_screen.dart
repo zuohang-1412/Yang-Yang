@@ -1,3 +1,7 @@
+import 'package:crypto/crypto.dart';
+
+import '../../../api/transport.dart';
+
 import 'package:yangyang/app/design.dart';
 
 import '../../delete_dialog.dart';
@@ -67,6 +71,68 @@ class _ContentState extends ConsumerState<ContentScreen> {
     'transfer': '转交',
   };
   final cache = ContentCache();
+  Map<String, String> downloaded = {};
+  String? slot;
+  Future<void> downloads(
+    List<ContentRow>? latest, {
+    Access? used,
+    String? value,
+  }) async {
+    if (!mounted || session != IdentityRepository.sessionRevision.value) return;
+    slot ??= await ref
+        .read(identityProvider)
+        .authenticated(
+          (_, token) async =>
+              'yy.download.${sha256.convert(utf8.encode(token))}',
+        );
+    final key = slot!;
+    if (!mounted || session != IdentityRepository.sessionRevision.value) return;
+    final stored = Map<String, String>.from(
+      jsonDecode(await drafts.read(key: key) ?? '{}'),
+    );
+    if (latest != null) {
+      final allowed = <String>{};
+      for (final row in latest) {
+        if (row.outgoing ||
+            !row.grants.any((g) => g.key == 'download') ||
+            !row.grants.any((g) => g.key == 'view')) {
+          continue;
+        }
+        final a = access(row, 'download');
+        final id = jsonEncode([
+          a.family,
+          a.owner,
+          a.recipient,
+          a.asset,
+          a.revision,
+          access(row, 'view').revision,
+        ]);
+        allowed.add(id);
+        if (used == a && value != null) stored[id] = value;
+      }
+      stored.removeWhere((k, _) => !allowed.contains(k));
+      if (stored.isEmpty) {
+        await drafts.delete(key: key);
+      } else {
+        await drafts.write(key: key, value: jsonEncode(stored));
+      }
+    }
+    if (mounted && session == IdentityRepository.sessionRevision.value) {
+      downloaded = stored;
+    }
+  }
+
+  Future<void> disconnected(Object error) async {
+    downloaded = {};
+    try {
+      await downloads(
+        error is ApiFailure && error.code == 'network' ? null : [],
+      );
+    } catch (_) {
+      downloaded = {};
+    }
+  }
+
   Timer? timer;
   bool checking = false;
   bool offline = false;
@@ -83,6 +149,10 @@ class _ContentState extends ConsumerState<ContentScreen> {
     final repo = ref.read(identityProvider);
     try {
       final data = await repo.authenticated((api, t) => api.contentList(t));
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
+      await downloads(data.items);
       if (!mounted || session != IdentityRepository.sessionRevision.value) {
         return;
       }
@@ -130,7 +200,8 @@ class _ContentState extends ConsumerState<ContentScreen> {
           });
         }
       }
-    } catch (_) {
+    } catch (error) {
+      await disconnected(error);
       if (mounted) {
         setState(() {
           offline = true;
@@ -177,6 +248,10 @@ class _ContentState extends ConsumerState<ContentScreen> {
       if (!mounted || session != IdentityRepository.sessionRevision.value) {
         return;
       }
+      await downloads(data.items, used: used, value: result);
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
       final previous = chosen.toList();
       trash = data.trash;
       rows = data.items;
@@ -199,7 +274,8 @@ class _ContentState extends ConsumerState<ContentScreen> {
           ),
         );
       message = used == null ? result : '';
-    } catch (_) {
+    } catch (error) {
+      await disconnected(error);
       chosen.clear();
       rows = [];
       offline = true;
@@ -247,7 +323,12 @@ class _ContentState extends ConsumerState<ContentScreen> {
       if (mounted && mode == 'use') {
         final a = access(items.single, key);
         if (cache.index.contains(a)) {
-          setState(() => cache.previews[a] = response.result);
+          if (a.key == 'download') {
+            await downloads(rows, used: a, value: response.result);
+          }
+          if (mounted && cache.index.contains(a)) {
+            setState(() => cache.previews[a] = response.result);
+          }
         }
         return;
       }
@@ -374,6 +455,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
     setState(() {
       rows.clear();
       trash = [];
+      downloaded.clear();
       cache.reconcile([]);
       message = '账号变化，请重新打开';
     });
@@ -415,9 +497,18 @@ class _ContentState extends ConsumerState<ContentScreen> {
         editRevision: access(row, 'edit').revision,
         viewRevision: access(row, 'view').revision,
       );
-      final result = await ref
-          .read(identityProvider)
-          .authenticated((api, t) => api.editRecord(change, t));
+      final result = await ref.read(identityProvider).authenticated((
+        api,
+        t,
+      ) async {
+        final fresh = await api.contentList(t);
+        if (!mounted ||
+            session != IdentityRepository.sessionRevision.value ||
+            !fresh.items.any((next) => sameEditGrant(row, next))) {
+          throw StateError('grant changed');
+        }
+        return api.editRecord(change, t);
+      });
       saved = true;
       await drafts.delete(key: key);
       if (mounted) setState(() => message = result.result);
@@ -629,6 +720,17 @@ class _ContentState extends ConsumerState<ContentScreen> {
           body: SafeArea(
             child: Column(
               children: [
+                if (offline && downloaded.isNotEmpty) ...[
+                  const Text('离线 · 仅显示本机获准查看并下载的资料，授权可能已变。'),
+                  SizedBox(
+                    height: 100,
+                    child: ListView(
+                      children: [
+                        for (final content in downloaded.values) Text(content),
+                      ],
+                    ),
+                  ),
+                ],
                 if (cache.pending.isNotEmpty)
                   TextButton(
                     onPressed: busy ? null : () => refresh(send: true),
@@ -704,12 +806,13 @@ const drafts = FlutterSecureStorage(
 String draftKey(ContentRow r) =>
     'yy.edit.${r.familyId}.${r.recipient}.${r.creator}.${r.asset}.${access(r, 'view').revision}.${access(r, 'edit').revision}';
 
-bool matchesDraft(ContentRow row, ContentRow next) =>
+bool sameEditGrant(ContentRow row, ContentRow next) =>
     !next.outgoing &&
     next.grants.any((g) => g.key == 'view') &&
     next.grants.any((g) => g.key == 'edit') &&
-    draftKey(row) == draftKey(next) &&
-    next.recordVersion == row.recordVersion;
+    draftKey(row) == draftKey(next);
+bool matchesDraft(ContentRow row, ContentRow next) =>
+    sameEditGrant(row, next) && next.recordVersion == row.recordVersion;
 
 class _Editor extends ConsumerStatefulWidget {
   const _Editor({

@@ -1,3 +1,10 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../identity/data/identity_repository.dart';
+
 import 'package:yangyang/app/design.dart';
 
 import 'dart:async';
@@ -30,7 +37,83 @@ class _CareScreenState extends ConsumerState<CareScreen>
   final _scroll = ScrollController();
   Timer? _timer;
   Timer? _watch;
-  ({String grantId, String category, String requestId})? _draft;
+  final session = IdentityRepository.sessionRevision.value;
+  static const vault = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
+  String? slot;
+  ({
+    String grantId,
+    String category,
+    String requestId,
+    String label,
+    int occurredMs,
+  })?
+  _draft;
+  bool get current =>
+      mounted && session == IdentityRepository.sessionRevision.value;
+  Future<void> restoreDraft() async {
+    if (slot != null) return;
+    final key = await ref
+        .read(identityProvider)
+        .authenticated(
+          (_, token) async =>
+              'care.pending.${sha256.convert(utf8.encode(token))}',
+        );
+    final data = await vault.read(key: key);
+    if (!current) return;
+    if (data != null) {
+      final d = jsonDecode(data);
+      _draft = (
+        grantId: d[0] as String,
+        category: d[1] as String,
+        requestId: d[2] as String,
+        label: d[3] as String,
+        occurredMs: d[4] as int,
+      );
+    }
+    slot = key;
+  }
+
+  List<CareInvitation> cached = [];
+  Future<void> remember(List<CareInvitation> grants) async {
+    if (!current || slot == null) return;
+    cached = [];
+    final subset = grants.where(
+      (g) => g.direction == 'received' && g.access == 'record' && _live(g),
+    );
+    await vault.write(
+      key: '$slot.grants',
+      value: jsonEncode([for (final g in subset) g.toJson()]),
+    );
+  }
+
+  Future<void> readOffline() async {
+    if (!current || slot == null) return;
+    final data = await vault.read(key: '$slot.grants');
+    if (!current || data == null) return;
+    final list = (jsonDecode(data) as List)
+        .map((v) => CareInvitation.fromJson(v))
+        .where(_live)
+        .toList();
+    if (list.isEmpty) return;
+    setState(() => cached = list);
+    _timer?.cancel();
+    final end = list
+        .map((g) => DateTime.parse(g.endsAt))
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    _timer = Timer(end.difference(DateTime.now()), () {
+      if (current) setState(() => cached = []);
+    });
+  }
+
+  Future<void> discard() async {
+    if (slot == null) return;
+    await vault.delete(key: slot!);
+    if (current) setState(() => _draft = null);
+  }
 
   bool _live(CareInvitation g) {
     final now = DateTime.now();
@@ -51,6 +134,8 @@ class _CareScreenState extends ConsumerState<CareScreen>
       try {
         final result = await ref.read(careProvider).grants();
         if (!mounted || revision != _revision) return;
+        await remember(result.items);
+        if (!current || revision != _revision) return;
         setState(() {
           _grants = result.items;
           if (!_grants.any((g) => g.grantId == _visible && _live(g))) {
@@ -66,6 +151,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
           return;
         }
         _hideAccess();
+        if (error.code == "network") await readOffline();
       } on PlatformException {
         if (mounted && revision == _revision) _hideAccess();
       }
@@ -109,29 +195,61 @@ class _CareScreenState extends ConsumerState<CareScreen>
     }
   }
 
-  Future<void> _record(CareInvitation grant) async {
+  Future<void> _record(CareInvitation grant, {bool offline = false}) async {
+    if (!_live(grant)) return;
     if (_busy || _draft != null) return;
     final id = const Uuid().v4();
-    _draft = (grantId: grant.grantId, category: grant.category, requestId: id);
-    await _load(
-      action: (repo) async {
-        final result = await repo.record(grant, id);
-        if (_draft?.requestId == id) _draft = null;
-        return result;
-      },
-      inspect: grant,
-      writing: true,
+    if (!current || slot == null) return;
+    _draft = (
+      grantId: grant.grantId,
+      category: grant.category,
+      requestId: id,
+      occurredMs: DateTime.now().millisecondsSinceEpoch,
+      label:
+          '${grant.familyName} · ${grant.childName} · ${categoryTitle(grant.category)}',
+    );
+    if (offline) {
+      setState(() => _busy = true);
+      try {
+        await persist();
+      } on PlatformException {
+        _draft = null;
+        _message = '未能保存，请解锁设备重试';
+      } finally {
+        if (current) setState(() => _busy = false);
+      }
+      return;
+    }
+    await _resubmit(grant);
+  }
+
+  Future<void> persist() async {
+    final draft = _draft!;
+    await vault.write(
+      key: slot!,
+      value: jsonEncode([
+        draft.grantId,
+        draft.category,
+        draft.requestId,
+        draft.label,
+        draft.occurredMs,
+      ]),
     );
   }
 
-  Future<void> _resubmit() async {
+  Future<void> _resubmit([CareInvitation? inspect]) async {
     final draft = _draft;
     if (_busy || draft == null) return;
     await _load(
       action: (repo) async {
         final revision = _revision;
+        await persist();
+        if (!current || revision != _revision) {
+          throw const ApiFailure('network');
+        }
         final fresh = await repo.grants();
-        if (!mounted || revision != _revision) {
+        await remember(fresh.items);
+        if (!current || revision != _revision) {
           throw const ApiFailure('network');
         }
         for (final g in fresh.items) {
@@ -139,16 +257,25 @@ class _CareScreenState extends ConsumerState<CareScreen>
               g.category != draft.category ||
               g.direction != 'received' ||
               g.access != 'record' ||
+              draft.occurredMs <
+                  DateTime.parse(g.startsAt).millisecondsSinceEpoch ||
+              draft.occurredMs >=
+                  DateTime.parse(g.endsAt).millisecondsSinceEpoch ||
               !_live(g)) {
             continue;
           }
-          final result = await repo.record(g, draft.requestId);
-          if (_draft == draft) _draft = null;
+          final result = await repo.record(
+            g,
+            draft.requestId,
+            draft.occurredMs,
+          );
+          if (_draft == draft) await discard();
           return result;
         }
+        await discard();
         throw const ApiFailure('draft_unavailable');
       },
-      writing: true,
+      inspect: inspect,
     );
   }
 
@@ -209,7 +336,6 @@ class _CareScreenState extends ConsumerState<CareScreen>
   Future<void> _load({
     Future<Object> Function(CareRepository)? action,
     CareInvitation? inspect,
-    bool writing = false,
   }) async {
     if (_busy) return;
     final revision = ++_revision;
@@ -222,8 +348,11 @@ class _CareScreenState extends ConsumerState<CareScreen>
       _visible = null;
     });
     try {
+      await restoreDraft();
+      if (!current || revision != _revision) return;
       if (action != null) await action(repo);
       final grants = await repo.grants();
+      await remember(grants.items);
       final options = await repo.options();
       final view = inspect == null ? null : await repo.view(inspect);
       if (!mounted || revision != _revision) return;
@@ -241,7 +370,16 @@ class _CareScreenState extends ConsumerState<CareScreen>
         context.go('/');
         return;
       }
-      if (writing && failure.code != 'network') _draft = null;
+
+      if (failure.code == 'network') {
+        try {
+          await readOffline();
+        } on PlatformException {
+          cached = [];
+        }
+      } else {
+        cached = [];
+      }
       _message = switch (failure.code) {
         'draft_unavailable' => '原授权已失效，未补交。请刷新核对。',
         'network' => '网络连接中断，请刷新核对最新结果。',
@@ -256,7 +394,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     } finally {
       if (mounted && revision == _revision) {
         if (_message != null) {
-          _timer?.cancel();
+          if (cached.isEmpty) _timer?.cancel();
           _options = [];
           _grants = [];
           if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -395,7 +533,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
-              '${item.childName} · ${sleep ? "午睡" : "午餐"}（模拟）\n记录人 · ${item.authorName}\n${careTime(item.recordedAt)}',
+              '${item.childName} · ${sleep ? "午睡" : "午餐"}（模拟）\n记录人 · ${item.authorName}\n发生 · ${careTime(item.occurredMs == 0 ? item.recordedAt : DateTime.fromMillisecondsSinceEpoch(item.occurredMs).toIso8601String())}\n提交 · ${careTime(item.recordedAt)}',
             ),
           ),
         if (!mine && g.access == 'record')
@@ -416,6 +554,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (!current) return const Scaffold(body: Text('账号已变化，请重新打开'));
     ref.watch(careProvider);
     return Scaffold(
       appBar: AppBar(
@@ -475,17 +614,27 @@ class _CareScreenState extends ConsumerState<CareScreen>
                         ],
                       ),
                     ),
+                  if (!_busy && _draft == null && cached.isNotEmpty) ...[
+                    const Text('本机上次授权可能已变，仅可暂存待核验草稿'),
+                    for (final g in cached)
+                      if (_live(g))
+                        TextButton(
+                          onPressed: () => _record(g, offline: true),
+                          child: Text(
+                            '暂存${categoryTitle(g.category)} · ${g.familyName} · ${g.childName} · ${g.invitationTail}',
+                          ),
+                        ),
+                  ],
                   if (_draft != null && !_busy)
                     _panel([
-                      const Text('有一条模拟代记待核对。补交前会重新检查原授权。离开此页将清除这条临时请求。'),
+                      Text(
+                        '待核验草稿 · ${_draft!.label} · ${careTime(DateTime.fromMillisecondsSinceEpoch(_draft!.occurredMs).toIso8601String())}。联网补交前会重新检查原授权。',
+                      ),
                       FilledButton(
                         onPressed: _resubmit,
                         child: const Text('核对后补交'),
                       ),
-                      TextButton(
-                        onPressed: () => setState(() => _draft = null),
-                        child: const Text('放弃补交'),
-                      ),
+                      TextButton(onPressed: discard, child: const Text('放弃补交')),
                     ]),
                   for (final child in _options)
                     _panel([

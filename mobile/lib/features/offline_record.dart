@@ -1,0 +1,98 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:file_selector/file_selector.dart';
+
+const recordKinds = ['日记', '影像', '健康', '账目', '购物清单', '日程'];
+const prompts = {
+  '健康': '体温（摄氏度，30–45）',
+  '账目': '支出金额（元）',
+  '购物清单': '每行一项，最多 30 项',
+  '日程': '开始时间 YYYY-MM-DD HH:mm',
+};
+Future<String> readPhoto(XFile file) async {
+  const error = FormatException('请选择不超过 4 MB 的有效 PNG 或 JPEG 图片');
+  if (await file.length() > 4194304) throw error;
+  final bytes = await file.readAsBytes();
+  if (bytes.length < 8 ||
+      bytes.length > 4194304 ||
+      !(bytes[0] == 137 && bytes[1] == 80 ||
+          bytes[0] == 255 && bytes[1] == 216)) {
+    throw error;
+  }
+  final codec = await ui.instantiateImageCodec(
+    bytes,
+    targetWidth: 120,
+    allowUpscaling: false,
+  );
+  try {
+    (await codec.getNextFrame()).image.dispose();
+  } finally {
+    codec.dispose();
+  }
+  return base64Encode(bytes);
+}
+
+Map<String, dynamic> offlineFields(String kind, String detail, String? photo) {
+  final value = detail.trim();
+  final result = <String, dynamic>{'kind': kind};
+  switch (kind) {
+    case '日记':
+      break;
+    case '影像':
+      if (photo == null) throw const FormatException('请先选择本机图片');
+      result['photo'] = photo;
+    case '健康':
+      if (!RegExp(r'^\d{2}(\.\d)?$').hasMatch(value) ||
+          double.parse(value) < 30 ||
+          double.parse(value) > 45) {
+        throw const FormatException('请输入 30–45 之间的体温，最多一位小数');
+      }
+      result['temperature'] = double.parse(value);
+    case '账目':
+      if (!RegExp(r'^\d{1,8}(\.\d{1,2})?$').hasMatch(value) ||
+          double.parse(value) <= 0) {
+        throw const FormatException('支出须大于零，最多八位整数、两位小数');
+      }
+      result['cents'] = (double.parse(value) * 100).round();
+    case '日程':
+      final date = DateTime.tryParse(value);
+      if (date == null ||
+          date.toIso8601String().substring(0, 16).replaceFirst('T', ' ') !=
+              value) {
+        throw const FormatException('请填写有效日期和时间，如 2027-01-02 09:30');
+      }
+      result['starts'] = value;
+    case '购物清单':
+      final items = value.split('\n').map((s) => s.trim()).toList();
+      if (items.length > 30 ||
+          items.any((s) => s.isEmpty || s.runes.length > 50) ||
+          items.toSet().length != items.length) {
+        throw const FormatException('请逐行填写不同商品，最多 30 项，每项 1–50 字');
+      }
+      result['shopping'] = {for (final item in items) item: false};
+    default:
+      throw ArgumentError.value(kind);
+  }
+  return result;
+}
+
+String details(Map<String, dynamic> row) => switch (row['kind']) {
+  '账目' => '支出 ¥${(row['cents'] / 100).toStringAsFixed(2)}',
+  '健康' => '体温 ${row["temperature"]} ℃',
+  '日程' => '开始 ${row["starts"]}',
+  '购物清单' =>
+    (row['shopping'] as Map).entries
+        .map((e) => '${e.value ? "已购" : "待购"} ${e.key}')
+        .join('\n'),
+  _ => '',
+};
+
+String sharedText(Map<String, dynamic> row) {
+  if (row['kind'] == null) return row['body'] as String;
+  return [
+    "${row['kind']} · ${row['occurredAt'] ?? row['time']}",
+    if (details(row).isNotEmpty) details(row),
+    row['body'],
+  ].join('\n');
+}

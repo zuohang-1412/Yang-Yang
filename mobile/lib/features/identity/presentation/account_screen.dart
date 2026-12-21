@@ -1,3 +1,6 @@
+import '../../care/presentation/care_screen.dart';
+import '../../family/presentation/content_screen.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -250,6 +253,23 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           label: const Text('私人日记'),
                         ),
                         const SizedBox(height: 10),
+                        if (!_busy)
+                          Wrap(
+                            children: [
+                              for (final page in const [
+                                ('已下载家庭资料', ContentScreen()),
+                                ('照护草稿', CareScreen()),
+                              ])
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => page.$2,
+                                    ),
+                                  ),
+                                  child: Text(page.$1),
+                                ),
+                            ],
+                          ),
                         const Text('已在这台设备登录过，可以离线查看本机记录。', style: _hint),
                       ],
                     ] else if (profile != null)

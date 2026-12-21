@@ -38,15 +38,19 @@ class CareRepository {
       token,
     ),
   );
-  Future<SampleReceipt> record(CareInvitation grant, String requestId) =>
-      _identity.authenticated(
-        (api, token) => api.recordSample(
-          SampleRequest(
-            grantId: grant.grantId,
-            category: grant.category,
-            requestId: requestId,
-          ),
-          token,
-        ),
-      );
+  Future<SampleReceipt> record(
+    CareInvitation grant,
+    String requestId,
+    int occurredMs,
+  ) => _identity.authenticated(
+    (api, token) => api.recordSample(
+      SampleRequest(
+        grantId: grant.grantId,
+        category: grant.category,
+        requestId: requestId,
+        occurredMs: occurredMs,
+      ),
+      token,
+    ),
+  );
 }

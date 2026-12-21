@@ -10,6 +10,7 @@ void main() {
       Response.bytes(utf8.encode(jsonEncode(value)), 200);
   final start = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
 
+  var disconnected = false;
   Future<void> open(
     WidgetTester tester, {
     bool owner = false,
@@ -45,6 +46,7 @@ void main() {
         case '/v1/care-options':
           return ok({'items': []});
         case '/v1/care-grants':
+          if (disconnected) throw ClientException('offline');
           return ok({
             'items': [grant()],
           });
@@ -96,6 +98,33 @@ void main() {
     expect(find.textContaining('午睡 40'), findsNothing);
   });
 
+  testWidgets('离线重开从本机授权暂存，重开后撤权零提交', (tester) async {
+    var state = 'accepted';
+    var writes = 0;
+    await open(
+      tester,
+      state: () => state,
+      submit: (data) {
+        writes++;
+        return ok({});
+      },
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    disconnected = true;
+    await tapText(tester, '照护权限');
+    await tapText(tester, '暂存睡眠 · 小家 · 豆豆 · ABC123');
+    expect(find.textContaining('待核验草稿'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tapText(tester, '照护权限');
+    expect(find.textContaining('待核验草稿'), findsOneWidget);
+    disconnected = false;
+    state = 'revoked';
+    await tapText(tester, '核对后补交');
+    expect(writes, 0);
+    expect(find.textContaining('未补交'), findsOneWidget);
+  });
   for (final result in ['revoked', 'expired', 'accepted']) {
     testWidgets('离线补交先核对原授权 $result ，只在仍有效时复用请求号', (tester) async {
       var state = 'accepted';
@@ -124,6 +153,7 @@ void main() {
       if (result == 'accepted') {
         expect(writes, hasLength(2));
         expect(writes.first, writes.last);
+        expect(writes.first['occurredMs'], isPositive);
       } else {
         expect(writes, hasLength(1));
         expect(find.textContaining('未补交'), findsOneWidget);

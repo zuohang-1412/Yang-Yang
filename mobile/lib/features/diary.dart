@@ -1,3 +1,8 @@
+import 'package:file_selector/file_selector.dart';
+
+import 'dart:convert';
+
+import 'offline_record.dart';
 import 'family_space.dart';
 import '../api/client.g.dart';
 import '../api/transport.dart';
@@ -50,6 +55,19 @@ List<Map<String, dynamic>> onDay(
     .toList();
 
 enum DiaryView { write, history, todos, anniversaries }
+
+final photoPickerProvider = Provider<Future<XFile?> Function()>(
+  (ref) =>
+      () => openFile(
+        acceptedTypeGroups: [
+          const XTypeGroup(
+            label: '图片',
+            extensions: ['png', 'jpg', 'jpeg'],
+            uniformTypeIdentifiers: ['public.png', 'public.jpeg'],
+          ),
+        ],
+      ),
+);
 
 class Diary extends ConsumerStatefulWidget {
   const Diary({
@@ -164,6 +182,7 @@ class _DiaryState extends ConsumerState<Diary> {
       event = null;
       resetScope();
       view = DiaryView.write;
+      clearDetails();
       editing = row;
       selected = row?['memberKey'];
       body.text = row?['draft'] ?? row?['body'] ?? '';
@@ -176,6 +195,53 @@ class _DiaryState extends ConsumerState<Diary> {
   }
 
   String status = '正在打开…';
+  final detail = TextEditingController();
+  String? photo;
+  void clearDetails() {
+    detail.clear();
+    photo = null;
+    kind = '日记';
+  }
+
+  Future<void> pickPhoto() async {
+    final here = captureVisit();
+    setState(() => busy = true);
+    try {
+      final file = await ref.read(photoPickerProvider)();
+      if (file == null || !here()) return;
+      final data = await readPhoto(file);
+      if (here()) setState(() => photo = data);
+    } catch (_) {
+      if (here()) setState(() => status = '请选择不超过 4 MB 的有效 PNG 或 JPEG 图片');
+    } finally {
+      if (here()) setState(() => busy = false);
+    }
+  }
+
+  Future<void> purchase(Map<String, dynamic> row, String item) async {
+    final here = captureVisit();
+    final id = owner!;
+    setState(() => busy = true);
+    try {
+      if (await ref.read(identityProvider).diaryOwner() != id || !here()) {
+        return;
+      }
+      await togglePurchase(id, row, item, here);
+      final next = await diaryRows(id, includeTrash: true);
+      if (here()) {
+        setState(() {
+          entries = next;
+          syncStatus.remove(row['id']);
+        });
+      }
+    } catch (_) {
+      if (here()) setState(() => status = '清单有变化，请重新打开核对');
+    } finally {
+      if (here()) setState(() => busy = false);
+    }
+  }
+
+  String kind = '日记';
   bool date = false, backup = false, busy = false;
   List<Map<String, dynamic>> allEntries = [];
   List<Map<String, dynamic>> get entries =>
@@ -262,6 +328,8 @@ class _DiaryState extends ConsumerState<Diary> {
   Future<void> switchHome() async {
     if (!active || (busy && !readingBoard) || owner == null) return;
     if (editing != null ||
+        detail.text.isNotEmpty ||
+        photo != null ||
         body.text.isNotEmpty ||
         subject.text.isNotEmpty ||
         chosen.isNotEmpty ||
@@ -368,6 +436,7 @@ class _DiaryState extends ConsumerState<Diary> {
     selected = null;
     members.clear();
     resetScope();
+    clearDetails();
     body.clear();
     subject.clear();
     event = null;
@@ -383,6 +452,7 @@ class _DiaryState extends ConsumerState<Diary> {
   void dispose() {
     IdentityRepository.sessionRevision.removeListener(lock);
     scroll.dispose();
+    detail.dispose();
     body.dispose();
     subject.dispose();
     super.dispose();
@@ -750,7 +820,7 @@ class _DiaryState extends ConsumerState<Diary> {
             title: const Text('开启生活内容同步'),
             content: SingleChildScrollView(
               child: Text(
-                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。离线时留在本机，联网后需再次确认。接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${row["body"]}',
+                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。离线时留在本机，联网后需再次确认。接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${sharedText(row)}',
               ),
             ),
             actions: [
@@ -796,7 +866,7 @@ class _DiaryState extends ConsumerState<Diary> {
           version: row['version'] ?? 0,
           readers: [for (final p in people) LifeReader(publicId: p.id)],
         );
-        return sendCheckedLife(api, t, check, row['body'], stillHere);
+        return sendCheckedLife(api, t, check, sharedText(row), stillHere);
       });
       await markTextPending(id, row, false);
       row.remove('textPending');
@@ -815,6 +885,10 @@ class _DiaryState extends ConsumerState<Diary> {
 
     final id = owner;
     if (id == null || busy) return;
+    if (body.text.trim().runes.length > 500) {
+      setState(() => status = '正文最多 500 个字符');
+      return;
+    }
     if (body.text.trim().isEmpty) {
       setState(() => status = '写点内容再保存');
       return;
@@ -837,19 +911,28 @@ class _DiaryState extends ConsumerState<Diary> {
         return;
       }
       if (chosen.isNotEmpty) {
-        await verifyHome();
-        if (!stillHere()) return;
-        final current = await loadScope();
-        if (!stillHere()) return;
-        if (!allowed(chosen, current.keys.toSet(), family)) {
-          setState(() {
-            resetScope();
-            status = '名单或授权有变化，尚未保存，请重新选择';
-          });
-          return;
+        try {
+          await verifyHome();
+          if (!stillHere()) return;
+          final current = await loadScope();
+          if (!stillHere()) return;
+          if (!allowed(chosen, current.keys.toSet(), family)) {
+            setState(() {
+              resetScope();
+              status = '名单或授权有变化，尚未保存，请重新选择';
+            });
+            return;
+          }
+        } on ApiFailure catch (error) {
+          if (error.code != 'network' || !stillHere()) rethrow;
+          if (!allowed(chosen, audienceOptions.keys.toSet(), family)) rethrow;
         }
       }
       final old = editing;
+      if (old == null) {
+        entry.addAll(offlineFields(kind, detail.text, photo));
+        if (!stillHere()) return;
+      }
       final next = await diaryRows(
         id,
         includeTrash: true,
@@ -869,6 +952,7 @@ class _DiaryState extends ConsumerState<Diary> {
           if (old != null) syncStatus.remove(old['id']);
           if (event != null) day = DateUtils.dateOnly(event!);
           editing = null;
+          clearDetails();
           body.clear();
           subject.clear();
           selected = null;
@@ -876,6 +960,7 @@ class _DiaryState extends ConsumerState<Diary> {
           resetScope();
           event = null;
           date = false;
+          kind = '日记';
           backup = false;
           status =
               old != null &&
@@ -884,6 +969,8 @@ class _DiaryState extends ConsumerState<Diary> {
               : '已加密保存在本机';
         });
       }
+    } on FormatException catch (e) {
+      if (stillHere()) setState(() => status = e.message);
     } catch (_) {
       if (stillHere()) setState(() => status = '保存失败，请重试');
     } finally {
@@ -1051,6 +1138,44 @@ class _DiaryState extends ConsumerState<Diary> {
                             style: Leaf.caption,
                           ),
                           const SizedBox(height: 18),
+                          if (editing == null && !date) ...[
+                            DropdownButton<String>(
+                              value: kind,
+                              items: [
+                                for (final k in recordKinds)
+                                  DropdownMenuItem(value: k, child: Text(k)),
+                              ],
+                              onChanged: busy
+                                  ? null
+                                  : (v) => setState(() {
+                                      clearDetails();
+                                      kind = v!;
+                                    }),
+                            ),
+                            if (kind == '影像') ...[
+                              TextButton(
+                                onPressed: busy ? null : pickPhoto,
+                                child: const Text('选择本机图片'),
+                              ),
+                              if (photo != null)
+                                Image.memory(
+                                  base64Decode(photo!),
+                                  cacheWidth: 320,
+                                  height: 80,
+                                ),
+                              const Text('图片随记录加密保存，仅同步文字说明。'),
+                            ],
+                          ],
+                          if (editing == null && prompts.containsKey(kind))
+                            TextField(
+                              key: const ValueKey('entryDetail'),
+                              controller: detail,
+                              enabled: !busy,
+                              maxLines: kind == '购物清单' ? 4 : 1,
+                              decoration: InputDecoration(
+                                labelText: prompts[kind],
+                              ),
+                            ),
                           SegmentedButton<bool>(
                             showSelectedIcon: false,
                             segments: const [
@@ -1068,7 +1193,10 @@ class _DiaryState extends ConsumerState<Diary> {
                             selected: {date},
                             onSelectionChanged: editing != null || busy
                                 ? null
-                                : (s) => setState(() => date = s.single),
+                                : (s) => setState(() {
+                                    date = s.single;
+                                    clearDetails();
+                                  }),
                           ),
                           TextButton(
                             onPressed: locked
@@ -1105,6 +1233,7 @@ class _DiaryState extends ConsumerState<Diary> {
                             ),
                           ),
                           TextField(
+                            key: const ValueKey('entryBody'),
                             controller: body,
                             enabled: !busy,
                             enableSuggestions: false,
@@ -1308,7 +1437,7 @@ class _DiaryState extends ConsumerState<Diary> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                "${recordDay(row)?.toIso8601String().substring(0, 10) ?? '日期未知'} · ${row['date'] == true ? '约会' : '记事'} · ${row['subject']}",
+                                "${recordDay(row)?.toIso8601String().substring(0, 10) ?? '日期未知'} · ${row['date'] == true ? '约会' : row['kind'] ?? '记事'} · ${row['subject']}",
                                 style: Leaf.caption.copyWith(
                                   fontWeight: FontWeight.w600,
                                   color: Leaf.green,
@@ -1328,6 +1457,23 @@ class _DiaryState extends ConsumerState<Diary> {
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              if (row['shopping'] case final Map items)
+                                for (final item in items.keys)
+                                  CheckboxListTile(
+                                    title: Text(item),
+                                    value: items[item],
+                                    onChanged: locked
+                                        ? null
+                                        : (_) => purchase(row, item),
+                                  )
+                              else if (details(row).isNotEmpty)
+                                Text(details(row)),
+                              if (row['photo'] case final String photo)
+                                Image.memory(
+                                  base64Decode(photo),
+                                  cacheWidth: 320,
+                                  height: 100,
+                                ),
                               Text(scopeLabel(row), style: Leaf.caption),
                               if ((row['recipients'] as List?)?.isNotEmpty ==
                                       true &&
@@ -1367,7 +1513,9 @@ class _DiaryState extends ConsumerState<Diary> {
                                       onPressed: busy
                                           ? null
                                           : () async {
-                                              if (body.text.isNotEmpty ||
+                                              if (detail.text.isNotEmpty ||
+                                                  photo != null ||
+                                                  body.text.isNotEmpty ||
                                                   event != null ||
                                                   subject.text.isNotEmpty ||
                                                   date ||

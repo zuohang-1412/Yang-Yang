@@ -89,7 +89,8 @@ def test_specific_caregiver_must_accept_and_alone_can_record(client, engine):
     assert received == grant | {"direction": "received"}
     assert not ({"familyId", "childRef", "recipientRef", "accountId", "yangyangId"} & set(received))
     scope = {"grantId": grant["grantId"], "category": "sleep"}
-    sample = scope | {"requestId": str(uuid4())}
+    event = int((datetime.now(UTC).timestamp() - 3) * 1000)
+    sample = scope | {"requestId": str(uuid4()), "occurredMs": event}
     for bad in [owner, partner, grandpa]:
         answer(client, bad, grant, status=404)
     post(client, gran, VIEW, scope, 409)
@@ -107,6 +108,13 @@ def test_specific_caregiver_must_accept_and_alone_can_record(client, engine):
     with ThreadPoolExecutor(max_workers=2) as pool:
         saved = list(pool.map(lambda _: post(client, gran, SAMPLE, sample), range(2)))
     assert saved[0] == saved[1]
+    assert saved[0]["occurredMs"] == event
+    assert datetime.fromisoformat(saved[0]["recordedAt"]).timestamp() * 1000 > event
+    for change in (-60000, 60000, 1):
+        post(client, gran, SAMPLE, sample | {"occurredMs": event + change}, 409)
+    for change in (-60000, 60000):
+        invalid = sample | {"occurredMs": event + change, "requestId": str(uuid4())}
+        post(client, gran, SAMPLE, invalid, 409)
     assert saved[0]["authorName"] == gran["profile"]["nickname"]
     assert saved[0]["childName"] == "豆豆" and saved[0]["category"] == "sleep"
     for user in [owner, gran]:
