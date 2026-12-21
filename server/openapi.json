@@ -2621,6 +2621,11 @@
             "title": "Content",
             "type": "string"
           },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
           "incoming": {
             "title": "Incoming",
             "type": "boolean"
@@ -2640,6 +2645,7 @@
           }
         },
         "required": [
+          "family",
           "record",
           "version",
           "content",
@@ -2797,6 +2803,54 @@
           "invitationTail"
         ],
         "title": "LinkedElder",
+        "type": "object"
+      },
+      "LocalFamilies": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocalFamily"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LocalFamilies",
+        "type": "object"
+      },
+      "LocalFamily": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "names": {
+            "title": "Names",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "member",
+          "name",
+          "names"
+        ],
+        "title": "LocalFamily",
         "type": "object"
       },
       "ManagerSummary": {
@@ -11312,6 +11366,69 @@
           }
         ],
         "summary": "Inbox"
+      }
+    },
+    "/v1/spaces": {
+      "get": {
+        "operationId": "localFamilies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalFamilies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Local Families"
       }
     }
   }

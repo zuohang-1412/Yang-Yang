@@ -364,3 +364,38 @@ def preference_policy(current: Current, db: DB) -> PreferencePolicy:
     owner = current[1].public_id
     fixtures = os.getenv("YY_MOCK_ADULT_IDS", "").split(",")
     return PreferencePolicy(owner=owner, allowed=owner in fixtures and bool(adult(db, current[2])))
+
+
+class LocalFamily(Model):
+    family_id: UUID
+    member: UUID
+    name: str
+    names: str
+
+
+class LocalFamilies(Model):
+    items: list[LocalFamily]
+
+
+@router.get("/spaces", operation_id="localFamilies")
+def local_families(current: Current, db: DB) -> LocalFamilies:
+    result = []
+    for home, actor in db.execute(
+        select(Family, M)
+        .join(M)
+        .where(M.person_id == current[2].person_id)
+        .order_by(Family.family_id)
+        .with_for_update(read=True, of=Family)
+    ):
+        names = [current[2].nickname]
+        if actor.manages_roster or delegated(db, actor):
+            names = [p.name for p in describe(db, actor, members(db, home.family_id))]
+        result.append(
+            LocalFamily(
+                family_id=home.family_id,
+                member=actor.member_ref,
+                name=home.name,
+                names="、".join(names),
+            )
+        )
+    return LocalFamilies(items=result)

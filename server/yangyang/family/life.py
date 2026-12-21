@@ -44,6 +44,7 @@ class LifeRequest(Model):
 
 
 class LifeItem(Model):
+    family: UUID
     record: UUID
     version: int
     content: str
@@ -146,7 +147,7 @@ def life_board(current: Current, db: DB) -> LifeBoard:
     items = []
     # Recheck the live grant and roster in the same statement that reads the text.
     visible = (
-        select(LifeCopy)
+        select(LifeCopy, Membership.family_id)
         .join(
             LifeAccess,
             (LifeCopy.sender == LifeAccess.member) | (LifeCopy.recipient == LifeAccess.member),
@@ -160,12 +161,13 @@ def life_board(current: Current, db: DB) -> LifeBoard:
             LifeCopy.arrival > LifeAccess.after,
         )
     )
-    for row in db.scalars(visible):
+    for row, family_id in db.execute(visible):
         incoming = row.recipient in own
         peer, me = (row.sender, row.recipient) if incoming else (row.recipient, row.sender)
         if peer in pairs and pairs[peer][0] == me:
             items.append(
                 LifeItem(
+                    family=family_id,
                     record=row.record,
                     version=row.version,
                     content=row.content,

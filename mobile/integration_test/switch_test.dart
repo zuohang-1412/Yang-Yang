@@ -1,0 +1,139 @@
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+
+import 'package:yangyang/features/diary_store.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/app/yangyang_app.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+import 'accounts.dart';
+
+import 'package:yangyang/features/family_space.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('家人入口切家往返', (t) async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.listen(identityProvider, (_, _) {});
+    final repo = c.read(identityProvider);
+    final n = DateTime.now().millisecondsSinceEpoch % 1000000;
+    String phone(int i) => '139${(n * 10 + i).toString().padLeft(8, "0")}';
+    await testAccount(repo, phone(0), '禾');
+    final owner = (await repo.diaryOwner())!;
+    final client = http.Client();
+    addTearDown(client.close);
+    final api = ApiClient(Transport(client));
+    final labels = ['风筝甲', '纸船乙'];
+    final paths = <String>[];
+    final ids = <String>[];
+    for (final i in [0, 1]) {
+      final peer = await testSession(api, phone(i + 1), labels[i]);
+      final invite = await api.invitePartner(
+        PartnerRequest(
+          yangyangId: owner,
+          requestId: const Uuid().v4(),
+          intent: 'new_family',
+        ),
+        peer.token,
+      );
+      await repo.authenticated((a, t) async {
+        final h = await a.acceptPartner(
+          InvitationAction(invitationId: invite.invitationId),
+          t,
+        );
+        ids.add(h.familyId);
+        var scope = (await a.lifeBoard(t)).scopes
+            .singleWhere((s) => s.family == h.familyId);
+        paths.add(
+          (await openAttachments(owner, h.familyId, scope.member)).path,
+        );
+        for (var j = 0; j <= 2 * i; j++) {
+          scope = await a.changeLifeScope(
+            LifeScope.fromJson({...scope.toJson(), 'enabled': !scope.enabled}),
+            t,
+          );
+        }
+        await a.syncLife(
+          LifeRequest(
+            author: owner,
+            family: h.familyId,
+            rosterVersion: scope.revision,
+            record: const Uuid().v4(),
+            version: 0,
+            readers: [LifeReader(publicId: peer.profile.yangyangId)],
+            content: '分享${labels[i]}',
+          ),
+          t,
+        );
+      });
+    }
+    expect(paths.toSet(), hasLength(2));
+    await File('${paths.first}/sample').writeAsString('甲');
+    expect(await File('${paths.last}/sample').exists(), isFalse);
+    await diaryRows(
+      owner,
+      append: {
+        'author': owner,
+        'subject': '禾',
+        'body': '我的私密记录',
+        'date': false,
+        'backup': false,
+        'time': DateTime.now().toIso8601String(),
+      },
+    );
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await t.pumpAndSettle();
+    Future<void> wait(Finder f) async {
+      for (int i = 0; i < 120 && f.evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        f,
+        findsOneWidget,
+        reason: t
+            .widgetList<Text>(find.byType(Text))
+            .map((w) => w.data)
+            .join("|"),
+      );
+    }
+
+    Future<void> hit(Finder f) async {
+      await wait(f);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await hit(find.text('小家与邀请'));
+    await hit(find.text('切换家庭'));
+    for (final (step, i) in [0, 1, 0].indexed) {
+      await hit(find.textContaining(ids[i].substring(0, 8)));
+      await wait(find.textContaining(labels[i]));
+      expect(find.textContaining(labels[1 - i]), findsNothing);
+      await hit(find.text('联网核对同步文字'));
+      await wait(find.text('分享${labels[i]}'));
+      expect(find.text('分享${labels[1 - i]}'), findsNothing);
+      expect(find.text('接收版本 ${1 + i * 2}'), findsOneWidget);
+      await hit(find.text('关闭'));
+      if (step == 2) break;
+      await hit(find.textContaining('切换家庭'));
+    }
+    await hit(find.text('时光'));
+    await wait(find.text('我的私密记录'));
+    await repo.signOut();
+    await t.pumpAndSettle();
+    expect(find.text('我的私密记录'), findsNothing);
+  });
+}
