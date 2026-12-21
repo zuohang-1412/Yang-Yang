@@ -120,12 +120,15 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  Map<String, String> privateDrafts = {};
   Future<void> load() async {
     try {
       final data = await todoRows(widget.owner);
+      final drafts = await todoDrafts(widget.owner);
       if (mounted && await widget.verify() && mounted) {
         setState(() {
           items = data;
+          privateDrafts = drafts;
           busy = false;
         });
       }
@@ -178,6 +181,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     AssignedTodo? complete,
     bool undo = false,
     ChangeDue? due,
+    EditTodo? edit,
   }) async {
     if (busy) return;
     setState(() {
@@ -187,6 +191,15 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     });
     try {
       if (!await widget.verify() || !mounted) return;
+      if (edit != null) {
+        await editTitle(
+          widget.owner,
+          item!,
+          edit.title,
+          widget.verify,
+          shared: true,
+        );
+      }
       if (local != null) {
         if (local.trim().isEmpty || board != null) return;
         await todoState(
@@ -208,6 +221,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         }
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
+          if (edit != null) return api.editTodo(edit, token);
           if (complete != null) {
             return (undo ? api.reopenTodo : api.completeTodo)(
               CompleteTodo(
@@ -249,7 +263,8 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             await todoState(widget.owner, row.id, 'sent', widget.verify);
           }
           if (match != null &&
-              (match.dueMs != row.due ||
+              (match.title != row.title ||
+                  match.dueMs != row.due ||
                   match.senderMs != row.mine ||
                   match.recipientMs != row.peer)) {
             await markTodo(
@@ -259,8 +274,21 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               widget.verify,
               peer: match.recipientMs,
               syncedDue: match.dueMs,
+              syncedTitle: match.title,
             );
           }
+        }
+        if (edit != null &&
+            result.items.any(
+              (r) => r.requestId == edit.requestId && r.title == edit.title,
+            )) {
+          await editTitle(
+            widget.owner,
+            item!,
+            edit.title,
+            widget.verify,
+            confirmed: true,
+          );
         }
         board = result;
       }
@@ -271,7 +299,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           board = null;
-          message = '指派或期限可能已变化，请重新开启同步，刷新后再确认';
+          message = '待办或权限可能已变化，请重新开启同步，刷新后再确认';
         });
       }
     } finally {
@@ -357,6 +385,66 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     ];
   }
 
+  TodoRow? modifying;
+  AssignedTodo? original;
+  String value = '';
+  Widget editor(TodoRow row, AssignedTodo? sent) {
+    final pending = sent != null && !sent.accepted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('当前内容 · ${row.title}'),
+        if (pending)
+          const Text('仅存本机私密草稿，对方接受后需再次确认保存。')
+        else if (sent != null)
+          Text('保存后 ${sent.name} 可见'),
+        TextFormField(
+          initialValue: value,
+          maxLength: 120,
+          onChanged: (s) => setState(() => value = s),
+          decoration: const InputDecoration(labelText: '修改待办内容'),
+        ),
+        TextButton(
+          onPressed: () => setState(() => modifying = null),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: todoTitle(value) == null ? null : () => modify(row, sent),
+          child: Text(pending ? '保存私密草稿' : '保存修改'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> modify(TodoRow row, AssignedTodo? sent) async {
+    final title = todoTitle(value);
+    if (title == null || busy || !mounted) return;
+    setState(() => modifying = null);
+    if (sent != null && sent.accepted) {
+      return change(
+        item: row,
+        edit: EditTodo(
+          requestId: sent.requestId,
+          revision: sent.revision,
+          title: title,
+        ),
+      );
+    }
+    setState(() => busy = true);
+    try {
+      await editTitle(
+        widget.owner,
+        row,
+        title,
+        widget.verify,
+        shared: sent != null,
+      );
+    } catch (_) {
+      if (mounted) setState(() => message = '修改失败，请重新核对');
+    }
+    if (mounted) await load();
+  }
+
   List<Widget> controls(TodoRow row) {
     final sent = board?.items
         .where((r) => !r.incoming && r.todo == row.id)
@@ -377,6 +465,21 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         : sent.accepted
         ? '负责人 · ${sent.name}'
         : '待确认 · ${sent.name}';
+    final modifications = <Widget>[
+      if (privateDrafts[row.id] case final String text)
+        Text('本机私密草稿 · $text（未确认，请核对后再保存）'),
+      if (editable || sent != null)
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  modifying = row;
+                  original = sent;
+                  value = privateDrafts[row.id] ?? row.title;
+                }),
+          child: Text('修改内容 · ${row.title}'),
+        ),
+    ];
     final records = [
       if (sent != null) ...past(sent),
       for (final entry in row.past.split(';').where((e) => e.isNotEmpty))
@@ -386,6 +489,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     ];
     if (row.mine != 0 || row.peer != 0) {
       return [
+        ...modifications,
         ...records,
         ...history(
           row.title,
@@ -404,6 +508,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       ];
     }
     return [
+      ...modifications,
       if (editable)
         check(row.title, () => finish(row))
       else if (sent?.accepted == true)
@@ -488,72 +593,83 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextField(
-        controller: input,
-        enabled: !busy,
-        decoration: const InputDecoration(labelText: '待办内容', hintText: '周末去看海'),
-      ),
-      FilledButton(onPressed: busy ? null : save, child: const Text('保存待办')),
-      if (message.isNotEmpty) Text(message),
-      const Text('仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。'),
-      TextButton(
-        onPressed: busy
-            ? null
-            : () => setState(() {
-                editing = null;
-                if (board != null) {
-                  board = null;
-                  choosing = null;
-                } else {
-                  change();
-                }
-              }),
-        child: Text(board == null ? '开启本次指派同步' : '关闭指派同步'),
-      ),
-      if (board != null)
-        TextButton(
-          onPressed: busy ? null : () => change(),
-          child: const Text('刷新指派'),
-        ),
-      for (final r in board?.items ?? <AssignedTodo>[])
-        if (r.incoming && r.senderMs == 0 && r.recipientMs == 0) ...[
-          ...past(r),
-          if (r.accepted) check(r.title, () => change(complete: r)),
-          Text('${r.title} · 来自 ${r.name} · ${r.accepted ? "负责人 · 我" : "待确认"}'),
-          Text(dueLabel(r.dueMs, widget.clock())),
-          if (!r.accepted)
-            TextButton(
-              onPressed: busy ? null : () => change(accept: r),
-              child: const Text('接受指派'),
+  Widget build(BuildContext context) => modifying != null
+      ? editor(modifying!, original)
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: input,
+              enabled: !busy,
+              decoration: const InputDecoration(
+                labelText: '待办内容',
+                hintText: '周末去看海',
+              ),
             ),
-        ],
-      for (final item in items)
-        if (item.mine == 0 && item.peer == 0) ...controls(item),
-      if (items.any((r) => r.mine != 0 || r.peer != 0) ||
-          board?.items.any(
-                (r) => r.incoming && (r.senderMs != 0 || r.recipientMs != 0),
-              ) ==
-              true)
-        const Text('已完成'),
-      for (final r in board?.items ?? <AssignedTodo>[])
-        if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0)) ...[
-          ...past(r),
-          ...history(
-            '${r.title} · 来自 ${r.name}',
-            '负责人 · 我',
-            r.dueMs,
-            r.recipientMs,
-            r.senderMs,
-            r.name,
-          ),
-          reopen(r.title, () => change(complete: r, undo: true)),
-        ],
-      for (final item in items)
-        if (item.mine != 0 || item.peer != 0) ...controls(item),
-      const Divider(),
-    ],
-  );
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: const Text('保存待办'),
+            ),
+            if (message.isNotEmpty) Text(message),
+            const Text('仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。'),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      editing = null;
+                      if (board != null) {
+                        board = null;
+                        choosing = null;
+                      } else {
+                        change();
+                      }
+                    }),
+              child: Text(board == null ? '开启本次指派同步' : '关闭指派同步'),
+            ),
+            if (board != null)
+              TextButton(
+                onPressed: busy ? null : () => change(),
+                child: const Text('刷新指派'),
+              ),
+            for (final r in board?.items ?? <AssignedTodo>[])
+              if (r.incoming && r.senderMs == 0 && r.recipientMs == 0) ...[
+                ...past(r),
+                if (r.accepted) check(r.title, () => change(complete: r)),
+                Text(
+                  '${r.title} · 来自 ${r.name} · ${r.accepted ? "负责人 · 我" : "待确认"}',
+                ),
+                Text(dueLabel(r.dueMs, widget.clock())),
+                if (!r.accepted)
+                  TextButton(
+                    onPressed: busy ? null : () => change(accept: r),
+                    child: const Text('接受指派'),
+                  ),
+              ],
+            for (final item in items)
+              if (item.mine == 0 && item.peer == 0) ...controls(item),
+            if (items.any((r) => r.mine != 0 || r.peer != 0) ||
+                board?.items.any(
+                      (r) =>
+                          r.incoming && (r.senderMs != 0 || r.recipientMs != 0),
+                    ) ==
+                    true)
+              const Text('已完成'),
+            for (final r in board?.items ?? <AssignedTodo>[])
+              if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0)) ...[
+                ...past(r),
+                ...history(
+                  '${r.title} · 来自 ${r.name}',
+                  '负责人 · 我',
+                  r.dueMs,
+                  r.recipientMs,
+                  r.senderMs,
+                  r.name,
+                ),
+                reopen(r.title, () => change(complete: r, undo: true)),
+              ],
+            for (final item in items)
+              if (item.mine != 0 || item.peer != 0) ...controls(item),
+            const Divider(),
+          ],
+        );
 }

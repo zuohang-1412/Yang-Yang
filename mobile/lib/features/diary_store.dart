@@ -178,6 +178,56 @@ typedef TodoRow = ({
   int peer,
   String past,
 });
+// Diary ids are UUIDs. Namespace private todo drafts in the same account vault.
+Future<Map<String, String>> todoDrafts(String owner) =>
+    _queued(owner, (db) async {
+      final rows = await db
+          .customSelect("SELECT id,body FROM drafts WHERE id LIKE 'todo:%'")
+          .get();
+      return {
+        for (final r in rows)
+          r.read<String>('id').substring(5): r.read<String>('body'),
+      };
+    });
+
+Future<void> editTitle(
+  String owner,
+  TodoRow row,
+  String title,
+  Future<bool> Function() verify, {
+  bool shared = false,
+  bool confirmed = false,
+}) => _queued(owner, (db) async {
+  if (!await verify() || todoTitle(title) != title) {
+    throw StateError('identity');
+  }
+  final key = 'todo:${row.id}';
+  if (confirmed) {
+    await db.customStatement('DELETE FROM drafts WHERE id=? AND body=?', [
+      key,
+      title,
+    ]);
+    return;
+  }
+  await db.customStatement('INSERT OR REPLACE INTO drafts VALUES (?,?)', [
+    key,
+    title,
+  ]);
+  if (shared) return;
+  final count = await db.customUpdate(
+    "UPDATE todos SET title=? WHERE author=? AND id=? AND title=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
+    variables: [
+      Variable.withString(title),
+      Variable.withString(owner),
+      Variable.withString(row.id),
+      Variable.withString(row.title),
+    ],
+  );
+  if (count == 1) {
+    await db.customStatement('DELETE FROM drafts WHERE id=?', [key]);
+  }
+});
+
 Future<void> reopenLocal(
   String owner,
   TodoRow row,
@@ -198,14 +248,15 @@ Future<void> markTodo(
   int? peer,
   String? expectedPast,
   int? syncedDue,
+  String? syncedTitle,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   final filter = peer == null
       ? "(assignment_state IS NULL OR assignment_state LIKE 'draft:%') AND mine=0"
       : "assignment_state='sent'";
   await db.customStatement(
-    'UPDATE todos SET mine=?,peer=?,due_ms=COALESCE(?,due_ms) WHERE author=? AND id=? AND $filter AND past=COALESCE(?,past)',
-    [mine, peer ?? 0, syncedDue, owner, id, expectedPast],
+    'UPDATE todos SET title=COALESCE(?,title),mine=?,peer=?,due_ms=COALESCE(?,due_ms) WHERE author=? AND id=? AND $filter AND past=COALESCE(?,past)',
+    [syncedTitle, mine, peer ?? 0, syncedDue, owner, id, expectedPast],
   );
 });
 Future<void> todoDue(

@@ -1016,6 +1016,27 @@ final class Departures {
   };
 }
 
+final class EditTodo {
+  const EditTodo({
+    required this.revision,
+    required this.requestId,
+    required this.title,
+  });
+  final int revision;
+  final String requestId;
+  final String title;
+  factory EditTodo.fromJson(Map<String, dynamic> data) => EditTodo(
+    revision: data['revision'] as int,
+    requestId: data['requestId'] as String,
+    title: data['title'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+    'title': title,
+  };
+}
+
 final class ElderCandidate {
   const ElderCandidate({
     required this.familyId,
@@ -3573,6 +3594,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/accept',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> editTodo(EditTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/edit',
         body: body.toJson(),
         token: token,
       ),

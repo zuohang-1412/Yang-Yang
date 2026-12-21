@@ -105,6 +105,12 @@ def test_cross_home(client, engine):
         },
     )
     req = next(r for r in row["items"] if r["title"] == "取件")
+    edit = {"requestId": req["requestId"], "revision": req["revision"], "title": "西门约会"}
+    post(client, a, URL + "/edit", edit, 404)
+    assert edit["title"] not in str(board(b))
+    post(client, b, URL + "/accept", {"requestId": req["requestId"]})
+    post(client, a, URL + "/edit", edit)
+    assert any(r["title"] == edit["title"] for r in board(b)["items"])
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -114,6 +120,8 @@ def test_cross_home(client, engine):
         )
     assert not board(b)["items"]
     post(client, b, URL + "/accept", {"requestId": req["requestId"]}, 404)
+    post(client, a, URL + "/edit", dict(edit, revision=1), 404)
+    assert edit["title"] not in str(board(a))
 
 
 def test_complete(client, engine):
@@ -167,4 +175,33 @@ def test_complete(client, engine):
     assert past["recipientOperation"] == first["recipientOperation"]
     assert post(client, b, undo, body)["items"] == read(b)["items"]
     assert read(a)["items"] == [again]
-    post(client, a, undo, new)
+    edit = dict(new, title="约会改到西门")
+    for user in (b, x):
+        post(client, user, URL + "/edit", edit, 404)
+    with ThreadPoolExecutor(2) as pool:
+        codes = pool.map(
+            lambda title: (
+                client.post(
+                    URL + "/edit", headers=bearer(a), json=dict(edit, title=title)
+                ).status_code
+            ),
+            ["约会改到西门", "约会改到东门"],
+        )
+        assert sorted(codes) == [200, 404]
+    changed = read(a)["items"][0]
+    assert changed["title"] in ("约会改到西门", "约会改到东门")
+    assert changed == dict(again, title=changed["title"], revision=3)
+    assert read(b)["items"][0]["title"] == changed["title"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select m.family_id,p.person_id,false from memberships m,people p
+            where m.member_ref=:ref and p.account_id=(
+            select account_id from accounts where public_id=:id)"""),
+            {"ref": target, "id": x["profile"]["yangyangId"]},
+        )
+    assert len(read(x)["people"]) == 2
+    assert not read(x)["items"]
+    post(client, x, URL + "/edit", dict(edit, revision=3), 404)
+    post(client, a, undo, new, 404)
+    post(client, a, undo, dict(new, revision=3))

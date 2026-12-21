@@ -21,6 +21,7 @@ class LostReply extends Fake implements Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/edit')) throw StateError('conflict');
     if (path.endsWith('/reopen') || path.endsWith('/complete')) {
       final old = saved!;
       final undo = path.endsWith('/reopen');
@@ -182,7 +183,25 @@ void main() {
     expect(find.text('撤销完成 · 取件'), findsOneWidget);
     expect((await todoRows('禾')).single.mine, 3000);
     await tap('撤销完成 · 取件');
+    await tap('修改内容 · 取件');
+    await t.enterText(find.byType(TextField).last, '西门约会');
+    await tap('保存修改');
+    expect((await todoDrafts('禾'))[row.id], '西门约会');
+    expect(await todoDrafts('远'), isEmpty);
+    expect((await todoRows('禾')).single.title, '取件');
+    await tap('开启本次指派同步');
+    final app = t.widget<MaterialApp>(find.byType(MaterialApp));
+    await tap('修改内容 · 取件');
+    expect(find.text('西门约会'), findsOneWidget);
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    await t.pumpAndSettle();
+    expect(find.text('西门约会'), findsNothing);
+    expect(find.text('保存修改'), findsNothing);
+    expect((await todoRows('禾')).single.title, '取件');
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
     repo.eligible = false;
+    await tap('开启本次指派同步');
     await tap('刷新指派');
     expect(find.text('指派负责人'), findsNothing);
     expect(find.textContaining('申请暂不可见'), findsOneWidget);
