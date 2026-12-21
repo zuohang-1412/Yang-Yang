@@ -1,6 +1,5 @@
 import secrets
 from datetime import datetime, timedelta
-from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,12 +10,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
 from yangyang.family.models import Family, Membership
-from yangyang.identity.api import DB, Current, check_available, digest, issue_session, lock_self
+from yangyang.identity.api import DB, Current, check_available, digest
 from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.passwords import hash_password, verify_password
-from yangyang.identity.schema import Model, PasswordProof, PhonePassword, Problem, SignIn
+from yangyang.identity.schema import Model, PhonePassword, Problem
 
-from .joins import now
+from .joins import JoinChoice, now
 from .models import ChildManager, ChildOrigin
 from .parents import guardian_versions, valid_manager
 
@@ -54,16 +53,17 @@ class BindingItem(Model):
     ref: UUID
     name: str
     target: str
+    legacy: bool
 
 
 class BindingQueue(Model):
     items: list[BindingItem]
+    legacy: list[JoinChoice]
 
 
-class AcceptBinding(PasswordProof):
+class AcceptBinding(PhonePassword):
     ref: UUID
     code: str = Field(min_length=16, max_length=64)
-    phone: str = Field(pattern=r"^(?:1[3-9][0-9]{9})?$")
     existing: bool
     consent: bool
 
@@ -76,11 +76,6 @@ class BindingVote(Model):
 
 class BindingStatus(Model):
     status: str
-
-
-class ChildLogin(PasswordProof):
-    public_id: str = Field(pattern=r"^YY[0-9]{10}$")
-    device: Literal["ios", "android"]
 
 
 def stop():
@@ -113,14 +108,30 @@ def context(db, kid, actor):
     )
     if (
         not homes
-        or p.account_id
         or not valid_manager(m, now(db))
         or actor not in guardians
         or age is None
         or not 7 <= age < 18
     ):
         stop()
+    legacy = {}
+    if p.account_id:
+        account = db.get(Account, p.account_id, with_for_update=True)
+        if (
+            not account.active
+            or account.phone_key
+            or not db.scalar(
+                select(Binding.ref).where(
+                    Binding.kid == kid,
+                    Binding.state == "bound",
+                    Binding.target == account.public_id,
+                )
+            )
+        ):
+            stop()
+        legacy = {"legacy": account.public_id}
     return p, {
+        **legacy,
         "guardians": {str(k): str(v) for k, v in guardians.items()},
         "homes": homes,
         "birth": str(o.birth_date),
@@ -148,6 +159,7 @@ def item(b):
         + " · "
         + "、".join(h[0] for h in b.snapshot["homes"].values()),
         target=b.target or "",
+        legacy="legacy" in b.snapshot,
     )
 
 
@@ -184,15 +196,18 @@ def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
     b = db.scalar(
         select(Binding).where(Binding.key == digest(request, "bind", body.code)).with_for_update()
     )
-    check(db, b)
+    person = check(db, b)
     if b.ref != body.ref or not body.consent:
         stop()
-    key = digest(request, "phone", body.phone) if body.phone else None
-    if key:
-        check_available(db, key)
-    if body.existing:
-        if not key:
+    key = digest(request, "phone", body.phone)
+    check_available(db, key)
+    if person.account_id:
+        if body.existing or db.scalar(select(Account.account_id).where(Account.phone_key == key)):
             stop()
+        account = db.get(Account, person.account_id)
+        verify_password(db, account, body.password)
+        b.target = account.public_id
+    elif body.existing:
         account = db.scalar(select(Account).where(Account.phone_key == key).with_for_update())
         verify_password(db, account, body.password)
         if db.scalar(select(Person).where(Person.account_id == account.account_id)):
@@ -200,7 +215,7 @@ def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
         b.target = account.public_id
         b.existing = True
     else:
-        if key and db.scalar(select(Account.account_id).where(Account.phone_key == key)):
+        if db.scalar(select(Account.account_id).where(Account.phone_key == key)):
             stop()
         b.target = f"YY{secrets.randbelow(10**10):010d}"
         b.password = hash_password(body.password)
@@ -228,7 +243,16 @@ def queue(current: Current, db: DB) -> BindingQueue:
             except HTTPException:
                 continue
             items.append(item(b))
-    return BindingQueue(items=items)
+    legacy = []
+    for m, p in db.execute(
+        select(ChildManager, Person)
+        .join(Person, Person.person_id == ChildManager.child_id)
+        .join(Account, Person.account_id == Account.account_id)
+        .where(ChildManager.account_id == actor, Account.phone_key.is_(None), Account.active)
+    ):
+        if valid_manager(m, now(db)):
+            legacy.append(JoinChoice(authorization=m.authorization_ref, name=p.nickname))
+    return BindingQueue(items=items, legacy=legacy)
 
 
 @router.post("/review", operation_id="reviewBinding")
@@ -238,15 +262,20 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
     actor = str(current[1].account_id)
     if actor not in b.snapshot["guardians"] or actor in b.votes or b.target != body.target:
         stop()
+    if body.approve and not b.phone:
+        stop()
     b.votes = [*b.votes, actor]
     if not body.approve:
         b.state = "denied"
         b.password = b.phone = None
     elif set(b.votes) == set(b.snapshot["guardians"]):
-        if b.phone:
-            check_available(db, b.phone)
+        check_available(db, b.phone)
         a = db.scalar(select(Account).where(Account.public_id == b.target).with_for_update())
-        if b.existing:
+        if p.account_id:
+            if not a or a.account_id != p.account_id or a.phone_key:
+                stop()
+            a.phone_key = b.phone
+        elif b.existing:
             if (
                 not a
                 or not a.active
@@ -255,16 +284,16 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
             ):
                 stop()
         else:
-            if a or (b.phone and db.scalar(select(Account).where(Account.phone_key == b.phone))):
+            if a or db.scalar(select(Account).where(Account.phone_key == b.phone)):
                 stop()
             a = Account(public_id=b.target, phone_key=b.phone, password_hash=b.password)
             db.add(a)
-            try:
-                db.flush()
-            except IntegrityError:
-                db.rollback()
-                stop()
-        if b.existing:
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            stop()
+        if b.existing or p.account_id:
             db.execute(delete(DeviceSession).where(DeviceSession.account_id == a.account_id))
         if b.expires <= now(db):
             stop()
@@ -275,24 +304,6 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
     result = BindingStatus(status="waiting" if b.state == "open" else b.state)
     db.commit()
     return result
-
-
-@router.post("/login", operation_id="childLogin")
-def login(body: ChildLogin, db: DB, request: Request) -> SignIn:
-    row = db.execute(
-        select(Account, Person)
-        .join(Person, Person.account_id == Account.account_id)
-        .join(Binding, Binding.kid == Person.person_id)
-        .where(
-            Binding.state == "bound",
-            Binding.target == body.public_id,
-            Account.public_id == body.public_id,
-        )
-        .with_for_update(of=Account)
-    ).one_or_none()
-    verify_password(db, row[0] if row else None, body.password)
-    account, person = row
-    return issue_session(request, db, account, person, body.device, False)
 
 
 class CodeCheck(Model):
@@ -309,29 +320,3 @@ def preview(body: CodeCheck, db: DB, request: Request) -> BindingItem:
     if body.nickname != b.snapshot["name"]:
         stop()
     return item(b)
-
-
-@router.post("/phone", operation_id="addChildPhone")
-def add_child_phone(
-    body: PhonePassword, current: Current, db: DB, request: Request
-) -> BindingStatus:
-    account, person = lock_self(db, current)
-    binding = db.scalar(
-        select(Binding).where(
-            Binding.kid == person.person_id,
-            Binding.target == account.public_id,
-            Binding.state == "bound",
-        )
-    )
-    if account.phone_key or not binding:
-        raise HTTPException(409, "phone_unavailable")
-    verify_password(db, account, body.password)
-    key = digest(request, "phone", body.phone)
-    check_available(db, key)
-    account.phone_key = key
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "phone_review") from None
-    return BindingStatus(status="bound")

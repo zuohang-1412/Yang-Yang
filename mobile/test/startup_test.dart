@@ -118,6 +118,8 @@ void main() {
     }
     expect(find.byType(StartupScreen), findsNothing);
     expect(find.text('手机号登录'), findsOneWidget);
+    expect(find.textContaining('孩子开通'), findsNothing);
+    expect(find.textContaining('ID 登录'), findsNothing);
     expect(find.byType(BackButton), findsNothing);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();

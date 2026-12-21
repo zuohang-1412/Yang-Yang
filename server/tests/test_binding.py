@@ -43,7 +43,7 @@ def test_binding(client, engine, monkeypatch):
         "ref": start["ref"],
         "code": start["code"],
         "password": "fictional-123",
-        "phone": "",
+        "phone": credentials(7399)["phone"],
         "existing": False,
         "consent": True,
     }
@@ -68,9 +68,9 @@ def test_binding(client, engine, monkeypatch):
         client.post(URL + "/preview", json=lookup | {"nickname": "豆豆"}).json()["ref"]
         == start["ref"]
     )
-    for change in ({"ref": trial["ref"]}, {"existing": True}):
+    for change in ({"ref": trial["ref"]},):
         assert client.post(URL + "/accept", json=body | change).status_code == 409
-    for change in ({"password": "short"}, {"sms": "123456"}, {"phone": "123"}):
+    for change in ({"password": "short"}, {"sms": "123456"}, {"phone": "123"}, {"phone": ""}):
         assert client.post(URL + "/accept", json=body | change).status_code == 422
     target = client.post(URL + "/accept", json=body)
     assert target.status_code == 200, target.text
@@ -80,20 +80,27 @@ def test_binding(client, engine, monkeypatch):
     post(client, family[-1], URL + "/review", vote, 409)
     post(client, parent, URL + "/review", vote | {"target": "YY0000000000"}, 409)
     assert post(client, parent, URL + "/review", vote)["status"] == "waiting"
+    login = credentials(7399) | {"password": body["password"]}
+    assert client.post("/v1/sessions", json=login).status_code == 401
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'read' from memberships where person_id=:k"
+            ),
+            {"a": a, "k": kid},
+        )
+        entries = text(
+            "select g.* from growth_entries g join memberships using(member_ref) where person_id=:k"
+        )
+        original = c.execute(entries, {"k": kid}).one()
+        before = c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
+    assert post(client, other, URL + "/review", vote)["status"] == "bound"
     assert (
         client.post(
             URL + "/login",
             json={"publicId": vote["target"], "password": body["password"], "device": "ios"},
         ).status_code
-        == 401
-    )
-    assert post(client, other, URL + "/review", vote)["status"] == "bound"
-    assert (
-        client.post(
-            URL + "/login",
-            json={"publicId": vote["target"], "password": "fictional-wrong", "device": "android"},
-        ).status_code
-        == 401
+        == 404
     )
     with engine.begin() as c:
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
@@ -105,26 +112,8 @@ def test_binding(client, engine, monkeypatch):
             == 1
         )
     post(client, parent, URL + "/review", vote, 409)
-    assert (
-        client.post(
-            URL + "/login",
-            json={"publicId": vote["target"], "password": body["password"], "device": "ios"},
-        ).status_code
-        == 200
-    )
-    with engine.begin() as c:
-        assert (
-            c.scalar(
-                text(
-                    "select public_id from accounts join people using(account_id) where person_id=:k and phone_key is null"
-                ),
-                {"k": kid},
-            )
-            == vote["target"]
-        )
-
-    login = {"publicId": vote["target"], "password": body["password"], "device": "ios"}
-    child = client.post(URL + "/login", json=login).json()
+    child = client.post("/v1/sessions", json=login).json()
+    assert child["profile"]["yangyangId"] == vote["target"]
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
     assert not client.get("/v1/preference-policy", headers=bearer(parent)).json()["allowed"]
     ids = [u["profile"]["yangyangId"] for u in (parent, child)]
@@ -134,31 +123,27 @@ def test_binding(client, engine, monkeypatch):
         assert policy == {"owner": user["profile"]["yangyangId"], "allowed": allowed}
     assert client.post("/v1/recover/review", json={"publicId": vote["target"]}).status_code == 404
     assert client.get("/v1/me", headers=bearer(parent)).json() == parent["profile"]
-    path = URL + "/phone"
-
-    def proof(n):
-        return {"password": body["password"], "phone": credentials(n)["phone"]}
-
+    # 模拟升级前已绑定原档案但没有手机号的儿童账号。
     with engine.begin() as c:
         c.execute(
-            text(
-                "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'reading' from memberships where person_id=:k"
-            ),
-            {"a": a, "k": kid},
+            text("update accounts set phone_key=null where public_id=:id"), {"id": vote["target"]}
         )
-        entries = text(
-            "select g.* from growth_entries g join memberships using(member_ref) where person_id=:k"
-        )
-        original = c.execute(entries, {"k": kid}).one()
-        before = c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
-    assert post(client, child, path, proof(7311), 409)["code"] == "phone_review"
-    data = proof(7399)
-    post(client, parent, path, data, 409)
-    post(client, child, path, data | {"password": "wrong-password"}, 401)
-    post(client, child, path, data | {"code": "123456"}, 422)
-    post(client, child, path, data)
-    post(client, child, path, proof(7398), 409)
-    assert client.post(URL + "/login", json=login).json()["profile"] == child["profile"]
+    assert client.get("/v1/me", headers=bearer(child)).status_code == 401
+    assert client.get(URL, headers=bearer(parent)).json()["legacy"][0]["authorization"] == ref
+    issued = post(client, parent, URL, {"authorization": ref})
+    form = body | {"ref": issued["ref"], "code": issued["code"]}
+    assert (
+        client.post(URL + "/accept", json=form | {"password": "wrong-password"}).status_code == 401
+    )
+    assert (
+        client.post(URL + "/accept", json=form | {"phone": credentials(7311)["phone"]}).status_code
+        == 409
+    )
+    assert client.post(URL + "/accept", json=form).json()["target"] == vote["target"]
+    vote["ref"] = issued["ref"]
+    assert post(client, parent, URL + "/review", vote)["status"] == "waiting"
+    assert post(client, other, URL + "/review", vote)["status"] == "bound"
+    assert client.get("/v1/me", headers=bearer(child)).status_code == 401
     with engine.begin() as c:
         assert (
             c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
@@ -167,9 +152,7 @@ def test_binding(client, engine, monkeypatch):
         assert c.execute(entries, {"k": kid}).one() == original
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
     for n, user in [(7399, child), (7311, parent)]:
-        result = client.post(
-            "/v1/sessions", json=credentials(n) | (proof(n) if n == 7399 else {})
-        ).json()
+        result = client.post("/v1/sessions", json=login if n == 7399 else credentials(n)).json()
         assert not result["created"] and result["profile"] == user["profile"]
 
 
