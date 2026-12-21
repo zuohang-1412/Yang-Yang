@@ -31,6 +31,24 @@ def test_life(client, engine):
     assert board(b) == []
     for _ in range(2):
         post(client, a, url, body)
+    assert board(b) == [] and board(a) == []
+
+    def choice(user):
+        return client.get(url, headers=bearer(user)).json()["scopes"][0]
+
+    grant = dict(choice(b), enabled=True)
+    change = url + "/scope"
+    post(client, a, change, grant, 409)
+    post(client, b, change, dict(grant, family=str(uuid4())), 409)
+    post(client, b, change, dict(grant, session=str(uuid4())), 409)
+    receipt = post(client, b, change, grant)
+    assert post(client, b, change, grant) == receipt
+    assert board(b) == []
+    post(client, a, url, dict(body, version=1))
+    assert board(b) == []
+    body["record"] = str(uuid4())
+    post(client, a, url, body)
+    assert post(client, b, change, grant) == receipt
     assert len(board(b)) == 1 and board(b)[0]["content"] == "虚构风筝"
     assert board(x) == [] and home(client, a) == h
     stop = {"author": public(a), "record": body["record"]}
@@ -42,6 +60,14 @@ def test_life(client, engine):
     post(client, a, url, dict(body, version=10), 409)
     body["record"] = str(uuid4())
     post(client, a, url, body)
+    assert len(board(b)) == 1
+    post(client, b, change, dict(receipt, enabled=False))
+    assert board(b) == []
+    post(client, b, change, grant, 409)
+    post(client, b, change, dict(choice(b), enabled=True))
+    assert board(b) == []
+    post(client, a, url, dict(body, record=str(uuid4())))
+    assert len(board(b)) == 1
     post(
         client,
         a,
@@ -73,3 +99,74 @@ def test_stop_racing_upload(client, engine):
         assert stop.result()["record"] == key["record"]
     assert client.get("/v1/life", headers=bearer(b)).json()["items"] == []
     post(client, a, "/v1/life", body, 409)
+
+
+def test_trusted_sessions_and_two_homes(client, engine):
+    from sqlalchemy import text
+
+    from .support import credentials
+    from .test_child_registration import pair
+
+    a, b, h = pair(client, 9740)
+    _, _, other = pair(client, 9742)
+    with engine.begin() as c:
+        ref = c.scalar(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :family,p.person_id,false from people p join accounts a using(account_id)
+            where a.public_id=:who returning member_ref"""),
+            {"family": other["familyId"], "who": public(b)},
+        )
+    login = credentials(9741)
+    new = client.post("/v1/sessions", json=login | {"device": "ios"}).json()
+    url = "/v1/life"
+    change = url + "/scope"
+
+    def board(user):
+        return client.get(url, headers=bearer(user)).json()
+
+    def enable(user):
+        choices = board(user)["scopes"]
+        assert len(choices) == 2
+        return next(s for s in choices if s["family"] == h["familyId"]) | {"enabled": True}
+
+    old = enable(b)
+    first = post(client, b, change, old)
+    devices = "/v1/devices"
+    code = client.get(devices, headers=bearer(new)).json()["here"]["code"]
+    post(client, new, change, old, 409)
+    post(client, b, devices, {"code": code, "password": login["password"], "recover": False})
+    post(client, new, change, old, 409)
+
+    def send():
+        post(
+            client,
+            a,
+            url,
+            {
+                "author": public(a),
+                "family": h["familyId"],
+                "rosterVersion": h["rosterVersion"],
+                "record": str(uuid4()),
+                "version": 0,
+                "readers": [{"publicId": public(b)}],
+                "content": "虚构纸船",
+            },
+        )
+
+    send()
+    assert len(board(b)["items"]) == 1 and not board(new)["items"]
+    second = post(client, new, change, enable(new))
+    assert not board(new)["items"]
+    with engine.begin() as c:
+        c.execute(
+            text("""insert into life_copies(sender,recipient,record,version,content)
+            select member_ref,:ref,gen_random_uuid(),0,'另一家' from memberships
+            where family_id=:family and member_ref<>:ref limit 1"""),
+            {"family": other["familyId"], "ref": ref},
+        )
+    send()
+    assert len(board(b)["items"]) == 2 and len(board(new)["items"]) == 1
+    post(client, b, change, first | {"enabled": False})
+    assert not board(b)["items"] and len(board(new)["items"]) == 1
+    post(client, new, change, second | {"enabled": False})
+    assert not board(new)["items"]

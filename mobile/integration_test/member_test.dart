@@ -49,12 +49,12 @@ void exercise(bool visibility, {bool sync = false}) {
         repo,
         Platform.isIOS
             ? (sync
-                  ? '13900008513'
+                  ? '13900008313'
                   : visibility
                   ? '13900009613'
                   : '13900009813')
             : (sync
-                  ? '13900008514'
+                  ? '13900008314'
                   : visibility
                   ? '13900009614'
                   : '13900009814'),
@@ -87,12 +87,12 @@ void exercise(bool visibility, {bool sync = false}) {
         api,
         Platform.isIOS
             ? (sync
-                  ? '13900008503'
+                  ? '13900008303'
                   : visibility
                   ? '13900009603'
                   : '13900009803')
             : (sync
-                  ? '13900008504'
+                  ? '13900008304'
                   : visibility
                   ? '13900009604'
                   : '13900009804'),
@@ -163,6 +163,20 @@ void exercise(bool visibility, {bool sync = false}) {
       await t.pumpAndSettle();
     }
 
+    if (sync) {
+      await hit(find.text('联网核对同步文字'));
+      await hit(find.text('关闭'));
+      expect(
+        (await repo.authenticated((a, t) => a.lifeBoard(t)))
+            .scopes
+            .single
+            .enabled,
+        isFalse,
+      );
+      await hit(find.text('联网核对同步文字'));
+      await hit(find.text('确认本机接收'));
+      await hit(find.text('本机已开启接收，仅限之后的新分享'));
+    }
     if (!cold) {
       await tap('选择家庭成员');
       await hit(find.textContaining('小禾 ·').first);
@@ -224,12 +238,12 @@ void exercise(bool visibility, {bool sync = false}) {
         repo,
         Platform.isIOS
             ? (sync
-                  ? '13900008523'
+                  ? '13900008323'
                   : visibility
                   ? '13900009623'
                   : '13900009823')
             : (sync
-                  ? '13900008524'
+                  ? '13900008324'
                   : visibility
                   ? '13900009624'
                   : '13900009824'),
@@ -240,12 +254,12 @@ void exercise(bool visibility, {bool sync = false}) {
       await repo.login(
         Platform.isIOS
             ? (sync
-                  ? '13900008513'
+                  ? '13900008313'
                   : visibility
                   ? '13900009613'
                   : '13900009813')
             : (sync
-                  ? '13900008514'
+                  ? '13900008314'
                   : visibility
                   ? '13900009614'
                   : '13900009814'),
@@ -255,7 +269,7 @@ void exercise(bool visibility, {bool sync = false}) {
       if (sync) {
         await repo.signOut();
         await repo.login(
-          Platform.isIOS ? '13900008503' : '13900008504',
+          Platform.isIOS ? '13900008303' : '13900008304',
           testPassword,
         );
         await prepareSync();
@@ -287,11 +301,33 @@ void exercise(bool visibility, {bool sync = false}) {
               .join('|'),
         );
         await hit(find.text('联网核对同步文字'));
-        for (var i = 0; i < 100 && find.text(story).evaluate().isEmpty; i++) {
-          await t.pump(const Duration(milliseconds: 100));
-        }
-        expect(find.text(story), findsOneWidget);
+        await hit(find.text('确认本机接收'));
+        await hit(find.text('本机已开启接收，仅限之后的新分享'));
+        await hit(find.text('联网核对同步文字'));
+        await hit(find.text('暂无可查看的同步文字'));
+        expect(find.text(story), findsNothing);
         await hit(find.text('关闭'));
+        final fresh = '新分享 $story';
+        await repo.authenticated((api, token) async {
+          final scope = (await api.lifeBoard(token)).scopes.single;
+          await api.syncLife(
+            LifeRequest(
+              author: scope.account,
+              family: scope.family,
+              rosterVersion: scope.revision,
+              record: const Uuid().v4(),
+              version: 0,
+              readers: [LifeReader(publicId: owner)],
+              content: fresh,
+            ),
+            token,
+          );
+        });
+        await hit(find.text('联网核对同步文字'));
+        await hit(find.text(fresh));
+        expect(find.text(story), findsNothing);
+        await hit(find.text('停止本机接收'));
+        await hit(find.text('本机已停止接收'));
         await repo.signOut();
         return;
       }

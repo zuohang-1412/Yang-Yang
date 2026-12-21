@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import Field
-from sqlalchemy import ForeignKey, delete, select
+from sqlalchemy import BigInteger, ForeignKey, Identity, delete, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -17,6 +17,7 @@ from .models import Family, Membership
 
 class LifeCopy(Base):
     __tablename__ = "life_copies"
+    arrival: Mapped[int] = mapped_column(BigInteger, Identity())
     sender: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE"), primary_key=True
     )
@@ -50,8 +51,89 @@ class LifeItem(Model):
     peer: str
 
 
+class LifeAccess(Base):
+    __tablename__ = "life_access"
+    session: Mapped[UUID] = mapped_column(
+        ForeignKey("device_sessions.scope_id", ondelete="CASCADE"), primary_key=True
+    )
+    member: Mapped[UUID] = mapped_column(
+        ForeignKey("memberships.member_ref", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int]
+    generation: Mapped[int]
+    after: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class LifeScope(Model):
+    session: UUID
+    device: str
+    account: str
+    family: UUID
+    name: str
+    member: UUID
+    revision: int
+    generation: int
+    enabled: bool
+
+
+def scopes(current, db, own):
+    session, actor, _ = current
+    for member in db.scalars(select(Membership).where(Membership.member_ref.in_(own))):
+        home = db.get(Family, member.family_id)
+        access = db.get(LifeAccess, (session.scope_id, member.member_ref))
+        enabled = bool(
+            access and access.revision == home.roster_version and access.after is not None
+        )
+        yield (
+            LifeScope(
+                session=session.scope_id,
+                device=session.device,
+                account=actor.public_id,
+                family=home.family_id,
+                name=home.name,
+                member=member.member_ref,
+                revision=home.roster_version,
+                generation=access.generation if access else 0,
+                enabled=enabled,
+            ),
+            access,
+        )
+
+
+@router.post("/life/scope", operation_id="changeLifeScope")
+def change_scope(body: LifeScope, current: Current, db: DB) -> LifeScope:
+    # Serialize against uploads and roster changes before taking the initial watermark.
+    denied = HTTPException(409, "scope_changed")
+    if not current[0].trusted or not db.get(Family, body.family, with_for_update=True):
+        raise denied
+    own = {v[0] for v in roster(db, current, lock=True).values()}
+    for scope, _ in scopes(current, db, own):
+        if scope.member != body.member:
+            continue
+        if body == scope or body.model_copy(update={"generation": body.generation + 1}) == scope:
+            return scope
+        if body.model_copy(update={"enabled": scope.enabled}) != scope:
+            raise denied
+        after = None
+        if body.enabled:
+            after = db.scalar(select(func.max(LifeCopy.arrival))) or 0
+        db.merge(
+            LifeAccess(
+                session=scope.session,
+                member=scope.member,
+                revision=scope.revision,
+                generation=scope.generation + 1,
+                after=after,
+            )
+        )
+        db.commit()
+        return body.model_copy(update={"generation": scope.generation + 1})
+    raise denied
+
+
 class LifeBoard(Model):
     items: list[LifeItem]
+    scopes: list[LifeScope]
 
 
 @router.get("/life", operation_id="lifeBoard")
@@ -60,10 +142,25 @@ def life_board(current: Current, db: DB) -> LifeBoard:
         raise HTTPException(409, "trusted_device_required")
     pairs = roster(db, current)
     own = {v[0] for v in pairs.values()}
+    choices = list(scopes(current, db, own))
     items = []
-    for row in db.scalars(
-        select(LifeCopy).where(LifeCopy.sender.in_(own) | LifeCopy.recipient.in_(own))
-    ):
+    # Recheck the live grant and roster in the same statement that reads the text.
+    visible = (
+        select(LifeCopy)
+        .join(
+            LifeAccess,
+            (LifeCopy.sender == LifeAccess.member) | (LifeCopy.recipient == LifeAccess.member),
+        )
+        .join(Membership, Membership.member_ref == LifeAccess.member)
+        .join(Family, Family.family_id == Membership.family_id)
+        .where(
+            LifeAccess.session == current[0].scope_id,
+            LifeAccess.member.in_(own),
+            LifeAccess.revision == Family.roster_version,
+            LifeCopy.arrival > LifeAccess.after,
+        )
+    )
+    for row in db.scalars(visible):
         incoming = row.recipient in own
         peer, me = (row.sender, row.recipient) if incoming else (row.recipient, row.sender)
         if peer in pairs and pairs[peer][0] == me:
@@ -76,7 +173,7 @@ def life_board(current: Current, db: DB) -> LifeBoard:
                     peer=pairs[peer][1],
                 )
             )
-    return LifeBoard(items=items)
+    return LifeBoard(items=items, scopes=[s for s, _ in choices])
 
 
 @router.post("/life", operation_id="syncLife")

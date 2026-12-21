@@ -73,7 +73,9 @@ class _DevicesState extends ConsumerState<Devices> {
             Text(
               recover ? '当前没有在线有效的可信会话。请核对本机识别码。' : '请当面核对新机显示的识别码。陌生请求请取消。',
             ),
-            const Text('此设备将可读取、发送和撤销本人有权同步的生活文字。家庭成员不变，不解锁私密备份。'),
+            const Text(
+              '此设备可发送和撤销本人有权同步的生活文字。接收需在私人日记中按家庭另行确认，不带入旧分享。家庭成员不变，不解锁私密备份。',
+            ),
             TextField(
               obscureText: true,
               enableSuggestions: false,
