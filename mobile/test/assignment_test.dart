@@ -147,8 +147,14 @@ void main() {
     await t.pump();
     expect(find.textContaining('逾期 ·'), findsOneWidget);
     Future<void> tap(String text) async {
-      await t.ensureVisible(find.text(text));
-      await t.tap(find.text(text));
+      final f =
+          text.startsWith('完成 · ') ||
+              text.startsWith('删除待办 · ') ||
+              text.startsWith('修改内容 · ')
+          ? find.byTooltip(text)
+          : find.text(text);
+      await t.ensureVisible(f);
+      await t.tap(f);
       await t.pumpAndSettle();
     }
 
@@ -178,7 +184,7 @@ void main() {
     await tap('刷新指派');
     await tap('撤销完成 · 取件');
     expect(find.text('取件 · 负责人 · 阿远'), findsOneWidget);
-    expect(find.text('完成 · 取件'), findsOneWidget);
+    expect(find.byTooltip('完成 · 取件'), findsOneWidget);
     expect(find.text('撤销完成 · 取件'), findsNothing);
     expect(find.text('已完成'), findsNothing);
     expect(find.textContaining('逾期 · 2027-01-02 00:01'), findsOneWidget);

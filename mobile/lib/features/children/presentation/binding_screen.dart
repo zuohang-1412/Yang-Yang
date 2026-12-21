@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -198,10 +199,20 @@ class _BindingState extends ConsumerState<BindingScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text('仅限本地模拟。绑定后档案号不变，父母继续协助，不能读取私人日记。'),
+          const Note(
+            Icons.lock_outline_rounded,
+            '仅限本地模拟。绑定后档案号不变，父母继续协助，不能读取私人日记。',
+            title: '沿用孩子的成长档案',
+            tone: Leaf.lake,
+            tint: Leaf.sky,
+          ),
           if (busy) const LinearProgressIndicator(),
           if (message.isNotEmpty) SelectableText(message),
-          ...widget.child ? childForm() : parentForm(),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: widget.child ? childForm() : parentForm(),
+          ),
         ],
       ),
     );

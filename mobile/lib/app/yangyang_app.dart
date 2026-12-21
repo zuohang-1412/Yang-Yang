@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/client.g.dart';
+import 'design.dart';
 import "../features/children/presentation/growth_screen.dart";
 import '../features/children/presentation/home_join_screen.dart';
 import '../features/care/presentation/care_screen.dart';
@@ -16,21 +17,16 @@ import '../features/family/presentation/relations_screen.dart';
 import '../features/family/presentation/elder_invitation_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
 import '../features/startup/presentation/demo_screen.dart';
-import '../features/startup/presentation/startup_screen.dart';
 
 final _routerProvider = Provider<GoRouter>((ref) {
+  // 会话过期时重新创建账号页，避免复用栈底仍带有旧身份的首页。
+  var check = 0;
   final router = GoRouter(
+    initialLocation: '/account',
     routes: [
       GoRoute(path: '/demo', builder: (_, _) => const DemoScreen()),
       GoRoute(path: "/growth", builder: (_, _) => const GrowthScreen()),
       GoRoute(path: '/home-joins', builder: (_, _) => const HomeJoinScreen()),
-      GoRoute(
-        path: '/',
-        pageBuilder: (_, state) => NoTransitionPage<void>(
-          key: state.pageKey,
-          child: const StartupScreen(),
-        ),
-      ),
       GoRoute(
         path: '/invitations',
         builder: (_, _) => const InvitationsScreen(),
@@ -71,7 +67,17 @@ final _routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const ChildReviewsScreen(),
       ),
       GoRoute(path: '/children', builder: (_, _) => const ChildRolesScreen()),
-      GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
+      GoRoute(path: '/', redirect: (_, _) => '/account?check=${++check}'),
+      GoRoute(
+        path: '/account',
+        pageBuilder: (_, state) => NoTransitionPage<void>(
+          key: state.pageKey,
+          child: AccountScreen(
+            key: ValueKey(state.uri.queryParameters['check']),
+            showStartup: !state.uri.queryParameters.containsKey('check'),
+          ),
+        ),
+      ),
     ],
   );
   ref.onDispose(router.dispose);
@@ -86,29 +92,7 @@ class YangYangApp extends ConsumerWidget {
     return MaterialApp.router(
       title: '秧秧',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFFFBF1),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF246749))
-            .copyWith(
-              primary: const Color(0xFF226747),
-              onPrimary: const Color(0xFFFFFFFF),
-              onSurface: const Color(0xFF203F31),
-            ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(168, 52),
-            textStyle: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationThemeData(
-          filled: true,
-          fillColor: const Color(0xFFFFFFFF),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-      ),
+      theme: yangTheme(),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(_routerProvider),

@@ -34,8 +34,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/fields.png
-    - assets/sprout.png
+    - assets/
 
 hooks:
   user_defines:

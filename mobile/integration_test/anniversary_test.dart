@@ -142,7 +142,7 @@ void main() {
             .personalLabel,
         label,
       );
-      await tap('纪念日');
+      await tap('写日记');
       await tap('纪念日');
       await waitFor(() => find.textContaining('领证日 · ').evaluate().isNotEmpty);
       checkDates();
@@ -151,7 +151,7 @@ void main() {
       );
       expect(renamed.yangyangId, owner);
       expect(renamed.nickname, '禾苗');
-      await tap('纪念日');
+      await tap('写日记');
       await tap('纪念日');
       await waitFor(() => find.textContaining('领证日 · ').evaluate().isNotEmpty);
     }

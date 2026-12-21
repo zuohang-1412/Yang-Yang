@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
-import '../../assistant.dart';
+import '../../../app/design.dart';
+import '../../diary.dart';
+import '../../startup/presentation/startup_screen.dart';
+import 'home.dart';
 import '../data/identity_repository.dart';
 import 'closure_screen.dart';
 import 'independent_screen.dart';
@@ -16,7 +19,8 @@ import 'recovery_screen.dart';
 import '../../children/presentation/binding_screen.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
-  const AccountScreen({super.key});
+  const AccountScreen({super.key, this.showStartup = false});
+  final bool showStartup;
 
   @override
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
@@ -31,6 +35,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   bool _created = false;
   bool _busy = false;
   bool _restoring = true;
+  late bool _showStartup = widget.showStartup;
+  bool _hasLocalDiary = false;
   String? _error;
   Timer? _timer;
   int _wait = 0;
@@ -79,6 +85,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _restore() => _run((repository) async {
+    final local = await repository.diaryOwner();
+    if (!mounted) return;
+    if (local != null) setState(() => _hasLocalDiary = true);
     _profile = await repository.restore();
     _restoring = false;
   });
@@ -127,63 +136,153 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     });
   }
 
+  bool _personal = false;
+
+  void _leaveAccount() {
+    _profile = null;
+    _created = false;
+    _personal = false;
+    _hasLocalDiary = false;
+    _wait = 0;
+    _error = null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 当前页面独占客户端，退出后销毁，避免跨账号复用页面状态。
-    ref.watch(identityProvider);
+    final repo = ref.watch(identityProvider);
+    // 核验与品牌动画并行，首屏结束时直接展示已取得的结果。
+    if (_showStartup) {
+      return StartupScreen(
+        onFinished: () => setState(() => _showStartup = false),
+      );
+    }
+    final profile = _profile;
+    if (profile != null && !_personal) {
+      return Home(
+        key: ValueKey(profile.yangyangId),
+        profile: profile,
+        created: _created,
+        repository: repo,
+        openAccount: () => setState(() => _personal = true),
+      );
+    }
     return PopScope(
-      canPop: !_busy || _restoring,
+      canPop: !_personal && (!_busy || _restoring),
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _personal && !_busy) setState(() => _personal = false);
+      },
       child: Scaffold(
-        appBar: AppBar(
-          systemOverlayStyle: SystemUiOverlayStyle.dark,
-          backgroundColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-        ),
+        appBar: profile == null
+            ? null
+            : AppBar(
+                leading: BackButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _personal = false),
+                ),
+                title: const Text('个人空间'),
+              ),
         body: SafeArea(
-          top: false,
+          top: profile == null,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(26, 12, 26, 28),
+            key: ValueKey(profile?.yangyangId),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 430),
+                constraints: const BoxConstraints(maxWidth: 470),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Image.asset(
-                        'assets/sprout.png',
-                        width: 54,
-                        excludeFromSemantics: true,
+                    if (profile == null) ...[
+                      Row(
+                        children: [
+                          Image.asset(
+                            'assets/sprout.png',
+                            width: 38,
+                            height: 38,
+                            excludeFromSemantics: true,
+                          ),
+                          const SizedBox(width: 4),
+                          const Expanded(
+                            child: Text(
+                              '秧秧',
+                              style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2,
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: '更多',
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            onSelected: (_) => context.push('/demo'),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'demo',
+                                child: Text('试用示例家庭'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 22),
+                      const SizedBox(height: 16),
+                      if (_challenge == null) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: AspectRatio(
+                            aspectRatio: 2.18,
+                            child: Image.asset(
+                              'assets/cottage.png',
+                              fit: BoxFit.cover,
+                              alignment: Alignment.centerRight,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                      ],
+                    ],
                     if (_restoring) ...[
+                      _Title(_busy ? '正在恢复登录' : '暂时无法连接'),
+                      const SizedBox(height: 18),
                       if (!_busy)
                         FilledButton(
                           onPressed: _restore,
                           child: const Text('重新连接'),
                         ),
-                    ] else if (_profile case final profile?)
+                      if (_hasLocalDiary) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const Diary(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.lock_outline_rounded),
+                          label: const Text('私人日记'),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('已在这台设备登录过，可以离线查看本机记录。', style: _hint),
+                      ],
+                    ] else if (profile != null)
                       ..._signedIn(profile)
                     else
                       ..._form(),
                     if (_busy)
                       const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Center(child: CircularProgressIndicator()),
+                        padding: EdgeInsets.only(top: 16),
+                        child: LinearProgressIndicator(),
                       ),
                     if (_error case final error?)
                       Semantics(
                         liveRegion: true,
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 16),
+                          padding: const EdgeInsets.only(top: 12),
                           child: Text(
                             error,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
+                            style: const TextStyle(color: Leaf.clay),
                           ),
                         ),
                       ),
@@ -216,18 +315,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   List<Widget> _form() {
     final challenge = _challenge;
     return [
-      TextButton(
-        onPressed: _busy ? null : () => _open(const RecoveryScreen()),
-        child: const Text('找回本人账号'),
-      ),
-      OutlinedButton(
-        onPressed: _busy ? null : () => _open(const BindingScreen(child: true)),
-        child: const Text('孩子开通或用秧秧 ID 登录'),
-      ),
-      const _Title('手机号登录或注册'),
-      const SizedBox(height: 10),
-      const Text('首次验证后领取你的秧秧 ID。已有账号会沿用原来的档案。', style: _hint),
-      const SizedBox(height: 28),
+      _Title(challenge == null ? '手机号登录或注册' : '验证手机号'),
+      const SizedBox(height: 8),
+      if (challenge == null) const Text('首次验证后，你会获得专属秧秧 ID。', style: _hint),
+      const SizedBox(height: 24),
       TextField(
         controller: _phone,
         onSubmitted: (_) => _send(),
@@ -240,18 +331,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         decoration: const InputDecoration(
           labelText: '手机号',
           prefixText: '+86  ',
+          prefixIcon: Icon(Icons.phone_iphone_rounded),
         ),
       ),
       if (challenge == null) ...[
         const SizedBox(height: 12),
         const Text(
-          '本地模拟短信 · 请用 1000000 开头的 11 位号码，例如 10000000001。不会发送真实短信。',
+          '请用 1000000 开头的测试号码，如 10000000001。验证码在本机显示，不会发送短信。',
           style: _hint,
         ),
         const SizedBox(height: 26),
         FilledButton(
           onPressed: _busy ? null : _send,
           child: const Text('获取验证码'),
+        ),
+        const SizedBox(height: 10),
+        Center(
+          child: TextButton(
+            onPressed: _busy ? null : () => _open(const RecoveryScreen()),
+            child: const Text('找回本人账号'),
+          ),
+        ),
+        const Divider(),
+        OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () => _open(const BindingScreen(child: true)),
+          icon: const Icon(Icons.face_outlined),
+          label: const Text('孩子开通或用秧秧 ID 登录'),
         ),
       ] else ...[
         Wrap(
@@ -313,109 +420,94 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   List<Widget> _signedIn(Profile profile) => [
-    _Title(_created ? '你好，${profile.nickname}' : '欢迎回来，${profile.nickname}'),
-    const SizedBox(height: 24),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFE4EEDC),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('我的秧秧 ID', style: _hint),
-            const SizedBox(height: 8),
-            SelectableText(
-              profile.yangyangId,
-              style: const TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ],
-        ),
+    Landscape(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Title(profile.nickname),
+          const SizedBox(height: 12),
+          const Text('我的秧秧 ID', style: _hint),
+          SelectableText(profile.yangyangId, style: Leaf.title),
+        ],
       ),
     ),
-    const SizedBox(height: 18),
-    const Text('家人可以用这个 ID 找到你。你也可以先为孩子建家，以后再邀请家人。', style: _hint),
-    const SizedBox(height: 32),
-    const AssistantButton(),
+    const SizedBox(height: 12),
+    const Text('把秧秧 ID 告诉家人，他们就可以向你发出邀请。', style: _hint),
+    const SizedBox(height: 14),
+    FilledButton.icon(
+      icon: const Icon(Icons.edit_outlined),
+      onPressed: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const Diary())),
+      label: const Text('写私人日记'),
+    ),
+    const Section('登录与资料'),
     ProfileEditor(
       key: ValueKey('edit-${profile.yangyangId}'),
       onSaved: (updated) => setState(() => _profile = updated),
     ),
-    OutlinedButton(
+    const SizedBox(height: 8),
+    ChildPhoneForm(key: ValueKey(profile.yangyangId)),
+    const Section('档案管理'),
+    Surface(
+      padding: 2,
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.supervisor_account_outlined),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            title: const Text('移交主要代管权'),
+            onTap: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PrimaryScreen(),
+                    ),
+                  ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.verified_user_outlined),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            title: const Text('独立管理档案'),
+            onTap: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const IndependentScreen(),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 24),
+    OutlinedButton.icon(
+      icon: const Icon(Icons.logout_rounded),
+      onPressed: _busy
+          ? null
+          : () => _run((repository) async {
+              await repository.signOut();
+              _leaveAccount();
+            }),
+      label: const Text('退出此设备'),
+    ),
+    const SizedBox(height: 12),
+    TextButton(
+      style: TextButton.styleFrom(foregroundColor: Leaf.clay),
       onPressed: _busy
           ? null
           : () async {
               final submitted = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(builder: (_) => const ClosureScreen()),
               );
-              if (submitted == true && mounted) {
-                setState(() {
-                  _profile = null;
-                  _created = false;
-                });
-              }
+              if (submitted == true && mounted) setState(_leaveAccount);
             },
       child: const Text('申请注销'),
-    ),
-    ChildPhoneForm(key: ValueKey(profile.yangyangId)),
-    OutlinedButton(
-      onPressed: _busy
-          ? null
-          : () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const PrimaryScreen()),
-            ),
-      child: const Text('移交主要代管权'),
-    ),
-    OutlinedButton(
-      onPressed: _busy
-          ? null
-          : () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const IndependentScreen(),
-              ),
-            ),
-      child: const Text('独立管理档案'),
-    ),
-    FilledButton(
-      onPressed: _busy ? null : () => context.push('/invitations'),
-      child: const Text('小家与邀请'),
-    ),
-    const SizedBox(height: 12),
-    OutlinedButton(
-      onPressed: _busy ? null : () => context.push('/parents'),
-      child: const Text('家长与孩子'),
-    ),
-    const SizedBox(height: 12),
-    OutlinedButton(
-      onPressed: _busy ? null : () => context.push('/children'),
-      child: const Text('孩子的档案'),
-    ),
-    const SizedBox(height: 12),
-    OutlinedButton(
-      onPressed: _busy ? null : () => context.push('/care'),
-      child: const Text('照护权限'),
-    ),
-    const SizedBox(height: 12),
-    OutlinedButton(
-      onPressed: _busy
-          ? null
-          : () => _run((repository) async {
-              await repository.signOut();
-              _profile = null;
-              _created = false;
-            }),
-      child: const Text('退出此设备'),
     ),
   ];
 }
 
-const _hint = TextStyle(fontSize: 15, height: 1.65, color: Color(0xFF536955));
+const _hint = Leaf.caption;
 
 class _Title extends StatelessWidget {
   const _Title(this.text);
@@ -504,9 +596,10 @@ class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
   Widget build(BuildContext context) {
     if (done) return const Text('已补绑，可用手机号或原秧秧 ID 登录。家长协助范围不变。');
     return ExpansionTile(
+      leading: const Icon(Icons.phone_iphone_rounded),
       title: const Text('儿童账号补绑手机号'),
       children: [
-        const Text('仅供孩子本人操作。只增加登录方式，原记录和家长协助不变。'),
+        const Note(Icons.lock_outline, '仅供孩子本人操作。只增加登录方式，原记录和家长协助不变。'),
         TextField(
           controller: phone,
           enabled: !busy && sms == null,
@@ -547,6 +640,7 @@ class _ChildPhoneFormState extends ConsumerState<ChildPhoneForm> {
           ),
         ],
         if (message.isNotEmpty) Text(message),
+        const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : submit,
           child: Text(sms == null ? '获取模拟短信' : '验证并补绑'),
@@ -605,6 +699,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
+    leading: const Icon(Icons.badge_outlined),
     title: const Text('本人资料与换绑'),
     children: [
       TextField(
@@ -630,7 +725,13 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
               }),
         child: const Text('保存昵称'),
       ),
-      const Text('仅限模拟号码。换绑后旧号不能登录或找回本账号，其他设备将退出。档案、秧秧 ID 和家庭关系不变。'),
+      const Divider(),
+      const Note(
+        Icons.info_outline_rounded,
+        '仅限模拟号码。换绑后旧号不能登录或找回本账号，其他设备将退出。档案、秧秧 ID 和家庭关系不变。',
+        tone: Leaf.ochre,
+        tint: Leaf.cream,
+      ),
       TextField(
         controller: phone,
         enabled: !busy,

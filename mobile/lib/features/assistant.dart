@@ -1,3 +1,5 @@
+import 'package:yangyang/app/design.dart';
+
 import 'action_permission.dart';
 import 'action_check.dart';
 
@@ -12,18 +14,55 @@ class AssistantButton extends StatelessWidget {
   const AssistantButton({this.fromFamily = false, super.key});
   final bool fromFamily;
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    icon: const Icon(Icons.chat_bubble_outline),
-    label: const Text('我的助手'),
-    onPressed: () {
+  Widget build(BuildContext context) {
+    void open() {
       final revision = IdentityRepository.sessionRevision.value;
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => _Assistant(fromFamily, revision),
         ),
       );
-    },
-  );
+    }
+
+    if (fromFamily) {
+      return TextButton.icon(
+        onPressed: open,
+        icon: Image.asset(
+          'assets/bud.png',
+          width: 32,
+          height: 32,
+          excludeFromSemantics: true,
+        ),
+        label: const Text('我的助手'),
+      );
+    }
+    return Surface(
+      color: Leaf.mint,
+      onTap: open,
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/bud.png',
+            width: 56,
+            height: 56,
+            excludeFromSemantics: true,
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('我的助手', style: Leaf.title),
+                SizedBox(height: 4),
+                Text('核对家人信息，整理一份摘要', style: Leaf.caption),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_forward_rounded, color: Leaf.green, size: 21),
+        ],
+      ),
+    );
+  }
 }
 
 class _Assistant extends ConsumerStatefulWidget {
@@ -254,60 +293,101 @@ class _PanelState extends State<AssistantPanel> {
     return Scaffold(
       appBar: AppBar(title: const Text('我的助手')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '登录人：${widget.profile.nickname} · ${widget.profile.yangyangId}',
+            Surface(
+              color: Leaf.mint,
+              child: Row(
+                children: [
+                  Image.asset(
+                    'assets/bud.png',
+                    width: 68,
+                    height: 68,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('想查些什么？', style: Leaf.title),
+                        const SizedBox(height: 4),
+                        Text(
+                          '登录人：${widget.profile.nickname} · ${widget.profile.yangyangId}',
+                          style: Leaf.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 16),
-            Text('当前空间：${label(selected)}'),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final id in ids)
-                  ChoiceChip(
-                    label: Text(label(id)),
-                    selected: selected == id,
-                    onSelected: (yes) {
-                      if (yes) {
-                        setState(() {
-                          clear();
-                          history.clear();
-                          if (selected != id) checkingPreferences = false;
-                          unbind();
-                          selected = id;
-                          bind();
-                        });
-                      }
-                    },
+            Surface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('当前空间：${label(selected)}', style: Leaf.title),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final id in ids)
+                        ChoiceChip(
+                          label: Text(label(id)),
+                          selected: selected == id,
+                          onSelected: (yes) {
+                            if (yes) {
+                              setState(() {
+                                clear();
+                                history.clear();
+                                if (selected != id) checkingPreferences = false;
+                                unbind();
+                                selected = id;
+                                bind();
+                              });
+                            }
+                          },
+                        ),
+                    ],
                   ),
-              ],
-            ),
-            Text(selected == null ? '用途：核对本人身份' : '用途：核对家庭成员数量'),
-            const Text('仅本次使用。切换空间或退出后清空，不会发送或创建任务。'),
-            FilledButton(
-              onPressed: view.allowed ? query : null,
-              child: const Text('查询当前对象'),
-            ),
-            if (failed) const Text('无法核对，请返回并重新打开助手。'),
-            if (result != null) ...[
-              Text(
-                summary ? '摘要草稿：${label(selected)}，$result。' : '查询结果：$result',
+                  Text(selected == null ? '用途：核对本人身份' : '用途：核对家庭成员数量'),
+                  const Text(
+                    '仅本次使用。切换空间或退出后清空，不会发送或创建任务。',
+                    style: Leaf.caption,
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: view.allowed ? query : null,
+                    child: const Text('查询当前对象'),
+                  ),
+                  if (failed) const Text('无法核对，请返回并重新打开助手。'),
+                  if (result != null) ...[
+                    Text(
+                      summary
+                          ? '摘要草稿：${label(selected)}，$result。'
+                          : '查询结果：$result',
+                    ),
+                    if (target == null)
+                      OutlinedButton(
+                        onPressed: () => setState(() => target = result),
+                        child: const Text('选为待办对象'),
+                      ),
+                    if (target != null) Text('待办对象：$target'),
+                  ],
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: view.allowed ? () => query(draft: true) : null,
+                    child: const Text('起草本次摘要'),
+                  ),
+                ],
               ),
-              if (target == null)
-                OutlinedButton(
-                  onPressed: () => setState(() => target = result),
-                  child: const Text('选为待办对象'),
-                ),
-              if (target != null) Text('待办对象：$target'),
-            ],
-            OutlinedButton(
-              onPressed: view.allowed ? () => query(draft: true) : null,
-              child: const Text('起草本次摘要'),
             ),
+            const Section('权限与偏好'),
             ExpansionTile(
+              leading: const Icon(Icons.verified_user_outlined),
               key: ValueKey((
                 widget.profile.yangyangId,
                 selected,
@@ -368,6 +448,7 @@ class _PanelState extends State<AssistantPanel> {
                   ),
               ],
             ),
+            const SizedBox(height: 10),
             ActionCheck(
               owner: widget.profile.yangyangId,
               space: selected,
@@ -376,6 +457,7 @@ class _PanelState extends State<AssistantPanel> {
             ),
             if (view.allowed && selected == null && widget.invitations != null)
               SentInvitationCheck(widget.invitations!),
+            const SizedBox(height: 10),
             if (widget.eligibility != null)
               PreferenceBox(
                 key: ValueKey((

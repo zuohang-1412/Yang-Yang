@@ -40,6 +40,5 @@ Future<void> openFamily(
     ),
   );
   await tester.pumpAndSettle();
-  await tapText(tester, '进入秧秧');
   await tapText(tester, entry);
 }

@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -71,12 +72,13 @@ class _CareFormState extends State<CareForm> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '${child.familyName} · 档案 ${child.childNumber}',
-                style: heading,
+              Note(
+                Icons.volunteer_activism_outlined,
+                '照护对象 · ${child.childName}',
+                title: '${child.familyName} · 档案 ${child.childNumber}',
+                tone: Leaf.clay,
+                tint: Leaf.blush,
               ),
-              const SizedBox(height: 8),
-              Text('照护对象 · ${child.childName}'),
               if (person != null)
                 Text(
                   '长辈邀请尾号 ${person.invitationTail}',

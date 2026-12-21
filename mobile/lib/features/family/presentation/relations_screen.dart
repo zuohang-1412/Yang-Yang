@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -234,11 +235,7 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
       return Material(
         key: ValueKey('relation-${member.memberRef}'),
         borderRadius: BorderRadius.circular(16),
-        color: accent
-            ? const Color(0xFF226747)
-            : _list
-            ? const Color(0xFFE6EEDC)
-            : const Color(0xFFE9F0DF),
+        color: accent ? Leaf.green : Colors.white,
         child: InkWell(
           onTap: member.isMe || _busy ? null : () => _edit(member),
           borderRadius: BorderRadius.circular(16),
@@ -257,6 +254,26 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
                 direction: _list ? Axis.horizontal : Axis.vertical,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (!_list) ...[
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: accent
+                          ? Colors.white
+                          : member.kind == 'child'
+                          ? Leaf.cream
+                          : Leaf.mint,
+                      child: Icon(
+                        member.kind == 'child'
+                            ? Icons.face_rounded
+                            : member.kind == 'elder'
+                            ? Icons.spa_outlined
+                            : Icons.person_outline_rounded,
+                        size: 20,
+                        color: member.kind == 'child' ? Leaf.ochre : Leaf.green,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                  ],
                   if (_list)
                     Expanded(
                       child: Text(
@@ -314,26 +331,30 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
     }
 
     return [
-      Text(
-        graph.name,
-        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+      Landscape(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              graph.name,
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '登录人 · ${me.nickname}',
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            ),
+          ],
+        ),
       ),
-      const SizedBox(height: 6),
-      Text(
-        '登录人 · ${me.nickname}',
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-      ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       OutlinedButton.icon(
         onPressed: _busy ? null : () => _choose(graph),
         icon: const Icon(Icons.swap_horiz_rounded),
         label: Text('以${selected.nickname}为中心'),
       ),
       const SizedBox(height: 8),
-      const Text(
-        '切换视角只改变称呼。操作和权限仍属于登录人。',
-        style: TextStyle(color: Color(0xFF526754), height: 1.5),
-      ),
+      const Text('切换视角只改变称呼。操作和权限仍属于登录人。', style: Leaf.caption),
       const SizedBox(height: 18),
       SegmentedButton<bool>(
         segments: const [

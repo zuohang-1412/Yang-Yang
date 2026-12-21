@@ -48,7 +48,12 @@ void main() {
     );
     await t.pumpAndSettle();
     Future<void> tap(String s) async {
-      final f = find.text(s);
+      final f =
+          s.startsWith('完成 · ') ||
+              s.startsWith('删除待办 · ') ||
+              s.startsWith('修改内容 · ')
+          ? find.byTooltip(s)
+          : find.text(s);
       await t.ensureVisible(f);
       await t.pumpAndSettle();
       await t.tap(f);
@@ -192,7 +197,7 @@ void main() {
       await tap('完成 · 周末去看海');
       await waitFor(() => find.text('撤销完成 · 周末去看海').evaluate().isNotEmpty);
       await tap('撤销完成 · 周末去看海');
-      await waitFor(() => find.text('完成 · 周末去看海').evaluate().isNotEmpty);
+      await waitFor(() => find.byTooltip('完成 · 周末去看海').evaluate().isNotEmpty);
       await tap('完成 · 周末去看海');
       await waitFor(() => find.text('已完成').evaluate().isNotEmpty);
       expect(
@@ -204,7 +209,7 @@ void main() {
       await tap('完成 · 取件');
       await waitFor(() => find.text('撤销完成 · 取件').evaluate().isNotEmpty);
       await tap('撤销完成 · 取件');
-      await waitFor(() => find.text('完成 · 取件').evaluate().isNotEmpty);
+      await waitFor(() => find.byTooltip('完成 · 取件').evaluate().isNotEmpty);
       await tap('完成 · 取件');
       await waitFor(
         () => find.textContaining('完成人 · 我').evaluate().length == 2,
@@ -253,7 +258,7 @@ void main() {
           'todo': incoming.todo,
         },
       );
-      expect(find.text('删除待办 · 取件'), findsNothing);
+      expect(find.byTooltip('删除待办 · 取件'), findsNothing);
       await tap('删除待办 · 海边东门约会');
       expect(find.textContaining('相关日记保留'), findsOneWidget);
       await tap('取消删除');
@@ -277,7 +282,7 @@ void main() {
       expect(previous, owner);
       expect((await todoDrafts(owner)).values, contains('私密候选北门'));
       expect((await diaryRows(owner)).first['body'], '海边东门约会的日记');
-      expect(find.text('删除待办 · 海边东门约会'), findsNothing);
+      expect(find.byTooltip('删除待办 · 海边东门约会'), findsNothing);
       expect(find.text('接受指派'), findsNothing);
       if (await vault.read(key: '$marker.offline') == null) {
         await tap('设定到期时间');
@@ -289,7 +294,7 @@ void main() {
         await tap('完成 · 离线买水');
         await waitFor(() => find.text('撤销完成 · 离线买水').evaluate().isNotEmpty);
         await tap('撤销完成 · 离线买水');
-        await waitFor(() => find.text('完成 · 离线买水').evaluate().isNotEmpty);
+        await waitFor(() => find.byTooltip('完成 · 离线买水').evaluate().isNotEmpty);
         await tap('完成 · 离线买水');
         await waitFor(
           () => find.textContaining('完成人 · 我').evaluate().length == 1,
@@ -297,8 +302,11 @@ void main() {
         await waitFor(
           () =>
               t
-                  .widget<TextButton>(
-                    find.widgetWithText(TextButton, '修改内容 · 离线买水'),
+                  .widget<IconButton>(
+                    find.ancestor(
+                      of: find.byTooltip('修改内容 · 离线买水'),
+                      matching: find.byType(IconButton),
+                    ),
                   )
                   .onPressed !=
               null,

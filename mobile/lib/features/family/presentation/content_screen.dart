@@ -1,3 +1,5 @@
+import 'package:yangyang/app/design.dart';
+
 import '../../delete_dialog.dart';
 
 import 'dart:async';
@@ -583,8 +585,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      const Text(
+                      const Note(
+                        Icons.lock_outline_rounded,
                         '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。暂存仅在本页有效。',
+                        tint: Leaf.sky,
+                        tone: Leaf.lake,
                       ),
                       if (!busy && rows.isEmpty && message.isEmpty)
                         const Text('暂无可授权的成年家人'),

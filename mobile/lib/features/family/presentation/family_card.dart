@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,7 +29,8 @@ class FamilyCard extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 24),
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
-      color: const Color(0xFFE6EEDC),
+      color: Colors.white,
+      border: Border.all(color: Leaf.line),
       borderRadius: BorderRadius.circular(24),
     ),
     child: Column(
@@ -36,7 +38,7 @@ class FamilyCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.home_outlined, color: Color(0xFF216545), size: 30),
+            const Mark(Icons.home_outlined),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -54,6 +56,7 @@ class FamilyCard extends StatelessWidget {
           home.children.isEmpty
               ? '${home.members.length} 位成员 · ${home.members.any((m) => m.relation == 'partner') ? '已确认伴侣关系' : '情侣关系已解除'}'
               : '${home.members.length + home.children.length} 位成员 · ${home.members.length + home.children.where((c) => c.parentRole == 'account_member').length} 个账号',
+          style: Leaf.caption,
         ),
         const SizedBox(height: 10),
         FilledButton.tonalIcon(
@@ -89,7 +92,7 @@ class FamilyCard extends StatelessWidget {
               const SizedBox(width: 8),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBF1),
+                  color: Leaf.cream,
                   borderRadius: BorderRadius.circular(22),
                 ),
                 child: Padding(
@@ -160,6 +163,7 @@ class FamilyCard extends StatelessWidget {
                 style: const TextStyle(height: 1.5, color: Color(0xFF27583D)),
               ),
             ),
+          if (child.canInviteElder) const SizedBox(height: 10),
           if (child.canInviteElder)
             OutlinedButton.icon(
               onPressed: onInviteElder == null

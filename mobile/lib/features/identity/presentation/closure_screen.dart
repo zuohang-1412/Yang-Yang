@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,9 +82,16 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
           absorbing: busy,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
               if (done) ...[
-                const Text('已提交注销申请，所有设备已退出。资料尚未删除。'),
+                const Note(
+                  Icons.task_alt_rounded,
+                  '已提交注销申请，所有设备已退出。资料尚未删除。',
+                  title: '申请已提交',
+                  tone: Leaf.green,
+                  tint: Leaf.mint,
+                ),
                 FilledButton(
                   onPressed: () => Navigator.pop(context, true),
                   child: const Text('返回登录'),
@@ -118,7 +126,13 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
                     child: const Text('继续确认'),
                   )
                 else ...[
-                  const Text('提交后立即停止账号访问，不能再登录。确认申请注销本人账号？'),
+                  const Note(
+                    Icons.warning_amber_rounded,
+                    '提交后立即停止账号访问，不能再登录。确认申请注销本人账号？',
+                    title: '请确认注销影响',
+                    tone: Leaf.clay,
+                    tint: Leaf.blush,
+                  ),
                   FilledButton(
                     onPressed: () => decide(true),
                     child: const Text('确认提交注销申请'),
@@ -129,7 +143,13 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
                   child: const Text('取消申请'),
                 ),
               ] else ...[
-                const Text('仅限本机虚构身份。请用本人已绑定的模拟手机号核验。核验后五分钟内有效。'),
+                const Note(
+                  Icons.person_remove_outlined,
+                  '仅限本机虚构身份。请用本人已绑定的模拟手机号核验。核验后五分钟内有效。',
+                  title: '注销前先验证本人身份',
+                  tone: Leaf.clay,
+                  tint: Leaf.blush,
+                ),
                 TextField(
                   onChanged: (v) => phone = v.trim(),
                   decoration: const InputDecoration(labelText: '模拟手机号'),

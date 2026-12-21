@@ -11,9 +11,16 @@ class ApiFailure implements Exception {
 }
 
 class Transport {
-  Transport(this._client);
+  Transport([this._client]);
 
-  final http.Client _client;
+  // 无会话时不需要网络。首次创建客户端也可能因离线而失败。
+  http.Client? _client;
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    _client?.close();
+  }
 
   Future<Map<String, dynamic>> send(
     String method,
@@ -31,7 +38,9 @@ class Transport {
       request.body = jsonEncode(body);
     }
     try {
-      final response = await _client
+      if (_closed) throw const ApiFailure('network');
+      final client = _client ??= http.Client();
+      final response = await client
           .send(request)
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 10));

@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -186,7 +187,33 @@ class _ChildRegistrationScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_home?.name ?? '从个人空间建家', style: _note),
+                  Surface(
+                    color: Leaf.mint,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_home?.name ?? '从个人空间建家', style: Leaf.title),
+                        const SizedBox(height: 12),
+                        LinearProgressIndicator(
+                          value: _consent == null
+                              ? 1 / 3
+                              : preview == null
+                              ? 2 / 3
+                              : 1,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _consent == null
+                              ? '第 1 步 · 核对档案'
+                              : preview == null
+                              ? '第 2 步 · 填写资料'
+                              : '第 3 步 · 确认建档',
+                          style: Leaf.caption,
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   if (_comparison case final review?)
                     ProfileReviewPanel(

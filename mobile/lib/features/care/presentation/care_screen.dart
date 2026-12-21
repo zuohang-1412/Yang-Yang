@@ -1,3 +1,5 @@
+import 'package:yangyang/app/design.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -308,7 +310,8 @@ class _CareScreenState extends ConsumerState<CareScreen>
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(22),
-      color: const Color(0xFFE6EEDC),
+      color: Colors.white,
+      border: Border.all(color: Leaf.line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -338,12 +341,20 @@ class _CareScreenState extends ConsumerState<CareScreen>
     final view = _visible == g.grantId ? _view : null;
     final sleep = g.category == 'sleep';
     return _panel([
-      Text(
-        '${g.familyName} · $status',
-        style: const TextStyle(
-          color: Color(0xFF335E47),
-          fontWeight: FontWeight.bold,
-        ),
+      Row(
+        children: [
+          Mark(sleep ? Icons.bedtime_outlined : Icons.restaurant_outlined),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${g.familyName} · $status',
+              style: const TextStyle(
+                color: Color(0xFF335E47),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
       ),
       const SizedBox(height: 8),
       Text(
@@ -428,16 +439,13 @@ class _CareScreenState extends ConsumerState<CareScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    '照护需要单独授权',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
+                  const Note(
+                    Icons.volunteer_activism_outlined,
                     '长辈接受后才能在约定时段内查看或代记指定项目。当前仅使用虚构示例。',
-                    style: TextStyle(height: 1.6, fontSize: 15),
+                    title: '照护需要单独授权',
+                    tint: Leaf.blush,
+                    tone: Leaf.clay,
                   ),
-                  const SizedBox(height: 18),
                   if (_busy) const LinearProgressIndicator(),
                   if (_message case final message?)
                     Semantics(
@@ -453,7 +461,20 @@ class _CareScreenState extends ConsumerState<CareScreen>
                       _message == null &&
                       _grants.isEmpty &&
                       _options.isEmpty)
-                    const Text('目前没有可安排的照护或收到的邀请。'),
+                    const Surface(
+                      padding: 26,
+                      child: Column(
+                        children: [
+                          Mark(Icons.event_available_outlined),
+                          SizedBox(height: 12),
+                          Text(
+                            '目前没有可安排的照护或收到的邀请。',
+                            style: Leaf.caption,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_draft != null && !_busy)
                     _panel([
                       const Text('有一条模拟代记待核对。补交前会重新检查原授权。离开此页将清除这条临时请求。'),

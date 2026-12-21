@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -165,12 +166,12 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    children.length > 1 ? '$name · 档案 $number' : name,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      color: Color(0xFF526754),
-                    ),
+                  Note(
+                    Icons.family_restroom_rounded,
+                    '请选择长辈和孩子的关系。',
+                    title: children.length > 1 ? '$name · 档案 $number' : name,
+                    tone: Leaf.ochre,
+                    tint: Leaf.cream,
                   ),
                   if (relatives.isNotEmpty) ...[
                     const SizedBox(height: 14),

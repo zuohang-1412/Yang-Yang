@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -307,7 +308,6 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (candidate == null) ...[
-                    const AssistantButton(fromFamily: true),
                     for (final item in _elders.where(
                       (i) => i.direction == 'received',
                     ))
@@ -326,6 +326,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                               },
                         child: const Text('家庭管理员与成员名单'),
                       ),
+                    if (_homes.isNotEmpty || _joined.isNotEmpty)
+                      const SizedBox(height: 14),
                     for (final home in _joined) ElderFamilyCard(home: home),
                     for (final home in _homes)
                       FamilyCard(
@@ -367,31 +369,56 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                         child: const Text('邀请伴侣'),
                       )
                     else ...[
-                      const Text('邀请伴侣一起建家', style: _title),
-                      FaceCard(refresh: _refresh),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',
-                        style: _note,
-                      ),
-                      const SizedBox(height: 20),
-                      TextField(
-                        controller: _id,
-                        enabled: !_busy,
-                        textCapitalization: TextCapitalization.characters,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        onSubmitted: (_) => _lookup(),
-                        decoration: const InputDecoration(
-                          labelText: '对方的秧秧 ID',
-                          hintText: 'YY + 10 位数字',
+                      const Landscape(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Mark(
+                              Icons.favorite_border_rounded,
+                              tint: Leaf.blush,
+                              tone: Leaf.clay,
+                            ),
+                            SizedBox(height: 16),
+                            FractionallySizedBox(
+                              widthFactor: .68,
+                              child: Text('邀请伴侣一起建家', style: Leaf.title),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: _busy ? null : _lookup,
-                        child: const Text('核对身份'),
+                      const SizedBox(height: 18),
+                      Surface(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const SizedBox(height: 10),
+                            const Text(
+                              '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',
+                              style: _note,
+                            ),
+                            const SizedBox(height: 20),
+                            TextField(
+                              controller: _id,
+                              enabled: !_busy,
+                              textCapitalization: TextCapitalization.characters,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              onSubmitted: (_) => _lookup(),
+                              decoration: const InputDecoration(
+                                labelText: '对方的秧秧 ID',
+                                hintText: 'YY + 10 位数字',
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _busy ? null : _lookup,
+                              child: const Text('核对身份'),
+                            ),
+                          ],
+                        ),
                       ),
+                      const Section('其他邀请方式'),
+                      FaceCard(refresh: _refresh),
                     ],
                   ] else ...[
                     const Text('确认邀请这位伴侣？', style: _title),
@@ -436,6 +463,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                       ),
                     ),
                   if (candidate == null && !_busy) ...[
+                    const SizedBox(height: 12),
                     if (_items.isEmpty &&
                         _homes.isEmpty &&
                         _history.isEmpty &&
@@ -443,7 +471,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                         _joined.isEmpty &&
                         _error == null)
                       const Padding(
-                        padding: EdgeInsets.only(top: 42),
+                        padding: EdgeInsets.only(top: 6),
                         child: Text(
                           '目前没有伴侣邀请',
                           style: _note,
@@ -453,6 +481,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                     ..._section('received', '收到的邀请'),
                     ..._section('sent', '发出的邀请'),
                     if (_history.isNotEmpty) InvitationHistory(items: _history),
+                    const SizedBox(height: 18),
+                    const AssistantButton(fromFamily: true),
                   ],
                 ],
               ),

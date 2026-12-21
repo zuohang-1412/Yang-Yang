@@ -90,7 +90,15 @@ void main() {
     offline = true;
     await tap('恢复本机私密草稿');
     expect(find.text('private'), findsNothing);
+    // 明确跨过权限轮询周期，断网必须收起编辑器。联网复核后重新打开。
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.text('请联网核权后重试'), findsOneWidget);
+    expect(find.text('恢复本机私密草稿'), findsNothing);
     offline = false;
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    await tap('修改共同记录');
     await tap('恢复本机私密草稿');
     expect(find.text('private'), findsOneWidget);
     allowed = false;
