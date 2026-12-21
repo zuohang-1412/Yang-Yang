@@ -13,7 +13,21 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
+  Future<void> createRetention() async {
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS retention(kind TEXT PRIMARY KEY, days INTEGER NOT NULL, start TEXT NOT NULL)',
+    );
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS recorded(kind TEXT,id TEXT,day TEXT,PRIMARY KEY(kind,id))',
+    );
+    for (final kind in ['diary', 'todos']) {
+      await customStatement(
+        "CREATE TRIGGER IF NOT EXISTS stamp_$kind AFTER INSERT ON $kind BEGIN INSERT OR REPLACE INTO recorded VALUES('$kind',new.id,date('now','localtime')); END",
+      );
+    }
+  }
+
   Future<void> addTrash() => customStatement(
     'ALTER TABLE todos ADD COLUMN deleted_ms INTEGER NOT NULL DEFAULT 0',
   );
@@ -50,7 +64,8 @@ class _Database extends GeneratedDatabase {
       if (from < 5) await addDue();
       if (from < 6) await addMarks();
       if (from < 7) await addPast();
-      await addTrash();
+      if (from < 8) await addTrash();
+      await createRetention();
     },
     onCreate: (_) async {
       await customStatement(
@@ -63,6 +78,7 @@ class _Database extends GeneratedDatabase {
       await addMarks();
       await addPast();
       await addTrash();
+      await createRetention();
     },
   );
 }
@@ -494,5 +510,103 @@ Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
               .substring(0, 10),
         ),
     ],
+  );
+});
+
+enum LocalKind { diary, todos }
+
+String calendarDay(DateTime time) => time.toIso8601String().split('T').first;
+String plannedDay(String start, String? recorded, int days) {
+  final first = recorded != null && recorded.compareTo(start) > 0
+      ? recorded
+      : start;
+  return calendarDay(
+    DateTime.parse('${first}T00:00:00Z').add(Duration(days: days)),
+  );
+}
+
+typedef Plan = ({int days, String start, String digest, List<String> items});
+const periods = [7, 30, 90, 0];
+// Preview and commit use the same serialized account store. A change invalidates consent.
+Future<Plan> retention(
+  String owner,
+  LocalKind kind,
+  Future<bool> Function() verify, {
+  int? days,
+  String? consent,
+}) => _queued(owner, (db) async {
+  if (!await verify() || days != null && !periods.contains(days)) {
+    throw StateError('invalid');
+  }
+  final name = kind.name;
+  final rule = await db
+      .customSelect("SELECT days,start FROM retention WHERE kind='$name'")
+      .getSingleOrNull();
+  final old = rule?.read<int>('days') ?? 0;
+  final next = days ?? old;
+  final today = calendarDay(DateTime.now());
+  final start = old == 0 ? today : rule!.read<String>('start');
+  final diary = kind == LocalKind.diary;
+  final rows = await db
+      .customSelect(
+        "SELECT t.*,r.day FROM $name t LEFT JOIN recorded r ON r.kind='$name' AND r.id=t.id WHERE t.author=? ORDER BY t.id",
+        variables: [Variable.withString(owner)],
+      )
+      .get();
+  final items = <String>[];
+  for (final row in rows) {
+    String title;
+    if (diary) {
+      final p = jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+      if (p['author'] != owner ||
+          p['backup'] != false ||
+          p.containsKey('recipients') ||
+          p.containsKey('memberKey') ||
+          p.containsKey('trashedAt')) {
+        continue;
+      }
+      title = p['body'] as String;
+    } else {
+      if (row.data['deleted_ms'] != 0 ||
+          row.data['assignment_state'] != null ||
+          row.data['assignee'] != null ||
+          row.data['peer'] != 0) {
+        continue;
+      }
+      title = row.read<String>('title');
+    }
+    final date = plannedDay(start, row.readNullable<String>('day'), next);
+    items.add('$title\n计划清理 ${date.compareTo(today) < 0 ? today : date}');
+  }
+  final digest = sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            owner,
+            name,
+            old,
+            next,
+            start,
+            today,
+            for (final row in rows) row.data,
+          ]),
+        ),
+      )
+      .toString();
+  if (!await verify()) throw StateError('session');
+  if (consent != null) {
+    if (days == null || digest != consent) throw StateError('changed');
+    await db.customStatement('INSERT OR REPLACE INTO retention VALUES(?,?,?)', [
+      name,
+      next,
+      start,
+    ]);
+    if (!await verify()) throw StateError('session');
+  }
+  return (
+    days: next,
+    start: start,
+    digest: digest,
+    items: next == 0 ? <String>[] : items,
   );
 });

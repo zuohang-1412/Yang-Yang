@@ -1,3 +1,5 @@
+import 'retention.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -461,6 +463,18 @@ class _SettingsState extends State<_Settings> {
         icon: const Icon(Icons.arrow_back),
       ),
       title: const Text('提醒与免打扰'),
+      actions: [
+        IconButton(
+          tooltip: '保存期限',
+          icon: const Icon(Icons.history),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => RetentionPage(b.widget.owner, b.widget.repo),
+            ),
+          ),
+        ),
+      ],
     ),
     body: !b.valid
         ? const Text('请重新登录')

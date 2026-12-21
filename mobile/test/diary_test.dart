@@ -16,6 +16,76 @@ import 'package:yangyang/features/diary.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('保存期限限定本人本机，预览变化或撤权回滚', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    const k = LocalKind.diary;
+    expect(plannedDay('2028-02-24', null, 7), '2028-03-02');
+    expect(plannedDay('2028-02-24', '2028-12-31', 30), '2029-01-30');
+    for (final extra in <Map<String, dynamic>>[
+      {},
+      {'backup': true},
+      {
+        'recipients': ['乙'],
+      },
+      {'memberKey': '孩子'},
+      {'trashedAt': '昨天'},
+    ]) {
+      await diaryRows(
+        '甲',
+        append: {
+          'author': '甲',
+          'backup': false,
+          'body': '旧日记',
+          'time': '2000-01-01',
+          ...extra,
+        },
+      );
+    }
+    Future<Plan> plan(int days, [String? consent]) =>
+        retention('甲', k, ok, days: days, consent: consent);
+    await expectLater(plan(8), throwsStateError);
+    final p = await plan(90);
+    expect(p.items.single, contains(plannedDay(p.start, null, 90)));
+    await plan(90, p.digest);
+    final shorter = await plan(7);
+    expect((await retention('甲', k, ok)).days, 90);
+    expect((await retention('乙', k, ok)).days, 0);
+    expect((await retention('甲', LocalKind.todos, ok)).days, 0);
+    await diaryRows(
+      '甲',
+      append: {'author': '甲', 'backup': false, 'body': '新增'},
+    );
+    await expectLater(plan(7, shorter.digest), throwsStateError);
+    final fresh = await plan(7);
+    int calls = 0;
+    await expectLater(
+      retention(
+        '甲',
+        k,
+        () async => ++calls < 3,
+        days: 7,
+        consent: fresh.digest,
+      ),
+      throwsStateError,
+    );
+    expect((await retention('甲', k, ok)).days, 90);
+    await plan(7, fresh.digest);
+    expect((await retention('甲', k, ok)).days, 7);
+    expect(await diaryRows('甲', includeTrash: true), hasLength(6));
+    await todoRows('甲', append: '本人待办', verify: ok);
+    expect(
+      (await retention('甲', LocalKind.todos, ok, days: 30)).items.single,
+      contains('本人待办'),
+    );
+  });
   testWidgets('独自记事、备份逐篇另选、换号锁定', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -124,7 +194,7 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 8);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 9);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
     v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
