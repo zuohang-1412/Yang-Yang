@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -7,11 +8,46 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.alert, .sound])
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let center = UNUserNotificationCenter.current()
+    FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        switch call.method {
+        case "authorized":
+          center.getNotificationSettings { settings in
+            DispatchQueue.main.async { result(settings.authorizationStatus == .authorized) }
+          }
+        case "request":
+          center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+            DispatchQueue.main.async { result(allowed) }
+          }
+        case "clear":
+          center.removePendingNotificationRequests(withIdentifiers: ["reminder"])
+          center.removeDeliveredNotifications(withIdentifiers: ["reminder"])
+          result(nil)
+        case "show":
+          let content = UNMutableNotificationContent()
+          content.title = "秧秧"
+          content.body = "有新提醒，请打开应用查看"
+          content.sound = .default
+          center.add(UNNotificationRequest(identifier: "reminder", content: content, trigger: nil)) { error in
+            DispatchQueue.main.async { result(error == nil) }
+          }
+        default: result(FlutterMethodNotImplemented)
+        }
+      }
     SceneDelegate.privacy = FlutterMethodChannel(name: "yangyang/privacy", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     let channel = FlutterMethodChannel(
       name: "yangyang/epoch", binaryMessenger: engineBridge.applicationRegistrar.messenger())
