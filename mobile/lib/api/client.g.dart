@@ -1018,14 +1018,19 @@ final class DeviceApproval {
 final class DeviceBoard {
   const DeviceBoard({
     required this.here,
+    required this.others,
     required this.pending,
     required this.canRecover,
   });
   final DeviceInfo here;
+  final List<DeviceInfo> others;
   final List<DeviceInfo> pending;
   final bool canRecover;
   factory DeviceBoard.fromJson(Map<String, dynamic> data) => DeviceBoard(
     here: DeviceInfo.fromJson(data['here'] as Map<String, dynamic>),
+    others: (data['others'] as List)
+        .map((item) => DeviceInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
     pending: (data['pending'] as List)
         .map((item) => DeviceInfo.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -1033,6 +1038,7 @@ final class DeviceBoard {
   );
   Map<String, dynamic> toJson() => {
     'here': here.toJson(),
+    'others': others.map((item) => item.toJson()).toList(),
     'pending': pending.map((item) => item.toJson()).toList(),
     'canRecover': canRecover,
   };
@@ -1040,22 +1046,41 @@ final class DeviceBoard {
 
 final class DeviceInfo {
   const DeviceInfo({
+    required this.sessionId,
     required this.device,
     required this.code,
     required this.trusted,
   });
+  final String sessionId;
   final String device;
   final String code;
   final bool trusted;
   factory DeviceInfo.fromJson(Map<String, dynamic> data) => DeviceInfo(
+    sessionId: data['sessionId'] as String,
     device: data['device'] as String,
     code: data['code'] as String,
     trusted: data['trusted'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'sessionId': sessionId,
     'device': device,
     'code': code,
     'trusted': trusted,
+  };
+}
+
+final class DeviceRevocation {
+  const DeviceRevocation({required this.password, required this.sessionId});
+  final String password;
+  final String sessionId;
+  factory DeviceRevocation.fromJson(Map<String, dynamic> data) =>
+      DeviceRevocation(
+        password: data['password'] as String,
+        sessionId: data['sessionId'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'sessionId': sessionId,
   };
 }
 
@@ -3588,6 +3613,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/devices',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DeviceInfo> revokeDevice(DeviceRevocation body, String token) async {
+    return DeviceInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/devices/revoke',
         body: body.toJson(),
         token: token,
       ),

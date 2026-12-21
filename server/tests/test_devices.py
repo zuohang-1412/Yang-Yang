@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
@@ -53,3 +53,46 @@ def test_devices(client, engine):
     assert not board(third)["here"]["trusted"]
     approve(third, 200)
     assert board(third)["here"]["trusted"]
+
+
+def test_revoke_device(client, engine):
+    a, b, initial = pair(client, 8742)
+    login = credentials(8742)
+    old, other = [client.post("/v1/sessions", json=login).json() for _ in range(2)]
+    url = "/v1/devices"
+
+    def here(user):
+        return client.get(url, headers=bearer(user)).json()["here"]
+
+    proof = {"password": login["password"], "sessionId": here(old)["sessionId"]}
+
+    def revoke(user, status, **changes):
+        response = client.post(url + "/revoke", headers=bearer(user), json=proof | changes)
+        assert response.status_code == status
+
+    revoke(b, 409)
+    revoke(other, 409)
+    revoke(a, 409, sessionId=here(a)["sessionId"])
+    revoke(a, 409, password="invalid-password")
+    approval = {"password": login["password"], "code": here(old)["code"], "recover": False}
+    assert client.post(url, headers=bearer(a), json=approval).status_code == 200
+    assert client.get("/v1/life", headers=bearer(old)).status_code == 200
+    queued = {"record": str(uuid4()), "author": a["profile"]["yangyangId"]}
+    # Simulate a request that has passed authentication but has not committed.
+    with engine.begin() as conn:
+        key = int.from_bytes(UUID(proof["sessionId"]).bytes[:8], "big", signed=True)
+        conn.execute(text("select pg_advisory_xact_lock_shared(:key)"), {"key": key})
+        revoke(a, 409)
+        assert here(old)["trusted"]
+    revoke(a, 200)
+    for path in ["/v1/me", url, "/v1/life", "/v1/families"]:
+        assert client.get(path, headers=bearer(old)).status_code == 401
+    assert client.post("/v1/life/stop", headers=bearer(old), json=queued).status_code == 401
+    assert client.post(url, headers=bearer(old), json=approval).status_code == 401
+    replacement = client.post("/v1/sessions", json=login).json()
+    revoke(a, 409)
+    assert not here(replacement)["trusted"]
+    assert home(client, other) == home(client, a) == initial
+    assert here(b)["trusted"]
+    revoke(a, 200, sessionId=here(other)["sessionId"])
+    assert client.get(url, headers=bearer(other)).status_code == 401

@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -130,7 +130,15 @@ def current_session(
             )
         ).one_or_none()
         if row:
-            return row
+            # Hold a shared transaction lock until this request finishes.
+            db.scalar(select(func.pg_advisory_xact_lock_shared(session_lock(row[0]))))
+            if db.scalar(
+                select(DeviceSession.scope_id).where(
+                    DeviceSession.scope_id == row[0].scope_id,
+                    DeviceSession.expires_at > func.clock_timestamp(),
+                )
+            ):
+                return row
     raise HTTPException(401, "sign_in_required")
 
 
@@ -213,6 +221,7 @@ def change_phone(body: PhonePassword, request: Request, db: DB, current: Current
 
 
 class DeviceInfo(Model):
+    session_id: str
     device: str
     code: str
     trusted: bool
@@ -220,6 +229,7 @@ class DeviceInfo(Model):
 
 class DeviceBoard(Model):
     here: DeviceInfo
+    others: list[DeviceInfo]
     pending: list[DeviceInfo]
     can_recover: bool
 
@@ -243,7 +253,12 @@ def has_trusted(db, session):
 
 
 def device_info(row):
-    return DeviceInfo(device=row.device, code=row.pair_code or "", trusted=row.trusted)
+    return DeviceInfo(
+        session_id=str(row.scope_id),
+        device=row.device,
+        code=row.pair_code or "",
+        trusted=row.trusted,
+    )
 
 
 def pending_devices(session):
@@ -259,11 +274,22 @@ def pending_devices(session):
 @router.get("/devices", operation_id="deviceBoard")
 def device_board(current: Current, db: DB) -> DeviceBoard:
     session = current[0]
-    rows = db.scalars(pending_devices(session)) if session.trusted else []
+    rows = (
+        db.scalars(
+            select(DeviceSession).where(
+                DeviceSession.account_id == session.account_id,
+                DeviceSession.token_key != session.token_key,
+                DeviceSession.expires_at > func.clock_timestamp(),
+            )
+        ).all()
+        if session.trusted
+        else []
+    )
     return DeviceBoard(
         can_recover=not has_trusted(db, session),
         here=device_info(session),
-        pending=[device_info(r) for r in rows],
+        others=[device_info(r) for r in rows],
+        pending=[device_info(r) for r in rows if not r.trusted and r.pair_code],
     )
 
 
@@ -292,5 +318,44 @@ def approve_device(body: DeviceApproval, current: Current, db: DB) -> DeviceInfo
     target.trusted = True
     target.pair_code = None
     result = device_info(target)
+    db.commit()
+    return result
+
+
+def session_lock(session):
+    return int.from_bytes(session.scope_id.bytes[:8], "big", signed=True)
+
+
+class DeviceRevocation(PasswordProof):
+    session_id: str
+
+
+@router.post("/devices/revoke", operation_id="revokeDevice")
+def revoke_device(body: DeviceRevocation, current: Current, db: DB) -> DeviceInfo:
+    account, _ = lock_self(db, current)
+    session = current[0]
+    if not session.trusted:
+        raise HTTPException(409, "trusted_device_required")
+    target = db.scalar(
+        select(DeviceSession).where(
+            DeviceSession.account_id == session.account_id,
+            DeviceSession.token_key != session.token_key,
+            DeviceSession.expires_at > func.clock_timestamp(),
+            DeviceSession.scope_id.cast(String) == body.session_id,
+        )
+    )
+    if not target:
+        raise HTTPException(409, "device_unavailable")
+    try:
+        verify_password(db, account, body.password)
+    except HTTPException as error:
+        if error.status_code == 401:
+            raise HTTPException(409, "verification_failed") from error
+        raise
+    # Never wait on a request which might itself need the account lock.
+    if not db.scalar(select(func.pg_try_advisory_xact_lock(session_lock(target)))):
+        raise HTTPException(409, "device_busy")
+    result = device_info(target)
+    db.delete(target)
     db.commit()
     return result
