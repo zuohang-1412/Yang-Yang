@@ -431,50 +431,68 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
 }
 
 typedef HomeSummary = ({
+  int todayRecords,
+  int todayTodos,
   List<({String title, int due})> todos,
   List<({String subject, bool date, String day})> recent,
 });
 
 // 首页只展示两条记录的对象和日期，正文与草稿留在日记内。
-Future<HomeSummary> homeSummary(String owner, DateTime now) =>
-    _queued(owner, (db) async {
-      final start = DateTime(now.year, now.month, now.day);
-      final end = DateTime(now.year, now.month, now.day + 1);
-      final todos = await db
-          .customSelect(
-            'SELECT title,due_ms FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
-            'AND due_ms>=? AND due_ms<? ORDER BY due_ms, rowid LIMIT 3',
-            variables: [
-              Variable.withString(owner),
-              Variable.withInt(start.millisecondsSinceEpoch),
-              Variable.withInt(end.millisecondsSinceEpoch),
-            ],
-          )
-          .get();
-      final recent = await db
-          .customSelect(
-            "SELECT json_extract(payload,'\$.subject') AS subject, json_extract(payload,'\$.date') AS date, "
-            "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time')) AS stamp "
-            "FROM diary WHERE author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL "
-            "ORDER BY rowid DESC LIMIT 2",
-            variables: [Variable.withString(owner), Variable.withString(owner)],
-          )
-          .get();
-      return (
-        todos: [
-          for (final row in todos)
-            (title: row.read<String>('title'), due: row.read<int>('due_ms')),
+Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
+  db,
+) async {
+  final start = DateTime(now.year, now.month, now.day);
+  final end = DateTime(now.year, now.month, now.day + 1);
+  final todos = await db
+      .customSelect(
+        'SELECT title,due_ms,count(*) OVER() AS total FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
+        "AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%') "
+        'AND due_ms>=? AND due_ms<? ORDER BY due_ms, rowid LIMIT 3',
+        variables: [
+          Variable.withString(owner),
+          Variable.withInt(start.millisecondsSinceEpoch),
+          Variable.withInt(end.millisecondsSinceEpoch),
         ],
-        recent: [
-          for (final row in recent)
-            (
-              subject: row.read<String>('subject'),
-              date: row.read<int>('date') == 1,
-              day: DateTime.parse(row.read<String>('stamp'))
-                  .toLocal()
-                  .toIso8601String()
-                  .substring(0, 10),
-            ),
+      )
+      .get();
+  const visible =
+      "FROM diary WHERE author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL ";
+  const stamp =
+      "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time'))";
+  final records = await db
+      .customSelect(
+        "SELECT count(*) AS total $visible AND substr($stamp,1,10)=?",
+        variables: [
+          Variable.withString(owner),
+          Variable.withString(owner),
+          Variable.withString(start.toIso8601String().substring(0, 10)),
         ],
-      );
-    });
+      )
+      .getSingle();
+  final recent = await db
+      .customSelect(
+        "SELECT json_extract(payload,'\$.subject') AS subject, json_extract(payload,'\$.date') AS date, $stamp AS stamp $visible "
+        "ORDER BY rowid DESC LIMIT 2",
+        variables: [Variable.withString(owner), Variable.withString(owner)],
+      )
+      .get();
+  return (
+    todayRecords: records.read<int>('total'),
+    todayTodos: todos.isEmpty ? 0 : todos.first.read<int>('total'),
+    todos: [
+      for (final row in todos)
+        (title: row.read<String>('title'), due: row.read<int>('due_ms')),
+    ],
+    recent: [
+      for (final row in recent)
+        (
+          subject: row.read<String>('subject'),
+          date: row.read<int>('date') == 1,
+          day: DateTime.parse(row.read<String>('stamp'))
+              .toLocal()
+              .toIso8601String()
+              .substring(0, 10),
+        ),
+    ],
+  );
+});
