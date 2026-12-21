@@ -2,6 +2,8 @@ import 'dart:io';
 
 import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
 import 'family_space.dart';
+import 'backup_scope.dart';
+import '../api/client.g.dart' show LifeBoard;
 import 'retention.dart';
 
 import 'dart:async';
@@ -716,6 +718,89 @@ class _QuotaPageState extends State<_QuotaPage> {
     update();
   }
 
+  LifeBoard? board;
+  final choices = <String, String>{};
+  int count = 0;
+  String key(String item) =>
+      '${IdentityRepository.sessionKey}.scope.${quota!.owner}.$item';
+
+  Future<void> refreshScope([String? item, String? value]) async {
+    if (!active || busy || quota == null) return;
+    setState(() {
+      busy = true;
+      board = null;
+      status = '';
+    });
+    final owner = quota!.owner;
+    try {
+      if (await widget.repo.diaryOwner() != owner || !active) return;
+      if (item != null) await vault.write(key: key(item), value: value);
+      final latest = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
+      if (!active || latest.scopes.any((s) => s.account != owner)) return;
+      final prefs = <String, String>{};
+      for (final k in [
+        '照片',
+        '视频',
+        '个人',
+        for (final s in latest.scopes) grantKey(s),
+      ]) {
+        prefs[k] = await vault.read(key: key(k)) ?? '';
+      }
+      final rows = prefs['个人'] == '1'
+          ? await diaryRows(owner)
+          : <Map<String, dynamic>>[];
+      if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      choices
+        ..clear()
+        ..addAll(prefs);
+      count = personalTexts(owner, prefs['个人'] == '1', rows).length;
+      board = latest;
+    } catch (_) {
+      status = '范围待核对，请联网重试';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  List<Widget> scopeControls(LifeBoard data) => [
+    const Text(
+      '账号、档案、关系、权限与协作按授权同步。本次核对仅筛选范围，不上传。影像原件保留在手机，异机副本待核验。密钥和助手记忆始终排除。',
+    ),
+    for (final kind in ['照片', '视频']) ...[
+      Text('$kind · ${mediaDestination(choices, kind)}'),
+      Wrap(
+        children: [
+          for (final dest in ['仅本机', '自有设备', '云'])
+            TextButton(
+              key: ValueKey('$kind-$dest'),
+              onPressed: () => refreshScope(kind, dest),
+              child: Text('$kind存到$dest'),
+            ),
+        ],
+      ),
+    ],
+    SwitchListTile(
+      title: const Text('个人备份 · 私人日记'),
+      subtitle: Text('本机加密，仅含逐篇勾选的 $count 篇'),
+      value: choices['个人'] == '1',
+      onChanged: (v) => refreshScope('个人', v ? '1' : '0'),
+    ),
+    for (final s in data.scopes)
+      SwitchListTile(
+        key: ValueKey('backup-${s.family}'),
+        title: Text('家庭备份 · ${s.name} · ${s.family.substring(0, 8)}'),
+        subtitle: Text(
+          !s.enabled
+              ? '未授权'
+              : '本人已分享文字 ${familyTexts(quota!.owner, choices[grantKey(s)] == '1' ? grantKey(s) : null, data).length} 条',
+        ),
+        value: s.enabled && choices[grantKey(s)] == '1',
+        onChanged: !s.enabled
+            ? null
+            : (v) => refreshScope(grantKey(s), v ? '1' : '0'),
+      ),
+  ];
+
   Future<void> update([bool? own]) async {
     if (busy || revision != IdentityRepository.sessionRevision.value) return;
     setState(() {
@@ -778,7 +863,12 @@ class _QuotaPageState extends State<_QuotaPage> {
                 ),
                 const Text('原件仅在手机，手机丢失或卸载可能无法找回。空间不足时可改选自有设备，确认副本前请保留原件。'),
                 if (lowSpace) const Text('手机空间不足，请另选位置。模拟试存也需要手机空间。'),
-                const Text('原件存放偏好'),
+                OutlinedButton(
+                  onPressed: busy ? null : () => refreshScope(),
+                  child: const Text('核对同步和备份内容'),
+                ),
+                if (board case final data?) ...scopeControls(data),
+                const Text('原件存放偏好（模拟试存）'),
                 for (final own in [false, true])
                   ListTile(
                     title: Text(own ? '自有设备' : '仅本机'),
