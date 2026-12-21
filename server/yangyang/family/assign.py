@@ -202,22 +202,41 @@ def accept(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
     return board(current, db)
 
 
+class EditTodo(AcceptTodo):
+    revision: int = Field(ge=0, strict=True)
+    title: str = Field(min_length=1, max_length=2048, pattern=r"^[^\x00-\x1f\x7f\u2028\u2029]+$")
+
+
+@router.post("/edit", operation_id="editTodo")
+def edit(body: EditTodo, current: Current, db: DB) -> TodoBoard:
+    return update_content(body, current, db)
+
+
 @router.post("/due", operation_id="changeDue")
 def change_due(body: ChangeDue, current: Current, db: DB) -> TodoBoard:
+    return update_content(body, current, db)
+
+
+def update_content(body, current, db):
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id, with_for_update=True)
     if (
         not row
         or row.recipient not in pairs
         or pairs[row.recipient][0] != row.sender
-        or row.sender_ms
-        or row.recipient_ms
+        or (isinstance(body, EditTodo) and not row.accepted)
+        or (isinstance(body, ChangeDue) and (row.sender_ms or row.recipient_ms))
         or row.author != current[2].person_id
         or row.revision != body.revision
     ):
         raise HTTPException(404, "unavailable")
     row.revision += 1
-    row.due_ms = body.due_ms
+    if isinstance(body, ChangeDue):
+        row.due_ms = body.due_ms
+    else:
+        if not body.title.strip(" \u200b\u200c\u200d\u200e\u200f\ufeff").strip():
+            raise HTTPException(422, "empty")
+        row.title = body.title.strip()
     db.commit()
     return board(current, db)
 
