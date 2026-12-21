@@ -573,16 +573,33 @@ class _QuotaPageState extends State<_QuotaPage> {
     return prefix + '.' * (sizes[id]! - utf8.encode(prefix).length);
   }
 
+  List<int>? space;
+  String? last;
+  bool timeError = false;
+  bool get lowSpace =>
+      space != null && space!.first < utf8.encode('虚构原件 · 春游').length;
+  Future<void> measure() async {
+    List<int>? values;
+    try {
+      values = await alerts.invokeListMethod<int>('space');
+    } catch (_) {
+      // Keep location controls available when the OS cannot report space.
+    }
+    if (active) setState(() => space = values);
+  }
+
   String backupStatus(String owner, int id) {
+    if (usage == null) return '样例 $id · 备份待核对';
+    return '样例 $id · ${verified(owner, id) ? "模拟已备份" : "未备份"}';
+  }
+
+  bool verified(String owner, int id) {
     final snapshot = usage;
-    if (snapshot == null) return '样例 $id · 备份待核对';
+    if (snapshot == null || snapshot.owner != owner) return false;
     final checksum = sha256
         .convert(utf8.encode(sampleText(owner, id)))
         .toString();
-    final saved = snapshot.files.any(
-      (f) => f.sample == id && f.checksum == checksum,
-    );
-    return '样例 $id · ${saved ? "模拟已备份" : "未备份"}';
+    return snapshot.files.any((f) => f.sample == id && f.checksum == checksum);
   }
 
   Future<void> cloud(PersonalQuota q, int id, {bool export = false}) async {
@@ -615,6 +632,18 @@ class _QuotaPageState extends State<_QuotaPage> {
         );
         if (!active || result.owner != q.owner) return;
         usage = result;
+        if (result.created && verified(q.owner, id)) {
+          last = DateTime.now().toIso8601String();
+          try {
+            await vault.write(
+              key: '${IdentityRepository.sessionKey}.backup-time-${q.owner}',
+              value: last,
+            );
+            timeError = false;
+          } catch (_) {
+            timeError = true;
+          }
+        }
         cloudStatus = [
           if (result.checkSpace) '已达 80%，请检查用量',
           if (result.migrateFiles) '已达 95%，请清理或迁移',
@@ -666,7 +695,7 @@ class _QuotaPageState extends State<_QuotaPage> {
       }
       status = q.ownDevice ? '模拟自有设备读回一致，未备份' : '本机读回一致，未备份';
     } catch (_) {
-      status = '试存失败，未备份';
+      status = '试存失败，未备份。请检查手机空间或另选位置';
     } finally {
       try {
         await scratch?.delete(recursive: true);
@@ -682,6 +711,7 @@ class _QuotaPageState extends State<_QuotaPage> {
   @override
   void initState() {
     super.initState();
+    measure();
     checkGrant();
     update();
   }
@@ -694,6 +724,15 @@ class _QuotaPageState extends State<_QuotaPage> {
     });
     try {
       quota = await widget.repo.personalQuota(ownDevice: own);
+      if (active && quota != null && own == null) {
+        try {
+          last = await vault.read(
+            key: '${IdentityRepository.sessionKey}.backup-time-${quota!.owner}',
+          );
+        } catch (_) {
+          timeError = true;
+        }
+      }
       status = quota == null
           ? '请重新登录'
           : own == null
@@ -727,6 +766,18 @@ class _QuotaPageState extends State<_QuotaPage> {
                 const SizedBox(height: 12),
                 const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
                 const Divider(height: 36),
+                Text('存储状态', style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  space == null
+                      ? '手机空间待核对'
+                      : '手机剩余 ${space!.first} 字节 · 秧秧占用 ${space!.last} 字节',
+                ),
+                TextButton(
+                  onPressed: measure,
+                  child: const Text('刷新本机空间（应用数据和缓存，不含安装包）'),
+                ),
+                const Text('原件仅在手机，手机丢失或卸载可能无法找回。空间不足时可改选自有设备，确认副本前请保留原件。'),
+                if (lowSpace) const Text('手机空间不足，请另选位置。模拟试存也需要手机空间。'),
                 const Text('原件存放偏好'),
                 for (final own in [false, true])
                   ListTile(
@@ -740,7 +791,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                     onTap: busy ? null : () => update(own),
                   ),
                 OutlinedButton(
-                  onPressed: busy ? null : () => probe(q),
+                  onPressed: busy || lowSpace ? null : () => probe(q),
                   child: const Text('试存并读回虚构样例'),
                 ),
                 const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
@@ -750,6 +801,13 @@ class _QuotaPageState extends State<_QuotaPage> {
               Text(status),
               if (q != null) ...[
                 const Divider(),
+                Text(
+                  usage == null
+                      ? '模拟同步进度待核对'
+                      : '模拟同步进度 ${sizes.keys.where((id) => verified(q.owner, id)).length}/4',
+                ),
+                Text('本机最近备份成功（模拟样例） · ${last ?? "暂无记录"}'),
+                if (timeError) const Text('无法读写本机时间记录'),
                 const Text('模拟云空间 · 每 GB 缩为 1000 字节，仅上传虚构样例'),
                 Text(
                   usage == null

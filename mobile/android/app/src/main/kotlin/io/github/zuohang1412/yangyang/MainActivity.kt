@@ -34,6 +34,19 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "space" -> {
+                        val root = File(applicationInfo.dataDir)
+                        Thread {
+                            val values = runCatching {
+                                val used = root.walkTopDown()
+                                    .onEnter { !android.system.OsConstants.S_ISLNK(android.system.Os.lstat(it.path).st_mode) }
+                                    .onFail { _, error -> throw error }
+                                    .filter { it.isFile }.sumOf { it.length() }
+                                listOf(root.usableSpace, used)
+                            }.getOrNull()
+                            runOnUiThread { result.success(values) }
+                        }.start()
+                    }
                     "authorized" -> result.success(manager.areNotificationsEnabled())
                     "request" -> {
                         if (Build.VERSION.SDK_INT >= 33 && !manager.areNotificationsEnabled()) {

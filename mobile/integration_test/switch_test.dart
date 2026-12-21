@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:yangyang/features/reminders.dart' show alerts;
+
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/api/client.g.dart';
@@ -133,29 +135,67 @@ void main() {
     await hit(find.byTooltip('免费额度'));
     await wait(find.text('个人云空间 · 5 GB'));
     await wait(find.text('秧秧 ID · $owner'));
+    await wait(find.textContaining('手机丢失'));
+    await wait(find.text('模拟同步进度 0/4'));
+    for (
+      var i = 0;
+      i < 100 && find.textContaining('秧秧占用').evaluate().isEmpty;
+      i++
+    ) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final space = t.widget<Text>(find.textContaining('秧秧占用')).data!;
+    debugPrint(space);
+    expect(
+      RegExp(r'([0-9]+) 字节').allMatches(space).map((m) => int.parse(m[1]!)),
+      allOf(hasLength(2), everyElement(greaterThan(0))),
+    );
     await hit(find.text('上传样例 1 · 4000 字节'));
     await wait(find.text('已达 80%，请检查用量'));
     await hit(find.text('上传样例 2 · 750 字节'));
     await wait(find.text('已达 95%，请清理或迁移'));
     await hit(find.text('上传样例 3 · 250 字节'));
     await wait(find.text('已用 5000 / 5000 字节'));
+    await wait(find.text('模拟同步进度 3/4'));
+    final stamp = t.widget<Text>(find.textContaining('本机最近备份成功')).data!;
+    expect(stamp, contains('-'));
     await hit(find.text('上传样例 4 · 250 字节'));
     await wait(find.text('样例 4 空间不足，未备份'));
+    await wait(find.text(stamp));
     await hit(find.text('导出样例 1'));
     await wait(find.text('已导出到本机并读回春游样例 1'));
     await hit(find.text('试存并读回虚构样例'));
     await wait(find.text('本机读回一致，未备份'));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      alerts,
+      (call) async => [0, 100],
+    );
+    await hit(find.textContaining('刷新本机空间'));
+    await wait(find.textContaining('手机空间不足'));
+    expect(
+      t
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, '试存并读回虚构样例'),
+          )
+          .onPressed,
+      isNull,
+    );
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(alerts, null);
     await hit(find.text('自有设备'));
     await wait(find.text('已保存到本机'));
+    await hit(find.textContaining('刷新本机空间'));
+    await t.pumpAndSettle();
     await hit(find.text('试存并读回虚构样例'));
     await wait(find.text('模拟自有设备读回一致，未备份'));
     await hit(find.byType(BackButton));
     await t.pumpAndSettle();
     await hit(find.byTooltip('免费额度'));
+    await wait(find.text(stamp));
     await wait(find.text('样例 1 · 模拟已备份'));
     await wait(find.text('样例 4 · 未备份'));
     await hit(find.text('上传样例 1 · 4000 字节'));
     await wait(find.text('样例 1 已在模拟云端'));
+    await wait(find.text(stamp));
     expect(find.textContaining('已达'), findsNothing);
     await hit(find.byType(BackButton));
     await hit(find.byTooltip('返回首页'));
@@ -211,6 +251,35 @@ void main() {
     expect(second.owner, peers.first.profile.yangyangId);
     expect(await repo.freeGB(), 5);
     expect(second.ownDevice, isFalse);
+    final device = await repo.authenticated((a, t) => a.deviceBoard(t));
+    await api.approveDevice(
+      DeviceApproval(
+        password: testPassword,
+        recover: false,
+        code: device.here.code,
+      ),
+      peers.first.token,
+    );
+    await hit(find.byType(BackButton));
+    await hit(find.byType(BackButton));
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await t.pumpAndSettle();
+    await hit(find.byTooltip('提醒与免打扰'));
+    await hit(find.byTooltip('免费额度'));
+    await wait(find.text('模拟同步进度 0/4'));
+    await wait(find.textContaining('本机最近备份成功（模拟样例） · 暂无记录'));
+    expect(find.text(stamp), findsNothing);
+    await hit(find.byType(BackButton));
+    await hit(find.byTooltip('返回首页'));
+    await hit(find.text('私人日记'));
+    await wait(find.textContaining('原件仅存本机'));
+    await t.enterText(find.byType(TextField).last, '虚构春游日记');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await hit(find.text('保存到本机'));
+    await wait(find.text('已加密保存在本机'));
     await repo.signOut();
   });
 }

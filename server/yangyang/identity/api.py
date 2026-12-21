@@ -391,6 +391,7 @@ class StoredSample(QuotaSample):
 
 
 class Usage(Model):
+    created: bool
     files: list[StoredSample]
     owner: str
     used_bytes: int
@@ -447,6 +448,7 @@ def account_usage(db: Session, account: Account, limit: int, body: QuotaUpload |
         owner=account.public_id,
         used_bytes=used,
         limit_bytes=limit,
+        created=used > before,
         accepted=accepted,
         check_space=before * 100 < limit * 80 <= used * 100,
         migrate_files=before * 100 < limit * 95 <= used * 100,

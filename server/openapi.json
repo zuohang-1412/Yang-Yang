@@ -5171,6 +5171,10 @@
             "title": "Checkspace",
             "type": "boolean"
           },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/StoredSample"
@@ -5196,6 +5200,7 @@
           }
         },
         "required": [
+          "created",
           "files",
           "owner",
           "usedBytes",
