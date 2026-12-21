@@ -52,5 +52,6 @@ class CareSample(Base):
     grant_id: Mapped[UUID] = mapped_column(ForeignKey("care_grants.grant_id"), index=True)
     author_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
     request_id: Mapped[UUID]
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     __table_args__ = (UniqueConstraint("author_id", "request_id", name="care_sample_once"),)

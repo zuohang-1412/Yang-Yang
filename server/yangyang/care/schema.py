@@ -86,10 +86,12 @@ class CareScope(Model):
 
 
 class SampleRequest(CareScope):
+    occurred_ms: int = Field(default=0, ge=0, le=253402300799999)
     request_id: UUID
 
 
 class SampleReceipt(Model):
+    occurred_ms: int = 0
     child_name: str
     category: Category
     author_name: str

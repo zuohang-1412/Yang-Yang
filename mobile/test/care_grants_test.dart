@@ -132,7 +132,12 @@ void main() {
             expect(access, 'record');
             expect(
               (jsonDecode(request.body) as Map).keys,
-              unorderedEquals(['grantId', 'category', 'requestId']),
+              unorderedEquals([
+                'grantId',
+                'category',
+                'requestId',
+                'occurredMs',
+              ]),
             );
             samples.add({
               'childName': '豆豆',

@@ -4607,6 +4607,11 @@
             "title": "Childname",
             "type": "string"
           },
+          "occurredMs": {
+            "default": 0,
+            "title": "Occurredms",
+            "type": "integer"
+          },
           "recordedAt": {
             "format": "date-time",
             "title": "Recordedat",
@@ -4637,6 +4642,13 @@
             "format": "uuid",
             "title": "Grantid",
             "type": "string"
+          },
+          "occurredMs": {
+            "default": 0,
+            "maximum": 253402300799999.0,
+            "minimum": 0.0,
+            "title": "Occurredms",
+            "type": "integer"
           },
           "requestId": {
             "format": "uuid",

@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, select
 
@@ -258,6 +260,7 @@ def receipt(grant, source, sample):
         author_name=source.recipient_name,
         category=grant.category,
         recorded_at=sample.recorded_at,
+        occurred_ms=round((sample.occurred_at or sample.recorded_at).timestamp() * 1000),
     )
 
 
@@ -267,7 +270,10 @@ def view_care(body: CareScope, current: Current, db: DB) -> CareView:
     samples = db.scalars(
         select(CareSample)
         .where(CareSample.grant_id == grant.grant_id, CareSample.author_id == grant.recipient_id)
-        .order_by(CareSample.recorded_at.desc(), CareSample.sample_id)
+        .order_by(
+            func.coalesce(CareSample.occurred_at, CareSample.recorded_at).desc(),
+            CareSample.sample_id,
+        )
     )
     return CareView(category=grant.category, samples=[receipt(grant, source, s) for s in samples])
 
@@ -281,11 +287,22 @@ def record_sample(body: SampleRequest, current: Current, db: DB) -> SampleReceip
             CareSample.author_id == actor, CareSample.request_id == body.request_id
         )
     )
-    if sample and sample.grant_id != grant.grant_id:
+    event = (
+        datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=body.occurred_ms)
+        if body.occurred_ms
+        else None
+    )
+    if event and not (grant.starts_at <= event < grant.ends_at and event <= now):
+        raise HTTPException(409, "care_inactive")
+    if sample and (sample.grant_id != grant.grant_id or sample.occurred_at != event):
         raise HTTPException(409, "request_mismatch")
     if not sample:
         sample = CareSample(
-            grant_id=grant.grant_id, author_id=actor, request_id=body.request_id, recorded_at=now
+            grant_id=grant.grant_id,
+            author_id=actor,
+            request_id=body.request_id,
+            recorded_at=now,
+            occurred_at=event,
         )
         db.add(sample)
     result = receipt(grant, source, sample)

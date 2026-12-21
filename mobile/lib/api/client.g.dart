@@ -3209,22 +3209,26 @@ final class SampleExport {
 
 final class SampleReceipt {
   const SampleReceipt({
+    this.occurredMs = 0,
     required this.childName,
     required this.category,
     required this.authorName,
     required this.recordedAt,
   });
+  final int occurredMs;
   final String childName;
   final String category;
   final String authorName;
   final String recordedAt;
   factory SampleReceipt.fromJson(Map<String, dynamic> data) => SampleReceipt(
+    occurredMs: (data['occurredMs'] ?? 0) as int,
     childName: data['childName'] as String,
     category: data['category'] as String,
     authorName: data['authorName'] as String,
     recordedAt: data['recordedAt'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'occurredMs': occurredMs,
     'childName': childName,
     'category': category,
     'authorName': authorName,
@@ -3236,19 +3240,23 @@ final class SampleRequest {
   const SampleRequest({
     required this.grantId,
     required this.category,
+    this.occurredMs = 0,
     required this.requestId,
   });
   final String grantId;
   final String category;
+  final int occurredMs;
   final String requestId;
   factory SampleRequest.fromJson(Map<String, dynamic> data) => SampleRequest(
     grantId: data['grantId'] as String,
     category: data['category'] as String,
+    occurredMs: (data['occurredMs'] ?? 0) as int,
     requestId: data['requestId'] as String,
   );
   Map<String, dynamic> toJson() => {
     'grantId': grantId,
     'category': category,
+    'occurredMs': occurredMs,
     'requestId': requestId,
   };
 }

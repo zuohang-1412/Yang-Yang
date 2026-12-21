@@ -72,6 +72,7 @@ test('board counts only versions recorded in the changelog', async () => {
   const total = tags.length + ' / ' + rows.length;
   assert.ok((await source('docs/PROGRESS.md')).includes('正式验收 ' + total + '，'));
   assert.ok((await source('docs/HANDOFF.md')).includes('应用验收 ' + total + '，'));
+  assert.ok((await source('docs/PRD.md')).includes('正式应用验收 ' + total + '，'));
 });
 
 test('release numbers preserve legacy tags and follow milestone order below 1.0', async () => {

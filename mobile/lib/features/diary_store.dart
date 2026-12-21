@@ -1010,3 +1010,38 @@ Future<void> markTextPending(
     [jsonEncode(data), id, owner],
   );
 });
+
+Future<void> togglePurchase(
+  String owner,
+  Map<String, dynamic> snapshot,
+  String item,
+  bool Function() active,
+) => _queued(owner, (db) async {
+  final id = snapshot['id'] as String;
+  final raw =
+      (await db
+              .customSelect(
+                'SELECT payload FROM diary WHERE author=? AND id=?',
+                variables: [
+                  Variable.withString(owner),
+                  Variable.withString(id),
+                ],
+              )
+              .getSingle())
+          .read<String>('payload');
+  final row = jsonDecode(raw);
+  if (!active() ||
+      row['author'] != owner ||
+      row['trashedAt'] != null ||
+      row['version'] != snapshot['version'] ||
+      row['shopping'][item] is! bool) {
+    throw StateError('changed');
+  }
+  row['shopping'][item] = !row['shopping'][item];
+  row['version'] = (row['version'] ?? 0) + 1;
+  row.remove('textPending');
+  await db.customStatement(
+    'UPDATE diary SET payload=? WHERE id=? AND author=?',
+    [jsonEncode(row), id, owner],
+  );
+});
