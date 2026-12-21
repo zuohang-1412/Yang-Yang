@@ -2660,6 +2660,25 @@ final class ProfileReview {
   };
 }
 
+final class QuotaSample {
+  const QuotaSample({required this.sample});
+  final int sample;
+  factory QuotaSample.fromJson(Map<String, dynamic> data) =>
+      QuotaSample(sample: data['sample'] as int);
+  Map<String, dynamic> toJson() => {'sample': sample};
+}
+
+final class QuotaUpload {
+  const QuotaUpload({required this.sample, required this.content});
+  final int sample;
+  final String content;
+  factory QuotaUpload.fromJson(Map<String, dynamic> data) => QuotaUpload(
+    sample: data['sample'] as int,
+    content: data['content'] as String,
+  );
+  Map<String, dynamic> toJson() => {'sample': sample, 'content': content};
+}
+
 final class Receipt {
   const Receipt({required this.submitted, required this.report});
   final bool submitted;
@@ -3180,6 +3199,14 @@ final class Rosters {
   };
 }
 
+final class SampleExport {
+  const SampleExport({required this.content});
+  final String content;
+  factory SampleExport.fromJson(Map<String, dynamic> data) =>
+      SampleExport(content: data['content'] as String);
+  Map<String, dynamic> toJson() => {'content': content};
+}
+
 final class SampleReceipt {
   const SampleReceipt({
     required this.childName,
@@ -3429,6 +3456,17 @@ final class StopReceipt {
   Map<String, dynamic> toJson() => {'record': record};
 }
 
+final class StoredSample {
+  const StoredSample({required this.sample, required this.checksum});
+  final int sample;
+  final String checksum;
+  factory StoredSample.fromJson(Map<String, dynamic> data) => StoredSample(
+    sample: data['sample'] as int,
+    checksum: data['checksum'] as String,
+  );
+  Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
+}
+
 final class TodoBoard {
   const TodoBoard({
     required this.deleted,
@@ -3589,6 +3627,45 @@ final class TrashTodo {
   };
 }
 
+final class Usage {
+  const Usage({
+    required this.files,
+    required this.owner,
+    required this.usedBytes,
+    required this.limitBytes,
+    required this.checkSpace,
+    required this.migrateFiles,
+    required this.accepted,
+  });
+  final List<StoredSample> files;
+  final String owner;
+  final int usedBytes;
+  final int limitBytes;
+  final bool checkSpace;
+  final bool migrateFiles;
+  final bool accepted;
+  factory Usage.fromJson(Map<String, dynamic> data) => Usage(
+    files: (data['files'] as List)
+        .map((item) => StoredSample.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    owner: data['owner'] as String,
+    usedBytes: data['usedBytes'] as int,
+    limitBytes: data['limitBytes'] as int,
+    checkSpace: data['checkSpace'] as bool,
+    migrateFiles: data['migrateFiles'] as bool,
+    accepted: data['accepted'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'files': files.map((item) => item.toJson()).toList(),
+    'owner': owner,
+    'usedBytes': usedBytes,
+    'limitBytes': limitBytes,
+    'checkSpace': checkSpace,
+    'migrateFiles': migrateFiles,
+    'accepted': accepted,
+  };
+}
+
 final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
@@ -3720,6 +3797,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/devices/revoke',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Usage> quotaUsage(String token) async {
+    return Usage.fromJson(
+      await transport.send('GET', '/v1/me/quota/usage', token: token),
+    );
+  }
+
+  Future<Usage> uploadSample(QuotaUpload body, String token) async {
+    return Usage.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/quota/samples',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SampleExport> exportSample(QuotaSample body, String token) async {
+    return SampleExport.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/quota/export',
         body: body.toJson(),
         token: token,
       ),

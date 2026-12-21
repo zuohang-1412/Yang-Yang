@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
 import 'family_space.dart';
 import 'retention.dart';
 
@@ -561,10 +562,84 @@ class _QuotaPageState extends State<_QuotaPage> {
   final revision = IdentityRepository.sessionRevision.value;
   PersonalQuota? quota;
   int? free;
+  Usage? usage;
+  String cloudStatus = '';
+  bool get active =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
+
+  static const sizes = {1: 4000, 2: 750, 3: 250, 4: 250};
+  String sampleText(String owner, int id) {
+    final prefix = '虚构春游 · $owner · $id';
+    return prefix + '.' * (sizes[id]! - utf8.encode(prefix).length);
+  }
+
+  String backupStatus(String owner, int id) {
+    final snapshot = usage;
+    if (snapshot == null) return '样例 $id · 备份待核对';
+    final checksum = sha256
+        .convert(utf8.encode(sampleText(owner, id)))
+        .toString();
+    final saved = snapshot.files.any(
+      (f) => f.sample == id && f.checksum == checksum,
+    );
+    return '样例 $id · ${saved ? "模拟已备份" : "未备份"}';
+  }
+
+  Future<void> cloud(PersonalQuota q, int id, {bool export = false}) async {
+    if (!active || busy) return;
+    setState(() {
+      busy = true;
+      cloudStatus = '';
+    });
+    try {
+      if (export) {
+        final data = await widget.repo.authenticated(
+          (a, t) => a.exportSample(QuotaSample(sample: id), t),
+        );
+        if (!active || data.content != sampleText(q.owner, id)) {
+          throw StateError('content');
+        }
+        final dir = await openAttachments(q.owner, 'quota-demo', 'exports');
+        final file = await File('${dir.path}/spring-$id.txt')
+            .writeAsString(data.content, flush: true);
+        if (await file.readAsString() != data.content) {
+          throw StateError('readback');
+        }
+        cloudStatus = '已导出到本机并读回春游样例 $id';
+      } else {
+        final result = await widget.repo.authenticated(
+          (a, t) => a.uploadSample(
+            QuotaUpload(sample: id, content: sampleText(q.owner, id)),
+            t,
+          ),
+        );
+        if (!active || result.owner != q.owner) return;
+        usage = result;
+        cloudStatus = [
+          if (result.checkSpace) '已达 80%，请检查用量',
+          if (result.migrateFiles) '已达 95%，请清理或迁移',
+          if (!result.accepted)
+            '样例 $id 空间不足，未备份'
+          else if (!result.checkSpace && !result.migrateFiles)
+            '样例 $id 已在模拟云端',
+        ].join('\n');
+      }
+    } catch (_) {
+      cloudStatus = export ? '无法导出，请核对样例是否已上传' : '上传未确认，请联网重试';
+    } finally {
+      if (active) setState(() => busy = false);
+    }
+  }
+
   Future<void> checkGrant() async {
     try {
       final value = await widget.repo.freeGB();
-      if (mounted) setState(() => free = value);
+      if (!active) return;
+      setState(() => free = value);
+      final result = await widget.repo.authenticated((a, t) => a.quotaUsage(t));
+      if (active && result.owner == await widget.repo.diaryOwner() && active) {
+        setState(() => usage ??= result);
+      }
     } catch (_) {
       // Local choices remain available even when the service is unreachable.
     }
@@ -638,40 +713,74 @@ class _QuotaPageState extends State<_QuotaPage> {
       builder: (context, current, _) {
         final q = quota;
         if (current != revision) return const Center(child: Text('请重新登录'));
-        return ListView(
+        return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          children: [
-            if (q != null) ...[
-              Text(
-                free == null ? '个人云空间 · 待联网核对' : '个人云空间 · $free GB',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              Text('秧秧 ID · ${q.owner}'),
-              const SizedBox(height: 12),
-              const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
-              const Divider(height: 36),
-              const Text('原件存放偏好'),
-              for (final own in [false, true])
-                ListTile(
-                  title: Text(own ? '自有设备' : '仅本机'),
-                  leading: Icon(
-                    q.ownDevice == own
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                  ),
-                  selected: q.ownDevice == own,
-                  onTap: busy ? null : () => update(own),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (q != null) ...[
+                Text(
+                  free == null ? '个人云空间 · 待联网核对' : '个人云空间 · $free GB',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              OutlinedButton(
-                onPressed: busy ? null : () => probe(q),
-                child: const Text('试存并读回虚构样例'),
-              ),
-              const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
-              const Text('仅在本机记住选择。当前原件仍保存在本机，尚未连接自有设备或上传云端。'),
+                Text('秧秧 ID · ${q.owner}'),
+                const SizedBox(height: 12),
+                const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
+                const Divider(height: 36),
+                const Text('原件存放偏好'),
+                for (final own in [false, true])
+                  ListTile(
+                    title: Text(own ? '自有设备' : '仅本机'),
+                    leading: Icon(
+                      q.ownDevice == own
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                    ),
+                    selected: q.ownDevice == own,
+                    onTap: busy ? null : () => update(own),
+                  ),
+                OutlinedButton(
+                  onPressed: busy ? null : () => probe(q),
+                  child: const Text('试存并读回虚构样例'),
+                ),
+                const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
+                const Text('仅在本机记住选择。当前原件仍保存在本机，尚未连接自有设备或上传云端。'),
+              ],
+              if (busy) const LinearProgressIndicator(),
+              Text(status),
+              if (q != null) ...[
+                const Divider(),
+                const Text('模拟云空间 · 每 GB 缩为 1000 字节，仅上传虚构样例'),
+                Text(
+                  usage == null
+                      ? '用量待核对'
+                      : '已用 ${usage!.usedBytes} / ${usage!.limitBytes} 字节',
+                ),
+                if (usage != null && usage!.usedBytes >= usage!.limitBytes)
+                  const Text('已满额，暂停新增云文件。本机和自有设备仍可用。'),
+                Semantics(liveRegion: true, child: Text(cloudStatus)),
+                for (final entry in sizes.entries) ...[
+                  Text(backupStatus(q.owner, entry.key)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: busy ? null : () => cloud(q, entry.key),
+                          child: Text('上传样例 ${entry.key} · ${entry.value} 字节'),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => cloud(q, entry.key, export: true),
+                        child: Text('导出样例 ${entry.key}'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ],
-            if (busy) const LinearProgressIndicator(),
-            Text(status),
-          ],
+          ),
         );
       },
     ),
