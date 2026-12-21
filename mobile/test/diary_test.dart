@@ -32,21 +32,21 @@ void main() {
       final row = (await todoRows(owner, append: '虚构待办', verify: ok)).single;
       await todoState(owner, row.id, 'sent', ok);
       final sent = (await todoRows(owner)).single;
-      const stamp = 1770000000000;
+      final stamp = DateTime.now().millisecondsSinceEpoch;
       await rememberTrashDays(owner, sent, days, ok);
       await trashRow(owner, sent, ok, remoteMs: stamp);
       final bin = (await todoRows(owner, trash: true)).single;
       expect(bin.trashDays, days);
       final end = stamp + Duration(days: days).inMilliseconds;
       Future<void> run({
-        int? receipt = stamp,
+        int? receipt = -1,
         int delta = -1,
         Future<bool> Function()? verify,
       }) => restoreTodo(
         owner,
         bin,
         verify ?? ok,
-        receipt: receipt,
+        receipt: receipt == -1 ? stamp : receipt,
         clock: () => DateTime.fromMillisecondsSinceEpoch(end + delta),
       );
       await expectLater(run(receipt: null), throwsStateError);
@@ -310,7 +310,7 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 10);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 11);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
     v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');

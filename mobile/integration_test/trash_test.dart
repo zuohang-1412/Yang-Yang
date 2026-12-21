@@ -22,7 +22,7 @@ void main() {
     final repo = c.read(identityProvider);
     await testAccount(
       repo,
-      Platform.isIOS ? '13900009917' : '13900009928',
+      Platform.isIOS ? '13900009720' : '13900009721',
       '禾',
     );
     final owner = (await repo.diaryOwner())!;
@@ -70,6 +70,25 @@ void main() {
     await tap(find.text('恢复'));
     await tapWait(t);
     expect((await diaryRows(owner)).first['id'], row['id']);
+    await tap(find.text('删除记录'));
+    await tap(find.text('确认删除'));
+    await tap(find.text('本机回收站'));
+    await tap(find.text('永久删除'));
+    await tap(find.text('取消'));
+    expect((await diaryRows(owner, includeTrash: true)).first['id'], row['id']);
+    await tap(find.text('永久删除'));
+    await tap(find.text('确认永久清除'));
+    for (var i = 0; i < 100 && !t.any(find.text('已永久清除')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('已永久清除'), findsOneWidget);
+    expect(
+      (await diaryRows(
+        owner,
+        includeTrash: true,
+      )).any((e) => e['id'] == row['id']),
+      false,
+    );
     await repo.signOut();
     await t.pumpAndSettle();
     expect(find.text('虚构七日恢复'), findsNothing);

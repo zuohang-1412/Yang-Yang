@@ -1200,6 +1200,35 @@ final class ElderTie {
   };
 }
 
+final class EraseRecord {
+  const EraseRecord({
+    required this.familyId,
+    required this.creator,
+    required this.asset,
+    required this.version,
+    required this.reason,
+  });
+  final String familyId;
+  final String creator;
+  final String asset;
+  final int version;
+  final String reason;
+  factory EraseRecord.fromJson(Map<String, dynamic> data) => EraseRecord(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+    reason: data['reason'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'asset': asset,
+    'version': version,
+    'reason': reason,
+  };
+}
+
 final class ExportRequest {
   const ExportRequest({required this.ticket});
   final String ticket;
@@ -3728,6 +3757,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/edit',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> eraseRecord(EraseRecord body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/erase',
         body: body.toJson(),
         token: token,
       ),

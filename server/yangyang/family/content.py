@@ -104,11 +104,32 @@ def impact(data, refs, asset):
     return sha256(json.dumps(grants).encode()).hexdigest(), sum(bool(g[1]) for g in grants)
 
 
+def erase(owner, asset, reason):
+    # Spring shares its container with independent works and operation receipts.
+    data = owner.sample if asset == "spring" else owner.sample[asset]
+    marker = {"erased": reason, "record_version": data["record_version"] + 1}
+    if asset == "spring":
+        owner.sample = marker | {
+            k: v
+            for k, v in data.items()
+            if k in ("group", "home")
+            or k.startswith("operation:")
+            or k.endswith(("share", "transfer"))
+        }
+    else:
+        owner.sample = owner.sample | {asset: marker}
+
+
 @router.get("/content", operation_id="contentList")
 def content_list(current: Current, db: DB) -> ContentList:
     items = []
     trash = []
-    for me in db.scalars(select(M).where(M.person_id == current[2].person_id)):
+    for me in db.scalars(
+        select(M)
+        .where(M.person_id == current[2].person_id)
+        .order_by(M.member_ref)
+        .with_for_update()
+    ):
         if not adult(db, me):
             continue
         family = [m for m in members(db, me.family_id) if m != me and adult(db, m)]
@@ -116,6 +137,9 @@ def content_list(current: Current, db: DB) -> ContentList:
         for asset in ("spring", "group", "home"):
             data = me.sample if asset == "spring" else me.sample.get(asset, {})
             if "trashed_at" in data:
+                if datetime.now(UTC) >= datetime.fromisoformat(data["expires_at"]):
+                    erase(me, asset, "expired")
+                    continue
                 trash.append(
                     TrashEntry(
                         family_id=me.family_id,
@@ -132,7 +156,7 @@ def content_list(current: Current, db: DB) -> ContentList:
             for owner, target in [(me, other), (other, me)]:
                 for asset in ("spring", "group", "home"):
                     data = owner.sample if asset == "spring" else owner.sample.get(asset, {})
-                    if "trashed_at" in data:
+                    if "trashed_at" in data or "erased" in data:
                         continue
                     ref = str(target.member_ref)
                     scope, count = impact(data, refs, asset) if owner == me else ("", 0)
@@ -168,6 +192,7 @@ def content_list(current: Current, db: DB) -> ContentList:
                                 else "",
                             )
                         )
+    db.commit()
     return ContentList(items=items, trash=trash)
 
 
@@ -270,8 +295,21 @@ class RestoreRecord(Model):
     version: int
 
 
+class EraseRecord(RestoreRecord):
+    reason: Literal["permanent", "legal", "withdraw"]
+
+
+@router.post("/content/erase", operation_id="eraseRecord")
+def erase_record(body: EraseRecord, current: Current, db: DB) -> ContentResult:
+    return process_trash(body, current, db)
+
+
 @router.post("/content/restore", operation_id="restoreRecord")
 def restore_record(body: RestoreRecord, current: Current, db: DB) -> ContentResult:
+    return process_trash(body, current, db)
+
+
+def process_trash(body, current, db):
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
     owner = db.scalar(
@@ -283,11 +321,13 @@ def restore_record(body: RestoreRecord, current: Current, db: DB) -> ContentResu
         raise unavailable
     nested = body.asset != "spring"
     data = owner.sample.get(body.asset, {}).copy() if nested else owner.sample.copy()
-    if (
-        "trashed_at" not in data
-        or data.get("record_version") != body.version
-        or datetime.now(UTC) >= datetime.fromisoformat(data["expires_at"])
-    ):
+    if "trashed_at" not in data or data.get("record_version") != body.version:
+        raise unavailable
+    if isinstance(body, EraseRecord):
+        erase(owner, body.asset, body.reason)
+        db.commit()
+        return ContentResult(result="已永久清除原件，无法收回他人已另存的副本")
+    if datetime.now(UTC) >= datetime.fromisoformat(data["expires_at"]):
         raise unavailable
     # Also clear grants left by earlier clients, including dormant member references.
     for ref in list(data):
@@ -351,7 +391,7 @@ def apply_action(body, current, db, asset, mode=None, expected=None, edit=None, 
         data.setdefault("title", "甲乙合影" if asset == "group" else "居家阅读")
     rights = set(data.get(ref, []))
     key = body.key
-    if "trashed_at" in data:
+    if "trashed_at" in data or "erased" in data:
         raise unavailable
     if mode == "preview":
         return ",".join(sorted(effective(data, ref, asset)))

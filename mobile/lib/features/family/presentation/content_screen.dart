@@ -83,7 +83,9 @@ class _ContentState extends ConsumerState<ContentScreen> {
     final repo = ref.read(identityProvider);
     try {
       final data = await repo.authenticated((api, t) => api.contentList(t));
-      if (!mounted) return;
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
       setState(() {
         offline = false;
         cache.reconcile(data.items);
@@ -175,7 +177,9 @@ class _ContentState extends ConsumerState<ContentScreen> {
           : (await repo.authenticated((api, t) => api.contentAction(action, t)))
                 .result;
       final data = await repo.authenticated((api, t) => api.contentList(t));
-      if (!mounted) return;
+      if (!mounted || session != IdentityRepository.sessionRevision.value) {
+        return;
+      }
       final previous = chosen.toList();
       trash = data.trash;
       rows = data.items;
@@ -371,6 +375,8 @@ class _ContentState extends ConsumerState<ContentScreen> {
     timer?.cancel();
     setState(() {
       rows.clear();
+      trash = [];
+      cache.reconcile([]);
       message = '账号变化，请重新打开';
     });
   }
@@ -431,26 +437,46 @@ class _ContentState extends ConsumerState<ContentScreen> {
     return saved;
   }
 
-  Future<void> restore(TrashEntry entry) async {
+  Future<void> restore(TrashEntry entry, String? reason) async {
     if (busy || session != IdentityRepository.sessionRevision.value) return;
+    if (checking) {
+      setState(() => message = '正在核对权限，请稍后重试');
+      return;
+    }
     setState(() => busy = true);
     try {
       final result = await ref
           .read(identityProvider)
           .authenticated(
-            (api, t) => api.restoreRecord(
-              RestoreRecord(
-                familyId: entry.familyId,
-                creator: entry.creator,
-                asset: entry.asset,
-                version: entry.version,
-              ),
-              t,
-            ),
+            (api, t) => reason != null
+                ? api.eraseRecord(
+                    EraseRecord(
+                      familyId: entry.familyId,
+                      creator: entry.creator,
+                      asset: entry.asset,
+                      version: entry.version,
+                      reason: reason,
+                    ),
+                    t,
+                  )
+                : api.restoreRecord(
+                    RestoreRecord(
+                      familyId: entry.familyId,
+                      creator: entry.creator,
+                      asset: entry.asset,
+                      version: entry.version,
+                    ),
+                    t,
+                  ),
           );
-      if (mounted) setState(() => message = result.result);
+      if (mounted) {
+        setState(() {
+          trash = trash.where((item) => item != entry).toList();
+          message = result.result;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => message = '未恢复，请核对期限、权限和网络');
+      if (mounted) setState(() => message = '操作未完成，请核对期限、权限和网络');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -629,22 +655,21 @@ class _ContentState extends ConsumerState<ContentScreen> {
                           title: const Text('家庭记录回收站'),
                           children: [
                             for (final entry in trash)
-                              ListTile(
-                                trailing:
-                                    DateTime.now().isBefore(
-                                      DateTime.parse(entry.expires),
-                                    )
-                                    ? TextButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => restore(entry),
-                                        child: const Text('恢复原件'),
-                                      )
-                                    : const Text('已到期'),
-                                title: Text('${entry.home} · ${entry.text}'),
-                                subtitle: Text(
-                                  trashTiming(entry.moved, entry.expires),
+                              TrashTile(
+                                key: ValueKey(
+                                  '${entry.creator}:${entry.asset}:${entry.version}',
                                 ),
+                                end: DateTime.parse(entry.expires),
+                                title: '${entry.home} · ${entry.text}',
+                                subtitle: trashTiming(
+                                  entry.moved,
+                                  entry.expires,
+                                ),
+                                restore: '恢复原件',
+                                expired: refresh,
+                                onAction: busy
+                                    ? null
+                                    : (reason) => restore(entry, reason),
                               ),
                           ],
                         ),

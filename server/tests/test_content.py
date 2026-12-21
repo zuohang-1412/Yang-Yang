@@ -149,9 +149,15 @@ def test_batch(client, engine):
         run(a, [group | {"familyId": str(UUID(int=1))}], "allow", 404)
 
 
+@pytest.mark.parametrize("action", ["none", "expired", "withdraw", "legal", "permanent"])
 @pytest.mark.parametrize("days", [7, 30])
-def test_edit_record(client, engine, monkeypatch, days):
-    a, b, x, _, _ = seed(client, engine, 8790 if days == 30 else 8890)
+def test_edit_record(client, engine, monkeypatch, days, action):
+    a, b, x, _, _ = seed(
+        client,
+        engine,
+        (6130 if days == 30 else 6230)
+        - 5 * ["none", "expired", "withdraw", "legal", "permanent"].index(action),
+    )
 
     def item(user, outgoing):
         rows = client.get(URL, headers=bearer(user)).json()["items"]
@@ -266,7 +272,30 @@ def test_edit_record(client, engine, monkeypatch, days):
     monkeypatch.setattr("yangyang.family.content.datetime", Clock)
     for offset in (0, 1):
         post(client, a, URL + "/restore", restore, 404)
-    offset = -1
+    offset = 0 if action == "expired" else -1
+    if action != "none":
+        if action != "expired":
+            request = restore | {"reason": action}
+            post(client, b, URL + "/erase", request, 404)
+            post(client, a, URL + "/erase", request, 200)
+        result = client.get(URL, headers=bearer(a)).json()
+        assert not result["trash"]
+        assert any(r["asset"] == "group" for r in result["items"])
+        assert not any(
+            r["creator"] == pair["creator"] and r["asset"] == "spring" for r in result["items"]
+        )
+        offset = -1
+        post(client, a, URL + "/restore", restore, 404)
+        post(client, x, URL, extra | {"key": "view", "mode": "use"}, 404)
+        post(client, b, URL + "/edit", edit, 404)
+        pending = pair | {"asset": "spring", "key": "share", "revision": 0}
+        post(client, b, URL + "/pending", pending, 404)
+        with Session(engine) as db:
+            sample = db.scalar(
+                select(Membership.sample).where(Membership.member_ref == UUID(pair["creator"]))
+            )
+            assert "erased" in sample and "description" not in sample
+        return
     post(client, a, URL + "/restore", restore, 200)
     post(client, a, URL + "/restore", restore, 404)
     assert item(a, True)["recordVersion"] == 3
