@@ -1,3 +1,4 @@
+import 'anniversary.dart';
 import 'visibility.dart';
 import 'delete_dialog.dart';
 import 'diary_store.dart';
@@ -52,6 +53,7 @@ class Diary extends ConsumerStatefulWidget {
 class _DiaryState extends ConsumerState<Diary> {
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
+  bool anniversaries = false;
   String? owner, selected;
   MapEntry<String, String>? selection;
   String? get filter => selection?.key;
@@ -387,7 +389,19 @@ class _DiaryState extends ConsumerState<Diary> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('私人日记')),
+      appBar: AppBar(
+        title: const Text('私人日记'),
+        actions: [
+          if (owner != null)
+            TextButton(
+              onPressed: () {
+                scroll.jumpTo(0);
+                setState(() => anniversaries = !anniversaries);
+              },
+              child: const Text('纪念日'),
+            ),
+        ],
+      ),
       body: ListView(
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         controller: scroll,
@@ -396,6 +410,16 @@ class _DiaryState extends ConsumerState<Diary> {
           if (owner != null) ...[
             Text('作者 · $owner'),
             const Text('仅本人可见，本机加密保存。助手不会记住正文。'),
+            if (anniversaries)
+              Anniversaries(
+                key: ValueKey(owner),
+                owner: owner!,
+                verify: () async {
+                  final id = await ref.read(identityProvider).diaryOwner();
+                  if (active && id != owner) lock();
+                  return active && id != null && id == owner;
+                },
+              ),
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: false, label: Text('记事')),
