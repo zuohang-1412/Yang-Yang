@@ -249,3 +249,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### 创建待办复测
 
 沿用按成员筛选的构建、安装与日志命令，入口换成 integration_test/todo_test.dart，标记换成 TODO_OK。每端用新的虚构号码组 100000093xx。首次从私人日记顶栏打开待办，输入周末去看海，连续触发保存回调两次，核对仅一条未指派，换号为空再换回。按前述步骤撤 Android 转发或停 iOS 本地 API，保持安装，连续两次终止并重新启动。第一次离线回读并实际点击「保存待办」新增离线买水，第二次核对两条均未指派。核对三个不同进程 cold=false、true、true 及 All tests passed。
+
+### 指派负责人复测
+
+沿用按成员筛选的保留安装命令，两端入口均换为 integration_test/assign_test.dart，日志查 ASSIGN_OK 和 All tests passed。用新的 100000092xx 虚构号码组，串行构建。首次从私人日记打开待办，保存草稿后用阿远独立会话核对空收件箱。开启本次同步，明确选择家庭成员发送，核对待确认、对方接受后刷新、反向收到取件并点击接受。关闭同步再留买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装终止重启，核对 cold=true 时草稿仍在、原申请待联网核对且不能离线接受。

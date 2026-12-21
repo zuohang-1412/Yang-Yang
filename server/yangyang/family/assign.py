@@ -1,0 +1,144 @@
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, HTTPException
+from pydantic import Field
+from sqlalchemy import ForeignKey, UniqueConstraint, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from yangyang.database import Base
+from yangyang.identity.api import DB, Current
+from yangyang.identity.models import Account, Person
+from yangyang.identity.schema import Model, Problem
+
+from .admin import adult
+from .models import Family, Partnership
+from .models import Membership as M
+
+router = APIRouter(
+    prefix="/v1/assignments", responses={n: {"model": Problem} for n in (401, 404, 422)}
+)
+
+
+class Assignment(Base):
+    __tablename__ = "assignments"
+    __table_args__ = (UniqueConstraint("author", "todo", name="uq_assignment"),)
+    request_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    author: Mapped[UUID]
+    todo: Mapped[UUID]
+    sender: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref", ondelete="CASCADE"))
+    recipient: Mapped[UUID] = mapped_column(
+        ForeignKey("memberships.member_ref", ondelete="CASCADE")
+    )
+    title: Mapped[str]
+    accepted: Mapped[bool] = mapped_column(default=False)
+
+
+class Candidate(Model):
+    ref: UUID
+    name: str
+
+
+class SendTodo(Model):
+    todo: UUID
+    recipient: UUID
+    title: str = Field(min_length=1, max_length=2048, pattern=r"^[^\r\n\x00]+$")
+
+
+class AcceptTodo(Model):
+    request_id: UUID
+
+
+class AssignedTodo(AcceptTodo):
+    todo: UUID
+    title: str
+    incoming: bool
+    name: str
+    accepted: bool
+
+
+class TodoBoard(Model):
+    people: list[Candidate]
+    items: list[AssignedTodo]
+
+
+def roster(db, current, lock=False):
+    me = current[2].person_id
+    homes = select(M.family_id).where(M.person_id == me)
+    query = select(M).where(M.family_id.in_(homes)).order_by(M.member_ref)
+    rows = db.scalars(query.with_for_update() if lock else query).all()
+    own = {m.family_id: m.member_ref for m in rows if m.person_id == me and adult(db, m)}
+    pairs = {}
+    for m in rows:
+        if m.family_id in own and m.person_id != me and adult(db, m):
+            link = select(Partnership).where(
+                Partnership.first_id == min(me, m.person_id),
+                Partnership.second_id == max(me, m.person_id),
+            )
+            partner = db.scalar(link.with_for_update() if lock else link)
+            if partner and (partner.ended_at or partner.first_stopped or partner.second_stopped):
+                continue
+            family = db.get(Family, m.family_id)
+            p = db.get(Person, m.person_id)
+            pairs[m.member_ref] = (
+                own[m.family_id],
+                p.nickname
+                + " · "
+                + db.get(Account, p.account_id).public_id
+                + f" · {family.name}（{str(m.family_id)[:8]}）",
+            )
+    return pairs
+
+
+@router.get("", operation_id="todoBoard")
+def board(current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current)
+    refs = {v[0] for v in pairs.values()}
+    items = []
+    for r in db.scalars(
+        select(Assignment).where(Assignment.sender.in_(refs) | Assignment.recipient.in_(refs))
+    ):
+        incoming = r.recipient in refs
+        peer, own = (r.sender, r.recipient) if incoming else (r.recipient, r.sender)
+        if peer in pairs and pairs[peer][0] == own:
+            items.append(
+                AssignedTodo(
+                    request_id=r.request_id,
+                    todo=r.todo,
+                    title=r.title,
+                    incoming=incoming,
+                    name=pairs[peer][1],
+                    accepted=r.accepted,
+                )
+            )
+    return TodoBoard(people=[Candidate(ref=k, name=v[1]) for k, v in pairs.items()], items=items)
+
+
+@router.post("", operation_id="sendTodo")
+def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    if body.recipient not in pairs or not body.title.strip():
+        raise HTTPException(404, "unavailable")
+    sender = pairs[body.recipient][0]
+    old = db.scalar(
+        select(Assignment).where(
+            Assignment.todo == body.todo, Assignment.author == current[2].person_id
+        )
+    )
+    if old:
+        if old.sender != sender or old.recipient != body.recipient or old.title != body.title:
+            raise HTTPException(404, "unavailable")
+    else:
+        db.add(Assignment(author=current[2].person_id, sender=sender, **body.model_dump()))
+    db.commit()
+    return board(current, db)
+
+
+@router.post("/accept", operation_id="acceptTodo")
+def accept(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    row = db.get(Assignment, body.request_id)
+    if not row or row.sender not in pairs or pairs[row.sender][0] != row.recipient:
+        raise HTTPException(404, "unavailable")
+    row.accepted = True
+    db.commit()
+    return board(current, db)

@@ -1,0 +1,99 @@
+from uuid import uuid4
+
+from sqlalchemy import text
+
+from .support import bearer
+from .test_invitations import register
+from .test_parent_invitations import post, setup
+
+URL = "/v1/assignments"
+
+
+def test_assign(client, engine):
+    a, b, _ = setup(client, engine, 9120, combined=False)
+    x = register(client, 9124)
+
+    def board(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    def devices():
+        with engine.connect() as conn:
+            return conn.execute(text("select * from device_sessions order by token_key")).all()
+
+    before = devices()
+    target = board(a)["people"][0]
+    body = {"todo": str(uuid4()), "recipient": target["ref"], "title": "买水"}
+    post(client, x, URL, body, 404)
+    for _ in range(2):
+        row = post(client, a, URL, body)["items"][0]
+        assert not row["accepted"]
+    assert board(x)["items"] == []
+    accept = {"requestId": row["requestId"]}
+    for u in (a, x):
+        post(client, u, URL + "/accept", accept, 404)
+    for _ in range(2):
+        assert post(client, b, URL + "/accept", accept)["items"][0]["accepted"]
+    assert len(board(a)["items"]) == 1 and board(a)["items"][0]["accepted"]
+    assert devices() == before
+    pending = post(client, a, URL, dict(body, todo=str(uuid4())))["items"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("update accounts set active=false where public_id=:id"),
+            {"id": a["profile"]["yangyangId"]},
+        )
+    assert not board(b)["items"]
+    for item in pending:
+        post(client, b, URL + "/accept", {"requestId": item["requestId"]}, 404)
+
+
+def test_cross_home(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 9130, combined=False)
+    c, d, _ = setup(client, engine, 9140, combined=False)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+  select m.family_id,p.person_id,false from memberships m,people p
+  where m.member_ref=:ref and p.account_id=(select account_id from accounts where public_id=:id)"""),
+            {
+                "ref": client.get(URL, headers=bearer(c)).json()["people"][0]["ref"],
+                "id": a["profile"]["yangyangId"],
+            },
+        )
+
+    def board(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    people = board(a)["people"]
+    assert len(people) == 3
+    todo = str(uuid4())
+
+    def send(p):
+        return client.post(
+            URL, json={"todo": todo, "recipient": p["ref"], "title": "买水"}, headers=bearer(a)
+        ).status_code
+
+    with ThreadPoolExecutor(3) as pool:
+        assert sorted(pool.map(send, people)) == [200, 404, 404]
+    assert sum(len(board(u)["items"]) for u in (b, c, d)) == 1
+    row = post(
+        client,
+        a,
+        URL,
+        {
+            "todo": str(uuid4()),
+            "recipient": next(p["ref"] for p in people if b["profile"]["yangyangId"] in p["name"]),
+            "title": "取件",
+        },
+    )
+    req = next(r for r in row["items"] if r["title"] == "取件")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update partnerships set ended_at=now() where family_id=(select family_id from memberships where member_ref=:ref)"
+            ),
+            {"ref": board(b)["people"][0]["ref"]},
+        )
+    assert not board(b)["items"]
+    post(client, b, URL + "/accept", {"requestId": req["requestId"]}, 404)

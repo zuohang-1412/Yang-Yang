@@ -428,6 +428,7 @@ class _DiaryState extends ConsumerState<Diary> {
             const Text('仅本人可见，本机加密保存。助手不会记住正文。'),
             if (todos)
               Todos(
+                repo: ref.read(identityProvider),
                 key: ValueKey('todo.$owner'),
                 owner: owner!,
                 verify: () async {

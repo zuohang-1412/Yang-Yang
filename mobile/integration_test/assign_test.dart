@@ -1,0 +1,185 @@
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/app/yangyang_app.dart';
+
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Let iOS finish publishing its initial accessibility state before the test.
+  setUpAll(() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  });
+  testWidgets('待办与换号', (t) async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.listen(identityProvider, (_, _) {});
+    final repo = c.read(identityProvider);
+    const vault = FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+    const marker = 'test.708g';
+    final previous = await vault.read(key: marker);
+    final cold = previous != null;
+
+    if (!cold) {
+      final sms = await repo.sendCode(
+        Platform.isIOS ? '10000009253' : '10000009254',
+      );
+
+      await repo.verify(sms, sms.developmentCode, '禾');
+    }
+    final owner = (await repo.diaryOwner())!;
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(String s) async {
+      final f = find.text(s);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('私人日记');
+    for (int i = 0; i < 60 && find.byType(TextField).evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+
+    final list = t.widget<ListView>(find.byType(ListView).last).controller!;
+    list.jumpTo(list.position.maxScrollExtent);
+    await t.pumpAndSettle();
+    await tap('待办');
+    expect(list.offset, 0);
+    Future<void> waitFor(bool Function() ready) async {
+      for (int i = 0; i < 100 && !ready(); i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(ready(), isTrue);
+    }
+
+    await waitFor(
+      () => t.widget<TextField>(find.byType(TextField).first).enabled == true,
+    );
+
+    Future<void> create(String title) async {
+      await t.enterText(find.byType(TextField).first, title);
+      final save = find.widgetWithText(FilledButton, '保存待办');
+      if (cold) {
+        await t.ensureVisible(save);
+        await t.pumpAndSettle();
+        await t.tap(save.hitTestable());
+      } else {
+        final button = t.widget<FilledButton>(save);
+        button.onPressed!();
+        button.onPressed!();
+      }
+      await t.pumpAndSettle();
+      await waitFor(() => find.text('$title · 未指派').evaluate().isNotEmpty);
+      expect(find.text('$title · 未指派'), findsOneWidget);
+    }
+
+    if (!cold) {
+      await create('周末去看海');
+      final client = http.Client();
+      addTearDown(client.close);
+      final api = ApiClient(Transport(client));
+      final sms = await api.sendCode(
+        PhoneRequest(phone: Platform.isIOS ? '10000009263' : '10000009264'),
+      );
+      final author = await api.verifyCode(
+        VerifyRequest(
+          challengeId: sms.challengeId,
+          code: sms.developmentCode,
+          nickname: '阿远',
+          device: Platform.isIOS ? 'ios' : 'android',
+        ),
+      );
+      if ((await api.myFamilies(author.token)).items.isEmpty) {
+        final invitation = await api.invitePartner(
+          PartnerRequest(
+            yangyangId: owner,
+            requestId: const Uuid().v4(),
+            intent: 'new_family',
+          ),
+          author.token,
+        );
+        await repo.authenticated(
+          (a, t) => a.acceptPartner(
+            InvitationAction(invitationId: invitation.invitationId),
+            t,
+          ),
+        );
+      }
+
+      await tap('指派负责人');
+      await t.enterText(find.byType(TextField).at(1), '阿远');
+      await tap('保存待发送草稿');
+      await waitFor(
+        () => find.textContaining('待发送草稿 · 阿远').evaluate().isNotEmpty,
+      );
+      expect((await api.todoBoard(author.token)).items, isEmpty);
+      await tap('开启本次指派同步');
+      await waitFor(() => find.text('刷新指派').evaluate().isNotEmpty);
+      await tap('指派负责人');
+      final send = find.textContaining('发送申请给 阿远');
+      await tap(t.widget<Text>(send).data!);
+      await waitFor(
+        () => find.textContaining('待确认 · 阿远').evaluate().isNotEmpty,
+      );
+      final incoming = (await api.todoBoard(author.token)).items.single;
+      expect(incoming.accepted, isFalse);
+      await api.acceptTodo(
+        AcceptTodo(requestId: incoming.requestId),
+        author.token,
+      );
+      await api.sendTodo(
+        SendTodo(
+          todo: const Uuid().v4(),
+          recipient: (await api.todoBoard(author.token)).people.single.ref,
+          title: '取件',
+        ),
+        author.token,
+      );
+      await tap('刷新指派');
+      await waitFor(
+        () => find.textContaining('负责人 · 阿远').evaluate().isNotEmpty,
+      );
+      await tap('接受指派');
+      await waitFor(() => find.textContaining('负责人 · 我').evaluate().isNotEmpty);
+      expect(
+        (await api.todoBoard(author.token)).items.every((e) => e.accepted),
+        isTrue,
+      );
+      await tap('关闭指派同步');
+      await create('离线买水');
+      await tap('指派负责人');
+      await t.enterText(find.byType(TextField).at(1), '阿远');
+      await tap('保存待发送草稿');
+      await waitFor(
+        () => find.textContaining('待发送草稿 · 阿远').evaluate().isNotEmpty,
+      );
+      await vault.write(key: marker, value: owner);
+    } else {
+      expect(previous, owner);
+      expect(find.text('离线买水 · 待发送草稿 · 阿远'), findsOneWidget);
+      expect(find.text('周末去看海 · 指派状态待联网核对'), findsOneWidget);
+      expect(find.text('接受指派'), findsNothing);
+      await vault.delete(key: marker);
+    }
+    debugPrint('ASSIGN_OK cold=$cold');
+  });
+}

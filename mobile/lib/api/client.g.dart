@@ -38,6 +38,14 @@ final class AcceptBinding {
   };
 }
 
+final class AcceptTodo {
+  const AcceptTodo({required this.requestId});
+  final String requestId;
+  factory AcceptTodo.fromJson(Map<String, dynamic> data) =>
+      AcceptTodo(requestId: data['requestId'] as String);
+  Map<String, dynamic> toJson() => {'requestId': requestId};
+}
+
 final class AddChildPhone {
   const AddChildPhone({
     required this.challengeId,
@@ -65,6 +73,39 @@ final class Archive {
   factory Archive.fromJson(Map<String, dynamic> data) =>
       Archive(data: data['data'] as String);
   Map<String, dynamic> toJson() => {'data': data};
+}
+
+final class AssignedTodo {
+  const AssignedTodo({
+    required this.requestId,
+    required this.todo,
+    required this.title,
+    required this.incoming,
+    required this.name,
+    required this.accepted,
+  });
+  final String requestId;
+  final String todo;
+  final String title;
+  final bool incoming;
+  final String name;
+  final bool accepted;
+  factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
+    requestId: data['requestId'] as String,
+    todo: data['todo'] as String,
+    title: data['title'] as String,
+    incoming: data['incoming'] as bool,
+    name: data['name'] as String,
+    accepted: data['accepted'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'todo': todo,
+    'title': title,
+    'incoming': incoming,
+    'name': name,
+    'accepted': accepted,
+  };
 }
 
 final class Batch {
@@ -143,6 +184,15 @@ final class BindingVote {
     'target': target,
     'approve': approve,
   };
+}
+
+final class Candidate {
+  const Candidate({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory Candidate.fromJson(Map<String, dynamic> data) =>
+      Candidate(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
 }
 
 final class CareDecision {
@@ -2705,6 +2755,27 @@ final class Selection {
   };
 }
 
+final class SendTodo {
+  const SendTodo({
+    required this.todo,
+    required this.recipient,
+    required this.title,
+  });
+  final String todo;
+  final String recipient;
+  final String title;
+  factory SendTodo.fromJson(Map<String, dynamic> data) => SendTodo(
+    todo: data['todo'] as String,
+    recipient: data['recipient'] as String,
+    title: data['title'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'todo': todo,
+    'recipient': recipient,
+    'title': title,
+  };
+}
+
 final class SentDetail {
   const SentDetail({required this.yangyangId, required this.invitationId});
   final String yangyangId;
@@ -2837,6 +2908,24 @@ final class StartBinding {
   factory StartBinding.fromJson(Map<String, dynamic> data) =>
       StartBinding(authorization: data['authorization'] as String);
   Map<String, dynamic> toJson() => {'authorization': authorization};
+}
+
+final class TodoBoard {
+  const TodoBoard({required this.people, required this.items});
+  final List<Candidate> people;
+  final List<AssignedTodo> items;
+  factory TodoBoard.fromJson(Map<String, dynamic> data) => TodoBoard(
+    people: (data['people'] as List)
+        .map((item) => Candidate.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => AssignedTodo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'people': people.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
 }
 
 final class TransferAction {
@@ -3344,6 +3433,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> todoBoard(String token) async {
+    return TodoBoard.fromJson(
+      await transport.send('GET', '/v1/assignments', token: token),
+    );
+  }
+
+  Future<TodoBoard> sendTodo(SendTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> acceptTodo(AcceptTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/accept',
         body: body.toJson(),
         token: token,
       ),
