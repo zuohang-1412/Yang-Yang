@@ -38,7 +38,7 @@ void main() {
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
-    for (final label in ['进入秧秧', '小家与邀请', '分享专属邀请链接']) {
+    for (final label in ['小家与邀请', '分享专属邀请链接']) {
       await tapText(t, label);
       await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();

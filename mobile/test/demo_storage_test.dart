@@ -15,6 +15,12 @@ void main() {
     await t.pumpAndSettle();
     for (final exit in ['退出试用', '回到本人空间']) {
       for (final action in ['试用示例家庭', '试着添加一条', exit]) {
+        if (action == '试用示例家庭') {
+          await t.tap(find.byTooltip('更多'));
+          await t.pumpAndSettle();
+        }
+        await t.ensureVisible(find.text(action));
+        await t.pumpAndSettle();
         await t.tap(find.text(action));
         await t.pumpAndSettle();
       }

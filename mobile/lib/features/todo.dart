@@ -1,3 +1,5 @@
+import '../app/design.dart';
+
 import 'dart:async';
 
 import '../api/client.g.dart';
@@ -127,7 +129,8 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   Widget deletion(TodoRow row, AssignedTodo? sent, String status) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('删除待办？'),
+      const Text('删除待办？', style: Leaf.title),
+      const SizedBox(height: 12),
       Text(row.title),
       const Text('创建人 · 我'),
       if (sent == null || !sent.accepted) const Text('负责人 · 尚未确定'),
@@ -141,7 +144,8 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         onPressed: () => setState(() => deleting = null),
         child: const Text('取消删除'),
       ),
-      TextButton(
+      FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: Leaf.clay),
         onPressed: () => confirmTrash(row, sent),
         child: const Text('移入回收站'),
       ),
@@ -415,11 +419,27 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     }
   }
 
-  Widget check(String title, VoidCallback action) => CheckboxListTile(
-    value: false,
-    onChanged: busy ? null : (_) => action(),
-    title: Text('完成 · $title'),
+  Widget check(String title, String status, VoidCallback action) => Tooltip(
+    message: '完成 · $title',
+    child: CheckboxListTile(
+      value: false,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      onChanged: busy ? null : (_) => action(),
+      title: Text(status, style: Leaf.title.copyWith(fontSize: 17)),
+    ),
   );
+
+  Widget card(List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Surface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  );
+
   String time(int ms) =>
       DateTime.fromMillisecondsSinceEpoch(ms)
           .toIso8601String()
@@ -449,7 +469,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     String name,
   ) {
     return [
-      Text('$title · $responsible'),
+      Text('$title · $responsible', style: Leaf.title.copyWith(fontSize: 17)),
       if (due != 0)
         Text('到期 · ${dueText(DateTime.fromMillisecondsSinceEpoch(due))}（本地时间）'),
       if (mine != 0) Text('完成人 · 我 · ${time(mine)}（本地时间）'),
@@ -465,11 +485,13 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('当前内容 · ${row.title}'),
+        Text('当前内容 · ${row.title}', style: Leaf.title),
+        const SizedBox(height: 12),
         if (pending)
           const Text('仅存本机私密草稿，对方接受后需再次确认保存。')
         else if (sent != null)
           Text('保存后 ${sent.name} 可见'),
+        const SizedBox(height: 16),
         TextFormField(
           initialValue: value,
           maxLength: 120,
@@ -546,27 +568,34 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         ? '负责人 · ${sent.name}'
         : '待确认 · ${sent.name}';
     final modifications = <Widget>[
-      if (editable || sent != null)
-        TextButton(
-          onPressed: busy
-              ? null
-              : () => openForm(
-                  () => deleting = (row: row, sent: sent, status: status),
-                ),
-          child: Text('删除待办 · ${row.title}'),
-        ),
       if (privateDrafts[row.id] case final String text)
-        Text('本机私密草稿 · $text（未确认，请核对后再保存）'),
+        Text('本机私密草稿 · $text（未确认，请核对后再保存）', style: Leaf.caption),
       if (editable || sent != null)
-        TextButton(
-          onPressed: busy
-              ? null
-              : () => openForm(() {
-                  modifying = row;
-                  original = sent;
-                  value = privateDrafts[row.id] ?? row.title;
-                }),
-          child: Text('修改内容 · ${row.title}'),
+        Wrap(
+          alignment: WrapAlignment.end,
+          children: [
+            IconButton(
+              tooltip: '修改内容 · ${row.title}',
+              onPressed: busy
+                  ? null
+                  : () => openForm(() {
+                      modifying = row;
+                      original = sent;
+                      value = privateDrafts[row.id] ?? row.title;
+                    }),
+              icon: const Icon(Icons.edit_outlined, size: 21),
+            ),
+            IconButton(
+              tooltip: '删除待办 · ${row.title}',
+              color: Leaf.clay,
+              onPressed: busy
+                  ? null
+                  : () => openForm(
+                      () => deleting = (row: row, sent: sent, status: status),
+                    ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 22),
+            ),
+          ],
         ),
     ];
     final records = [
@@ -578,7 +607,6 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     ];
     if (row.mine != 0 || row.peer != 0) {
       return [
-        ...modifications,
         ...records,
         ...history(
           row.title,
@@ -594,17 +622,22 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
           reopen(row.title, () => finish(row, undo: true))
         else if (sent?.accepted == true)
           reopen(row.title, () => change(complete: sent, undo: true)),
+        ...modifications,
       ];
     }
+    final label = '${row.title} · $status';
     return [
-      ...modifications,
       if (editable)
-        check(row.title, () => finish(row))
+        check(row.title, label, () => finish(row))
       else if (sent?.accepted == true)
-        check(row.title, () => change(complete: sent)),
-      Text('${row.title} · $status'),
+        check(row.title, label, () => change(complete: sent))
+      else
+        Text(label, style: Leaf.title.copyWith(fontSize: 17)),
       ...records,
-      Text(dueLabel(sent?.dueMs ?? row.due, widget.clock())),
+      Text(
+        dueLabel(sent?.dueMs ?? row.due, widget.clock()),
+        style: Leaf.caption,
+      ),
       if (sent == null && !editable) const Text('上次记录，联网核对后可改期'),
       if ((editable || sent != null) && editing != row.id)
         TextButton(
@@ -678,17 +711,28 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             child: Text('发送申请给 ${person.name}'),
           ),
       ],
+      ...modifications,
     ];
   }
 
   @override
   Widget build(BuildContext context) => deleting != null
-      ? deletion(deleting!.row, deleting!.sent, deleting!.status)
+      ? Surface(
+          child: deletion(deleting!.row, deleting!.sent, deleting!.status),
+        )
       : modifying != null
-      ? editor(modifying!, original)
+      ? Surface(child: editor(modifying!, original))
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const Row(
+              children: [
+                Mark(Icons.task_alt_rounded),
+                SizedBox(width: 12),
+                Expanded(child: Text('我的待办', style: Leaf.title)),
+              ],
+            ),
+            const SizedBox(height: 16),
             TextField(
               controller: input,
               enabled: !busy,
@@ -697,6 +741,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                 hintText: '周末去看海',
               ),
             ),
+            const SizedBox(height: 12),
             FilledButton(
               onPressed: busy ? null : save,
               child: const Text('保存待办'),
@@ -715,7 +760,11 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                     ),
                 ],
               ),
-            const Text('仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。'),
+            const SizedBox(height: 14),
+            const Text(
+              '仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。',
+              style: Leaf.caption,
+            ),
             TextButton(
               onPressed: busy
                   ? null
@@ -736,44 +785,60 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                 child: const Text('刷新指派'),
               ),
             for (final r in board?.items ?? <AssignedTodo>[])
-              if (r.incoming && r.senderMs == 0 && r.recipientMs == 0) ...[
-                ...past(r),
-                if (r.accepted) check(r.title, () => change(complete: r)),
-                Text(
-                  '${r.title} · 来自 ${r.name} · ${r.accepted ? "负责人 · 我" : "待确认"}',
-                ),
-                Text(dueLabel(r.dueMs, widget.clock())),
-                if (!r.accepted)
-                  TextButton(
-                    onPressed: busy ? null : () => change(accept: r),
-                    child: const Text('接受指派'),
-                  ),
-              ],
+              if (r.incoming && r.senderMs == 0 && r.recipientMs == 0)
+                card([
+                  ...past(r),
+                  if (r.accepted)
+                    check(
+                      r.title,
+                      '${r.title} · 来自 ${r.name} · 负责人 · 我',
+                      () => change(complete: r),
+                    )
+                  else
+                    Text(
+                      '${r.title} · 来自 ${r.name} · 待确认',
+                      style: Leaf.title.copyWith(fontSize: 17),
+                    ),
+                  Text(dueLabel(r.dueMs, widget.clock()), style: Leaf.caption),
+                  if (!r.accepted)
+                    TextButton(
+                      onPressed: busy ? null : () => change(accept: r),
+                      child: const Text('接受指派'),
+                    ),
+                ]),
             for (final item in items)
-              if (item.mine == 0 && item.peer == 0) ...controls(item),
+              if (item.mine == 0 && item.peer == 0) card(controls(item)),
             if (items.any((r) => r.mine != 0 || r.peer != 0) ||
                 board?.items.any(
                       (r) =>
                           r.incoming && (r.senderMs != 0 || r.recipientMs != 0),
                     ) ==
                     true)
-              const Text('已完成'),
+              const Padding(
+                padding: EdgeInsets.only(top: 20),
+                child: Text('已完成', style: Leaf.title),
+              ),
             for (final r in board?.items ?? <AssignedTodo>[])
-              if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0)) ...[
-                ...past(r),
-                ...history(
-                  '${r.title} · 来自 ${r.name}',
-                  '负责人 · 我',
-                  r.dueMs,
-                  r.recipientMs,
-                  r.senderMs,
-                  r.name,
-                ),
-                reopen(r.title, () => change(complete: r, undo: true)),
-              ],
+              if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0))
+                card([
+                  ...past(r),
+                  ...history(
+                    '${r.title} · 来自 ${r.name}',
+                    '负责人 · 我',
+                    r.dueMs,
+                    r.recipientMs,
+                    r.senderMs,
+                    r.name,
+                  ),
+                  reopen(r.title, () => change(complete: r, undo: true)),
+                ]),
             for (final item in items)
-              if (item.mine != 0 || item.peer != 0) ...controls(item),
-            const Divider(),
+              if (item.mine != 0 || item.peer != 0) card(controls(item)),
+            if (items.isEmpty && !busy && board == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 22),
+                child: Center(child: Text('还没有待办', style: Leaf.caption)),
+              ),
           ],
         );
 }

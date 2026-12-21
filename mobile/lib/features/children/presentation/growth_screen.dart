@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -73,7 +74,23 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text('代管权跟随孩子。交接后请刷新，新伴侣不会自动获得权限。每家仅显示本家最近 20 条。'),
+            const Note(
+              Icons.auto_stories_outlined,
+              '代管权跟随孩子。交接后请刷新，新伴侣不会自动获得权限。每家仅显示本家最近 20 条。',
+              title: '给孩子记一笔',
+              tone: Leaf.ochre,
+              tint: Leaf.cream,
+            ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset(
+                'assets/meadow.png',
+                height: 136,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+            ),
+            const SizedBox(height: 16),
             if (busy) const LinearProgressIndicator(),
             if (message != null) Text(message!),
             if (data != null) ...[

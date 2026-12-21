@@ -20,7 +20,7 @@ void main() {
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
-    for (final label in ['进入秧秧', '孩子的档案', '本家成长代记']) {
+    for (final label in ['孩子的档案', '本家成长代记']) {
       await tapText(t, label);
       await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();

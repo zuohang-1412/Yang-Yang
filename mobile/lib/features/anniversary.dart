@@ -1,3 +1,5 @@
+import '../app/design.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -99,12 +101,30 @@ class _AnniversariesState extends State<Anniversaries> {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      const Landscape(
+        asset: 'sea',
+        color: Leaf.cream,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Mark(Icons.favorite_rounded, tint: Leaf.blush, tone: Leaf.clay),
+            SizedBox(height: 18),
+            Text('我们的纪念日', style: Leaf.title),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
       for (final entry in dates.entries)
         if (entry.value != null)
-          Text(
-            '${entry.key}日 · ${entry.value} · 已过 ${daysSince(entry.value!, DateTime.now()) ?? "—"} 天',
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Surface(
+              child: Text(
+                '${entry.key}日 · ${entry.value} · 已过 ${daysSince(entry.value!, DateTime.now()) ?? "—"} 天',
+              ),
+            ),
           ),
       SegmentedButton<String>(
         segments: const [
@@ -120,15 +140,16 @@ class _AnniversariesState extends State<Anniversaries> {
                 message = '';
               }),
       ),
+      const SizedBox(height: 18),
       TextField(
         controller: input,
         enabled: !busy,
         decoration: InputDecoration(labelText: '$kind日（YYYY-MM-DD）'),
         onChanged: (_) => setState(() => message = ''),
       ),
+      const SizedBox(height: 14),
       FilledButton(onPressed: busy ? null : save, child: const Text('保存纪念日')),
       if (message.isNotEmpty) Text(message),
-      const Divider(),
     ],
   );
 }

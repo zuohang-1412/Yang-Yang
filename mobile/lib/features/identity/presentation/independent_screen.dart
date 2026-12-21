@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -114,14 +115,29 @@ class _IndependentState extends ConsumerState<IndependentScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            const Note(
+              Icons.verified_user_outlined,
               '交接生效后，所有代管人将停止代管，依赖代管的照护邀请和权限将暂停。原账号、亲属关系、成长记录、署名和独立分享保留。',
+              title: '结束代管后的变化',
+              tone: Leaf.ochre,
+              tint: Leaf.cream,
             ),
             const Text('14～17 岁需全部有效监护人确认。暂缓不影响登录。'),
+            const Section("待处理"),
             if (message.isNotEmpty) Text(message),
             if (!busy && items.isEmpty && message.isEmpty)
               const Text('暂无已绑定的本人档案或待确认申请。'),
-            for (final row in items) ...entry(row),
+            for (final row in items)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    spacing: 10,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: entry(row),
+                  ),
+                ),
+              ),
             TextButton(
               onPressed: busy ? null : () => load(),
               child: Text(busy ? '核对中…' : '刷新'),

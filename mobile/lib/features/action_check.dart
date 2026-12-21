@@ -1,3 +1,5 @@
+import 'package:yangyang/app/design.dart';
+
 import 'action_permission.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -158,13 +160,14 @@ class _ActionCheckState extends State<ActionCheck> {
     final expected = revision;
     final item = permission;
     return ExpansionTile(
+      leading: const Icon(Icons.rule_rounded, color: Leaf.green),
       title: const Text('按操作确认（模拟）'),
       onExpansionChanged: (open) {
         if (!open) setState(reset);
       },
       maintainState: true,
       children: [
-        const Text('仅用虚构内容演练，不写入、不外发、不交易。'),
+        const Text('仅用虚构内容演练，不写入、不外发、不交易。', style: Leaf.caption),
         Wrap(
           children: [
             for (final item in Operation.values)

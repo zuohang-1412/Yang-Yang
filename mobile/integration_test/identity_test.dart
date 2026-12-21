@@ -38,8 +38,8 @@ void main() {
 
     client.main();
     await tester.pumpAndSettle();
-    await tap(find.text('进入秧秧'));
-    if (find.text('退出此设备').evaluate().isNotEmpty) {
+    if (find.byTooltip('个人空间').evaluate().isNotEmpty) {
+      await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
     }
     expect(find.text('手机号登录或注册'), findsOneWidget);
@@ -55,10 +55,12 @@ void main() {
       find.text(returning ? '欢迎回来，$nickname' : '你好，$nickname'),
       findsOneWidget,
     );
+    await tap(find.byTooltip('个人空间'));
     final id = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
+    await tap(find.byType(BackButton));
     const joinMode = String.fromEnvironment('YY_HOME_JOIN');
     if (joinMode.isNotEmpty) {
       await tap(find.text('孩子的档案'));
@@ -105,6 +107,7 @@ void main() {
       );
       await tap(find.byType(BackButton));
       await tap(find.byType(BackButton));
+      await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
       return;
     }
@@ -754,16 +757,19 @@ void main() {
       await tap(find.byType(BackButton));
     }
 
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    await tap(find.text('进入秧秧'));
+    Future<void> reopen() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      client.main();
+      await tester.pumpAndSettle();
+    }
+
+    await reopen();
     expect(find.text('欢迎回来，$nickname'), findsOneWidget);
+    await tap(find.byTooltip('个人空间'));
     expect(find.text(id), findsOneWidget);
     await tap(find.text('退出此设备'));
     expect(find.text('手机号登录或注册'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    await tap(find.text('进入秧秧'));
+    await reopen();
     expect(find.text('手机号登录或注册'), findsOneWidget);
   });
 }

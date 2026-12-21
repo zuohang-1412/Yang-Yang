@@ -74,7 +74,7 @@ typedef DiaryEdit = ({
   String text,
   bool Function() active,
 });
-Future<void> _tail = Future.value();
+Future<void>? _tail;
 Future<List<Map<String, dynamic>>> diaryRows(
   String owner, {
   Map<String, dynamic>? append,
@@ -378,8 +378,15 @@ Future<List<TodoRow>> todoRows(
 });
 
 Future<T> _queued<T>(String owner, Future<T> Function(_Database) action) {
-  final task = _tail.then((_) => _access(owner, action));
-  _tail = task.then<void>((_) {}, onError: (Object _) {});
+  final task = (_tail ?? Future<void>.value()).then(
+    (_) => _access(owner, action),
+  );
+  final tail = task.then<void>((_) {}, onError: (Object _) {});
+  _tail = tail;
+  // 队列清空后释放上一次存取所在的 Zone，下一次使用调用方的调度环境。
+  tail.then((_) {
+    if (identical(_tail, tail)) _tail = null;
+  });
   return task;
 }
 
@@ -422,3 +429,52 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
     await db.close();
   }
 }
+
+typedef HomeSummary = ({
+  List<({String title, int due})> todos,
+  List<({String subject, bool date, String day})> recent,
+});
+
+// 首页只展示两条记录的对象和日期，正文与草稿留在日记内。
+Future<HomeSummary> homeSummary(String owner, DateTime now) =>
+    _queued(owner, (db) async {
+      final start = DateTime(now.year, now.month, now.day);
+      final end = DateTime(now.year, now.month, now.day + 1);
+      final todos = await db
+          .customSelect(
+            'SELECT title,due_ms FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
+            'AND due_ms>=? AND due_ms<? ORDER BY due_ms, rowid LIMIT 3',
+            variables: [
+              Variable.withString(owner),
+              Variable.withInt(start.millisecondsSinceEpoch),
+              Variable.withInt(end.millisecondsSinceEpoch),
+            ],
+          )
+          .get();
+      final recent = await db
+          .customSelect(
+            "SELECT json_extract(payload,'\$.subject') AS subject, json_extract(payload,'\$.date') AS date, "
+            "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time')) AS stamp "
+            "FROM diary WHERE author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL "
+            "ORDER BY rowid DESC LIMIT 2",
+            variables: [Variable.withString(owner), Variable.withString(owner)],
+          )
+          .get();
+      return (
+        todos: [
+          for (final row in todos)
+            (title: row.read<String>('title'), due: row.read<int>('due_ms')),
+        ],
+        recent: [
+          for (final row in recent)
+            (
+              subject: row.read<String>('subject'),
+              date: row.read<int>('date') == 1,
+              day: DateTime.parse(row.read<String>('stamp'))
+                  .toLocal()
+                  .toIso8601String()
+                  .substring(0, 10),
+            ),
+        ],
+      );
+    });

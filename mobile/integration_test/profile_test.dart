@@ -39,6 +39,9 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    await wait('欢迎回来');
+    await t.tap(find.byTooltip('个人空间'));
+    await t.pumpAndSettle();
     await tap('本人资料与换绑');
     await t.enterText(find.byType(TextField).first, '新禾');
     await tap('保存昵称');

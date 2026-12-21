@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -171,18 +172,31 @@ class _RosterState extends ConsumerState<RosterScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            TextButton(
+            const Landscape(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Mark(Icons.groups_outlined),
+                  SizedBox(height: 16),
+                  Text('家庭成员', style: Leaf.title),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.lock_outline),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const ContentScreen()),
               ),
-              child: const Text("内容权限"),
+              label: const Text("内容权限"),
             ),
+            const SizedBox(height: 16),
             if (busy)
               const LinearProgressIndicator()
             else if (exits.isEmpty && homes.isEmpty)
               Text(error ?? '目前没有可管理或退出的家庭。'),
             for (final d in exits) ...[
-              Text('我的家庭 · ${d.name} · ${d.familyId.substring(0, 6)}'),
+              Section('我的家庭 · ${d.name} · ${d.familyId.substring(0, 6)}'),
               if (d.block.isNotEmpty)
                 Text(d.block)
               else

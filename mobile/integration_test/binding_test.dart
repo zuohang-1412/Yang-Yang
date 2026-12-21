@@ -45,12 +45,7 @@ void main() {
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
-    for (final label in [
-      '进入秧秧',
-      '孩子的档案',
-      '为原档案绑定本人账号',
-      '确认绑定 ${item.target}',
-    ]) {
+    for (final label in ['孩子的档案', '为原档案绑定本人账号', '确认绑定 ${item.target}']) {
       await tapText(t, label);
       await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();

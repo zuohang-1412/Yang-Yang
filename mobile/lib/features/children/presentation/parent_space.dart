@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -210,6 +211,16 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
                       child: Text(error, style: _body),
                     ),
                   if (box != null) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: Image.asset(
+                        'assets/meadow.png',
+                        fit: BoxFit.cover,
+                        height: 155,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     for (final item in box.items) _card(item),
                     if (box.hasHome) ...[
                       const Text('在原来的小家继续', style: _heading),
@@ -250,4 +261,4 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
 }
 
 const _heading = TextStyle(fontSize: 22, fontWeight: FontWeight.bold);
-const _body = TextStyle(fontSize: 16, height: 1.55, color: Color(0xFF526754));
+const _body = TextStyle(fontSize: 16, height: 1.55, color: Leaf.soft);

@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -162,7 +163,8 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               '邀请加入${h.name} · ${h.members.map((m) => m.profile.nickname).join("、")}',
@@ -225,8 +227,12 @@ class _JoinState extends ReviewScreenState<HomeJoinScreen, _Data> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              const Note(
+                Icons.group_add_outlined,
                 '本人确认后沿用原档案和管理状态，只加入指定家庭。亲属关系和内容另行授权。无账号孩子需要全部有效监护人同意。',
+                title: '沿用原档案加入小家',
+                tone: Leaf.green,
+                tint: Leaf.mint,
               ),
               if (busy) const LinearProgressIndicator(),
               if (message != null) Text(message!),

@@ -9,6 +9,12 @@ void main() {
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
     Future<void> tap(String label) async {
+      if (label == '试用示例家庭') {
+        await t.tap(find.byTooltip('更多'));
+        await t.pumpAndSettle();
+      }
+      await t.ensureVisible(find.text(label));
+      await t.pumpAndSettle();
       await t.tap(find.text(label));
       await t.pumpAndSettle();
     }

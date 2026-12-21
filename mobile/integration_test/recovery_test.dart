@@ -20,7 +20,6 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('进入秧秧');
     await tap('找回本人账号');
     await tap('取消找回');
     await tap('找回本人账号');
@@ -39,6 +38,8 @@ void main() {
     await tap('填入模拟短信验证码');
     await tap('确认恢复并退出其他设备');
     expect(find.text('欢迎回来，小禾'), findsOneWidget);
+    await t.tap(find.byTooltip('个人空间'));
+    await t.pumpAndSettle();
     expect(find.text(id), findsOneWidget);
     await tap('退出此设备');
   });

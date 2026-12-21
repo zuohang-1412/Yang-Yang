@@ -4,16 +4,15 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:http/http.dart' as http;
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 
 final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
-  final client = http.Client();
-  ref.onDispose(client.close);
+  final transport = Transport();
+  ref.onDispose(transport.close);
   return IdentityRepository(
-    ApiClient(Transport(client)),
+    ApiClient(transport),
     const FlutterSecureStorage(
       iOptions: IOSOptions(
         accessibility: KeychainAccessibility.unlocked_this_device,

@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,15 +88,20 @@ class _RecoveryState extends ConsumerState<RecoveryScreen> {
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
+          spacing: 12,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              device == 'ios' ? '恢复到这台 iOS 设备' : '恢复到这台 Android 设备',
-              style: Theme.of(context).textTheme.titleLarge,
+            Note(
+              Icons.phonelink_lock_rounded,
+              '确认后其他设备将退出。原密钥需在本机重新配置，私密备份仍锁定。',
+              title: device == 'ios' ? '恢复到这台 iOS 设备' : '恢复到这台 Android 设备',
+              tint: Leaf.sky,
+              tone: Leaf.lake,
             ),
-            const Text('确认后其他设备将退出。原密钥需在本机重新配置，私密备份仍锁定。'),
-            const SizedBox(height: 16),
-            const Text('家长可陪孩子申请复核，请交给孩子本人输入凭证。协助不开放私人日记。'),
+            const Text(
+              '家长可陪孩子申请复核，请交给孩子本人输入凭证。协助不开放私人日记。',
+              style: Leaf.caption,
+            ),
             TextField(
               controller: id,
               enabled: !busy,

@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -91,16 +92,31 @@ class _PrimaryState extends ConsumerState<PrimaryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            const Note(
+              Icons.swap_horiz_rounded,
               '交接生效后，原主要代管人停止代管，接任的共同代管人转为主要代管人，依赖代管的照护邀请和权限将暂停。原账号、亲属关系、成长记录、署名和独立分享保留。',
+              title: '交接后的变化',
+              tone: Leaf.ochre,
+              tint: Leaf.cream,
             ),
             const Text(
               '仅改变秧秧内权限。双方确认，未成年人还需全体有效监护人确认，已绑定账号需本人确认。身兼多项身份时一次确认有效。',
             ),
+            const Section("待处理"),
             if (message.isNotEmpty) Text(message),
             if (!busy && items.isEmpty && message.isEmpty)
               const Text('暂无可移交档案或待确认申请。'),
-            for (final row in items) ...entry(row),
+            for (final row in items)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    spacing: 10,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: entry(row),
+                  ),
+                ),
+              ),
             TextButton(
               onPressed: busy ? null : () => load(),
               child: Text(busy ? '核对中…' : '刷新'),

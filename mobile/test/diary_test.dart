@@ -111,6 +111,15 @@ void main() {
     expect((await todoRows('禾')).first.state, 'draft:阿远');
     await todoDue('禾', todos.first.id, 1800000000000, () async => true);
     expect((await todoRows('禾')).first.due, 1800000000000);
+    final dueDay = DateTime.fromMillisecondsSinceEpoch(1800000000000);
+    final summary = await homeSummary('禾', dueDay);
+    expect(summary.todos.single.title, '周末去看海');
+    expect(summary.recent.map((e) => e.subject), ['自己', '自己']);
+    expect(
+      (await homeSummary('禾', dueDay.add(const Duration(days: 1)))).todos,
+      isEmpty,
+    );
+    expect((await homeSummary('远', dueDay)).recent, isEmpty);
     expect(await todoRows('远'), isEmpty);
     await todoState('禾', todos.first.id, 'retry:ref', () async => true);
     expect((await todoRows('禾')).first.state, 'retry:ref');
@@ -250,8 +259,11 @@ void main() {
     await expectLater(edit('', version: 1, trash: true), throwsA(anything));
     await expectLater(edit('失败', version: 1), throwsA(anything));
     expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
+    await t.tap(find.text('写日记'));
+    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, '保留输入');
     await t.ensureVisible(find.text('保存到本机'));
+    await t.pumpAndSettle();
     await t.tap(find.text('保存到本机'));
     await t.pumpAndSettle();
     expect(find.text('保留输入'), findsOneWidget);
@@ -263,6 +275,7 @@ void main() {
     unlocked.execute('DROP TRIGGER noedit');
     unlocked.close();
     expect(await edit('', version: 1, trash: true), [rows.last]);
+    expect((await homeSummary('禾', dueDay)).recent, hasLength(1));
     await expectLater(edit('复活', version: 1), throwsStateError);
     expect(await diaryRows('禾'), [rows.last]);
     final saved = file.readAsBytesSync();
@@ -276,6 +289,7 @@ void main() {
     expect(rows.last['subject'], '自己');
     expect(rows.last['author'], '禾');
     await t.ensureVisible(find.text('补记发生时间'));
+    await t.pumpAndSettle();
     await t.tap(find.text('补记发生时间'));
     await t.pumpAndSettle();
     expect(find.byType(TextFormField), findsOneWidget);

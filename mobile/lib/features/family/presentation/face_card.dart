@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,7 +162,8 @@ class _FaceState extends ConsumerState<FaceCard> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const Text('伴侣一起新建两人小家，不加入已有家庭。双方同意才生效。'),
+      const Text('伴侣一起新建两人小家，不加入已有家庭。双方同意才生效。', style: Leaf.caption),
+      const SizedBox(height: 10),
       if (note.isNotEmpty) Text(note),
       if (peer case final person?)
         Column(
@@ -171,45 +173,82 @@ class _FaceState extends ConsumerState<FaceCard> {
           ],
         ),
       if (code.isEmpty)
-        Wrap(
-          children: [
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      sharing = false;
-                      run('issue');
-                    },
-              child: const Text('出示伴侣建家码'),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      sharing = true;
-                      run('issue');
-                    },
-              child: const Text('分享专属邀请链接'),
-            ),
-            TextButton(
-              onPressed: busy ? null : receive,
-              child: const Text('粘贴邀请链接'),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      sharing = false;
-                      run('pair');
-                    },
-              child: const Text('生成配对码'),
-            ),
-            TextButton(
-              onPressed: busy ? null : () => receive(short: true),
-              child: const Text('输入配对码'),
-            ),
-            TextButton(onPressed: busy ? null : scan, child: const Text('扫一扫')),
-          ],
+        LayoutBuilder(
+          builder: (_, bounds) {
+            final half =
+                bounds.maxWidth >= 320 &&
+                MediaQuery.textScalerOf(context).scale(14) < 17;
+            Widget choice(IconData icon, String label, VoidCallback? tap) =>
+                SizedBox(
+                  width: half ? (bounds.maxWidth - 10) / 2 : bounds.maxWidth,
+                  child: OutlinedButton.icon(
+                    icon: Icon(icon, size: 18),
+                    onPressed: tap,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 11,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    label: Text(label),
+                  ),
+                );
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                choice(
+                  Icons.qr_code_rounded,
+                  '出示伴侣建家码',
+                  busy
+                      ? null
+                      : () {
+                          sharing = false;
+                          run('issue');
+                        },
+                ),
+                choice(
+                  Icons.ios_share_rounded,
+                  '分享专属邀请链接',
+                  busy
+                      ? null
+                      : () {
+                          sharing = true;
+                          run('issue');
+                        },
+                ),
+                choice(
+                  Icons.content_paste_rounded,
+                  '粘贴邀请链接',
+                  busy ? null : receive,
+                ),
+                choice(
+                  Icons.pin_outlined,
+                  '生成配对码',
+                  busy
+                      ? null
+                      : () {
+                          sharing = false;
+                          run('pair');
+                        },
+                ),
+                choice(
+                  Icons.dialpad_rounded,
+                  '输入配对码',
+                  busy ? null : () => receive(short: true),
+                ),
+                choice(
+                  Icons.qr_code_scanner_rounded,
+                  '扫一扫',
+                  busy ? null : scan,
+                ),
+              ],
+            );
+          },
         )
       else ...[
         if (peer == null && sharing) InviteShare(link: invitePrefix + code),

@@ -39,6 +39,9 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    await wait('欢迎回来');
+    await t.tap(find.byTooltip('个人空间'));
+    await t.pumpAndSettle();
     Future<void> preview() async {
       await tap('申请注销');
       await t.enterText(find.byType(TextField).last, '1000000${prefix}79');

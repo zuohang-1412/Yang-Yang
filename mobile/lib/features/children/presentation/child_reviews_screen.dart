@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -221,9 +222,12 @@ class _ChildReviewsState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  const Note(
+                    Icons.policy_outlined,
                     '孩子本人和有效监护人可核对共同代管。复核过程仅作本机模拟，请勿提供真实资料。',
-                    style: _detail,
+                    title: '核对共同代管',
+                    tone: Leaf.lake,
+                    tint: Leaf.sky,
                   ),
                   const SizedBox(height: 16),
                   if (busy) const LinearProgressIndicator(),

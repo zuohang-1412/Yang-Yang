@@ -1,3 +1,4 @@
+import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -171,13 +172,11 @@ class _GuardianReviewsState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  '共同代管申请',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                const Note(
+                  Icons.how_to_reg_outlined,
+                  '每位监护人只代表自己。未答复会继续等待，提交时再次核对资格。',
+                  title: '共同代管申请',
                 ),
-                const SizedBox(height: 10),
-                const Text('每位监护人只代表自己。未答复会继续等待，提交时再次核对资格。', style: _note),
-                const SizedBox(height: 18),
                 if (busy) const LinearProgressIndicator(),
                 if (message case final text?)
                   Semantics(

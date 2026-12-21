@@ -1,3 +1,5 @@
+import 'package:yangyang/app/design.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -377,7 +379,15 @@ class _PreferenceState extends State<PreferenceBox> {
       );
     }
     if (!opened) {
-      return OutlinedButton(onPressed: refresh, child: const Text('我的偏好'));
+      return Surface(
+        padding: 0,
+        child: ListTile(
+          leading: const Icon(Icons.tune_rounded, color: Leaf.green),
+          title: const Text('我的偏好'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: refresh,
+        ),
+      );
     }
     if (busy) return const Text('正在核对偏好…');
 
