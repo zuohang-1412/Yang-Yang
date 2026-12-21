@@ -146,3 +146,25 @@ def test_complete(client, engine):
     assert post(client, a, path, body)["items"] == [first]
     assert read(b)["items"][0]["senderMs"] == first["senderMs"]
     post(client, a, URL + "/due", dict(body, dueMs=0), 404)
+    undo = URL + "/reopen"
+    post(client, x, undo, body, 404)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda _: post(client, b, undo, body), range(3)))
+    for op in (undo, path):
+        post(client, a, op, body, 404)
+    (second,) = read(a)["items"]
+    assert second["accepted"] and second["dueMs"] == 60000
+    assert not second["senderMs"] and not second["recipientMs"]
+    (past,) = second["history"]
+    assert past["senderMs"] == first["senderMs"]
+    assert past["recipientMs"] == first["recipientMs"]
+    assert not past["reopenedBySender"]
+    new = dict(body, revision=2)
+    post(client, a, undo, new, 404)
+    again = post(client, a, path, new)["items"][0]
+    assert again["senderOperation"] != first["senderOperation"]
+    assert past["senderOperation"] == first["senderOperation"]
+    assert past["recipientOperation"] == first["recipientOperation"]
+    assert post(client, b, undo, body)["items"] == read(b)["items"]
+    assert read(a)["items"] == [again]
+    post(client, a, undo, new)

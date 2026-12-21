@@ -116,9 +116,10 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 6);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 7);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
+    v3.execute('ALTER TABLE todos DROP COLUMN past');
     v3.execute('ALTER TABLE todos DROP COLUMN mine');
     v3.execute('ALTER TABLE todos DROP COLUMN peer');
     v3.execute('ALTER TABLE todos DROP COLUMN due_ms');
@@ -129,6 +130,7 @@ void main() {
     expect(upgraded.first.due, 0);
     final v5 = sqlite3.open(file.path);
     v5.execute("PRAGMA key = '${values[slot]}'");
+    v5.execute('ALTER TABLE todos DROP COLUMN past');
     v5.execute('ALTER TABLE todos DROP COLUMN mine');
     v5.execute('ALTER TABLE todos DROP COLUMN peer');
     v5.execute('PRAGMA user_version=5');
@@ -148,7 +150,29 @@ void main() {
     await Future.wait([
       for (final ms in [3, 4]) markTodo('禾', id, ms, () async => true),
     ]);
-    expect((await todoRows('禾')).first.mine, 3);
+    final v6 = sqlite3.open(file.path);
+    v6.execute("PRAGMA key = '${values[slot]}'");
+    v6.execute('ALTER TABLE todos DROP COLUMN past');
+    v6.execute('PRAGMA user_version=6');
+    v6.close();
+    final done = (await todoRows('禾')).first;
+    expect(done.mine, 3);
+    await expectLater(
+      reopenLocal('禾', done, 5, () async => false),
+      throwsStateError,
+    );
+    await reopenLocal('远', done, 5, () async => true);
+    expect((await todoRows('禾')).first, done);
+    await Future.wait([
+      for (final ms in [5, 6]) reopenLocal('禾', done, ms, () async => true),
+    ]);
+    await markTodo('禾', id, 7, () async => true, expectedPast: done.past);
+    final openRow = (await todoRows('禾')).first;
+    expect(openRow.mine, 0);
+    expect(openRow.past, '3,5;');
+    await markTodo('禾', id, 3, () async => true, expectedPast: openRow.past);
+    await reopenLocal('禾', done, 8, () async => true);
+    expect((await todoRows('禾')).singleWhere((r) => r.id == id).mine, 3);
     expect(await todoRows('远'), isEmpty);
     await expectLater(
       todoDue('禾', upgraded.first.id, 1800000000000, () async => true),

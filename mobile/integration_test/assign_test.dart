@@ -30,13 +30,13 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.710d';
+    const marker = 'test.711a';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
 
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009073' : '10000009075',
+        Platform.isIOS ? '10000008973' : '10000008975',
       );
 
       await repo.verify(sms, sms.developmentCode, '禾');
@@ -104,7 +104,7 @@ void main() {
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000009083' : '10000009085'),
+        PhoneRequest(phone: Platform.isIOS ? '10000008983' : '10000008985'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -184,6 +184,10 @@ void main() {
         isTrue,
       );
       await tap('完成 · 周末去看海');
+      await waitFor(() => find.text('撤销完成 · 周末去看海').evaluate().isNotEmpty);
+      await tap('撤销完成 · 周末去看海');
+      await waitFor(() => find.text('完成 · 周末去看海').evaluate().isNotEmpty);
+      await tap('完成 · 周末去看海');
       await waitFor(() => find.text('已完成').evaluate().isNotEmpty);
       expect(
         (await api.todoBoard(author.token)).items
@@ -191,6 +195,10 @@ void main() {
             .senderMs,
         greaterThan(0),
       );
+      await tap('完成 · 取件');
+      await waitFor(() => find.text('撤销完成 · 取件').evaluate().isNotEmpty);
+      await tap('撤销完成 · 取件');
+      await waitFor(() => find.text('完成 · 取件').evaluate().isNotEmpty);
       await tap('完成 · 取件');
       await waitFor(
         () => find.textContaining('完成人 · 我').evaluate().length == 2,
@@ -218,6 +226,10 @@ void main() {
           () => find.textContaining('未到期 · 2031').evaluate().isNotEmpty,
         );
         await tap('完成 · 离线买水');
+        await waitFor(() => find.text('撤销完成 · 离线买水').evaluate().isNotEmpty);
+        await tap('撤销完成 · 离线买水');
+        await waitFor(() => find.text('完成 · 离线买水').evaluate().isNotEmpty);
+        await tap('完成 · 离线买水');
         await waitFor(
           () => find.textContaining('完成人 · 我').evaluate().length == 2,
         );
@@ -228,6 +240,7 @@ void main() {
         expect(find.textContaining('完成人 · 我'), findsNWidgets(2));
         await vault.delete(key: '$marker.offline');
         await vault.delete(key: marker);
+        expect(find.textContaining('撤销于'), findsOneWidget);
         debugPrint('OFFLINE_RESTORED');
       }
     }

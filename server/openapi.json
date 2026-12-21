@@ -125,6 +125,13 @@
             "title": "Duems",
             "type": "integer"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PastCompletion"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "incoming": {
             "title": "Incoming",
             "type": "boolean"
@@ -171,6 +178,7 @@
         "required": [
           "revision",
           "requestId",
+          "history",
           "senderOperation",
           "recipientOperation",
           "senderMs",
@@ -2862,6 +2870,50 @@
         "title": "PartnershipState",
         "type": "object"
       },
+      "PastCompletion": {
+        "additionalProperties": false,
+        "properties": {
+          "recipientMs": {
+            "title": "Recipientms",
+            "type": "integer"
+          },
+          "recipientOperation": {
+            "title": "Recipientoperation",
+            "type": "string"
+          },
+          "reopenedBySender": {
+            "title": "Reopenedbysender",
+            "type": "boolean"
+          },
+          "reopenedMs": {
+            "title": "Reopenedms",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "senderMs": {
+            "title": "Senderms",
+            "type": "integer"
+          },
+          "senderOperation": {
+            "title": "Senderoperation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "senderOperation",
+          "recipientOperation",
+          "senderMs",
+          "recipientMs",
+          "reopenedBySender",
+          "reopenedMs"
+        ],
+        "title": "PastCompletion",
+        "type": "object"
+      },
       "Pending": {
         "additionalProperties": false,
         "properties": {
@@ -4832,6 +4884,69 @@
           }
         ],
         "summary": "Change Due"
+      }
+    },
+    "/v1/assignments/reopen": {
+      "post": {
+        "operationId": "reopenTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reopen"
       }
     },
     "/v1/bindings": {

@@ -176,6 +176,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     Candidate? to,
     AssignedTodo? accept,
     AssignedTodo? complete,
+    bool undo = false,
     ChangeDue? due,
   }) async {
     if (busy) return;
@@ -208,7 +209,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
           if (complete != null) {
-            return api.completeTodo(
+            return (undo ? api.reopenTodo : api.completeTodo)(
               CompleteTodo(
                 requestId: complete.requestId,
                 revision: complete.revision,
@@ -247,23 +248,17 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
           if (match != null && row.state != 'sent') {
             await todoState(widget.owner, row.id, 'sent', widget.verify);
           }
-          if (match != null && match.dueMs != row.due) {
-            await todoDue(
-              widget.owner,
-              row.id,
-              match.dueMs,
-              widget.verify,
-              synced: true,
-            );
-          }
           if (match != null &&
-              (match.senderMs != row.mine || match.recipientMs != row.peer)) {
+              (match.dueMs != row.due ||
+                  match.senderMs != row.mine ||
+                  match.recipientMs != row.peer)) {
             await markTodo(
               widget.owner,
               row.id,
               match.senderMs,
               widget.verify,
               peer: match.recipientMs,
+              syncedDue: match.dueMs,
             );
           }
         }
@@ -284,7 +279,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> finish(TodoRow row) async {
+  Future<void> finish(TodoRow row, {bool undo = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -293,18 +288,28 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       message = '';
     });
     try {
-      await markTodo(
-        widget.owner,
-        row.id,
-        widget.clock().millisecondsSinceEpoch,
-        widget.verify,
-      );
+      if (undo) {
+        await reopenLocal(
+          widget.owner,
+          row,
+          widget.clock().millisecondsSinceEpoch,
+          widget.verify,
+        );
+      } else {
+        await markTodo(
+          widget.owner,
+          row.id,
+          widget.clock().millisecondsSinceEpoch,
+          widget.verify,
+          expectedPast: row.past,
+        );
+      }
       if (mounted) await load();
     } catch (_) {
       if (mounted) {
         setState(() {
           busy = false;
-          message = '完成失败，请重新打开待办';
+          message = '更新失败，请重新打开待办';
         });
       }
     }
@@ -315,6 +320,26 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     onChanged: busy ? null : (_) => action(),
     title: Text('完成 · $title'),
   );
+  String time(int ms) =>
+      DateTime.fromMillisecondsSinceEpoch(ms)
+          .toIso8601String()
+          .substring(0, 19)
+          .replaceFirst('T', ' ');
+  Widget reopen(String title, VoidCallback action) =>
+      TextButton(onPressed: busy ? null : action, child: Text('撤销完成 · $title'));
+  Iterable<Widget> past(AssignedTodo r) sync* {
+    String who(bool sender) => sender != r.incoming ? '我' : r.name;
+    for (final h in r.history) {
+      yield Text(
+        [
+          if (h.senderMs != 0) '${who(true)} 完成于 ${time(h.senderMs)}',
+          if (h.recipientMs != 0) '${who(false)} 完成于 ${time(h.recipientMs)}',
+          '${who(h.reopenedBySender)} 撤销于 ${time(h.reopenedMs)}',
+        ].join(' · '),
+      );
+    }
+  }
+
   List<Widget> history(
     String title,
     String responsible,
@@ -323,11 +348,6 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     int peer,
     String name,
   ) {
-    String time(int ms) =>
-        DateTime.fromMillisecondsSinceEpoch(ms)
-            .toIso8601String()
-            .substring(0, 19)
-            .replaceFirst('T', ' ');
     return [
       Text('$title · $responsible'),
       if (due != 0)
@@ -357,17 +377,31 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         : sent.accepted
         ? '负责人 · ${sent.name}'
         : '待确认 · ${sent.name}';
+    final records = [
+      if (sent != null) ...past(sent),
+      for (final entry in row.past.split(';').where((e) => e.isNotEmpty))
+        Text(
+          '我 完成于 ${time(int.parse(entry.split(',').first))} · 我 撤销于 ${time(int.parse(entry.split(',').last))}',
+        ),
+    ];
     if (row.mine != 0 || row.peer != 0) {
-      return history(
-        row.title,
-        state == null || editable
-            ? '未指派'
-            : '负责人 · ${sent?.name ?? "对方（上次同步，待联网核对）"}',
-        row.due,
-        row.mine,
-        row.peer,
-        sent?.name ?? '对方',
-      );
+      return [
+        ...records,
+        ...history(
+          row.title,
+          state == null || editable
+              ? '未指派'
+              : '负责人 · ${sent?.name ?? "对方（上次同步，待联网核对）"}',
+          row.due,
+          row.mine,
+          row.peer,
+          sent?.name ?? '对方',
+        ),
+        if (editable)
+          reopen(row.title, () => finish(row, undo: true))
+        else if (sent?.accepted == true)
+          reopen(row.title, () => change(complete: sent, undo: true)),
+      ];
     }
     return [
       if (editable)
@@ -375,6 +409,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       else if (sent?.accepted == true)
         check(row.title, () => change(complete: sent)),
       Text('${row.title} · $status'),
+      ...records,
       Text(dueLabel(sent?.dueMs ?? row.due, widget.clock())),
       if (sent == null && !editable) const Text('上次记录，联网核对后可改期'),
       if ((editable || sent != null) && editing != row.id)
@@ -485,6 +520,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         ),
       for (final r in board?.items ?? <AssignedTodo>[])
         if (r.incoming && r.senderMs == 0 && r.recipientMs == 0) ...[
+          ...past(r),
           if (r.accepted) check(r.title, () => change(complete: r)),
           Text('${r.title} · 来自 ${r.name} · ${r.accepted ? "负责人 · 我" : "待确认"}'),
           Text(dueLabel(r.dueMs, widget.clock())),
@@ -503,7 +539,8 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               true)
         const Text('已完成'),
       for (final r in board?.items ?? <AssignedTodo>[])
-        if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0))
+        if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0)) ...[
+          ...past(r),
           ...history(
             '${r.title} · 来自 ${r.name}',
             '负责人 · 我',
@@ -512,6 +549,8 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             r.senderMs,
             r.name,
           ),
+          reopen(r.title, () => change(complete: r, undo: true)),
+        ],
       for (final item in items)
         if (item.mine != 0 || item.peer != 0) ...controls(item),
       const Divider(),
