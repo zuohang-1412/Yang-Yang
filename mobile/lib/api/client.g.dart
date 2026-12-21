@@ -1861,6 +1861,41 @@ final class LifeBoard {
   };
 }
 
+final class LifeCheck {
+  const LifeCheck({
+    required this.author,
+    required this.family,
+    required this.rosterVersion,
+    required this.record,
+    required this.version,
+    required this.readers,
+  });
+  final String author;
+  final String family;
+  final int rosterVersion;
+  final String record;
+  final int version;
+  final List<LifeReader> readers;
+  factory LifeCheck.fromJson(Map<String, dynamic> data) => LifeCheck(
+    author: data['author'] as String,
+    family: data['family'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    record: data['record'] as String,
+    version: data['version'] as int,
+    readers: (data['readers'] as List)
+        .map((item) => LifeReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'family': family,
+    'rosterVersion': rosterVersion,
+    'record': record,
+    'version': version,
+    'readers': readers.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class LifeItem {
   const LifeItem({
     required this.family,
@@ -2063,6 +2098,52 @@ final class ManagerSummary {
     'nickname': nickname,
     'isMe': isMe,
     'role': role,
+  };
+}
+
+final class MemberGrant {
+  const MemberGrant({
+    required this.family,
+    required this.home,
+    required this.publicId,
+    required this.nickname,
+    required this.relation,
+    required this.canSend,
+  });
+  final String family;
+  final String home;
+  final String publicId;
+  final String nickname;
+  final String relation;
+  final bool canSend;
+  factory MemberGrant.fromJson(Map<String, dynamic> data) => MemberGrant(
+    family: data['family'] as String,
+    home: data['home'] as String,
+    publicId: data['publicId'] as String,
+    nickname: data['nickname'] as String,
+    relation: data['relation'] as String,
+    canSend: data['canSend'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'home': home,
+    'publicId': publicId,
+    'nickname': nickname,
+    'relation': relation,
+    'canSend': canSend,
+  };
+}
+
+final class MemberGrants {
+  const MemberGrants({required this.items});
+  final List<MemberGrant> items;
+  factory MemberGrants.fromJson(Map<String, dynamic> data) => MemberGrants(
+    items: (data['items'] as List)
+        .map((item) => MemberGrant.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -3888,6 +3969,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/life',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MemberGrants> memberGrants(String token) async {
+    return MemberGrants.fromJson(
+      await transport.send('GET', '/v1/life/grants', token: token),
+    );
+  }
+
+  Future<LifeCheck> checkLife(LifeCheck body, String token) async {
+    return LifeCheck.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/check',
         body: body.toJson(),
         token: token,
       ),

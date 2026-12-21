@@ -2648,6 +2648,54 @@
         "title": "LifeBoard",
         "type": "object"
       },
+      "LifeCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "readers": {
+            "items": {
+              "$ref": "#/components/schemas/LifeReader"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Readers",
+            "type": "array"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "author",
+          "family",
+          "rosterVersion",
+          "record",
+          "version",
+          "readers"
+        ],
+        "title": "LifeCheck",
+        "type": "object"
+      },
       "LifeItem": {
         "additionalProperties": false,
         "properties": {
@@ -2913,6 +2961,63 @@
           "role"
         ],
         "title": "ManagerSummary",
+        "type": "object"
+      },
+      "MemberGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "canSend": {
+            "title": "Cansend",
+            "type": "boolean"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "publicId": {
+            "title": "Publicid",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "home",
+          "publicId",
+          "nickname",
+          "relation",
+          "canSend"
+        ],
+        "title": "MemberGrant",
+        "type": "object"
+      },
+      "MemberGrants": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberGrant"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MemberGrants",
         "type": "object"
       },
       "Nickname": {
@@ -9301,6 +9406,142 @@
           }
         ],
         "summary": "Sync Life"
+      }
+    },
+    "/v1/life/check": {
+      "post": {
+        "operationId": "checkLife",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifeCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifeCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Life"
+      }
+    },
+    "/v1/life/grants": {
+      "get": {
+        "operationId": "memberGrants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberGrants"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Member Grants"
       }
     },
     "/v1/life/scope": {

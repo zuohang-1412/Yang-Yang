@@ -27,16 +27,29 @@ void main() {
     final repo = c.read(identityProvider);
     final n = DateTime.now().millisecondsSinceEpoch % 1000000;
     String phone(int i) => '139${(n * 10 + i).toString().padLeft(8, "0")}';
-    await testAccount(repo, phone(0), '禾');
-    final owner = (await repo.diaryOwner())!;
+
     final client = http.Client();
     addTearDown(client.close);
     final api = ApiClient(Transport(client));
+    final original = await testSession(api, phone(0), '禾');
+    await repo.login(phone(0), testPassword);
+    final owner = (await repo.diaryOwner())!;
+    final here = await repo.authenticated((a, t) => a.deviceBoard(t));
+    await api.approveDevice(
+      DeviceApproval(
+        password: testPassword,
+        recover: false,
+        code: here.here.code,
+      ),
+      original.token,
+    );
+    final peers = <SignIn>[];
     final labels = ['风筝甲', '纸船乙'];
     final paths = <String>[];
     final ids = <String>[];
     for (final i in [0, 1]) {
       final peer = await testSession(api, phone(i + 1), labels[i]);
+      peers.add(peer);
       final invite = await api.invitePartner(
         PartnerRequest(
           yangyangId: owner,
@@ -130,6 +143,30 @@ void main() {
       if (step == 2) break;
       await hit(find.textContaining('切换家庭'));
     }
+    await hit(find.text('联网核对成员授权'));
+    await wait(find.text('本机可申请发送文字'));
+    expect(find.textContaining(peers.first.profile.yangyangId), findsOneWidget);
+    expect(find.textContaining(peers.last.profile.yangyangId), findsNothing);
+    await hit(find.text('关闭'));
+    final family = (await api.myFamilies(original.token)).items
+        .singleWhere((h) => h.familyId == ids.first);
+    await api.managePartnership(
+      PartnershipAction(
+        familyId: ids.first,
+        rosterVersion: family.rosterVersion,
+        action: 'stop',
+      ),
+      original.token,
+    );
+    await api.renameSelf(const Nickname(nickname: '纸船乙'), peers.first.token);
+    await hit(find.text('联网核对成员授权'));
+    await wait(find.text('本机不可发送文字'));
+    expect(
+      find.textContaining('纸船乙（${peers.first.profile.yangyangId}）'),
+      findsOneWidget,
+    );
+    expect(find.text('本机可申请发送文字'), findsNothing);
+    await hit(find.text('关闭'));
     await hit(find.text('时光'));
     await wait(find.text('我的私密记录'));
     await repo.signOut();

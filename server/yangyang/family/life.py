@@ -33,13 +33,16 @@ class LifeReader(Model):
     public_id: str
 
 
-class LifeRequest(Model):
+class LifeCheck(Model):
     author: str
     family: UUID
     roster_version: int
     record: UUID
     version: int = Field(ge=0, le=2147483647)
     readers: list[LifeReader] = Field(min_length=1, max_length=100)
+
+
+class LifeRequest(LifeCheck):
     content: str = Field(min_length=1, max_length=20000, pattern=r"^[^\x00]+$")
 
 
@@ -178,8 +181,53 @@ def life_board(current: Current, db: DB) -> LifeBoard:
     return LifeBoard(items=items, scopes=[s for s, _ in choices])
 
 
-@router.post("/life", operation_id="syncLife")
-def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
+class MemberGrant(Model):
+    family: UUID
+    home: str
+    public_id: str
+    nickname: str
+    relation: str
+    can_send: bool
+
+
+class MemberGrants(Model):
+    items: list[MemberGrant]
+
+
+SEND_ROLES = ("partner", "parent", "elder")
+
+
+@router.get("/life/grants", operation_id="memberGrants")
+def member_grants(current: Current, db: DB) -> MemberGrants:
+    pairs = roster(db, current)
+    eligible = set(
+        db.execute(
+            select(Membership.family_id, Account.public_id)
+            .join_from(Membership, Person, Membership.person_id == Person.person_id)
+            .join(Account, Person.account_id == Account.account_id)
+            .where(Membership.member_ref.in_(pairs.keys()), Account.active)
+        ).all()
+    )
+    return MemberGrants(
+        items=[
+            MemberGrant(
+                family=h.family_id,
+                home=h.name,
+                public_id=m.profile.yangyang_id,
+                nickname=m.profile.nickname,
+                relation=m.relation,
+                can_send=current[0].trusted
+                and m.relation in SEND_ROLES
+                and (h.family_id, m.profile.yangyang_id) in eligible,
+            )
+            for h in families(current, db).items
+            for m in h.members
+            if m.relation != "me"
+        ]
+    )
+
+
+def checked_targets(body: LifeCheck, current, db):
     if not current[0].trusted:
         raise HTTPException(409, "trusted_device_required")
     if db.get(LifeStop, lock_author(body, current, db)):
@@ -194,7 +242,7 @@ def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
     pairs = roster(db, current, lock=True)
     scope = next((f for f in families(current, db).items if f.family_id == body.family), None)
     if not scope or not set(readers) <= {
-        m.profile.yangyang_id for m in scope.members if m.relation in ("partner", "parent", "elder")
+        m.profile.yangyang_id for m in scope.members if m.relation in SEND_ROLES
     }:
         raise denied
     targets = dict(
@@ -212,6 +260,19 @@ def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
     )
     if len(targets) != len(readers) or not set(targets.values()) <= pairs.keys():
         raise denied
+    return pairs, targets
+
+
+@router.post("/life/check", operation_id="checkLife")
+def check_life(body: LifeCheck, current: Current, db: DB) -> LifeCheck:
+    checked_targets(body, current, db)
+    return body
+
+
+@router.post("/life", operation_id="syncLife")
+def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
+    pairs, targets = checked_targets(body, current, db)
+    denied = HTTPException(409, "scope_changed")
     for ref in targets.values():
         key = (pairs[ref][0], ref, body.record)
         row = db.get(LifeCopy, key)

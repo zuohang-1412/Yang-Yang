@@ -537,6 +537,65 @@ class _DiaryState extends ConsumerState<Diary> {
 
   bool readingBoard = false;
   String reception = "";
+  Future<void> showGrants() async {
+    final stillHere = captureVisit();
+    if (busy || owner == null || !stillHere()) return;
+    setState(() {
+      busy = true;
+      reception = '';
+    });
+    try {
+      await verifyHome();
+      if (!stillHere()) return;
+      final data = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.memberGrants(t));
+      if (!mounted || !stillHere()) return;
+      final rows = data.items
+          .where((g) => home == null || g.family == home!.familyId)
+          .toList();
+      const roles = {'partner': '伴侣', 'parent': '家长', 'elder': '长辈'};
+      await showDialog<bool>(
+        context: context,
+        builder: (c) {
+          syncDialog = ModalRoute.of<bool>(c);
+          return AlertDialog(
+            title: const Text('成员与生活文字授权'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('本次联网核对结果。发送前会再次核对，接收范围由对方另行确认。'),
+                  if (rows.isEmpty) const Text('暂无可核对的其他成员'),
+                  for (final g in rows) ...[
+                    const Divider(),
+                    Text('${g.home}（${g.family.substring(0, 8)}）'),
+                    Text(
+                      '${roles[g.relation] ?? "成员"} · ${g.nickname}（${g.publicId}）',
+                    ),
+                    Text(g.canSend ? '本机可申请发送文字' : '本机不可发送文字'),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
+      );
+      syncDialog = null;
+    } catch (_) {
+      if (stillHere()) setState(() => reception = '未能核对成员授权，请联网重试');
+    } finally {
+      if (stillHere()) setState(() => busy = false);
+    }
+  }
+
   Future<void> showLife() async {
     final stillHere = captureVisit();
 
@@ -721,20 +780,17 @@ class _DiaryState extends ConsumerState<Diary> {
           latest['recipients'].toString() != row['recipients'].toString()) {
         throw StateError('changed');
       }
-      await repo.authenticated((api, t) {
+      await repo.authenticated((api, t) async {
         if (!stillHere()) throw StateError('session');
-        return api.syncLife(
-          LifeRequest(
-            author: id,
-            family: target.family,
-            rosterVersion: target.version,
-            record: key,
-            version: row['version'] ?? 0,
-            readers: [for (final p in people) LifeReader(publicId: p.id)],
-            content: row['body'],
-          ),
-          t,
+        final check = LifeCheck(
+          author: id,
+          family: target.family,
+          rosterVersion: target.version,
+          record: key,
+          version: row['version'] ?? 0,
+          readers: [for (final p in people) LifeReader(publicId: p.id)],
         );
+        return sendCheckedLife(api, t, check, row['body'], stillHere);
       });
       if (stillHere()) syncStatus[key] = '已同步所选文字';
     } catch (error) {
@@ -933,6 +989,10 @@ class _DiaryState extends ConsumerState<Diary> {
                       TextButton(
                         onPressed: busy ? null : showLife,
                         child: const Text('联网核对同步文字'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : showGrants,
+                        child: const Text('联网核对成员授权'),
                       ),
                     ],
                     if (view == DiaryView.todos)

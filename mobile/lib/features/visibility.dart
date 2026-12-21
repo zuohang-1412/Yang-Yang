@@ -77,3 +77,18 @@ Future<Map<Audience, String>> recipients(
   }
   return result;
 }
+
+Future<LifeBoard> sendCheckedLife(
+  ApiClient api,
+  String token,
+  LifeCheck check,
+  String content,
+  bool Function() stillHere,
+) async {
+  await api.checkLife(check, token);
+  if (!stillHere()) throw StateError('session');
+  return api.syncLife(
+    LifeRequest.fromJson({...check.toJson(), 'content': content}),
+    token,
+  );
+}

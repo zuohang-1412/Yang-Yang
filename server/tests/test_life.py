@@ -23,6 +23,15 @@ def test_life(client, engine):
         "readers": [{"publicId": public(b)}],
         "content": "虚构风筝",
     }
+    check = {k: v for k, v in body.items() if k != "content"}
+
+    def grants():
+        return client.get(url + "/grants", headers=bearer(a)).json()["items"]
+
+    assert any(g["publicId"] == public(b) and g["canSend"] for g in grants())
+    assert post(client, a, url + "/check", check) == check
+    post(client, a, url + "/check", body, 422)
+    post(client, x, url + "/check", check, 409)
     assert board(b) == []
     post(client, x, url, body, 409)
     post(client, a, url, dict(body, rosterVersion=0), 409)
@@ -57,6 +66,7 @@ def test_life(client, engine):
     for _ in range(2):
         post(client, a, url + "/stop", stop)
     assert board(b) == [] and board(a) == []
+    post(client, a, url + "/check", dict(check, record=body["record"]), 409)
     post(client, a, url, body, 409)
     post(client, a, url, dict(body, version=10), 409)
     body["record"] = str(uuid4())
@@ -69,6 +79,8 @@ def test_life(client, engine):
     assert board(b) == []
     post(client, a, url, dict(body, record=str(uuid4())))
     assert len(board(b)) == 1
+    check["record"] = body["record"]
+    post(client, a, url + "/check", check)
     post(
         client,
         a,
@@ -76,6 +88,9 @@ def test_life(client, engine):
         {"familyId": h["familyId"], "rosterVersion": h["rosterVersion"], "action": "stop"},
     )
     assert board(b) == []
+    assert not any(g["canSend"] for g in grants() if g["publicId"] == public(b))
+    post(client, a, url, body, 409)
+    post(client, a, url + "/check", check, 409)
     post(client, a, url, dict(body, rosterVersion=home(client, a)["rosterVersion"]), 409)
 
 
@@ -134,9 +149,27 @@ def test_trusted_sessions_and_two_homes(client, engine):
     first = post(client, b, change, old)
     devices = "/v1/devices"
     code = client.get(devices, headers=bearer(new)).json()["here"]["code"]
+    check = {
+        "author": public(b),
+        "family": h["familyId"],
+        "rosterVersion": h["rosterVersion"],
+        "record": str(uuid4()),
+        "version": 0,
+        "readers": [{"publicId": public(a)}],
+    }
+
+    def partner():
+        rows = client.get(url + "/grants", headers=bearer(new)).json()["items"]
+        return next(g for g in rows if g["publicId"] == public(a))
+
+    assert not partner()["canSend"]
+    post(client, new, url + "/check", check, 409)
     post(client, new, change, old, 409)
     post(client, b, devices, {"code": code, "password": login["password"], "recover": False})
     post(client, new, change, old, 409)
+
+    assert partner()["canSend"]
+    post(client, new, url + "/check", check)
 
     def send():
         post(
