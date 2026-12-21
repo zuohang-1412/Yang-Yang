@@ -60,6 +60,9 @@ def test_life(client, engine):
     assert post(client, b, change, grant) == receipt
     assert len(board(b)) == 1 and board(b)[0]["content"] == "虚构风筝"
     assert board(b)[0]["family"] == h["familyId"]
+    post(client, a, url, body)
+    post(client, a, url, dict(body, content="同版本的其他文字"), 409)
+    assert [item["content"] for item in board(b)] == ["虚构风筝"]
     assert board(x) == [] and home(client, a) == h
     stop = {"author": public(a), "record": body["record"]}
     post(client, x, url + "/stop", stop, 409)

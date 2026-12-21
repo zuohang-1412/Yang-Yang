@@ -225,6 +225,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
         } else {
           payload['body'] = text;
         }
+        payload.remove('textPending');
         payload['version'] = edit.version + 1;
         await db.customStatement(
           'UPDATE diary SET payload=? WHERE id=? AND author=?',
@@ -973,4 +974,39 @@ Future<List<String>> pendingLife(
           .get())
       .map((r) => r.read<String>('id'))
       .toList();
+});
+
+// Only a local intent. life_out separately tracks possible remote copies.
+Future<void> markTextPending(
+  String owner,
+  Map<String, dynamic> row,
+  bool pending,
+) => _queued(owner, (db) async {
+  final id = row['id'] as String;
+  final stored = await db
+      .customSelect(
+        'SELECT payload FROM diary WHERE id=? AND author=?',
+        variables: [Variable.withString(id), Variable.withString(owner)],
+      )
+      .getSingle();
+  final data =
+      jsonDecode(stored.read<String>('payload')) as Map<String, dynamic>;
+  if (data['author'] != owner ||
+      row['author'] != owner ||
+      data['trashedAt'] != null ||
+      data['version'] != row['version'] ||
+      data['body'] != row['body'] ||
+      (data['recipients'] as List?)?.isNotEmpty != true ||
+      jsonEncode(data['recipients']) != jsonEncode(row['recipients'])) {
+    throw StateError('changed');
+  }
+  if (pending) {
+    data['textPending'] = true;
+  } else {
+    data.remove('textPending');
+  }
+  await db.customStatement(
+    'UPDATE diary SET payload=? WHERE id=? AND author=?',
+    [jsonEncode(data), id, owner],
+  );
 });

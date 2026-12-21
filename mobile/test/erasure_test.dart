@@ -9,6 +9,48 @@ import 'package:yangyang/features/delete_dialog.dart';
 import 'package:yangyang/features/diary_store.dart';
 
 void main() {
+  testWidgets('旧发送回执不可覆盖本地修改，编辑后需重新确认', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = '虚构作者';
+    final local = (await diaryRows(
+      owner,
+      append: {'author': owner, 'body': '私人'},
+    )).first;
+    await expectLater(markTextPending(owner, local, true), throwsStateError);
+    final old = (await diaryRows(
+      owner,
+      append: {
+        'author': owner,
+        'body': '旧文',
+        'recipients': [
+          {'id': '乙'},
+        ],
+      },
+    )).first;
+    await markTextPending(owner, old, true);
+    final updated = (await diaryRows(
+      owner,
+      edit: (
+        id: old['id'] as String,
+        version: 0,
+        text: '新文',
+        active: () => true,
+      ),
+    )).first;
+    expect(updated['textPending'], isNull);
+    await markTextPending(owner, updated, true);
+    await expectLater(markTextPending(owner, old, false), throwsStateError);
+    final latest = (await diaryRows(owner)).first;
+    expect(latest['body'], '新文');
+    expect(latest['textPending'], true);
+    expect(await pendingLife(owner), isEmpty);
+  });
   testWidgets('停留、后台恢复、迟到结果与重新打开均不显示过期预览', (t) async {
     final end = DateTime(2030);
     var now = end.subtract(const Duration(seconds: 1));
@@ -67,6 +109,13 @@ void main() {
                 },
               )).first['id']
               as String;
+      final original = (await diaryRows(owner)).first;
+      await markTextPending(owner, original, true);
+      expect((await diaryRows(owner)).first["textPending"], true);
+      expect(await pendingLife(owner), isEmpty);
+      expect(await diaryRows("虚构乙"), isEmpty);
+      await markTextPending(owner, original, false);
+      expect((await diaryRows(owner)).first["textPending"], isNull);
       await pendingLife(owner, begin: id);
       final row = (await diaryRows(
         owner,
