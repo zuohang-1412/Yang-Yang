@@ -81,6 +81,47 @@ void main() {
       [work.id],
     );
     db.close();
+    int auth = 0;
+    await expectLater(
+      managePreviewCache(owner, () async => ++auth == 1, clear: true),
+      throwsStateError,
+    );
+    expect(await managePreviewCache(owner, ok, clear: false), 2);
+    expect(await managePreviewCache(owner, ok, clear: true), 2);
+    expect(await managePreviewCache(owner, ok, clear: true), 0);
+    db = open();
+    expect(
+      db.select('SELECT * FROM derivatives WHERE preview IS NOT NULL'),
+      isEmpty,
+    );
+    expect(db.select("SELECT * FROM copies WHERE content=X'AB'"), hasLength(2));
+    expect(
+      db.select(
+        "SELECT * FROM derivatives WHERE search='索引' AND recommendation='推荐'",
+      ),
+      hasLength(2),
+    );
+    expect(db.select('SELECT * FROM policy_log'), hasLength(5));
+    db.execute('UPDATE policy_log SET at_ms=?', [
+      DateTime.now().subtract(const Duration(days: 15)).millisecondsSinceEpoch,
+    ]);
+    db.close();
+    await diaryRows(owner);
+    db = open();
+    expect(
+      db.select("SELECT * FROM policy_log WHERE event='checked'"),
+      hasLength(3),
+    );
+    expect(
+      db.select("SELECT * FROM policy_log WHERE event='cleared'"),
+      isEmpty,
+    );
+    db.execute('UPDATE policy_log SET at_ms=0');
+    db.close();
+    await diaryRows(owner);
+    db = open();
+    expect(db.select('SELECT * FROM policy_log'), isEmpty);
+    db.close();
     final file = File(dir.listSync().single.path);
     final snapshot = Directory.systemTemp.createTempSync();
     addTearDown(() => snapshot.deleteSync(recursive: true));

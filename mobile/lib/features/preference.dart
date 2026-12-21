@@ -433,7 +433,7 @@ class _PreferenceState extends State<PreferenceBox> {
     if (preview case final items?) {
       return Column(
         children: [
-          Text('清空本机 · ${widget.label} · 仅本人 · 全部五类（含旧备份）'),
+          Text('清空本机 · ${widget.label} · 仅本人 · 全部五类（含旧备份）\n保留日记、待办等业务记录'),
           Text(
             items.isEmpty
                 ? '没有已保存的记忆'

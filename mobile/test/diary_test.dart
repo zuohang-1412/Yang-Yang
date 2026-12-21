@@ -310,7 +310,7 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 11);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 12);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
     v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
