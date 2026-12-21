@@ -12,7 +12,17 @@ from sqlalchemy.orm import Session
 
 from .models import Account, Challenge, DeviceSession, Person
 from .passwords import hash_password, verify_password
-from .schema import Nickname, PasswordLogin, PhonePassword, Problem, Profile, Registration, SignIn
+from .schema import (
+    Model,
+    Nickname,
+    PasswordLogin,
+    PasswordProof,
+    PhonePassword,
+    Problem,
+    Profile,
+    Registration,
+    SignIn,
+)
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 409, 422, 429)})
 
@@ -81,11 +91,14 @@ def profile(account: Account, person: Person) -> Profile:
 
 def issue_session(request, db, account, person, device, created):
     now = db.scalar(select(func.clock_timestamp()))
+    trusted = created
     token = secrets.token_urlsafe(32)
     db.add(
         DeviceSession(
             token_key=digest(request, "password-session", token),
             device=device,
+            trusted=trusted,
+            pair_code=None if trusted else secrets.token_hex(6),
             account_id=account.account_id,
             expires_at=now + timedelta(days=30),
         )
@@ -195,5 +208,89 @@ def change_phone(body: PhonePassword, request: Request, db: DB, current: Current
         delete(Challenge).where(Challenge.phone_key == digest(request, "review", account.public_id))
     )
     result = profile(account, person)
+    db.commit()
+    return result
+
+
+class DeviceInfo(Model):
+    device: str
+    code: str
+    trusted: bool
+
+
+class DeviceBoard(Model):
+    here: DeviceInfo
+    pending: list[DeviceInfo]
+    can_recover: bool
+
+
+class DeviceApproval(PasswordProof):
+    recover: bool
+    code: str
+
+
+def has_trusted(db, session):
+    return (
+        db.scalar(
+            select(DeviceSession).where(
+                DeviceSession.account_id == session.account_id,
+                DeviceSession.trusted,
+                DeviceSession.expires_at > func.clock_timestamp(),
+            )
+        )
+        is not None
+    )
+
+
+def device_info(row):
+    return DeviceInfo(device=row.device, code=row.pair_code or "", trusted=row.trusted)
+
+
+def pending_devices(session):
+    return select(DeviceSession).where(
+        DeviceSession.account_id == session.account_id,
+        DeviceSession.token_key != session.token_key,
+        DeviceSession.expires_at > func.clock_timestamp(),
+        DeviceSession.pair_code.is_not(None),
+        ~DeviceSession.trusted,
+    )
+
+
+@router.get("/devices", operation_id="deviceBoard")
+def device_board(current: Current, db: DB) -> DeviceBoard:
+    session = current[0]
+    rows = db.scalars(pending_devices(session)) if session.trusted else []
+    return DeviceBoard(
+        can_recover=not has_trusted(db, session),
+        here=device_info(session),
+        pending=[device_info(r) for r in rows],
+    )
+
+
+@router.post("/devices", operation_id="approveDevice")
+def approve_device(body: DeviceApproval, current: Current, db: DB) -> DeviceInfo:
+    account, _ = lock_self(db, current)
+    session = current[0]
+    if body.recover:
+        if session.trusted or session.pair_code != body.code or has_trusted(db, session):
+            raise HTTPException(409, "device_unavailable")
+        target = session
+    else:
+        if not session.trusted:
+            raise HTTPException(409, "trusted_device_required")
+        target = db.scalar(
+            pending_devices(session).where(DeviceSession.pair_code == body.code).with_for_update()
+        )
+        if not target:
+            raise HTTPException(409, "device_unavailable")
+    try:
+        verify_password(db, account, body.password)
+    except HTTPException as error:
+        if error.status_code == 401:
+            raise HTTPException(409, "verification_failed") from error
+        raise
+    target.trusted = True
+    target.pair_code = None
+    result = device_info(target)
     db.commit()
     return result

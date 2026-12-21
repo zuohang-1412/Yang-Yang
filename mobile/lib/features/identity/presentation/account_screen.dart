@@ -11,6 +11,7 @@ import '../../startup/presentation/startup_screen.dart';
 import 'home.dart';
 import '../data/identity_repository.dart';
 import 'closure_screen.dart';
+import 'devices.dart';
 import 'independent_screen.dart';
 import 'primary_screen.dart';
 
@@ -439,6 +440,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           ),
           ListTile(
             leading: const Icon(Icons.verified_user_outlined),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            title: const Text('我的设备'),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const Devices())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_outline),
             trailing: const Icon(Icons.chevron_right_rounded),
             title: const Text('独立管理档案'),
             onTap: _busy

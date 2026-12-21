@@ -47,3 +47,5 @@ class DeviceSession(Base):
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
     device: Mapped[str] = mapped_column(String(16))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trusted: Mapped[bool] = mapped_column(server_default="false")
+    pair_code: Mapped[str | None] = mapped_column(String(12), unique=True)

@@ -994,6 +994,71 @@ final class Departures {
   };
 }
 
+final class DeviceApproval {
+  const DeviceApproval({
+    required this.password,
+    required this.recover,
+    required this.code,
+  });
+  final String password;
+  final bool recover;
+  final String code;
+  factory DeviceApproval.fromJson(Map<String, dynamic> data) => DeviceApproval(
+    password: data['password'] as String,
+    recover: data['recover'] as bool,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'recover': recover,
+    'code': code,
+  };
+}
+
+final class DeviceBoard {
+  const DeviceBoard({
+    required this.here,
+    required this.pending,
+    required this.canRecover,
+  });
+  final DeviceInfo here;
+  final List<DeviceInfo> pending;
+  final bool canRecover;
+  factory DeviceBoard.fromJson(Map<String, dynamic> data) => DeviceBoard(
+    here: DeviceInfo.fromJson(data['here'] as Map<String, dynamic>),
+    pending: (data['pending'] as List)
+        .map((item) => DeviceInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    canRecover: data['canRecover'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'here': here.toJson(),
+    'pending': pending.map((item) => item.toJson()).toList(),
+    'canRecover': canRecover,
+  };
+}
+
+final class DeviceInfo {
+  const DeviceInfo({
+    required this.device,
+    required this.code,
+    required this.trusted,
+  });
+  final String device;
+  final String code;
+  final bool trusted;
+  factory DeviceInfo.fromJson(Map<String, dynamic> data) => DeviceInfo(
+    device: data['device'] as String,
+    code: data['code'] as String,
+    trusted: data['trusted'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'device': device,
+    'code': code,
+    'trusted': trusted,
+  };
+}
+
 final class EditTodo {
   const EditTodo({
     required this.revision,
@@ -3414,6 +3479,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/phone',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DeviceBoard> deviceBoard(String token) async {
+    return DeviceBoard.fromJson(
+      await transport.send('GET', '/v1/devices', token: token),
+    );
+  }
+
+  Future<DeviceInfo> approveDevice(DeviceApproval body, String token) async {
+    return DeviceInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/devices',
         body: body.toJson(),
         token: token,
       ),

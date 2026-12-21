@@ -56,6 +56,8 @@ class LifeBoard(Model):
 
 @router.get("/life", operation_id="lifeBoard")
 def life_board(current: Current, db: DB) -> LifeBoard:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     pairs = roster(db, current)
     own = {v[0] for v in pairs.values()}
     items = []
@@ -79,6 +81,8 @@ def life_board(current: Current, db: DB) -> LifeBoard:
 
 @router.post("/life", operation_id="syncLife")
 def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     if db.get(LifeStop, lock_author(body, current, db)):
         raise HTTPException(409, "sharing_stopped")
     readers = [r.public_id for r in body.readers]
@@ -160,6 +164,8 @@ def lock_author(body, current, db):
 
 @router.post("/life/stop", operation_id="stopLife")
 def stop_life(body: StopLife, current: Current, db: DB) -> StopReceipt:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     author, record = lock_author(body, current, db)
     db.merge(LifeStop(author=author, record=record))
     own = select(Membership.member_ref).where(Membership.person_id == current[2].person_id)
