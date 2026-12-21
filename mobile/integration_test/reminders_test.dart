@@ -103,8 +103,15 @@ void main() {
       final data = jsonDecode((await vault.read(key: 'reminders.v1.$owner'))!);
       expect(data['seen'], isNotEmpty);
     }
+    await t.ensureVisible(find.text('本人规则与到期事项'));
+    await t.tap(find.text('本人规则与到期事项'));
+    await t.pumpAndSettle();
+    expect(find.text('虚构私人事项'), findsWidgets);
+    await t.tap(find.text('按本人规则提示'));
+    await t.pumpAndSettle();
+    expect(find.text('检查时间 09:30'), findsOneWidget);
     await repo.signOut();
     await t.pumpAndSettle();
-    expect(find.text('到期'), findsNothing);
+    expect(find.text('虚构私人事项'), findsNothing);
   });
 }
