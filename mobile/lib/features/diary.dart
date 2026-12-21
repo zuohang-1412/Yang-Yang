@@ -1181,6 +1181,8 @@ class _DiaryState extends ConsumerState<Diary> {
                               ],
                             ),
                           const SizedBox(height: 12),
+                          if (editing == null)
+                            const Text('原件仅存本机，手机丢失或卸载可能无法找回。'),
                           FilledButton(
                             onPressed: busy ? null : save,
                             child: Text(editing == null ? '保存到本机' : '保存修改'),

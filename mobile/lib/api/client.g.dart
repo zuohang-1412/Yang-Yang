@@ -3629,6 +3629,7 @@ final class TrashTodo {
 
 final class Usage {
   const Usage({
+    required this.created,
     required this.files,
     required this.owner,
     required this.usedBytes,
@@ -3637,6 +3638,7 @@ final class Usage {
     required this.migrateFiles,
     required this.accepted,
   });
+  final bool created;
   final List<StoredSample> files;
   final String owner;
   final int usedBytes;
@@ -3645,6 +3647,7 @@ final class Usage {
   final bool migrateFiles;
   final bool accepted;
   factory Usage.fromJson(Map<String, dynamic> data) => Usage(
+    created: data['created'] as bool,
     files: (data['files'] as List)
         .map((item) => StoredSample.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -3656,6 +3659,7 @@ final class Usage {
     accepted: data['accepted'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'created': created,
     'files': files.map((item) => item.toJson()).toList(),
     'owner': owner,
     'usedBytes': usedBytes,

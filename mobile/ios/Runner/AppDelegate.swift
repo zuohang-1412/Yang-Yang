@@ -25,6 +25,24 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
+        case "space":
+          DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let root = NSHomeDirectory()
+            var values: [Int64]?
+            defer { DispatchQueue.main.async { [values] in result(values) } }
+            var failed = false
+            guard let free = (try? fm.attributesOfFileSystem(forPath: root))?[.systemFreeSize] as? NSNumber,
+                  let files = fm.enumerator(at: URL(fileURLWithPath: root),
+                    includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                    errorHandler: { _, _ in failed = true; return false }) else { return }
+            var used: Int64 = 0
+            for case let url as URL in files {
+              guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { return }
+              if info.isRegularFile == true { used += Int64(info.fileSize ?? 0) }
+            }
+            if !failed { values = [free.int64Value, used] }
+          }
         case "authorized":
           center.getNotificationSettings { settings in
             DispatchQueue.main.async { result(settings.authorizationStatus == .authorized) }

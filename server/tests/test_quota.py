@@ -73,6 +73,7 @@ def test_cloud_race_and_export(client):
     assert post(b, 91, "changed").status_code == 409
     with ThreadPoolExecutor(2) as pool:
         retries = [r.json() for r in pool.map(post, [a, b], [92, 92], ["b" * 750] * 2)]
+    assert sum(r["created"] for r in retries) == 1
     assert sum(r["migrateFiles"] for r in retries) == 1
     assert all(r["accepted"] and r["usedBytes"] == 4750 and not r["checkSpace"] for r in retries)
     assert not post(a, 92, "b" * 750).json()["migrateFiles"]
