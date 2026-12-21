@@ -3,7 +3,7 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint, select
+from sqlalchemy import JSON, BigInteger, ForeignKey, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -30,6 +30,7 @@ class Assignment(Base):
     recipient: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE")
     )
+    history: Mapped[list] = mapped_column(JSON, server_default="[]")
     completion_round: Mapped[int] = mapped_column(BigInteger, server_default="1")
     sender_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     recipient_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
@@ -61,7 +62,18 @@ class ChangeDue(AcceptTodo):
     due_ms: int = Field(ge=0, le=4134076800000, multiple_of=60000, strict=True)
 
 
+class PastCompletion(Model):
+    revision: int
+    sender_operation: str
+    recipient_operation: str
+    sender_ms: int
+    recipient_ms: int
+    reopened_by_sender: bool
+    reopened_ms: int
+
+
 class AssignedTodo(AcceptTodo):
+    history: list[PastCompletion]
     sender_operation: str
     recipient_operation: str
     sender_ms: int
@@ -122,6 +134,7 @@ def board(current: Current, db: DB) -> TodoBoard:
             items.append(
                 AssignedTodo(
                     request_id=r.request_id,
+                    history=r.history,
                     todo=r.todo,
                     title=r.title,
                     due_ms=r.due_ms,
@@ -215,9 +228,18 @@ class CompleteTodo(AcceptTodo):
 
 @router.post("/complete", operation_id="completeTodo")
 def complete(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
+    return transition(body, current, db, False)
+
+
+@router.post("/reopen", operation_id="reopenTodo")
+def reopen(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
+    return transition(body, current, db, True)
+
+
+def transition(body, current, db, undo):
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id, with_for_update=True)
-    if not row or not row.accepted or row.revision != body.revision:
+    if not row or not row.accepted:
         raise HTTPException(404, "unavailable")
     # Each participant has one immutable mark in this round.
     if (
@@ -225,10 +247,48 @@ def complete(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
         and pairs[row.recipient][0] == row.sender
         and row.author == current[2].person_id
     ):
-        row.sender_ms = row.sender_ms or time_ns() // 1000000
+        sender = True
     elif row.sender in pairs and pairs[row.sender][0] == row.recipient:
-        row.recipient_ms = row.recipient_ms or time_ns() // 1000000
+        sender = False
     else:
         raise HTTPException(404, "unavailable")
+    if row.revision != body.revision:
+        if undo and any(
+            h["revision"] == body.revision and h["reopened_by_sender"] == sender
+            for h in row.history
+        ):
+            return board(current, db)
+        raise HTTPException(404, "unavailable")
+    now = time_ns() // 1000000
+    if undo:
+        if not (row.sender_ms or row.recipient_ms):
+            raise HTTPException(404, "unavailable")
+        row.history = [
+            *row.history,
+            {
+                "revision": row.revision,
+                "sender_operation": str(
+                    uuid5(row.request_id, f"{row.completion_round}:{row.sender}")
+                )
+                if row.sender_ms
+                else "",
+                "recipient_operation": str(
+                    uuid5(row.request_id, f"{row.completion_round}:{row.recipient}")
+                )
+                if row.recipient_ms
+                else "",
+                "sender_ms": row.sender_ms,
+                "recipient_ms": row.recipient_ms,
+                "reopened_by_sender": sender,
+                "reopened_ms": now,
+            },
+        ]
+        row.sender_ms = row.recipient_ms = 0
+        row.revision += 1
+        row.completion_round += 1
+    elif sender:
+        row.sender_ms = row.sender_ms or now
+    else:
+        row.recipient_ms = row.recipient_ms or now
     db.commit()
     return board(current, db)

@@ -13,7 +13,10 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
+  Future<void> addPast() => customStatement(
+    "ALTER TABLE todos ADD COLUMN past TEXT NOT NULL DEFAULT ''",
+  );
   Future<void> addMarks() async {
     for (final field in ['mine', 'peer']) {
       await customStatement(
@@ -42,7 +45,8 @@ class _Database extends GeneratedDatabase {
       if (from < 3) await createTodos();
       if (from < 4) await addAssignment();
       if (from < 5) await addDue();
-      await addMarks();
+      if (from < 6) await addMarks();
+      await addPast();
     },
     onCreate: (_) async {
       await customStatement(
@@ -53,6 +57,7 @@ class _Database extends GeneratedDatabase {
       await addAssignment();
       await addDue();
       await addMarks();
+      await addPast();
     },
   );
 }
@@ -171,6 +176,19 @@ typedef TodoRow = ({
   int due,
   int mine,
   int peer,
+  String past,
+});
+Future<void> reopenLocal(
+  String owner,
+  TodoRow row,
+  int now,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  await db.customStatement(
+    "UPDATE todos SET mine=0,past=? WHERE author=? AND id=? AND mine=? AND mine<>0 AND peer=0 AND past=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
+    ['${row.past}${row.mine},$now;', owner, row.id, row.mine, row.past],
+  );
 });
 Future<void> markTodo(
   String owner,
@@ -178,14 +196,16 @@ Future<void> markTodo(
   int mine,
   Future<bool> Function() verify, {
   int? peer,
+  String? expectedPast,
+  int? syncedDue,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   final filter = peer == null
       ? "(assignment_state IS NULL OR assignment_state LIKE 'draft:%') AND mine=0"
       : "assignment_state='sent'";
   await db.customStatement(
-    'UPDATE todos SET mine=?,peer=? WHERE author=? AND id=? AND $filter',
-    [mine, peer ?? 0, owner, id],
+    'UPDATE todos SET mine=?,peer=?,due_ms=COALESCE(?,due_ms) WHERE author=? AND id=? AND $filter AND past=COALESCE(?,past)',
+    [mine, peer ?? 0, syncedDue, owner, id, expectedPast],
   );
 });
 Future<void> todoDue(
@@ -238,7 +258,7 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title,assignment_state,due_ms,mine,peer FROM todos WHERE author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state,due_ms,mine,peer,past FROM todos WHERE author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
@@ -248,6 +268,7 @@ Future<List<TodoRow>> todoRows(
           id: r.read<String>('id'),
           title: r.read<String>('title'),
           mine: r.read<int>('mine'),
+          past: r.read<String>('past'),
           peer: r.read<int>('peer'),
           due: r.read<int>('due_ms'),
           state: r.readNullable<String>('assignment_state'),

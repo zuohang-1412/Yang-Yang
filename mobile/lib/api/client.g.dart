@@ -85,6 +85,7 @@ final class AssignedTodo {
   const AssignedTodo({
     required this.revision,
     required this.requestId,
+    required this.history,
     required this.senderOperation,
     required this.recipientOperation,
     required this.senderMs,
@@ -98,6 +99,7 @@ final class AssignedTodo {
   });
   final int revision;
   final String requestId;
+  final List<PastCompletion> history;
   final String senderOperation;
   final String recipientOperation;
   final int senderMs;
@@ -111,6 +113,9 @@ final class AssignedTodo {
   factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    history: (data['history'] as List)
+        .map((item) => PastCompletion.fromJson(item as Map<String, dynamic>))
+        .toList(),
     senderOperation: data['senderOperation'] as String,
     recipientOperation: data['recipientOperation'] as String,
     senderMs: data['senderMs'] as int,
@@ -125,6 +130,7 @@ final class AssignedTodo {
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
+    'history': history.map((item) => item.toJson()).toList(),
     'senderOperation': senderOperation,
     'recipientOperation': recipientOperation,
     'senderMs': senderMs,
@@ -1996,6 +2002,43 @@ final class PartnershipState {
   };
 }
 
+final class PastCompletion {
+  const PastCompletion({
+    required this.revision,
+    required this.senderOperation,
+    required this.recipientOperation,
+    required this.senderMs,
+    required this.recipientMs,
+    required this.reopenedBySender,
+    required this.reopenedMs,
+  });
+  final int revision;
+  final String senderOperation;
+  final String recipientOperation;
+  final int senderMs;
+  final int recipientMs;
+  final bool reopenedBySender;
+  final int reopenedMs;
+  factory PastCompletion.fromJson(Map<String, dynamic> data) => PastCompletion(
+    revision: data['revision'] as int,
+    senderOperation: data['senderOperation'] as String,
+    recipientOperation: data['recipientOperation'] as String,
+    senderMs: data['senderMs'] as int,
+    recipientMs: data['recipientMs'] as int,
+    reopenedBySender: data['reopenedBySender'] as bool,
+    reopenedMs: data['reopenedMs'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'senderOperation': senderOperation,
+    'recipientOperation': recipientOperation,
+    'senderMs': senderMs,
+    'recipientMs': recipientMs,
+    'reopenedBySender': reopenedBySender,
+    'reopenedMs': reopenedMs,
+  };
+}
+
 final class Pending {
   const Pending({
     required this.familyId,
@@ -3552,6 +3595,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/complete',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> reopenTodo(CompleteTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/reopen',
         body: body.toJson(),
         token: token,
       ),

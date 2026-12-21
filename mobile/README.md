@@ -261,3 +261,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.7.10 完成待办复测
 
 沿用按成员筛选的保留安装命令，入口换成 integration_test/assign_test.dart。使用新虚构 100000090xx 样本和本机迁移 0035 的 API。依次构建 Android、iOS，首次从私人日记进入，接受指派并改期后，分别以发起人、接手人勾选看海和取件，核对另一会话的完成时间与已完成区。关闭同步后保存买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装重启，给买水设期并勾选，再重启核对两项本人完成和原期限。检查三次 ASSIGN_OK 和 All tests passed，以及 OFFLINE_SAVED、OFFLINE_RESTORED。Android 各轮等 15 秒再终止。接收方的远端待办只在本次授权同步中展示。
+
+### v0.7.11 撤销完成复测
+
+沿用上一节的 assign_test.dart 和保留安装步骤，本机 API 迁移到 0036，双端各用独立的 100000089xx 虚构号码。先 Android 后 iOS。首次从私人日记进入待办，双方接受指派后，分别以发起人和接手人完成、撤销、再次完成看海和取件。关闭同步，保存买水草稿。撤 Android 转发或停止 iOS 本机 API，终止再启动，离线给买水设期限、完成、撤销、再次完成。再次终止重启，核对原期限、两项本人完成和一条本机撤销历史。三次均查 ASSIGN_OK、All tests passed，后两次查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等 15 秒再终止。重复整套验证需更换样本和标记。

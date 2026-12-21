@@ -54,10 +54,10 @@ void main() {
     await t.tap(find.text('完成 · 取件'));
     await t.pumpAndSettle();
     expect(find.text('完成 · 取件'), findsNothing);
-    expect(find.textContaining('取件'), findsOneWidget);
+    expect(find.textContaining('取件 · '), findsOneWidget);
     final divider = t.getTopLeft(find.text('已完成')).dy;
     expect(t.getTopLeft(find.text('完成 · 买水')).dy, lessThan(divider));
-    expect(t.getTopLeft(find.textContaining('取件')).dy, greaterThan(divider));
+    expect(t.getTopLeft(find.textContaining('取件 · ')).dy, greaterThan(divider));
     final stored = (await todoRows('禾')).singleWhere((r) => r.id == row.id);
     expect(stored.mine, now.millisecondsSinceEpoch);
     final local = now.toLocal().toString().split('.').first;

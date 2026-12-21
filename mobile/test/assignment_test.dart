@@ -21,9 +21,32 @@ class LostReply extends Fake implements Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    if (method == 'POST') {
+    if (path.endsWith('/reopen') || path.endsWith('/complete')) {
+      final old = saved!;
+      final undo = path.endsWith('/reopen');
+      expect(body!['requestId'], old.requestId);
+      expect(body['revision'], old.revision);
+      saved = AssignedTodo.fromJson({
+        ...old.toJson(),
+        'revision': undo ? 2 : old.revision,
+        'senderMs': undo ? 0 : 3000,
+        if (undo)
+          'history': [
+            {
+              'revision': 1,
+              'senderOperation': 'a',
+              'recipientOperation': '',
+              'senderMs': 1000,
+              'recipientMs': 0,
+              'reopenedMs': 2000,
+              'reopenedBySender': true,
+            },
+          ],
+      });
+    } else if (method == 'POST') {
       sends++;
       saved = AssignedTodo(
+        history: const [],
         senderOperation: "",
         recipientOperation: "",
         senderMs: 0,
@@ -115,6 +138,7 @@ void main() {
     await t.pump();
     expect(find.textContaining('逾期 ·'), findsOneWidget);
     Future<void> tap(String text) async {
+      await t.ensureVisible(find.text(text));
       await t.tap(find.text(text));
       await t.pumpAndSettle();
     }
@@ -134,6 +158,30 @@ void main() {
     expect(find.textContaining('重试原申请'), findsNothing);
     expect(repo.transport.sends, 1);
     expect((await todoRows('禾')).single.state, 'sent');
+    final due = DateTime(2027, 1, 2, 0, 1).millisecondsSinceEpoch;
+    repo.transport.saved = AssignedTodo.fromJson({
+      ...repo.transport.saved!.toJson(),
+      'accepted': true,
+      'senderMs': 1000,
+      'dueMs': due,
+      'revision': 1,
+    });
+    await tap('刷新指派');
+    await tap('撤销完成 · 取件');
+    expect(find.text('取件 · 负责人 · 阿远'), findsOneWidget);
+    expect(find.text('完成 · 取件'), findsOneWidget);
+    expect(find.text('撤销完成 · 取件'), findsNothing);
+    expect(find.text('已完成'), findsNothing);
+    expect(find.textContaining('逾期 · 2027-01-02 00:01'), findsOneWidget);
+    final restored = (await todoRows('禾')).single;
+    expect(restored.id, row.id);
+    expect(restored.due, due);
+    expect(restored.mine, 0);
+    await tap('完成 · 取件');
+    expect(find.textContaining('撤销于'), findsOneWidget);
+    expect(find.text('撤销完成 · 取件'), findsOneWidget);
+    expect((await todoRows('禾')).single.mine, 3000);
+    await tap('撤销完成 · 取件');
     repo.eligible = false;
     await tap('刷新指派');
     expect(find.text('指派负责人'), findsNothing);
