@@ -720,9 +720,7 @@ class _DiaryState extends ConsumerState<Diary> {
       if (this.home != null && target.family != this.home!.familyId) {
         throw StateError('family');
       }
-      await verifyHome();
-      if (!stillHere()) return;
-      Future<String> check() async {
+      Future<void> check() async {
         final options = await repo.authenticated(
           (api, t) => recipients(api, t, id, target.family),
         );
@@ -734,10 +732,15 @@ class _DiaryState extends ConsumerState<Diary> {
             )) {
           throw StateError('scope');
         }
-        return options[target]!;
+        final local = this.home;
+        if (local != null &&
+            options[target] !=
+                '${local.name} · ${target.family.substring(0, 8)}') {
+          throw StateError('changed');
+        }
       }
 
-      final home = await check();
+      final home = this.home?.name ?? target.family;
       if (!mounted || !stillHere()) return;
       final ok = await showDialog<bool>(
         context: context,
@@ -747,7 +750,7 @@ class _DiaryState extends ConsumerState<Diary> {
             title: const Text('开启生活内容同步'),
             content: SingleChildScrollView(
               child: Text(
-                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n仅同步这条文字，接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${row["body"]}',
+                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。离线时留在本机，联网后需再次确认。接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${row["body"]}',
               ),
             ),
             actions: [
@@ -765,10 +768,13 @@ class _DiaryState extends ConsumerState<Diary> {
       );
       syncDialog = null;
       if (!stillHere() || ok != true) return;
-      if (await check() != home ||
-          !stillHere() ||
-          await repo.diaryOwner() != id ||
-          !stillHere()) {
+      await markTextPending(id, row, true);
+      row['textPending'] = true;
+      if (!stillHere()) return;
+      await verifyHome();
+      if (!stillHere()) return;
+      await check();
+      if (!stillHere() || await repo.diaryOwner() != id || !stillHere()) {
         throw StateError('changed');
       }
       await pendingLife(id, begin: key);
@@ -792,6 +798,8 @@ class _DiaryState extends ConsumerState<Diary> {
         );
         return sendCheckedLife(api, t, check, row['body'], stillHere);
       });
+      await markTextPending(id, row, false);
+      row.remove('textPending');
       if (stillHere()) syncStatus[key] = '已同步所选文字';
     } catch (error) {
       if (stillHere()) {
@@ -1328,6 +1336,8 @@ class _DiaryState extends ConsumerState<Diary> {
                                   onPressed: busy ? null : () => syncEntry(row),
                                   child: const Text('预览生活内容同步'),
                                 ),
+                                if (row['textPending'] == true)
+                                  const Text('待发送或核对结果 · 请联网重新预览并确认，不会自动发送'),
                                 if (syncStatus.containsKey(row['id']))
                                   Text(syncStatus[row['id']]!),
                               ],
