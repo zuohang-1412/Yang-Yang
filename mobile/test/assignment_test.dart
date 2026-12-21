@@ -11,6 +11,8 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'package:yangyang/features/todo.dart';
 
+final deletedAt = DateTime.now().millisecondsSinceEpoch;
+
 class LostReply extends Fake implements Transport {
   int sends = 0;
   final deleted = <DeletedTodo>[];
@@ -23,7 +25,7 @@ class LostReply extends Fake implements Transport {
     String? token,
   }) async {
     if (path.endsWith('/trash')) {
-      deleted.add(DeletedTodo(todo: saved!.todo, deletedMs: 1700000000000));
+      deleted.add(DeletedTodo(todo: saved!.todo, deletedMs: deletedAt));
       saved = null;
       throw const ApiFailure('network');
     }
@@ -233,12 +235,28 @@ void main() {
     repo.eligible = true;
     await tap('刷新指派');
     await tap('删除待办 · 取件');
+    await tap('回收站 30 天');
+    await t.tap(find.text('回收站 7 天').hitTestable());
+    await t.pumpAndSettle();
     await tap('移入回收站');
     expect(await todoRows('禾', trash: true), isEmpty);
     await tap('开启本次指派同步');
     await tap('刷新指派');
     expect(await todoRows('禾'), isEmpty);
-    expect((await todoRows('禾', trash: true)).single.deletedMs, 1700000000000);
+    expect((await todoRows('禾', trash: true)).single.deletedMs, deletedAt);
     expect((await todoDrafts('禾'))[row.id], '西门约会');
+    expect((await todoRows('禾', trash: true)).single.trashDays, 7);
+    await tap('待办回收站（1）');
+    repo.eligible = false;
+    await tap('恢复为私人');
+    expect(await todoRows('禾'), isEmpty);
+    repo.eligible = true;
+    await tap('恢复为私人');
+    final recovered = (await todoRows('禾')).single;
+    expect(recovered.id, isNot(row.id));
+    expect(recovered.state, isNull);
+    expect((await todoDrafts('禾'))[recovered.id], '西门约会');
+    await tap('刷新指派');
+    expect((await todoRows('禾')).single, recovered);
   });
 }

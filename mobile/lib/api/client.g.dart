@@ -2284,6 +2284,7 @@ final class RecordDelete {
     required this.creator,
     required this.recipient,
     required this.asset,
+    this.trashDays = 0,
     required this.version,
     required this.localOnly,
     required this.scope,
@@ -2293,6 +2294,7 @@ final class RecordDelete {
   final String creator;
   final String recipient;
   final String asset;
+  final int trashDays;
   final int version;
   final bool localOnly;
   final String scope;
@@ -2302,6 +2304,7 @@ final class RecordDelete {
     creator: data['creator'] as String,
     recipient: data['recipient'] as String,
     asset: data['asset'] as String,
+    trashDays: (data['trashDays'] ?? 0) as int,
     version: data['version'] as int,
     localOnly: data['localOnly'] as bool,
     scope: data['scope'] as String,
@@ -2312,6 +2315,7 @@ final class RecordDelete {
     'creator': creator,
     'recipient': recipient,
     'asset': asset,
+    'trashDays': trashDays,
     'version': version,
     'localOnly': localOnly,
     'scope': scope,
@@ -2502,6 +2506,31 @@ final class RelationSource {
     'kind': kind,
     'actorNickname': actorNickname,
     'recordedAt': recordedAt,
+  };
+}
+
+final class RestoreRecord {
+  const RestoreRecord({
+    required this.familyId,
+    required this.creator,
+    required this.asset,
+    required this.version,
+  });
+  final String familyId;
+  final String creator;
+  final String asset;
+  final int version;
+  factory RestoreRecord.fromJson(Map<String, dynamic> data) => RestoreRecord(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
+    'asset': asset,
+    'version': version,
   };
 }
 
@@ -3080,6 +3109,8 @@ final class Transfers {
 
 final class TrashEntry {
   const TrashEntry({
+    required this.familyId,
+    required this.creator,
     required this.home,
     required this.asset,
     required this.text,
@@ -3087,6 +3118,8 @@ final class TrashEntry {
     required this.expires,
     required this.version,
   });
+  final String familyId;
+  final String creator;
   final String home;
   final String asset;
   final String text;
@@ -3094,6 +3127,8 @@ final class TrashEntry {
   final String expires;
   final int version;
   factory TrashEntry.fromJson(Map<String, dynamic> data) => TrashEntry(
+    familyId: data['familyId'] as String,
+    creator: data['creator'] as String,
     home: data['home'] as String,
     asset: data['asset'] as String,
     text: data['text'] as String,
@@ -3102,6 +3137,8 @@ final class TrashEntry {
     version: data['version'] as int,
   );
   Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'creator': creator,
     'home': home,
     'asset': asset,
     'text': text,
@@ -3691,6 +3728,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/edit',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ContentResult> restoreRecord(RestoreRecord body, String token) async {
+    return ContentResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/content/restore',
         body: body.toJson(),
         token: token,
       ),

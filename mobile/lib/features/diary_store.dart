@@ -13,8 +13,11 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
   Future<void> createRetention() async {
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS todo_bin(id TEXT PRIMARY KEY,days INTEGER NOT NULL)',
+    );
     await customStatement(
       'CREATE TABLE IF NOT EXISTS retention(kind TEXT PRIMARY KEY, days INTEGER NOT NULL, start TEXT NOT NULL)',
     );
@@ -90,12 +93,49 @@ typedef DiaryEdit = ({
   String text,
   bool Function() active,
 });
+Future<void> restoreDiary(
+  String owner,
+  Map<String, dynamic> row,
+  Future<bool> Function() verify, {
+  DateTime Function()? clock,
+}) => _queued(owner, (db) async {
+  if (row['author'] != owner || !await verify()) throw StateError('owner');
+  final found = await db
+      .customSelect(
+        'SELECT payload FROM diary WHERE id=? AND author=?',
+        variables: [Variable.withString(row['id']), Variable.withString(owner)],
+      )
+      .getSingleOrNull();
+  if (found == null) throw StateError('missing');
+  final data =
+      jsonDecode(found.read<String>('payload')) as Map<String, dynamic>;
+  if (data['author'] != owner ||
+      data['trashedAt'] == null ||
+      data['version'] != row['version'] ||
+      !await verify() ||
+      !(clock ?? DateTime.now)().isBefore(DateTime.parse(data['expiresAt']))) {
+    throw StateError('stale');
+  }
+  data
+    ..remove('recipients')
+    ..remove('trashedAt')
+    ..remove('expiresAt')
+    ..['version'] = (data['version'] as int) + 1
+    ..['backup'] = false;
+  await db.customStatement(
+    'UPDATE diary SET payload=? WHERE id=? AND author=?',
+    [jsonEncode(data), row['id'], owner],
+  );
+  if (!await verify()) throw StateError('session');
+});
+
 Future<void>? _tail;
 Future<List<Map<String, dynamic>>> diaryRows(
   String owner, {
   Map<String, dynamic>? append,
   DiaryEdit? edit,
   bool trash = false,
+  int trashDays = 30,
   bool includeTrash = false,
 }) {
   return _queued(owner, (db) async {
@@ -132,10 +172,11 @@ Future<List<Map<String, dynamic>>> diaryRows(
       } else {
         await db.customStatement('DELETE FROM drafts WHERE id=?', [edit.id]);
         if (trash) {
+          if (![7, 30].contains(trashDays)) throw StateError("days");
           final now = DateTime.now().toUtc();
           payload['trashedAt'] = now.toIso8601String();
           payload['expiresAt'] = now
-              .add(const Duration(days: 30))
+              .add(Duration(days: trashDays))
               .toIso8601String();
           payload['backup'] = false;
         } else {
@@ -199,6 +240,7 @@ typedef TodoRow = ({
   int peer,
   String past,
   int deletedMs,
+  int trashDays,
 });
 // Diary ids are UUIDs. Namespace private todo drafts in the same account vault.
 Future<Map<String, String>> todoDrafts(String owner) =>
@@ -321,13 +363,34 @@ Future<void> todoState(
     [state, owner, id],
   );
 });
+// Persist the choice before sending so a lost response cannot extend the window.
+Future<void> rememberTrashDays(
+  String owner,
+  TodoRow row,
+  int days,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (![7, 30].contains(days) || !await verify()) throw StateError('invalid');
+  await db.customStatement(
+    'INSERT OR REPLACE INTO todo_bin SELECT id,? FROM todos WHERE author=? AND id=? AND deleted_ms=0',
+    [days, owner, row.id],
+  );
+});
 Future<void> trashRow(
   String owner,
   TodoRow row,
   Future<bool> Function() verify, {
   int? remoteMs,
+  int? days,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
+  if (days != null) {
+    if (![7, 30].contains(days)) throw StateError("days");
+    await db.customStatement('INSERT OR REPLACE INTO todo_bin VALUES(?,?)', [
+      row.id,
+      days,
+    ]);
+  }
   if (remoteMs == null &&
       row.state != null &&
       !row.state!.startsWith('draft:')) {
@@ -355,6 +418,54 @@ Future<void> trashRow(
   }
 });
 
+bool remoteTodo(TodoRow r) => r.state != null && !r.state!.startsWith('draft:');
+int trashEnd(TodoRow r) =>
+    r.deletedMs + Duration(days: r.trashDays).inMilliseconds;
+
+Future<void> restoreTodo(
+  String owner,
+  TodoRow r,
+  Future<bool> Function() verify, {
+  int? receipt,
+  DateTime Function()? clock,
+}) => _queued(owner, (db) async {
+  if (r.deletedMs <= 0 ||
+      !await verify() ||
+      remoteTodo(r) && receipt != r.deletedMs) {
+    throw StateError('owner');
+  }
+  final next = remoteTodo(r) ? const Uuid().v4() : r.id;
+  await db.customStatement(
+    'UPDATE todos SET id=?,deleted_ms=0,assignment_state=NULL,peer=0 WHERE id=? AND author=? AND deleted_ms=? AND assignment_state IS ? AND deleted_ms+86400000*COALESCE((SELECT days FROM todo_bin WHERE id=todos.id),30)>?',
+    [
+      next,
+      r.id,
+      owner,
+      r.deletedMs,
+      r.state,
+      (clock ?? DateTime.now)().millisecondsSinceEpoch,
+    ],
+  );
+  if ((await db.customSelect('SELECT changes() AS n').getSingle()).read<int>(
+        'n',
+      ) !=
+      1) {
+    throw StateError('stale');
+  }
+  await db.customStatement('DELETE FROM todo_bin WHERE id=?', [r.id]);
+  if (next != r.id) {
+    await db.customStatement(
+      "UPDATE recorded SET id=? WHERE kind='todos' AND id=?",
+      [next, r.id],
+    );
+    await db.customStatement('UPDATE drafts SET id=? WHERE id=?', [
+      'todo:$next',
+      'todo:${r.id}',
+    ]);
+  }
+  if (!await verify()) throw StateError('session');
+});
+
 Future<List<TodoRow>> todoRows(
   String owner, {
   bool trash = false,
@@ -373,7 +484,7 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title,assignment_state,due_ms,mine,peer,past,deleted_ms FROM todos WHERE deleted_ms${trash ? '>0' : '=0'} AND author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state,due_ms,mine,peer,past,deleted_ms,COALESCE((SELECT days FROM todo_bin WHERE id=todos.id),30) AS days FROM todos WHERE deleted_ms${trash ? '>0' : '=0'} AND author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
@@ -385,6 +496,7 @@ Future<List<TodoRow>> todoRows(
           mine: r.read<int>('mine'),
           past: r.read<String>('past'),
           deletedMs: r.read<int>('deleted_ms'),
+          trashDays: r.read<int>('days'),
           peer: r.read<int>('peer'),
           due: r.read<int>('due_ms'),
           state: r.readNullable<String>('assignment_state'),

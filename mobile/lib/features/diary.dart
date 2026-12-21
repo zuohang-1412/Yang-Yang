@@ -265,12 +265,36 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  Future<void> recover(Map<String, dynamic> row) async {
+    final id = owner;
+    if (id == null || busy || !active) return;
+    setState(() => busy = true);
+    try {
+      await restoreDiary(
+        id,
+        row,
+        () async =>
+            await ref.read(identityProvider).diaryOwner() == id &&
+            active &&
+            owner == id,
+      );
+      if (active) await load();
+      if (active) setState(() => status = '已恢复为私人日记');
+    } catch (_) {
+      if (active) setState(() => status = '已到期或权限变化，无法恢复');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> remove(Map<String, dynamic> row) async {
     final id = owner;
     if (id == null || busy || !active) return;
+    var days = 30;
     final ok = await confirmRemoval(
       context,
       '这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
+      onDays: (v) => days = v,
     );
     if (ok != true || !active || busy) return;
     setState(() => busy = true);
@@ -283,6 +307,7 @@ class _DiaryState extends ConsumerState<Diary> {
         id,
         includeTrash: true,
         trash: true,
+        trashDays: days,
         edit: (
           id: row['id'] as String,
           version: (row['version'] ?? 0) as int,
@@ -866,6 +891,15 @@ class _DiaryState extends ConsumerState<Diary> {
                           (r) => r['trashedAt'] != null,
                         ))
                           ListTile(
+                            trailing:
+                                DateTime.now().isBefore(
+                                  DateTime.parse(r['expiresAt']),
+                                )
+                                ? TextButton(
+                                    onPressed: busy ? null : () => recover(r),
+                                    child: const Text('恢复'),
+                                  )
+                                : const Text('已到期'),
                             title: Text(r['body']),
                             subtitle: Text(
                               trashTiming(r['trashedAt'], r['expiresAt']),

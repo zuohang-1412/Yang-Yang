@@ -3308,6 +3308,16 @@
             "title": "Scope",
             "type": "string"
           },
+          "trashDays": {
+            "default": 0,
+            "enum": [
+              0,
+              7,
+              30
+            ],
+            "title": "Trashdays",
+            "type": "integer"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -3586,6 +3596,42 @@
           "recordedAt"
         ],
         "title": "RelationSource",
+        "type": "object"
+      },
+      "RestoreRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "enum": [
+              "spring",
+              "group",
+              "home"
+            ],
+            "title": "Asset",
+            "type": "string"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "creator",
+          "asset",
+          "version"
+        ],
+        "title": "RestoreRecord",
         "type": "object"
       },
       "ReviewAction": {
@@ -4396,8 +4442,18 @@
             "title": "Asset",
             "type": "string"
           },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
           "expires": {
             "title": "Expires",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
             "type": "string"
           },
           "home": {
@@ -4418,6 +4474,8 @@
           }
         },
         "required": [
+          "familyId",
+          "creator",
           "home",
           "asset",
           "text",
@@ -7129,6 +7187,69 @@
           }
         ],
         "summary": "Send Pending"
+      }
+    },
+    "/v1/content/restore": {
+      "post": {
+        "operationId": "restoreRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Record"
       }
     },
     "/v1/content/{family_id}/{creator}/{recipient}/album/item": {
