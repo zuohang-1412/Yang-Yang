@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -41,6 +41,7 @@ class Person(Base):
 
 
 class DeviceSession(Base):
+    scope_id: Mapped[UUID] = mapped_column(unique=True, server_default=text("gen_random_uuid()"))
     __tablename__ = "device_sessions"
 
     token_key: Mapped[bytes] = mapped_column(primary_key=True)

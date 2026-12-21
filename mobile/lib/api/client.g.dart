@@ -1819,15 +1819,20 @@ final class LabelResult {
 }
 
 final class LifeBoard {
-  const LifeBoard({required this.items});
+  const LifeBoard({required this.items, required this.scopes});
   final List<LifeItem> items;
+  final List<LifeScope> scopes;
   factory LifeBoard.fromJson(Map<String, dynamic> data) => LifeBoard(
     items: (data['items'] as List)
         .map((item) => LifeItem.fromJson(item as Map<String, dynamic>))
         .toList(),
+    scopes: (data['scopes'] as List)
+        .map((item) => LifeScope.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+    'scopes': scopes.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -1904,6 +1909,51 @@ final class LifeRequest {
     'version': version,
     'readers': readers.map((item) => item.toJson()).toList(),
     'content': content,
+  };
+}
+
+final class LifeScope {
+  const LifeScope({
+    required this.session,
+    required this.device,
+    required this.account,
+    required this.family,
+    required this.name,
+    required this.member,
+    required this.revision,
+    required this.generation,
+    required this.enabled,
+  });
+  final String session;
+  final String device;
+  final String account;
+  final String family;
+  final String name;
+  final String member;
+  final int revision;
+  final int generation;
+  final bool enabled;
+  factory LifeScope.fromJson(Map<String, dynamic> data) => LifeScope(
+    session: data['session'] as String,
+    device: data['device'] as String,
+    account: data['account'] as String,
+    family: data['family'] as String,
+    name: data['name'] as String,
+    member: data['member'] as String,
+    revision: data['revision'] as int,
+    generation: data['generation'] as int,
+    enabled: data['enabled'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'session': session,
+    'device': device,
+    'account': account,
+    'family': family,
+    'name': name,
+    'member': member,
+    'revision': revision,
+    'generation': generation,
+    'enabled': enabled,
   };
 }
 
@@ -3732,6 +3782,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LifeScope> changeLifeScope(LifeScope body, String token) async {
+    return LifeScope.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/scope',
         body: body.toJson(),
         token: token,
       ),

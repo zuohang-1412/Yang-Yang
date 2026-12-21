@@ -203,3 +203,5 @@ python -m pytest tests/test_parent_invitations.py -q
 v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加撤销标记。两项须一并升级，禁止在保留请求或副本的情况下回退丢弃撤销标记。
 
 0041 为原有设备会话补识别码，默认待核对。GET /v1/devices 查看本机和本人待批会话，POST /v1/devices 按码批准或明确恢复本机，均复验密码。仅在隔离测试 schema 执行迁移。回归见 tests/test_devices.py 和 tests/test_life.py。
+
+0042 为现有会话生成独立范围编号，旧生活副本补序号，不创建接收许可。GET /v1/life 返回 scopes 和获准文字。POST /v1/life/scope 提交预览中一项并切换 enabled。名单或选择变化后重新获取，禁止自动重试旧确认。降级丢失接收设置且旧版无接收过滤，不可直接恢复旧服务对外读取。

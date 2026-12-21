@@ -378,10 +378,14 @@ class _DiaryState extends ConsumerState<Diary> {
       ? '请先到「个人空间 → 我的设备」开通本机同步'
       : fallback;
 
+  String reception = "";
   Future<void> showLife() async {
     final id = owner;
     if (id == null || busy || !active) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      reception = "";
+    });
     try {
       await flushStops(id);
       if (!active) return;
@@ -389,6 +393,7 @@ class _DiaryState extends ConsumerState<Diary> {
           .read(identityProvider)
           .authenticated((api, t) => api.lifeBoard(t));
       if (!mounted || !active) return;
+      LifeScope? selected;
       await showDialog<bool>(
         context: context,
         builder: (c) {
@@ -399,6 +404,23 @@ class _DiaryState extends ConsumerState<Diary> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  for (final scope in board.scopes) ...[
+                    Text('${scope.name}（${scope.family.substring(0, 8)}）'),
+                    Text(
+                      '本人 ${scope.account} · 本机 ${scope.device}（${scope.session.substring(0, 8)}）',
+                    ),
+                    const Text(
+                      '仅接收确认后本家新共享给我或由我发出的生活文字。旧分享、私人日记和附件不会带入。停止后本机不再显示本家同步文字。',
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        selected = scope;
+                        Navigator.pop(c, true);
+                      },
+                      child: Text(scope.enabled ? '停止本机接收' : '确认本机接收'),
+                    ),
+                    const Divider(),
+                  ],
                   if (board.items.isEmpty) const Text('暂无可查看的同步文字'),
                   for (final item in board.items) ...[
                     Text('${item.incoming ? "来自" : "发给"} · ${item.peer}'),
@@ -418,9 +440,23 @@ class _DiaryState extends ConsumerState<Diary> {
         },
       );
       syncDialog = null;
+      final scope = selected;
+      if (!active || scope == null || scope.account != id) return;
+      final request = LifeScope.fromJson({
+        ...scope.toJson(),
+        'enabled': !scope.enabled,
+      });
+      final result = await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.changeLifeScope(request, t));
+      if (active) {
+        setState(
+          () => reception = result.enabled ? '本机已开启接收，仅限之后的新分享' : '本机已停止接收',
+        );
+      }
     } catch (error) {
       if (active) {
-        setState(() => status = syncFailure(error, '无法在线核对，暂不展示同步文字'));
+        setState(() => reception = syncFailure(error, '无法在线核对，暂不展示同步文字'));
       }
     } finally {
       if (active) setState(() => busy = false);
@@ -680,6 +716,8 @@ class _DiaryState extends ConsumerState<Diary> {
                   if (owner != null) ...[
                     if (view == DiaryView.write ||
                         view == DiaryView.history) ...[
+                      if (reception.isNotEmpty)
+                        Semantics(liveRegion: true, child: Text(reception)),
                       if (pendingStop)
                         const Text('停止共享待同步，对方可能仍可查看。联网后点下方按钮重试。'),
                       TextButton(
