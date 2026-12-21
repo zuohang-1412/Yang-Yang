@@ -1,3 +1,4 @@
+import 'package:yangyang/features/identity/data/identity_repository.dart';
 import "package:material_ui/material_ui.dart" show Card;
 
 import 'dart:io';
@@ -16,7 +17,7 @@ void main() {
     const token = String.fromEnvironment('YY_DEMO');
     expect(token.isNotEmpty, isTrue);
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': token,
+      IdentityRepository.sessionKey: token,
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();

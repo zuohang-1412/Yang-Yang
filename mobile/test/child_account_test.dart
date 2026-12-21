@@ -25,7 +25,7 @@ void main() {
       } else {
         expect(r.url.path, '/v1/bindings/accept');
         expect(data['ref'], 'demo');
-        expect(data['challenge'], '');
+        expect(data['phone'], '');
         expect(data['password'], 'fictional-054');
         accepted = true;
       }
@@ -76,19 +76,12 @@ void main() {
 
   testWidgets('补绑遇已有账号，先提示复核，换号清空原凭据', (t) async {
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': 'demo',
+      IdentityRepository.sessionKey: 'demo',
     });
     final client = MockClient((r) async {
-      if (r.url.path.endsWith('/challenges')) {
-        return Response(
-          '{"challengeId":"demo","developmentCode":"123456","retryAfter":60,"expiresIn":300}',
-          200,
-        );
-      }
       expect(r.url.path, '/v1/bindings/phone');
       expect(jsonDecode(r.body), {
-        'challengeId': 'demo',
-        'code': '123456',
+        'phone': '13900005555',
         'password': 'fictional-055',
       });
       return Response('{"code":"phone_review"}', 409);
@@ -110,14 +103,16 @@ void main() {
       ),
     );
     await tapText(t, '儿童账号补绑手机号');
-    await t.enterText(find.byType(TextField), '10000005555');
-    await tapText(t, '获取模拟短信');
-    await tapText(t, '填入模拟短信验证码');
+    await t.enterText(find.byType(TextField).first, '13900005555');
     await t.enterText(find.byType(TextField).last, 'fictional-055');
     await tapText(t, '验证并补绑');
     expect(find.textContaining('请先核对原账号'), findsOneWidget);
-    await tapText(t, '换号码或重新获取');
-    expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('获取模拟短信'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '13900005556');
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField).last).controller!.text,
+      isEmpty,
+    );
+    expect(find.textContaining('请先核对原账号'), findsNothing);
   });
 }

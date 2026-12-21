@@ -27,19 +27,21 @@ class IdentityRepository {
   final ApiClient _api;
   final FlutterSecureStorage _store;
   static final sessionRevision = ValueNotifier(0);
-  static const _sessionKey = 'yangyang.development.session';
-
-  static const _binding = 'yangyang.development.diaryOwner';
+  // Do not restore SMS-era sessions or send another service's bearer token.
+  static final _scope =
+      'yangyang.password.${sha256.convert(utf8.encode(Transport.origin))}';
+  static final sessionKey = '$_scope.session';
+  static final bindingKey = '$_scope.diaryOwner';
   Future<void> _bind(String token, Profile profile) => _store.write(
-    key: _binding,
+    key: bindingKey,
     value: '${sha256.convert(utf8.encode(token))}:${profile.yangyangId}',
   );
   Future<String?> diaryOwner() async {
     final revision = sessionRevision.value;
-    final token = await _store.read(key: _sessionKey);
+    final token = await _store.read(key: sessionKey);
     if (token == null) return null;
     final prefix = '${sha256.convert(utf8.encode(token))}:';
-    final binding = await _store.read(key: _binding);
+    final binding = await _store.read(key: bindingKey);
     if (revision != sessionRevision.value ||
         binding == null ||
         !binding.startsWith(prefix)) {
@@ -51,7 +53,7 @@ class IdentityRepository {
   Future<T> authenticated<T>(
     Future<T> Function(ApiClient, String) request,
   ) async {
-    final token = await _store.read(key: _sessionKey);
+    final token = await _store.read(key: sessionKey);
     if (token == null) throw const ApiFailure('sign_in_required');
     return request(_api, token);
   }
@@ -70,14 +72,14 @@ class IdentityRepository {
 
   Future<void> _clear(int revision) => _change(() async {
     if (revision != sessionRevision.value) return;
-    await _store.delete(key: _sessionKey);
+    await _store.delete(key: sessionKey);
     sessionRevision.value++;
-    await _store.delete(key: _binding);
+    await _store.delete(key: bindingKey);
   });
 
   Future<Profile?> restore() async {
     final revision = sessionRevision.value;
-    final token = await _store.read(key: _sessionKey);
+    final token = await _store.read(key: sessionKey);
     if (token == null) return null;
     try {
       final profile = await _api.myProfile(token);
@@ -92,43 +94,51 @@ class IdentityRepository {
     }
   }
 
-  Future<PhoneChallenge> sendCode(String phone) =>
-      _api.sendCode(PhoneRequest(phone: phone));
+  String get _device =>
+      defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
-  Future<({Profile profile, bool created})> verify(
-    PhoneChallenge challenge,
-    String code,
+  Future<({Profile profile, bool created})> login(
+    String phone,
+    String password,
+  ) async {
+    final session = await _api.login(
+      PasswordLogin(phone: phone, password: password, device: _device),
+    );
+    return saveSession(session);
+  }
+
+  Future<({Profile profile, bool created})> register(
+    String phone,
+    String password,
     String nickname,
   ) async {
-    final session = await _api.verifyCode(
-      VerifyRequest(
-        challengeId: challenge.challengeId,
-        code: code,
+    final session = await _api.register(
+      Registration(
+        phone: phone,
+        password: password,
         nickname: nickname.trim(),
-        device: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+        device: _device,
       ),
     );
     return saveSession(session);
   }
 
-  Future<SignIn> recoverPhone(PhoneRecovery body) => _api.recoverPhone(body);
-  Future<SignIn> recoverReview(ReviewRecovery body) => _api.recoverReview(body);
   Future<BindingItem> preview(String code, String nickname) =>
       _api.previewBinding(CodeCheck(code: code, nickname: nickname));
   Future<BindingItem> accept(AcceptBinding body) => _api.acceptBinding(body);
   Future<SignIn> childLogin(String id, String password) => _api.childLogin(
-    ChildLogin(
-      publicId: id,
-      password: password,
-      device: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
-    ),
+    ChildLogin(publicId: id, password: password, device: _device),
   );
 
   Future<({Profile profile, bool created})> saveSession(SignIn session) async {
+    if (session.token.trim().isEmpty ||
+        !RegExp(r'^YY[0-9]{10}$').hasMatch(session.profile.yangyangId)) {
+      throw const ApiFailure('service_error');
+    }
     try {
       await _change(() async {
         await _bind(session.token, session.profile);
-        await _store.write(key: _sessionKey, value: session.token);
+        await _store.write(key: sessionKey, value: session.token);
         sessionRevision.value++;
       });
     } catch (_) {
@@ -140,7 +150,7 @@ class IdentityRepository {
 
   Future<void> signOut() async {
     final revision = sessionRevision.value;
-    final token = await _store.read(key: _sessionKey);
+    final token = await _store.read(key: sessionKey);
     if (token == null || revision != sessionRevision.value) return;
     try {
       await _api.signOut(token);

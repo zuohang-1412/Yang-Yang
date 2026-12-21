@@ -14,6 +14,8 @@ import 'package:yangyang/features/anniversary.dart';
 import 'package:yangyang/features/family/data/relations_repository.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
@@ -33,13 +35,12 @@ void main() {
     const marker = 'test.706';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
-    late final Future<void> resendReady;
     if (!cold) {
-      final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009413' : '10000009414',
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900009413' : '13900009414',
+        '禾',
       );
-      resendReady = Future<void>.delayed(Duration(seconds: sms.retryAfter + 3));
-      await repo.verify(sms, sms.developmentCode, '禾');
     }
     void checkDates() {
       for (final day in ['2024-02-29', '2025-01-01']) {
@@ -96,16 +97,10 @@ void main() {
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
-      final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000009403' : '10000009404'),
-      );
-      final author = await api.verifyCode(
-        VerifyRequest(
-          challengeId: sms.challengeId,
-          code: sms.developmentCode,
-          nickname: '小禾',
-          device: Platform.isIOS ? 'ios' : 'android',
-        ),
+      final author = await testSession(
+        api,
+        Platform.isIOS ? '13900009403' : '13900009404',
+        '小禾',
       );
       if ((await api.myFamilies(author.token)).items.isEmpty) {
         final invitation = await api.invitePartner(
@@ -161,19 +156,18 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.text('保存纪念日'), findsNothing);
-      final other = await repo.sendCode(
-        Platform.isIOS ? '10000009423' : '10000009424',
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900009423' : '13900009424',
+        '阿远',
       );
-      await repo.verify(other, other.developmentCode, '阿远');
 
       expect(await anniversary((await repo.diaryOwner())!, '相识'), isNull);
       await repo.signOut();
-      // 本地模拟短信同号重发间隔为一分钟。
-      await resendReady;
-      final again = await repo.sendCode(
-        Platform.isIOS ? '10000009413' : '10000009414',
+      await repo.login(
+        Platform.isIOS ? '13900009413' : '13900009414',
+        testPassword,
       );
-      await repo.verify(again, again.developmentCode, '禾苗');
 
       expect(await anniversary(owner, '相识'), '2024-02-29');
       await vault.write(key: marker, value: owner);

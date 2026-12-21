@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +14,41 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
 
+  test('旧版短信会话不能恢复登录或解锁离线日记', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'yangyang.development.session': 'obsolete',
+      'yangyang.development.diaryOwner':
+          '${sha256.convert(utf8.encode("obsolete"))}:YY0000000001',
+    });
+    final client = MockClient((_) async => fail('不应发送旧令牌'));
+    addTearDown(client.close);
+    final repo = IdentityRepository(ApiClient(Transport(client)), store);
+    expect(await repo.restore(), isNull);
+    expect(await repo.diaryOwner(), isNull);
+  });
+
+  test('服务断开或返回空会话时不保存身份', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var offline = true;
+    final client = MockClient((request) async {
+      if (offline) throw http.ClientException('offline');
+      return http.Response(
+        '{"token":"","created":false,"profile":{"nickname":"A","yangyangId":"YY0000000001"}}',
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final repo = IdentityRepository(ApiClient(Transport(client)), store);
+    for (final error in ['network', 'service_error']) {
+      await expectLater(
+        repo.login('13900000001', 'fictional-test'),
+        throwsA(isA<ApiFailure>().having((e) => e.code, 'code', error)),
+      );
+      expect(await store.readAll(), isEmpty);
+      offline = false;
+    }
+  });
+
   test('仅保存设备凭证和离线作者绑定，凭证失效后清除，断网保留重试机会', () async {
     FlutterSecureStorage.setMockInitialValues({});
     var step = 0;
@@ -23,17 +60,16 @@ void main() {
       expect(request.followRedirects, isFalse);
       switch (++step) {
         case 1:
-          expect(request.url.path, '/v1/challenges');
-          expect(auth, isNull);
-          expect(body, {'phone': '10000000001'});
-          return http.Response(
-            '{"challengeId":"demo","expiresIn":300,"retryAfter":60,"developmentCode":"123456"}',
-            200,
-          );
-        case 2:
           expect(request.url.path, '/v1/sessions');
-          expect(body['challengeId'], 'demo');
-          expect(body['code'], '123456');
+          expect(auth, isNull);
+          expect(body['phone'], '13900000001');
+          expect(body['password'], 'wrong-password');
+          expect(body.containsKey('nickname'), isFalse);
+          return http.Response('{"code":"invalid_login"}', 401);
+        case 2:
+          expect(request.url.path, '/v1/registrations');
+          expect(body['phone'], '13900000001');
+          expect(body['password'], ' 密码不应去除首尾空格 ');
           expect(body['nickname'], '小禾');
           expect(auth, isNull);
           return http.Response.bytes(
@@ -54,22 +90,22 @@ void main() {
     addTearDown(client.close);
     final repo = IdentityRepository(ApiClient(Transport(client)), store);
     expect(await repo.restore(), isNull);
-    final challenge = await repo.sendCode('10000000001');
-    final result = await repo.verify(
-      challenge,
-      challenge.developmentCode,
-      ' 小禾 ',
+    await expectLater(
+      repo.login('13900000001', 'wrong-password'),
+      throwsA(isA<ApiFailure>().having((e) => e.code, 'code', 'invalid_login')),
     );
+    expect(await store.readAll(), isEmpty);
+    final result = await repo.register('13900000001', ' 密码不应去除首尾空格 ', ' 小禾 ');
     expect(result.profile.nickname, '小禾');
     expect(result.created, isTrue);
     expect(
       (await store.readAll()).keys,
       unorderedEquals([
-        'yangyang.development.session',
-        'yangyang.development.diaryOwner',
+        IdentityRepository.sessionKey,
+        IdentityRepository.bindingKey,
       ]),
     );
-    expect(await store.read(key: 'yangyang.development.session'), 'session');
+    expect(await store.read(key: IdentityRepository.sessionKey), 'session');
     expect(await repo.diaryOwner(), 'YY0000000001');
     await expectLater(
       repo.restore(),
@@ -78,11 +114,11 @@ void main() {
     expect(
       (await store.readAll()).keys,
       unorderedEquals([
-        'yangyang.development.session',
-        'yangyang.development.diaryOwner',
+        IdentityRepository.sessionKey,
+        IdentityRepository.bindingKey,
       ]),
     );
-    expect(await store.read(key: 'yangyang.development.session'), 'session');
+    expect(await store.read(key: IdentityRepository.sessionKey), 'session');
     expect(await repo.diaryOwner(), 'YY0000000001');
     expect(await repo.restore(), isNull);
     expect(await store.readAll(), isEmpty);

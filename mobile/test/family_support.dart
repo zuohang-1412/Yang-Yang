@@ -22,7 +22,7 @@ Future<void> openFamily(
   String entry = '小家与邀请',
 }) async {
   FlutterSecureStorage.setMockInitialValues({
-    'yangyang.development.session': 'demo',
+    IdentityRepository.sessionKey: 'demo',
   });
   final client = MockClient(handler);
   addTearDown(client.close);

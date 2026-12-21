@@ -13,6 +13,29 @@ class ApiFailure implements Exception {
 class Transport {
   Transport([this._client]);
 
+  static const origin = String.fromEnvironment(
+    'YY_API_ORIGIN',
+    defaultValue: kDebugMode ? 'http://127.0.0.1:18742' : '',
+  );
+
+  // Allow plaintext only for the local debug server. Never retry a failed HTTPS request over HTTP.
+  static Uri endpoint(String origin, String path) {
+    final base = Uri.tryParse(origin);
+    if (base == null ||
+        base.host.isEmpty ||
+        base.userInfo.isNotEmpty ||
+        base.hasQuery ||
+        base.hasFragment ||
+        (base.path.isNotEmpty && base.path != '/') ||
+        !(base.scheme == 'https' ||
+            (kDebugMode &&
+                base.scheme == 'http' &&
+                base.host == '127.0.0.1'))) {
+      throw const ApiFailure('disabled');
+    }
+    return base.replace(path: path);
+  }
+
   // 无会话时不需要网络。首次创建客户端也可能因离线而失败。
   http.Client? _client;
   bool _closed = false;
@@ -28,9 +51,7 @@ class Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    // 仅调试构建能连接本机模拟服务。Android 通过 adb reverse 连接。
-    if (!kDebugMode) throw const ApiFailure('disabled');
-    final request = http.Request(method, Uri.http('127.0.0.1:18742', path))
+    final request = http.Request(method, endpoint(origin, path))
       ..followRedirects = false;
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {

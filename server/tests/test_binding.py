@@ -1,6 +1,6 @@
 from sqlalchemy import text
 
-from .support import bearer
+from .support import bearer, credentials
 from .test_child_roles import actor_id, verify
 from .test_invitations import register
 from .test_parent_invitations import post
@@ -43,8 +43,7 @@ def test_binding(client, engine, monkeypatch):
         "ref": start["ref"],
         "code": start["code"],
         "password": "fictional-123",
-        "challenge": "",
-        "sms": "",
+        "phone": "",
         "existing": False,
         "consent": True,
     }
@@ -69,8 +68,10 @@ def test_binding(client, engine, monkeypatch):
         client.post(URL + "/preview", json=lookup | {"nickname": "豆豆"}).json()["ref"]
         == start["ref"]
     )
-    for change in ({"ref": trial["ref"]}, {"password": "short"}, {"sms": "123456"}):
+    for change in ({"ref": trial["ref"]}, {"existing": True}):
         assert client.post(URL + "/accept", json=body | change).status_code == 409
+    for change in ({"password": "short"}, {"sms": "123456"}, {"phone": "123"}):
+        assert client.post(URL + "/accept", json=body | change).status_code == 422
     target = client.post(URL + "/accept", json=body)
     assert target.status_code == 200, target.text
     assert client.post(URL + "/accept", json=body).status_code == 409
@@ -122,8 +123,6 @@ def test_binding(client, engine, monkeypatch):
             == vote["target"]
         )
 
-    from .support import request_code
-
     login = {"publicId": vote["target"], "password": body["password"], "device": "ios"}
     child = client.post(URL + "/login", json=login).json()
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
@@ -133,40 +132,14 @@ def test_binding(client, engine, monkeypatch):
     for user, allowed in ((child, False), (parent, True)):
         policy = client.get("/v1/preference-policy", headers=bearer(user)).json()
         assert policy == {"owner": user["profile"]["yangyangId"], "allowed": allowed}
-    from mock_review import approve
-
-    recovery = {"publicId": vote["target"], "device": "android", "confirmed": True}
-    route = "/v1/recover/review"
-    assert (
-        client.post(
-            route, headers=bearer(parent), json=recovery | {"receipt": "0" * 24}
-        ).status_code
-        == 401
-    )
-    recovery["receipt"] = approve(client.app, vote["target"], "android")
-    recovered = client.post(route, json=recovery).json()
-    assert set(recovered) == {"profile", "token", "created"}
-    assert recovered["profile"] == child["profile"]
-    assert client.get("/v1/me", headers=bearer(child)).status_code == 401
+    assert client.post("/v1/recover/review", json={"publicId": vote["target"]}).status_code == 404
     assert client.get("/v1/me", headers=bearer(parent)).json() == parent["profile"]
-    child = client.post(URL + "/login", json=login).json()
     path = URL + "/phone"
 
     def proof(n):
-        sms = request_code(client, n)
-        return {
-            "password": body["password"],
-            "challengeId": sms["challengeId"],
-            "code": sms["code"],
-        }
+        return {"password": body["password"], "phone": credentials(n)["phone"]}
 
     with engine.begin() as c:
-        c.execute(
-            text(
-                "update sms_challenges set retry_at=now() where phone_key in (select phone_key from accounts where public_id in (:p,:kid))"
-            ),
-            {"p": parent["profile"]["yangyangId"], "kid": vote["target"]},
-        )
         c.execute(
             text(
                 "insert into growth_entries(entry_id,member_ref,author,activity) select gen_random_uuid(),member_ref,:a,'reading' from memberships where person_id=:k"
@@ -179,15 +152,10 @@ def test_binding(client, engine, monkeypatch):
         original = c.execute(entries, {"k": kid}).one()
         before = c.execute(text("select * from child_managers where child_id=:k"), {"k": kid}).all()
     assert post(client, child, path, proof(7311), 409)["code"] == "phone_review"
-    from mock_reassign import reassign
-
-    risky = proof(7397)
-    reassign(client.app, "10000007397")
-    assert post(client, child, path, risky, 401)["code"] == "phone_reassigned"
     data = proof(7399)
     post(client, parent, path, data, 409)
     post(client, child, path, data | {"password": "wrong-password"}, 401)
-    post(client, child, path, data | {"code": str((int(data["code"]) + 1) % 1000000).zfill(6)}, 401)
+    post(client, child, path, data | {"code": "123456"}, 422)
     post(client, child, path, data)
     post(client, child, path, proof(7398), 409)
     assert client.post(URL + "/login", json=login).json()["profile"] == child["profile"]
@@ -198,19 +166,14 @@ def test_binding(client, engine, monkeypatch):
         )
         assert c.execute(entries, {"k": kid}).one() == original
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
-        c.execute(
-            text(
-                "update sms_challenges set retry_at=now() where phone_key in (select phone_key from accounts where public_id in (:p,:kid))"
-            ),
-            {"p": parent["profile"]["yangyangId"], "kid": vote["target"]},
-        )
     for n, user in [(7399, child), (7311, parent)]:
-        result = client.post("/v1/sessions", json=request_code(client, n)).json()
+        result = client.post(
+            "/v1/sessions", json=credentials(n) | (proof(n) if n == 7399 else {})
+        ).json()
         assert not result["created"] and result["profile"] == user["profile"]
 
 
 def test_phone_paths_and_stale_authority(client, engine):
-    from .support import request_code
 
     for index, mode in enumerate(["new", "existing", "conflict", "changed"]):
         n = 8600 + index * 10
@@ -247,28 +210,26 @@ def test_phone_paths_and_stale_authority(client, engine):
             account = register(client, n + 1)
             with engine.begin() as c:
                 target = actor_id(c, account)
-                c.execute(
-                    text(
-                        "update sms_challenges set retry_at=now() where phone_key=(select phone_key from accounts where account_id=:a)"
-                    ),
-                    {"a": target},
-                )
                 if mode == "existing":
                     c.execute(
                         text("update people set account_id=null where account_id=:a"),
                         {"a": target},
                     )
-        proof = request_code(client, n + 1)
+        proof = credentials(n + 1)
         body = {
             "ref": issued["ref"],
             "code": issued["code"],
-            "password": "",
-            "challenge": proof["challengeId"],
-            "sms": proof["code"],
+            "password": proof["password"],
+            "phone": proof["phone"],
             "existing": existing,
             "consent": True,
         }
         assert client.post(URL + "/accept", json=body | {"consent": False}).status_code == 409
+        if existing:
+            assert (
+                client.post(URL + "/accept", json=body | {"password": "wrong-password"}).status_code
+                == 401
+            )
         result = client.post(URL + "/accept", json=body)
         if mode == "conflict":
             assert result.json()["code"] == "profile_conflict"
@@ -286,3 +247,5 @@ def test_phone_paths_and_stale_authority(client, engine):
             post(client, parent, URL + "/review", vote, 409)
         else:
             assert post(client, parent, URL + "/review", vote)["status"] == "bound"
+            result = client.post("/v1/sessions", json=proof).json()
+            assert result["profile"]["yangyangId"] == vote["target"]

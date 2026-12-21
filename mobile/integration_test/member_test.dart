@@ -15,6 +15,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() => exercise(false);
 void exercise(bool visibility) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -35,35 +37,26 @@ void exercise(bool visibility) {
     final marker = visibility ? 'test.diary.705' : 'test.diary.704b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
-    late final Future<void> resendReady;
     if (!cold) {
-      final sms = await repo.sendCode(
+      await testAccount(
+        repo,
         Platform.isIOS
-            ? (visibility ? '10000009613' : '10000009813')
-            : (visibility ? '10000009614' : '10000009814'),
+            ? (visibility ? '13900009613' : '13900009813')
+            : (visibility ? '13900009614' : '13900009814'),
+        '禾',
       );
-      resendReady = Future<void>.delayed(Duration(seconds: sms.retryAfter + 3));
-      await repo.verify(sms, sms.developmentCode, '禾');
     }
     final owner = (await repo.diaryOwner())!;
     if (!cold) {
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
-      final sms = await api.sendCode(
-        PhoneRequest(
-          phone: Platform.isIOS
-              ? (visibility ? '10000009603' : '10000009803')
-              : (visibility ? '10000009604' : '10000009804'),
-        ),
-      );
-      final author = await api.verifyCode(
-        VerifyRequest(
-          challengeId: sms.challengeId,
-          code: sms.developmentCode,
-          nickname: '小禾',
-          device: Platform.isIOS ? 'ios' : 'android',
-        ),
+      final author = await testSession(
+        api,
+        Platform.isIOS
+            ? (visibility ? '13900009603' : '13900009803')
+            : (visibility ? '13900009604' : '13900009804'),
+        '小禾',
       );
       if ((await api.myFamilies(author.token)).items.isEmpty) {
         final invitation = await api.invitePartner(
@@ -170,22 +163,21 @@ void exercise(bool visibility) {
       await t.pumpAndSettle();
       expect(find.text('全部对象'), findsNothing);
       expect(find.text('虚构风筝'), findsNothing);
-      final other = await repo.sendCode(
+      await testAccount(
+        repo,
         Platform.isIOS
-            ? (visibility ? '10000009623' : '10000009823')
-            : (visibility ? '10000009624' : '10000009824'),
+            ? (visibility ? '13900009623' : '13900009823')
+            : (visibility ? '13900009624' : '13900009824'),
+        '阿远',
       );
-      await repo.verify(other, other.developmentCode, '阿远');
       expect(await diaryRows((await repo.diaryOwner())!), isEmpty);
       await repo.signOut();
-      // 本地模拟短信同号重发间隔为一分钟。
-      await resendReady;
-      final again = await repo.sendCode(
+      await repo.login(
         Platform.isIOS
-            ? (visibility ? '10000009613' : '10000009813')
-            : (visibility ? '10000009614' : '10000009814'),
+            ? (visibility ? '13900009613' : '13900009813')
+            : (visibility ? '13900009614' : '13900009814'),
+        testPassword,
       );
-      await repo.verify(again, again.developmentCode, '禾');
       expect((await diaryRows((await repo.diaryOwner())!)).first, row);
       await vault.write(key: marker, value: owner);
     } else {

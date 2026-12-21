@@ -3,15 +3,15 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from .support import bearer, request_code
+from .support import bearer, credentials
 
 LOOKUP = "/v1/partner-candidates"
 INVITES = "/v1/partner-invitations"
 
 
 def register(client, n):
-    body = request_code(client, n) | {"nickname": f"家人{n}"}
-    response = client.post("/v1/sessions", json=body)
+    body = credentials(n) | {"nickname": f"家人{n}"}
+    response = client.post("/v1/registrations", json=body)
     assert response.status_code == 200
     return response.json()
 

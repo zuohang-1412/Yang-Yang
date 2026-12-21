@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/identity/presentation/account_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('本人改名与换绑', (t) async {
@@ -15,8 +17,7 @@ void main() {
     c.listen(identityProvider, (_, _) {});
     final repo = c.read(identityProvider);
     const prefix = String.fromEnvironment('PREFIX');
-    final sms1 = await repo.sendCode('1000000${prefix}81');
-    final initial = await repo.verify(sms1, sms1.developmentCode, '禾');
+    final initial = await testAccount(repo, '1390000${prefix}81', '禾');
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
@@ -46,16 +47,12 @@ void main() {
     await t.enterText(find.byType(TextField).first, '新禾');
     await tap('保存昵称');
     await wait('昵称已更新');
-    await t.enterText(find.byType(TextField).at(1), '1000000${prefix}83');
-    await tap('获取换绑验证码');
-    final risk = t.widget<Text>(await wait('模拟换绑码')).data!;
-    await t.enterText(find.byType(TextField).at(2), risk.split(' ').last);
+    await t.enterText(find.byType(TextField).at(1), '1390000${prefix}83');
+    await t.enterText(find.byType(TextField).at(2), 'invalid-password');
     await tap('确认换绑');
-    await wait('号码已被重新分配');
-    await t.enterText(find.byType(TextField).at(1), '1000000${prefix}82');
-    await tap('获取换绑验证码');
-    final sms = t.widget<Text>(await wait('模拟换绑码')).data!;
-    await t.enterText(find.byType(TextField).at(2), sms.split(' ').last);
+    await wait('当前密码有误');
+    await t.enterText(find.byType(TextField).at(1), '1390000${prefix}82');
+    await t.enterText(find.byType(TextField).at(2), testPassword);
     await tap('确认换绑');
     await wait('已换绑');
     final after = await repo.restore();

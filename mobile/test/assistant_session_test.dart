@@ -19,7 +19,10 @@ void main() {
     final client = MockClient((r) async {
       expect(r.method, 'GET');
       if (r.url.path == '/v1/me') {
-        return http.Response('{"yangyangId":"A","nickname":"Old"}', 200);
+        return http.Response(
+          '{"yangyangId":"YY0000000002","nickname":"Old"}',
+          200,
+        );
       }
       reads++;
       return http.Response(
@@ -35,7 +38,7 @@ void main() {
     await repo.saveSession(
       const SignIn(
         token: 'A',
-        profile: Profile(yangyangId: 'A', nickname: 'Old'),
+        profile: Profile(yangyangId: 'YY0000000002', nickname: 'Old'),
         created: false,
       ),
     );
@@ -83,14 +86,20 @@ void main() {
           return sent.future;
         }
         if (r.url.path != '/v1/me') return http.Response('{"items":[]}', 200);
-        if (r.headers['Authorization'] == 'Bearer B') {
-          return http.Response('{"yangyangId":"B","nickname":"New"}', 200);
+        if (r.headers['Authorization'] == 'Bearer YY0000000003') {
+          return http.Response(
+            '{"yangyangId":"YY0000000003","nickname":"New"}',
+            200,
+          );
         }
         if (waiting) {
           count++;
           return pending.future;
         }
-        return http.Response('{"yangyangId":"A","nickname":"Old"}', 200);
+        return http.Response(
+          '{"yangyangId":"YY0000000002","nickname":"Old"}',
+          200,
+        );
       });
       addTearDown(client.close);
       final repo = IdentityRepository(
@@ -107,7 +116,7 @@ void main() {
         );
       }
 
-      await login('A');
+      await login('YY0000000002');
       await t.pumpWidget(
         ProviderScope(
           overrides: [identityProvider.overrideWithValue(repo)],
@@ -138,7 +147,7 @@ void main() {
       final restore = repo.restore();
       await tap('查询当前对象');
       expect(count, 2);
-      await login('B');
+      await login('YY0000000003');
       sent.complete(
         http.Response(
           '{"items":[{"partner":{"yangyangId":"YY0000000001","nickname":"Old"},"invitationId":"1","direction":"sent","status":"pending","intent":"new_family","expiresAt":"2099-01-01T00:00:00Z"}]}',
@@ -148,7 +157,10 @@ void main() {
       pending.complete(
         expired
             ? http.Response('{"code":"sign_in_required"}', 401)
-            : http.Response('{"yangyangId":"A","nickname":"Old"}', 200),
+            : http.Response(
+                '{"yangyangId":"YY0000000002","nickname":"Old"}',
+                200,
+              ),
       );
       await t.pumpAndSettle();
       expect(find.textContaining('YY0000000001'), findsNothing);
@@ -157,7 +169,7 @@ void main() {
       expect(find.textContaining('账号已切换'), findsOneWidget);
       expect(find.textContaining('Old'), findsNothing);
       expect(find.textContaining('待办对象：'), findsNothing);
-      expect((await repo.restore())?.yangyangId, 'B');
+      expect((await repo.restore())?.yangyangId, 'YY0000000003');
       await t.pageBack();
       await t.pumpAndSettle();
       await tap('我的助手');

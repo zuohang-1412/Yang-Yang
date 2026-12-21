@@ -16,16 +16,15 @@ from yangyang.family.models import Family, Membership
 
 from .api import (
     DB,
-    MAX_ATTEMPTS,
     Current,
-    authenticate_phone,
-    challenge_for,
     change_scope,
+    check_available,
     digest,
     lock_self,
 )
 from .models import Challenge, DeviceSession, Person
-from .schema import Model, PhoneChallenge, PhoneProof, PhoneRequest, Problem
+from .passwords import verify_password
+from .schema import Model, PasswordProof, Problem
 
 router = APIRouter(
     prefix="/v1/me/closure", responses={n: {"model": Problem} for n in (401, 409, 422, 429)}
@@ -56,13 +55,6 @@ class Receipt(Model):
 
 def scope(current):
     return "closure:" + change_scope(current)
-
-
-@router.post("/code", operation_id="closureCode")
-def code(body: PhoneRequest, request: Request, db: DB, current: Current) -> PhoneChallenge:
-    if digest(request, "phone", body.phone) != current[1].phone_key:
-        raise HTTPException(409, "binding_required")
-    return challenge_for(body, request, db, scope(current), "closure-phone")
 
 
 def impact(db, current):
@@ -148,25 +140,30 @@ def impact(db, current):
 
 
 def check_phone(db, account):
-    phone = db.get(Challenge, account.phone_key, with_for_update=True)
-    if not phone or phone.reassigned:
-        raise HTTPException(401, "phone_reassigned")
+    if not account.phone_key:
+        raise HTTPException(409, "binding_required")
+    check_available(db, account.phone_key)
 
 
 @router.post("/preview", operation_id="closurePreview")
-def preview(body: PhoneProof, request: Request, db: DB, current: Current) -> Preview:
-    binding = scope(current)
-    challenge, _ = authenticate_phone(body, request, db, binding)
+def preview(body: PasswordProof, request: Request, db: DB, current: Current) -> Preview:
     account, _ = lock_self(db, current)
-    if binding != scope(current):
-        raise HTTPException(401, "code_expired")
     check_phone(db, account)
+    verify_password(db, account, body.password)
+    binding = scope(current)
     result, snapshot = impact(db, current)
     ticket = secrets.token_hex(32)
-    challenge.code_key = digest(request, binding, ticket)
-    challenge.attempts = MAX_ATTEMPTS
-    challenge.expires_at = func.clock_timestamp() + timedelta(minutes=5)
-    challenge.challenge_id = uuid4()
+    now = db.scalar(select(func.clock_timestamp()))
+    db.merge(
+        Challenge(
+            phone_key=digest(request, "closure", account.public_id),
+            challenge_id=uuid4(),
+            code_key=digest(request, binding, ticket),
+            attempts=0,
+            retry_at=now,
+            expires_at=now + timedelta(minutes=5),
+        )
+    )
     # 快照另存于签名后半段
     result.ticket = ticket + digest(request, binding + ticket, snapshot).hex()
     db.commit()
@@ -174,6 +171,7 @@ def preview(body: PhoneProof, request: Request, db: DB, current: Current) -> Pre
 
 
 def verified(body, request, db, current):
+    account, _ = lock_self(db, current)
     nonce = body.ticket[:64]
     challenge = db.scalar(
         select(Challenge)
@@ -185,7 +183,6 @@ def verified(body, request, db, current):
     )
     if not challenge:
         raise HTTPException(401, "code_expired")
-    account, _ = lock_self(db, current)
     return account, challenge
 
 

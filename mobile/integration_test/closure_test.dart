@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/identity/presentation/account_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('申请注销', (t) async {
@@ -15,8 +17,7 @@ void main() {
     c.listen(identityProvider, (_, _) {});
     final repo = c.read(identityProvider);
     const prefix = String.fromEnvironment('PREFIX');
-    final sms1 = await repo.sendCode('1000000${prefix}79');
-    await repo.verify(sms1, sms1.developmentCode, '禾');
+    await testAccount(repo, '1390000${prefix}79', '禾');
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
@@ -44,10 +45,7 @@ void main() {
     await t.pumpAndSettle();
     Future<void> preview() async {
       await tap('申请注销');
-      await t.enterText(find.byType(TextField).last, '1000000${prefix}79');
-      await tap('获取注销验证码');
-      final sms = t.widget<Text>(await wait('模拟注销码')).data!;
-      await t.enterText(find.byType(TextField).last, sms.split(' ').last);
+      await t.enterText(find.byType(TextField).last, testPassword);
       await tap('核验并查看影响');
       await wait('共享空间');
       await tap('导出本人资料到剪贴板');

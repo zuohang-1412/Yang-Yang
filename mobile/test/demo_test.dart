@@ -4,41 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 
 void main() {
-  testWidgets('未登录试用，退出清空，返回本人登录页', (t) async {
-    FlutterSecureStorage.setMockInitialValues({});
+  testWidgets('登录页不提供示例家庭、模拟短信或复核登录', (t) async {
+    const original = {'fixture.profile': '虚构家庭甲'};
+    FlutterSecureStorage.setMockInitialValues({...original});
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
-    Future<void> tap(String label) async {
-      if (label == '试用示例家庭') {
-        await t.tap(find.byTooltip('更多'));
-        await t.pumpAndSettle();
-      }
-      await t.ensureVisible(find.text(label));
-      await t.pumpAndSettle();
-      await t.tap(find.text(label));
-      await t.pumpAndSettle();
+    expect(find.text('手机号登录'), findsOneWidget);
+    expect(find.byTooltip('更多'), findsNothing);
+    for (final label in ['试用示例家庭', '找回本人账号', '模拟', '验证码']) {
+      expect(find.textContaining(label), findsNothing);
     }
-
-    await tap('试用示例家庭');
-    for (final label in ['档案', '相册', '账本']) {
-      if (label != '档案') await tap(label);
-      await tap('试着添加一条');
-      expect(find.textContaining('刚刚'), findsOneWidget);
-    }
-    await tap('退出试用');
-    await tap('试用示例家庭');
-    for (final label in ['档案', '相册', '账本']) {
-      if (label != '档案') await tap(label);
-      expect(find.textContaining('刚刚'), findsNothing);
-    }
-    await tap('试着添加一条');
-    await tap('撤销添加');
-    expect(find.textContaining('刚刚'), findsNothing);
-    await tap('试着添加一条');
-    await tap('回到本人空间');
-    expect(find.textContaining('刚刚'), findsNothing);
-    expect(find.text('手机号登录或注册'), findsOneWidget);
-    expect(find.textContaining('小芽'), findsNothing);
-    expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    expect(await const FlutterSecureStorage().readAll(), original);
   });
 }

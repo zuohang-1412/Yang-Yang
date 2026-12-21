@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/family/presentation/family_card.dart';
 import 'package:yangyang/main.dart' as client;
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('模拟验证码注册、设备会话恢复和退出', (tester) async {
+  testWidgets('手机号密码注册、设备会话恢复和退出', (tester) async {
     const nickname = String.fromEnvironment('YY_NICKNAME', defaultValue: '小禾');
     const phone = String.fromEnvironment('YY_PHONE');
     const returning = bool.fromEnvironment('YY_RETURNING');
@@ -18,7 +20,7 @@ void main() {
     const checkRoles = bool.fromEnvironment('YY_CHECK_CHILD_ROLES');
     const addChild = bool.fromEnvironment('YY_ADD_CHILD');
     const hold = int.fromEnvironment('YY_SCREEN_SECONDS');
-    expect(phone, matches(r'^1000000[0-9]{4}$'));
+    expect(phone, matches(r'^1[3-9][0-9]{9}$'));
 
     Future<void> tap(Finder finder) async {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -42,15 +44,16 @@ void main() {
       await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
     }
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     await capture('PHONE');
+    if (!returning) await tap(find.text('注册新账号'));
     await tester.enterText(find.byType(TextField).first, phone);
-    await tap(find.text('获取验证码'));
-    await tap(find.textContaining('填入模拟验证码'));
+    await tester.enterText(find.byType(TextField).at(1), testPassword);
     if (!returning) {
+      await tester.enterText(find.byType(TextField).at(2), testPassword);
       await tester.enterText(find.byType(TextField).last, nickname);
     }
-    await tap(find.text('验证并进入'));
+    await tap(find.text(returning ? '登录' : '注册并登录'));
     expect(
       find.text(returning ? '欢迎回来，$nickname' : '你好，$nickname'),
       findsOneWidget,
@@ -768,8 +771,8 @@ void main() {
     await tap(find.byTooltip('个人空间'));
     expect(find.text(id), findsOneWidget);
     await tap(find.text('退出此设备'));
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     await reopen();
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
   });
 }

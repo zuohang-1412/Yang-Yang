@@ -1,3 +1,4 @@
+import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
@@ -34,7 +35,7 @@ void main() {
 
     Future<void> open(String token, String label) async {
       FlutterSecureStorage.setMockInitialValues({
-        'yangyang.development.session': token,
+        IdentityRepository.sessionKey: token,
       });
       await t.pumpWidget(
         ProviderScope(

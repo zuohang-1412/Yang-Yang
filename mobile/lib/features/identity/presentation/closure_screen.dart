@@ -14,8 +14,7 @@ class ClosureScreen extends ConsumerStatefulWidget {
 }
 
 class _ClosureState extends ConsumerState<ClosureScreen> {
-  String phone = '', code = '', message = '';
-  PhoneChallenge? challenge;
+  String password = '', message = '';
   Preview? preview;
   bool busy = false, confirm = false, done = false;
   Future<void> run(Future<void> Function(IdentityRepository) action) async {
@@ -29,12 +28,12 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
       if (e.code == 'code_expired' || e.code == 'sign_in_required') {
         preview = null;
         confirm = false;
-        challenge = null;
+        password = "";
       }
       message = switch (e.code) {
-        'wrong_code' => '验证码有误，请重新输入',
-        'resend_later' => '请稍后重新获取',
-        'binding_required' => '请使用本人已绑定的模拟号码',
+        'invalid_login' || 'invalid_input' => '请检查当前登录密码',
+        'login_limited' => '尝试次数过多，请 5 分钟后再试。',
+        'binding_required' => '请先绑定手机号',
         'review_required' => '影响已变化或代管未完成，请取消后重新核验',
         _ => '操作未核实，请返回检查登录状态并重新核验',
       };
@@ -145,41 +144,30 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
               ] else ...[
                 const Note(
                   Icons.person_remove_outlined,
-                  '仅限本机虚构身份。请用本人已绑定的模拟手机号核验。核验后五分钟内有效。',
+                  '请输入当前登录密码。核验结果五分钟内有效。',
                   title: '注销前先验证本人身份',
                   tone: Leaf.clay,
                   tint: Leaf.blush,
                 ),
                 TextField(
-                  onChanged: (v) => phone = v.trim(),
-                  decoration: const InputDecoration(labelText: '模拟手机号'),
+                  onChanged: (v) => password = v,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: '当前密码'),
                 ),
-                OutlinedButton(
+                FilledButton(
                   onPressed: () => run((repo) async {
-                    challenge = await repo.authenticated(
-                      (a, t) => a.closureCode(PhoneRequest(phone: phone), t),
+                    preview = await repo.authenticated(
+                      (a, t) => a.closurePreview(
+                        PasswordProof(password: password),
+                        t,
+                      ),
                     );
+                    password = '';
                   }),
-                  child: const Text('获取注销验证码'),
+                  child: const Text('核验并查看影响'),
                 ),
-                if (challenge case final sms?) ...[
-                  Text('模拟注销码 ${sms.developmentCode}'),
-                  TextField(
-                    onChanged: (v) => code = v.trim(),
-                    decoration: const InputDecoration(labelText: '验证码'),
-                  ),
-                  FilledButton(
-                    onPressed: () => run((repo) async {
-                      preview = await repo.authenticated(
-                        (a, t) => a.closurePreview(
-                          PhoneProof(challengeId: sms.challengeId, code: code),
-                          t,
-                        ),
-                      );
-                    }),
-                    child: const Text('核验并查看影响'),
-                  ),
-                ],
               ],
               if (busy) const LinearProgressIndicator(),
               if (message.isNotEmpty) Text(message),

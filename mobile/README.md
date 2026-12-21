@@ -1,12 +1,12 @@
 # 秧秧客户端
 
-客户端支持逐人确认共同代管、让已有长辈逐个确认与多个孩子的关系、核对和沿用已有孩子档案、注册、邀请伴侣建家或独自为孩子建家、确认亲子关系、核对监护与代管名单、邀请长辈、查看家庭关系和授予或停止照护。启动时自动恢复会话，未登录可用虚构测试手机号注册。启用登录时需连接[本地身份服务](../server/README.md)。
+客户端支持逐人确认共同代管、让已有长辈逐个确认与多个孩子的关系、核对和沿用已有孩子档案、注册、邀请伴侣建家或独自为孩子建家、确认亲子关系、核对监护与代管名单、邀请长辈、查看家庭关系和授予或停止照护。启动时自动恢复会话，新用户用手机号、密码和昵称注册，已有账号用手机号和密码登录。启用登录时需连接[本地身份服务](../server/README.md)。
 
 `lib/main.dart` 创建 Riverpod 作用域，`lib/app` 管理路由，`lib/features/startup/presentation` 负责首屏。双端开发标识暂用 `io.github.zuohang1412.yangyang`，上架前核对归属与签名。
 
 ## 启动与导航
 
-- 冷启动时，品牌页只展示秧苗、名称和田野。展示期间并行核验会话，Flutter 首帧起约 500 毫秒后自动切换。有效会话进入首页，未登录或会话过期显示登录表单。登录页右上角「更多」可进入示例家庭，试用内容随退出清空。
+- 冷启动时，品牌页只展示秧苗、名称和田野。展示期间并行核验会话，Flutter 首帧起约 500 毫秒后自动切换。有效会话进入首页，未登录或会话过期显示登录表单。登录页不提供示例家庭或模拟验证码。
 - 首页显示本机今天到期且未完成的前三项待办、助手入口和最近两条记录的日期及对象。不会展示日记正文和草稿。点头像进入个人空间，查看 ID、换绑、管理档案或退出。底栏可进入时光、写日记、待办和家人。待办与纪念日在日记页内也能直接切换。
 - 会话核验受网络影响时，有本机作者绑定的设备仍可进入私人日记。记录页会独立核对绑定。未绑定设备需先联网登录。
 - 主题、间距和通用组件在 `lib/app/design.dart`。小屋、助手、小禾头像和记录封面来自 [R1 原型](../docs/prototype.html) 的本地矢量插画，随客户端打包。原型中的规划能力仍以路线图验收为准。
@@ -27,14 +27,14 @@ flutter run -d "模拟器标识"
 
 将最后一行的占位符换成已启动的设备标识。可用 `flutter build apk --debug --no-pub` 和 Mac 上的 `flutter build ios --simulator --debug --no-pub` 单独构建。PR 运行仓库检查、Flutter 检查和 Android 构建。iOS 由 Mac 本地验证。
 
-## v0.1.0 本地联调
+## 手机号和密码联调
 
-启动服务后，iOS 模拟器直接连接本机，Android 模拟器先执行 `adb -s "模拟器标识" reverse tcp:18742 tcp:18742`。结束后执行同一路径的 `adb -s "模拟器标识" reverse --remove tcp:18742`。只在调试构建使用模拟服务。
+使用已升级至 `0038` 的[本地服务](../server/README.md)。调试默认访问 `http://127.0.0.1:18742`，iOS 模拟器直连，Android 先执行 `adb reverse tcp:18742 tcp:18742`。可用 `--dart-define=YY_API_ORIGIN=服务地址` 指定服务根地址。非调试构建必须显式指定 HTTPS 地址，否则无法登录。切换服务不会复用设备令牌。
 
-1. 品牌页自动消失后，输入 `1000000` 开头的 11 位虚构测试号，点「获取验证码」。
-2. 填入模拟验证码，首次注册填写昵称。点首页右上角头像核对秧秧 ID。重启应用，确认会话可恢复。
-3. 至少间隔 60 秒再在另一台模拟器验证同一号码，确认昵称和 ID 相同。退出此设备后重新进入应要求登录。
-4. 在独立测试模拟器上可用 `flutter test integration_test/identity_test.dart -d "模拟器标识" --dart-define=YY_PHONE=10000000001` 验证。首次使用未注册的测试号，重复登录同一号码再加 `--dart-define=YY_RETURNING=true`。脚本会退出测试设备的既有模拟会话。
+1. 在「注册新账号」填写 11 位虚构手机号、两遍相同密码和昵称。点「注册并登录」，进入个人空间核对秧秧 ID。手机号只作登录名，暂不提供密码找回。
+2. 退出后先输错密码，应停留在登录页。用正确密码登录，重启后核对昵称和 ID。老版模拟会话不会恢复，未设密码的测试账号需另行注册新账号。
+3. 在独立测试模拟器运行 `flutter test integration_test/identity_test.dart -d "模拟器标识" --dart-define=YY_PHONE=13900000001`。使用未注册过的测试号，重复登录时追加 `--dart-define=YY_RETURNING=true`。脚本会退出测试设备上的原会话。
+4. 无设备时可运行 `flutter test --no-pub test/password_live.dart --dart-define=YY_PHONE=13900000002`。测试使用内存代替设备安全存储，实际访问本地服务并创建账号。请使用隔离库和未注册的虚构号码。测试密码只在测试代码中使用。
 
 ## v0.1.1 起邀请联调
 
@@ -191,15 +191,11 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 
 在「小家与邀请」生成配对码，保留页面。另一账号选择「输入配对码」，提交后核对伴侣资料。发起人点「核对接收人」，确认发送。对方刷新并接受。发错时在原页撤回配对码。头像沿用默认芽苗，请同时核对昵称和完整 ID。
 
-本地模拟服务启动后，Android 先执行 adb reverse tcp:18742 tcp:18742。两端依次运行 flutter test --no-pub integration_test/pair_test.dart -d 设备号 --dart-define=YY_N=四位数字，每次选择不同的虚构尾号和相邻尾号。发起人在界面操作，接收人由测试客户端模拟。
+本地服务启动后，Android 先执行 adb reverse tcp:18742 tcp:18742。两端依次运行 flutter test --no-pub integration_test/pair_test.dart -d 设备号 --dart-define=YY_N=四位数字，每次选择不同的虚构尾号和相邻尾号。发起人在界面操作，接收人由测试客户端模拟。
 
-## v0.5.8 试用示例家庭
+## 登录入口回归
 
-无需启动身份服务。在 mobile 下执行 `flutter test --no-pub integration_test/demo_test.dart -d "$DEVICE"`。测试使用空的模拟安全存储。登录页点「更多」中的「试用示例家庭」，分别在档案、相册、账本添加预设记录。退出后重新进入应恢复初始内容。「回到本人空间」应显示本人登录入口。
-
-## 找回本人账号
-
-本地服务先用虚构号码注册昵称“小禾”，等短信重发间隔 60 秒后执行 `flutter test integration_test/recovery_test.dart -d 设备标识 --dart-define=YY_PHONE=虚构原号码 --dart-define=YY_ID=对应秧秧ID`。Android 先执行 `adb reverse tcp:18742 tcp:18742`。测试使用模拟安全存储，成功后退出。
+`test/demo_test.dart` 核对登录页没有试用或模拟登录入口。准备好前述集成测试注册的账号后，用 `flutter test integration_test/recovery_test.dart -d 设备标识 --dart-define=YY_PHONE=虚构号码 --dart-define=YY_ID=对应秧秧ID` 检查错误密码被拒、正确密码恢复同一档案。
 
 ### 本人独立管理模拟器回归
 
@@ -213,7 +209,7 @@ flutter test --no-pub integration_test/admin_test.dart --dart-define-from-file="
 
 ### 私人日记按成员筛选的两次启动
 
-在 mobile 目录用独立虚构样本和本地模拟服务。两次启动共用同一安装，直接运行测试入口构建的调试包，勿在两次之间重新安装或再跑 flutter test。首次登录后会换号再返回，模拟验证码同号重发需间隔 60 秒，测试从首次成功响应后按 retryAfter 再加 3 秒计时。中断在删除前时，先确认样本是否已有未删除记录，避免重复写入。
+在 mobile 目录用独立虚构样本和本地服务。两次启动共用同一安装，直接运行测试入口构建的调试包，勿在两次之间重新安装或再跑 flutter test。首次登录后换号，再用原密码返回。中断在删除前时，先确认样本是否已有未删除记录，避免重复写入。
 
 Android 启动开发模拟器后执行以下命令。先从当前进程日志确认 MEMBER_OK cold=false 和 All tests passed，再撤转发并强停。第二次启动在新进程确认 MEMBER_OK cold=true 和 All tests passed。
 
@@ -247,36 +243,36 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 
 ### 可见范围复测
 
-沿用上节双端命令、保留安装和断网步骤，将两处 member_test.dart 换为 visibility_test.dart。使用独立的虚构号码组 100000096xx，仍查 MEMBER_OK 和 All tests passed。首次启动从私人日记选择记录对象，核对默认仅自己，再逐人勾选，保存后核对原选择与未发送。换号核对隔离，返回后停止服务或撤转发，离线重启核对原选择及旧记录，再删除本次记录。
+沿用上节双端命令、保留安装和断网步骤，将两处 member_test.dart 换为 visibility_test.dart。使用独立的虚构号码组 139000096xx，仍查 MEMBER_OK 和 All tests passed。首次启动从私人日记选择记录对象，核对默认仅自己，再逐人勾选，保存后核对原选择与未发送。换号核对隔离，返回后停止服务或撤转发，离线重启核对原选择及旧记录，再删除本次记录。
 
 ### 纪念日复测
 
-沿用按成员筛选的两次启动命令，将构建入口换为 integration_test/anniversary_test.dart，日志过滤 MEMBER_OK 换为 ANNIVERSARY_OK。每端用独立虚构号码组 100000094xx。首次从私人日记顶部打开纪念日，保存相识日和领证日，经本机模拟接口更改家庭个人备注并回读，再改昵称后重开面板核对两项日期与天数，再切换账号并返回。保留安装，Android 撤转发、iOS 停本机服务后分别重启应用，确认新进程 cold=true 和 All tests passed。重复首次测试请使用新样本，避免旧昵称和重发间隔干扰。
+沿用按成员筛选的两次启动命令，将构建入口换为 integration_test/anniversary_test.dart，日志过滤 MEMBER_OK 换为 ANNIVERSARY_OK。每端用独立虚构号码组 139000094xx。首次从私人日记顶部打开纪念日，保存相识日和领证日，经本机模拟接口更改家庭个人备注并回读，再改昵称后重开面板核对两项日期与天数，再切换账号并返回。保留安装，Android 撤转发、iOS 停本机服务后分别重启应用，确认新进程 cold=true 和 All tests passed。重复首次测试请使用新样本，避免旧昵称和重发间隔干扰。
 
 ### 创建待办复测
 
-沿用按成员筛选的构建、安装与日志命令，入口换成 integration_test/todo_test.dart，标记换成 TODO_OK。每端用新的虚构号码组 100000093xx。首次从私人日记顶栏打开待办，输入周末去看海，连续触发保存回调两次，核对仅一条未指派，换号为空再换回。按前述步骤撤 Android 转发或停 iOS 本地 API，保持安装，连续两次终止并重新启动。第一次离线回读并实际点击「保存待办」新增离线买水，第二次核对两条均未指派。核对三个不同进程 cold=false、true、true 及 All tests passed。
+沿用按成员筛选的构建、安装与日志命令，入口换成 integration_test/todo_test.dart，标记换成 TODO_OK。每端用新的虚构号码组 139000093xx。首次从私人日记顶栏打开待办，输入周末去看海，连续触发保存回调两次，核对仅一条未指派，换号为空再换回。按前述步骤撤 Android 转发或停 iOS 本地 API，保持安装，连续两次终止并重新启动。第一次离线回读并实际点击「保存待办」新增离线买水，第二次核对两条均未指派。核对三个不同进程 cold=false、true、true 及 All tests passed。
 
 ### 指派负责人复测
 
-沿用按成员筛选的保留安装命令，两端入口均换为 integration_test/assign_test.dart，日志查 ASSIGN_OK 和 All tests passed。用新的 100000092xx 虚构号码组，串行构建。首次从私人日记打开待办，保存草稿后用阿远独立会话核对空收件箱。开启本次同步，明确选择家庭成员发送，核对待确认、对方接受后刷新、反向收到取件并点击接受。关闭同步再留买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装终止重启，核对 cold=true 时草稿仍在、原申请待联网核对且不能离线接受。
+沿用按成员筛选的保留安装命令，两端入口均换为 integration_test/assign_test.dart，日志查 ASSIGN_OK 和 All tests passed。用新的 139000092xx 虚构号码组，串行构建。首次从私人日记打开待办，保存草稿后用阿远独立会话核对空收件箱。开启本次同步，明确选择家庭成员发送，核对待确认、对方接受后刷新、反向收到取件并点击接受。关闭同步再留买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装终止重启，核对 cold=true 时草稿仍在、原申请待联网核对且不能离线接受。
 
 ### v0.7.9 到期时间复测
 
-沿用上节 assign_test.dart 串行构建和安装，两端分别用新的虚构 100000091xx 号码组和独立本机会话。首次从私人日记打开待办，设 2030 年期限并发送，接收人核对同一时刻后接受。作者改到 2020 年，核对逾期和对方回读。保留安装，Android 撤转发、iOS 停本机 API 后分别终止并重启两次。第一次离线给买水草稿设 2031 年期限，第二次读回。核对 ASSIGN_OK、OFFLINE_SAVED、OFFLINE_RESTORED 以及三次 All tests passed。Android 每次通过后等 15 秒再终止。重复全流程前更换样本。时钟测试可在 mobile 运行 `TZ=America/New_York yangyang --here flutter test --no-pub test/due_test.dart test/assignment_test.dart`。
+沿用上节 assign_test.dart 串行构建和安装，两端分别用新的虚构 139000091xx 号码组和独立本机会话。首次从私人日记打开待办，设 2030 年期限并发送，接收人核对同一时刻后接受。作者改到 2020 年，核对逾期和对方回读。保留安装，Android 撤转发、iOS 停本机 API 后分别终止并重启两次。第一次离线给买水草稿设 2031 年期限，第二次读回。核对 ASSIGN_OK、OFFLINE_SAVED、OFFLINE_RESTORED 以及三次 All tests passed。Android 每次通过后等 15 秒再终止。重复全流程前更换样本。时钟测试可在 mobile 运行 `TZ=America/New_York yangyang --here flutter test --no-pub test/due_test.dart test/assignment_test.dart`。
 
 ### v0.7.10 完成待办复测
 
-沿用按成员筛选的保留安装命令，入口换成 integration_test/assign_test.dart。使用新虚构 100000090xx 样本和本机迁移 0035 的 API。依次构建 Android、iOS，首次从私人日记进入，接受指派并改期后，分别以发起人、接手人勾选看海和取件，核对另一会话的完成时间与已完成区。关闭同步后保存买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装重启，给买水设期并勾选，再重启核对两项本人完成和原期限。检查三次 ASSIGN_OK 和 All tests passed，以及 OFFLINE_SAVED、OFFLINE_RESTORED。Android 各轮等 15 秒再终止。接收方的远端待办只在本次授权同步中展示。
+沿用按成员筛选的保留安装命令，入口换成 integration_test/assign_test.dart。使用新虚构 139000090xx 样本和本机迁移 0035 的 API。依次构建 Android、iOS，首次从私人日记进入，接受指派并改期后，分别以发起人、接手人勾选看海和取件，核对另一会话的完成时间与已完成区。关闭同步后保存买水草稿。撤 Android 转发或停 iOS 本机 API，保留安装重启，给买水设期并勾选，再重启核对两项本人完成和原期限。检查三次 ASSIGN_OK 和 All tests passed，以及 OFFLINE_SAVED、OFFLINE_RESTORED。Android 各轮等 15 秒再终止。接收方的远端待办只在本次授权同步中展示。
 
 ### v0.7.11 撤销完成复测
 
-沿用上一节的 assign_test.dart 和保留安装步骤，本机 API 迁移到 0036，双端各用独立的 100000089xx 虚构号码。先 Android 后 iOS。首次从私人日记进入待办，双方接受指派后，分别以发起人和接手人完成、撤销、再次完成看海和取件。关闭同步，保存买水草稿。撤 Android 转发或停止 iOS 本机 API，终止再启动，离线给买水设期限、完成、撤销、再次完成。再次终止重启，核对原期限、两项本人完成和一条本机撤销历史。三次均查 ASSIGN_OK、All tests passed，后两次查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等 15 秒再终止。重复整套验证需更换样本和标记。
+沿用上一节的 assign_test.dart 和保留安装步骤，本机 API 迁移到 0036，双端各用独立的 139000089xx 虚构号码。先 Android 后 iOS。首次从私人日记进入待办，双方接受指派后，分别以发起人和接手人完成、撤销、再次完成看海和取件。关闭同步，保存买水草稿。撤 Android 转发或停止 iOS 本机 API，终止再启动，离线给买水设期限、完成、撤销、再次完成。再次终止重启，核对原期限、两项本人完成和一条本机撤销历史。三次均查 ASSIGN_OK、All tests passed，后两次查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等 15 秒再终止。重复整套验证需更换样本和标记。
 
 ### v0.7.12 修改待办内容复测
 
-沿用 v0.7.11 的 assign_test.dart 三次启动流程，独立虚构号码组 100000088xx，标记 test.712a。待确认时把看海改为西门约会，只存本人草稿，对方仍读到原申请。接受、改期、完成和撤销再完成后，发起人确认提交西门地点，对方核对时间和历史。另一请求先改为东门，本机北门修改冲突，刷新后核对东门与私密草稿。撤转发或停本机 API 后保留安装，离线修改已完成的买水草稿，再重启核对南门、原期限、历史和北门私密草稿。重复整套流程须换样本和标记。
+沿用 v0.7.11 的 assign_test.dart 三次启动流程，独立虚构号码组 139000088xx，标记 test.712a。待确认时把看海改为西门约会，只存本人草稿，对方仍读到原申请。接受、改期、完成和撤销再完成后，发起人确认提交西门地点，对方核对时间和历史。另一请求先改为东门，本机北门修改冲突，刷新后核对东门与私密草稿。撤转发或停本机 API 后保留安装，离线修改已完成的买水草稿，再重启核对南门、原期限、历史和北门私密草稿。重复整套流程须换样本和标记。
 
 ### v0.7.13 删除待办复测
 
-按「按成员筛选」一节的保留安装流程，以 integration_test/assign_test.dart 为入口，API 迁移至 0037。仅本地虚构 100000087xx、标记 test.713b，重复整套须同时更换两者。用 yangyang --here 在开发盘串行构建，Android API 36 先跑，iOS 26.2 用默认设备集。每端首次从私人日记进入，完成指派、改期、完成、撤销及地点冲突，取消再确认删除东门约会，核对对方剩取件，日记和北门私密草稿不变。关闭同步保存离线买水。撤 Android 转发或停 iOS API 后终止进程，保留安装再启动，改期、完成、撤销再完成、改成南门买水，取消再确认删除。第三次离线启动展开回收站，核对两项和期限、原日记与草稿。每次检查 ASSIGN_OK 和 All tests passed，后两轮检查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等至少 15 秒再终止。
+按「按成员筛选」一节的保留安装流程，以 integration_test/assign_test.dart 为入口，API 迁移至 0037。仅本地虚构 139000087xx、标记 test.713b，重复整套须同时更换两者。用 yangyang --here 在开发盘串行构建，Android API 36 先跑，iOS 26.2 用默认设备集。每端首次从私人日记进入，完成指派、改期、完成、撤销及地点冲突，取消再确认删除东门约会，核对对方剩取件，日记和北门私密草稿不变。关闭同步保存离线买水。撤 Android 转发或停 iOS API 后终止进程，保留安装再启动，改期、完成、撤销再完成、改成南门买水，取消再确认删除。第三次离线启动展开回收站，核对两项和期限、原日记与草稿。每次检查 ASSIGN_OK 和 All tests passed，后两轮检查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等至少 15 秒再终止。

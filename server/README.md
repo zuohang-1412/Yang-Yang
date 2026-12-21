@@ -1,6 +1,6 @@
 # 秧秧本地身份服务
 
-在仓库根目录执行。使用 Python 3.11、Docker Compose 和 PostgreSQL 17。只接受 `1000000` 开头的 11 位虚构号码。接口返回模拟验证码，不连接短信供应商。容器和 API 的端口均只绑定本机回环地址。
+在仓库根目录执行。使用 Python 3.11、Docker Compose 和 PostgreSQL 17。手机号仅作为登录名，服务端用密码验证身份。开发和测试只用虚构数据。容器和 API 的端口均只绑定本机回环地址。
 
 ```sh
 cd server
@@ -17,6 +17,14 @@ python -m uvicorn yangyang.main:create_app --factory --host 127.0.0.1 --port 187
 ```
 
 首次配置在本地生成随机数据库密码和身份密钥。`.env` 不入库，不要用其他机器的配置覆盖现有环境。换机后用独立的本地数据库与虚构账号。服务关闭时按 Ctrl+C，运行 `docker compose stop postgres` 可保留数据卷。
+
+## 手机号和密码
+
+- 新账号调用 `POST /v1/registrations`，提交 `phone`、`password`、`nickname` 和 `device`。登录调用 `POST /v1/sessions`，提交 `phone`、`password` 和 `device`（`ios` 或 `android`）。两者成功后返回设备令牌、昵称、秧秧 ID 和是否新建账号。重复注册返回 409，登录失败不会创建账号。
+- 号码按中国大陆 11 位手机号格式校验。没有短信服务，不能证明持有该号码，也不能凭号码找回账号或认领家人档案。密码最多 128 个字符，去除首尾空白后至少 10 个字符，验证时保留输入原文。连续输错 5 次后暂停验证 5 分钟。
+- 手机号和设备令牌存带密钥的摘要。密码采用随机盐和 scrypt，参数取 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt) 中的 N=32768、r=8、p=3。每台设备会话有效期 30 天。退出只撤销当前设备，换号要验证原密码并撤销其他设备。注销要先验证密码，再复核影响并单独确认。
+- 迁移 `0038` 前备份数据库并停止旧进程。升级会撤销全部旧会话和未完成的儿童绑定申请，保留已有档案、关系与已设置的儿童密码。原先仅使用模拟短信的账号没有密码，禁止默认密码和自助认领。测试时请注册新账号。降级会丢失新密码，回退需恢复备份。
+- 同步升级 App 和服务端。短信和模拟复核找回接口已下线，旧客户端需要升级。无需配置 `YY_SMS`。本服务仅在显式指定的开发或测试环境启动，明文 HTTP 限本机调试。
 
 ## 验证
 
@@ -164,12 +172,6 @@ python -m pytest tests/test_parent_invitations.py -q
 
 运行 `python -m pytest -q tests/test_child_authorizations.py tests/test_child_reviews.py tests/test_child_withdrawals.py` 可复测身份隔离、授权有效期、案件可见范围、并发确认、补正申诉、重试和独立照护。
 
-## 当前边界
-
-- 请求验证码后等待 60 秒才能重发，有效期为 5 分钟。连续输错 5 次失效。重新发送或成功验证后旧码失效。首次注册需要昵称，以后登录沿用原档案。
-- 每个设备会话有效期 30 天。退出只使当前凭证失效。服务器保存手机号、验证码和会话令牌的带密钥摘要。对外只返回昵称与秧秧 ID，内部账号和档案编号不提供查询入口。
-- 本地明文 HTTP 只用于模拟器调试。后端需要显式指定开发或测试环境与模拟通道，其他配置拒绝启动。正式短信、生产传输与存储保护、号码回收和换绑等仍需对应阶段验证。不要用真实资料或向局域网开放端口。
-
 ## 跨家沿用档案
 
 迁移至 0018 后，用 pytest tests/test_home_joins.py 在隔离 schema 验证。GET /v1/home-joins 读取本人参与的邀请和代管候选，POST 同路径发送邀请，POST /v1/home-joins/decision 提交本人确认、代管选择、监护答复或取消。测试中的账号绑定和监护资格均为临时虚构样本。
@@ -182,9 +184,9 @@ python -m pytest tests/test_parent_invitations.py -q
 
 仅限单台已启动的专用模拟器与虚构账号。另建临时 Python 环境安装 zxing-cpp 和 Pillow，在仓库根运行 `python tools/face_screenshot.py`。脚本按请求在内存解码模拟器当前整屏，仅向本机测试客户端返回伴侣码，测试后立即停止。Android 另用 adb reverse 转发 18742 和 18743 同号端口。启动本地身份服务，在 mobile 执行 `flutter test integration_test/face_test.dart -d 设备ID --dart-define=YY_N=5300`，每次换用两个相邻未用四位尾号。发起人操作界面，另一账号用 API 提交图像解码结果并接受。没有调用相机。
 
-## 本地模拟本人复核
+## 档案管理核验
 
-在上述开发环境中，仅对虚构账号模拟复核员已独立核验本人。运行 `python mock_review.py YY0000000000 android`，替换为测试账号的秧秧 ID 和目标平台（android 或 ios）。将一次性复核码交给本人在「找回本人账号 → 改用本人复核」输入。未通过则不签发。旧码在重新签发或成功恢复后作废。禁止把凭证写入仓库。
+本地复核工具仅限已登录用户申请独立管理档案，不能签发会话或重置密码。
 
 ### 独立管理
 
@@ -192,8 +194,6 @@ python -m pytest tests/test_parent_invitations.py -q
 
 迁移 0024 增加主要代管交接申请。GET /v1/bindings/primary 获取本人选项，POST 同路径提交 action 与当前 ref。按 tests/test_primary.py 和 tests/test_independent.py 中的 primary 分支复测，全部使用虚构身份和本地监护资格。
 
-## 本地模拟号码重分配
+## 换绑验证
 
-迁移至 0027 后，在已加载本地环境的 server 目录使用虚构测试号码。运行 `python mock_reassign.py 10000009383` 标记已发过模拟短信的号码，立即退出关联设备。该标记在重发后保留，不开放客户端解除。原本人独立复核使用 mock_review.py，复核后可换至安全新号。
-
-模拟器 profile_test 需给每台设备选择未用的两位 PREFIX。以 93 为例，先向本地 POST /v1/challenges 提交 `{"phone":"10000009383"}`，执行上述标记命令并等满 60 秒重发间隔。测试依次使用尾号 9381 登录、9383 验证拒绝、9382 换绑。
+运行 `python -m pytest -q tests/test_profile.py` 验证冲突、错误密码、撤销其他设备和换号后的档案连续性。移动端 `profile_test.dart` 使用未用过的两位 `PREFIX`，先提交错误密码，再以正确密码确认新号码。
