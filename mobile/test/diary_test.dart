@@ -116,9 +116,10 @@ void main() {
     expect((await todoRows('禾')).first.state, 'retry:ref');
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 7);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 8);
     expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
     v3.execute('DELETE FROM drafts');
+    v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
     v3.execute('ALTER TABLE todos DROP COLUMN past');
     v3.execute('ALTER TABLE todos DROP COLUMN mine');
     v3.execute('ALTER TABLE todos DROP COLUMN peer');
@@ -130,6 +131,7 @@ void main() {
     expect(upgraded.first.due, 0);
     final v5 = sqlite3.open(file.path);
     v5.execute("PRAGMA key = '${values[slot]}'");
+    v5.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
     v5.execute('ALTER TABLE todos DROP COLUMN past');
     v5.execute('ALTER TABLE todos DROP COLUMN mine');
     v5.execute('ALTER TABLE todos DROP COLUMN peer');
@@ -152,6 +154,7 @@ void main() {
     ]);
     final v6 = sqlite3.open(file.path);
     v6.execute("PRAGMA key = '${values[slot]}'");
+    v6.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
     v6.execute('ALTER TABLE todos DROP COLUMN past');
     v6.execute('PRAGMA user_version=6');
     v6.close();
@@ -178,6 +181,35 @@ void main() {
       todoDue('禾', upgraded.first.id, 1800000000000, () async => true),
       throwsStateError,
     );
+    expect(await diaryRows('禾'), rows);
+    final v7 = sqlite3.open(file.path);
+    v7.execute("PRAGMA key = '${values[slot]}'");
+    v7.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
+    v7.execute('PRAGMA user_version=7');
+    v7.close();
+    final before = (await todoRows('禾')).singleWhere((r) => r.id == id);
+    await editTitle('禾', before, '保留草稿', () async => true, shared: true);
+    await expectLater(
+      trashRow('禾', before, () async => false),
+      throwsStateError,
+    );
+    await expectLater(
+      trashRow('禾', openRow, () async => true),
+      throwsStateError,
+    );
+    await trashRow('禾', before, () async => true);
+    await markTodo('禾', id, 22, () async => true, expectedPast: before.past);
+    final removed = (await todoRows('禾', trash: true)).single;
+    expect(removed.deletedMs, greaterThan(0));
+    expect(removed.mine, before.mine);
+    expect(removed.past, before.past);
+    expect((await todoRows('禾')).any((r) => r.id == id), isFalse);
+    expect(await todoRows('远', trash: true), isEmpty);
+    await expectLater(
+      editTitle('禾', before, '迟到修改', () async => true, shared: true),
+      throwsStateError,
+    );
+    expect((await todoDrafts('禾'))[id], '保留草稿');
     expect(await diaryRows('禾'), rows);
     Future<List<Map<String, dynamic>>> edit(
       String text, {

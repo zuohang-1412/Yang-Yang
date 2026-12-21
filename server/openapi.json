@@ -1396,6 +1396,26 @@
         "title": "Decision",
         "type": "object"
       },
+      "DeletedTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "deletedMs": {
+            "title": "Deletedms",
+            "type": "integer"
+          },
+          "todo": {
+            "format": "uuid",
+            "title": "Todo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deletedMs",
+          "todo"
+        ],
+        "title": "DeletedTodo",
+        "type": "object"
+      },
       "Departure": {
         "additionalProperties": false,
         "properties": {
@@ -4345,6 +4365,13 @@
       "TodoBoard": {
         "additionalProperties": false,
         "properties": {
+          "deleted": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedTodo"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/AssignedTodo"
@@ -4361,6 +4388,7 @@
           }
         },
         "required": [
+          "deleted",
           "people",
           "items"
         ],
@@ -4485,6 +4513,44 @@
           "version"
         ],
         "title": "TrashEntry",
+        "type": "object"
+      },
+      "TrashTodo": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "recipientMs": {
+            "minimum": 0.0,
+            "title": "Recipientms",
+            "type": "integer"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "senderMs": {
+            "minimum": 0.0,
+            "title": "Senderms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "requestId",
+          "accepted",
+          "senderMs",
+          "recipientMs"
+        ],
+        "title": "TrashTodo",
         "type": "object"
       },
       "VerifyRequest": {
@@ -5039,6 +5105,69 @@
           }
         ],
         "summary": "Reopen"
+      }
+    },
+    "/v1/assignments/trash": {
+      "post": {
+        "operationId": "trashTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trash"
       }
     },
     "/v1/bindings": {

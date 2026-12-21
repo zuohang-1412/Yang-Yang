@@ -121,13 +121,71 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   }
 
   Map<String, String> privateDrafts = {};
+  List<TodoRow> bin = [];
+  ({TodoRow row, AssignedTodo? sent, String status})? deleting;
+
+  Widget deletion(TodoRow row, AssignedTodo? sent, String status) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('删除待办？'),
+      Text(row.title),
+      const Text('创建人 · 我'),
+      if (sent == null || !sent.accepted) const Text('负责人 · 尚未确定'),
+      Text(status),
+      Text(dueLabel(row.due, widget.clock())),
+      Text(row.mine != 0 || row.peer != 0 ? '已完成' : '未完成'),
+      if (sent != null) const Text('停止共享，对方将不再看到这项安排。'),
+      if (row.state?.startsWith('draft:') == true) const Text('待发送指派一并移入回收站。'),
+      const Text('默认保留 30 天。相关日记保留。'),
+      TextButton(
+        onPressed: () => setState(() => deleting = null),
+        child: const Text('取消删除'),
+      ),
+      TextButton(
+        onPressed: () => confirmTrash(row, sent),
+        child: const Text('移入回收站'),
+      ),
+    ],
+  );
+
+  Future<void> confirmTrash(TodoRow row, AssignedTodo? sent) async {
+    if (busy || deleting == null) return;
+    setState(() => deleting = null);
+    if (sent != null) {
+      await change(
+        remove: TrashTodo(
+          requestId: sent.requestId,
+          revision: sent.revision,
+          accepted: sent.accepted,
+          senderMs: sent.senderMs,
+          recipientMs: sent.recipientMs,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      busy = true;
+      editing = null;
+      choosing = null;
+      message = '';
+    });
+    try {
+      await trashRow(widget.owner, row, widget.verify);
+    } catch (_) {
+      if (mounted) setState(() => message = '待办已变化，请重新核对');
+    }
+    if (mounted) await load();
+  }
+
   Future<void> load() async {
     try {
       final data = await todoRows(widget.owner);
+      final removed = await todoRows(widget.owner, trash: true);
       final drafts = await todoDrafts(widget.owner);
       if (mounted && await widget.verify() && mounted) {
         setState(() {
           items = data;
+          bin = removed;
           privateDrafts = drafts;
           busy = false;
         });
@@ -181,6 +239,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     AssignedTodo? complete,
     bool undo = false,
     ChangeDue? due,
+    TrashTodo? remove,
     EditTodo? edit,
   }) async {
     if (busy) return;
@@ -221,6 +280,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         }
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
+          if (remove != null) return api.trashTodo(remove, token);
           if (edit != null) return api.editTodo(edit, token);
           if (complete != null) {
             return (undo ? api.reopenTodo : api.completeTodo)(
@@ -256,6 +316,18 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         });
         if (!mounted || !await widget.verify() || !mounted) return;
         for (final row in items) {
+          final receipt = result.deleted
+              .where((d) => d.todo == row.id)
+              .firstOrNull;
+          if (receipt != null) {
+            await trashRow(
+              widget.owner,
+              row,
+              widget.verify,
+              remoteMs: receipt.deletedMs,
+            );
+            continue;
+          }
           final match = result.items
               .where((r) => !r.incoming && r.todo == row.id)
               .firstOrNull;
@@ -445,6 +517,14 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     if (mounted) await load();
   }
 
+  // The surrounding diary can extend well below the shorter confirmation form.
+  void openForm(VoidCallback select) {
+    setState(select);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Scrollable.ensureVisible(context);
+    });
+  }
+
   List<Widget> controls(TodoRow row) {
     final sent = board?.items
         .where((r) => !r.incoming && r.todo == row.id)
@@ -466,13 +546,22 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         ? '负责人 · ${sent.name}'
         : '待确认 · ${sent.name}';
     final modifications = <Widget>[
+      if (editable || sent != null)
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => openForm(
+                  () => deleting = (row: row, sent: sent, status: status),
+                ),
+          child: Text('删除待办 · ${row.title}'),
+        ),
       if (privateDrafts[row.id] case final String text)
         Text('本机私密草稿 · $text（未确认，请核对后再保存）'),
       if (editable || sent != null)
         TextButton(
           onPressed: busy
               ? null
-              : () => setState(() {
+              : () => openForm(() {
                   modifying = row;
                   original = sent;
                   value = privateDrafts[row.id] ?? row.title;
@@ -593,7 +682,9 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => modifying != null
+  Widget build(BuildContext context) => deleting != null
+      ? deletion(deleting!.row, deleting!.sent, deleting!.status)
+      : modifying != null
       ? editor(modifying!, original)
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -611,6 +702,19 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               child: const Text('保存待办'),
             ),
             if (message.isNotEmpty) Text(message),
+            if (bin.isNotEmpty)
+              ExpansionTile(
+                title: Text('待办回收站（${bin.length}）'),
+                children: [
+                  for (final r in bin)
+                    ListTile(
+                      title: Text(r.title),
+                      subtitle: Text(
+                        '回收站到期 · ${time(r.deletedMs + const Duration(days: 30).inMilliseconds)}（本地时间）',
+                      ),
+                    ),
+                ],
+              ),
             const Text('仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。'),
             TextButton(
               onPressed: busy

@@ -37,6 +37,7 @@ class Assignment(Base):
     revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
     due_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     title: Mapped[str]
+    deleted_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
     accepted: Mapped[bool] = mapped_column(default=False)
 
 
@@ -87,7 +88,13 @@ class AssignedTodo(AcceptTodo):
     accepted: bool
 
 
+class DeletedTodo(Model):
+    deleted_ms: int
+    todo: UUID
+
+
 class TodoBoard(Model):
+    deleted: list[DeletedTodo]
     people: list[Candidate]
     items: list[AssignedTodo]
 
@@ -126,7 +133,9 @@ def board(current: Current, db: DB) -> TodoBoard:
     refs = {v[0] for v in pairs.values()}
     items = []
     for r in db.scalars(
-        select(Assignment).where(Assignment.sender.in_(refs) | Assignment.recipient.in_(refs))
+        select(Assignment)
+        .where(Assignment.deleted_ms == 0)
+        .where(Assignment.sender.in_(refs) | Assignment.recipient.in_(refs))
     ):
         incoming = r.recipient in refs
         peer, own = (r.sender, r.recipient) if incoming else (r.recipient, r.sender)
@@ -154,7 +163,16 @@ def board(current: Current, db: DB) -> TodoBoard:
                     recipient_ms=r.recipient_ms,
                 )
             )
-    return TodoBoard(people=[Candidate(ref=k, name=v[1]) for k, v in pairs.items()], items=items)
+    deleted = db.execute(
+        select(Assignment.todo, Assignment.deleted_ms).where(
+            Assignment.author == current[2].person_id, Assignment.deleted_ms > 0
+        )
+    )
+    return TodoBoard(
+        deleted=[DeletedTodo(todo=t, deleted_ms=ms) for t, ms in deleted],
+        people=[Candidate(ref=k, name=v[1]) for k, v in pairs.items()],
+        items=items,
+    )
 
 
 @router.post("", operation_id="sendTodo")
@@ -170,7 +188,8 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
     )
     if old:
         if (
-            old.due_ms != body.due_ms
+            old.deleted_ms
+            or old.due_ms != body.due_ms
             or old.sender != sender
             or old.recipient != body.recipient
             or old.title != body.title
@@ -193,7 +212,12 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
 def accept(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id)
-    if not row or row.sender not in pairs or pairs[row.sender][0] != row.recipient:
+    if (
+        not row
+        or row.deleted_ms
+        or row.sender not in pairs
+        or pairs[row.sender][0] != row.recipient
+    ):
         raise HTTPException(404, "unavailable")
     if row.revision != body.revision:
         raise HTTPException(404, "unavailable")
@@ -217,26 +241,49 @@ def change_due(body: ChangeDue, current: Current, db: DB) -> TodoBoard:
     return update_content(body, current, db)
 
 
+class TrashTodo(AcceptTodo):
+    revision: int = Field(ge=0, strict=True)
+    accepted: bool = Field(strict=True)
+    sender_ms: int = Field(ge=0, strict=True)
+    recipient_ms: int = Field(ge=0, strict=True)
+
+
+@router.post("/trash", operation_id="trashTodo")
+def trash(body: TrashTodo, current: Current, db: DB) -> TodoBoard:
+    return update_content(body, current, db)
+
+
 def update_content(body, current, db):
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id, with_for_update=True)
     if (
         not row
+        or (row.deleted_ms and not isinstance(body, TrashTodo))
         or row.recipient not in pairs
         or pairs[row.recipient][0] != row.sender
         or (isinstance(body, EditTodo) and not row.accepted)
         or (isinstance(body, ChangeDue) and (row.sender_ms or row.recipient_ms))
         or row.author != current[2].person_id
-        or row.revision != body.revision
+        or row.revision != body.revision + int(bool(row.deleted_ms))
     ):
         raise HTTPException(404, "unavailable")
-    row.revision += 1
-    if isinstance(body, ChangeDue):
+    if isinstance(body, TrashTodo):
+        if (row.accepted, row.sender_ms, row.recipient_ms) != (
+            body.accepted,
+            body.sender_ms,
+            body.recipient_ms,
+        ):
+            raise HTTPException(404, "unavailable")
+        if row.deleted_ms:
+            return board(current, db)
+        row.deleted_ms = time_ns() // 1000000
+    elif isinstance(body, ChangeDue):
         row.due_ms = body.due_ms
     else:
         if not body.title.strip(" \u200b\u200c\u200d\u200e\u200f\ufeff").strip():
             raise HTTPException(422, "empty")
         row.title = body.title.strip()
+    row.revision += 1
     db.commit()
     return board(current, db)
 
@@ -258,7 +305,7 @@ def reopen(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
 def transition(body, current, db, undo):
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id, with_for_update=True)
-    if not row or not row.accepted:
+    if not row or row.deleted_ms or not row.accepted:
         raise HTTPException(404, "unavailable")
     # Each participant has one immutable mark in this round.
     if (

@@ -13,6 +13,7 @@ import 'package:yangyang/features/todo.dart';
 
 class LostReply extends Fake implements Transport {
   int sends = 0;
+  final deleted = <DeletedTodo>[];
   AssignedTodo? saved;
   @override
   Future<Map<String, dynamic>> send(
@@ -21,6 +22,11 @@ class LostReply extends Fake implements Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/trash')) {
+      deleted.add(DeletedTodo(todo: saved!.todo, deletedMs: 1700000000000));
+      saved = null;
+      throw const ApiFailure('network');
+    }
     if (path.endsWith('/edit')) throw StateError('conflict');
     if (path.endsWith('/reopen') || path.endsWith('/complete')) {
       final old = saved!;
@@ -64,6 +70,7 @@ class LostReply extends Fake implements Transport {
       throw const ApiFailure('network');
     }
     return TodoBoard(
+      deleted: deleted,
       people: const [Candidate(ref: 'peer', name: '阿远')],
       items: [?saved],
     ).toJson();
@@ -81,6 +88,7 @@ class OfflineRepo extends Fake implements IdentityRepository {
     if (fail) throw const SocketException('offline');
     if (eligible) return request(ApiClient(transport), 'token');
     return TodoBoard(
+      deleted: [],
       people: [if (eligible) const Candidate(ref: 'peer', name: '阿远')],
       items: const [],
     ) as T;
@@ -200,11 +208,31 @@ void main() {
     expect((await todoRows('禾')).single.title, '取件');
     await t.pumpWidget(app);
     await t.pumpAndSettle();
+    await tap('开启本次指派同步');
+    await tap('删除待办 · 取件');
+    expect(find.text('移入回收站'), findsOneWidget);
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    await t.pumpAndSettle();
+    expect(find.text('取件'), findsNothing);
+    expect(find.textContaining('阿远'), findsNothing);
+    expect(find.text('移入回收站'), findsNothing);
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
     repo.eligible = false;
     await tap('开启本次指派同步');
     await tap('刷新指派');
     expect(find.text('指派负责人'), findsNothing);
     expect(find.textContaining('申请暂不可见'), findsOneWidget);
     expect(find.textContaining('重试原申请'), findsNothing);
+    repo.eligible = true;
+    await tap('刷新指派');
+    await tap('删除待办 · 取件');
+    await tap('移入回收站');
+    expect(await todoRows('禾', trash: true), isEmpty);
+    await tap('开启本次指派同步');
+    await tap('刷新指派');
+    expect(await todoRows('禾'), isEmpty);
+    expect((await todoRows('禾', trash: true)).single.deletedMs, 1700000000000);
+    expect((await todoDrafts('禾'))[row.id], '西门约会');
   });
 }

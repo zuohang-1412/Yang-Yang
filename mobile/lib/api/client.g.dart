@@ -974,6 +974,17 @@ final class Decision {
   Map<String, dynamic> toJson() => {'ticket': ticket, 'confirmed': confirmed};
 }
 
+final class DeletedTodo {
+  const DeletedTodo({required this.deletedMs, required this.todo});
+  final int deletedMs;
+  final String todo;
+  factory DeletedTodo.fromJson(Map<String, dynamic> data) => DeletedTodo(
+    deletedMs: data['deletedMs'] as int,
+    todo: data['todo'] as String,
+  );
+  Map<String, dynamic> toJson() => {'deletedMs': deletedMs, 'todo': todo};
+}
+
 final class Departure {
   const Departure({
     required this.familyId,
@@ -3044,10 +3055,18 @@ final class StartBinding {
 }
 
 final class TodoBoard {
-  const TodoBoard({required this.people, required this.items});
+  const TodoBoard({
+    required this.deleted,
+    required this.people,
+    required this.items,
+  });
+  final List<DeletedTodo> deleted;
   final List<Candidate> people;
   final List<AssignedTodo> items;
   factory TodoBoard.fromJson(Map<String, dynamic> data) => TodoBoard(
+    deleted: (data['deleted'] as List)
+        .map((item) => DeletedTodo.fromJson(item as Map<String, dynamic>))
+        .toList(),
     people: (data['people'] as List)
         .map((item) => Candidate.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -3056,6 +3075,7 @@ final class TodoBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'deleted': deleted.map((item) => item.toJson()).toList(),
     'people': people.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
   };
@@ -3154,6 +3174,35 @@ final class TrashEntry {
     'moved': moved,
     'expires': expires,
     'version': version,
+  };
+}
+
+final class TrashTodo {
+  const TrashTodo({
+    required this.revision,
+    required this.requestId,
+    required this.accepted,
+    required this.senderMs,
+    required this.recipientMs,
+  });
+  final int revision;
+  final String requestId;
+  final bool accepted;
+  final int senderMs;
+  final int recipientMs;
+  factory TrashTodo.fromJson(Map<String, dynamic> data) => TrashTodo(
+    revision: data['revision'] as int,
+    requestId: data['requestId'] as String,
+    accepted: data['accepted'] as bool,
+    senderMs: data['senderMs'] as int,
+    recipientMs: data['recipientMs'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+    'accepted': accepted,
+    'senderMs': senderMs,
+    'recipientMs': recipientMs,
   };
 }
 
@@ -3616,6 +3665,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/due',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> trashTodo(TrashTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/trash',
         body: body.toJson(),
         token: token,
       ),

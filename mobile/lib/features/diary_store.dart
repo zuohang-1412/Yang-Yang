@@ -13,7 +13,10 @@ import 'package:uuid/uuid.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
+  Future<void> addTrash() => customStatement(
+    'ALTER TABLE todos ADD COLUMN deleted_ms INTEGER NOT NULL DEFAULT 0',
+  );
   Future<void> addPast() => customStatement(
     "ALTER TABLE todos ADD COLUMN past TEXT NOT NULL DEFAULT ''",
   );
@@ -46,7 +49,8 @@ class _Database extends GeneratedDatabase {
       if (from < 4) await addAssignment();
       if (from < 5) await addDue();
       if (from < 6) await addMarks();
-      await addPast();
+      if (from < 7) await addPast();
+      await addTrash();
     },
     onCreate: (_) async {
       await customStatement(
@@ -58,6 +62,7 @@ class _Database extends GeneratedDatabase {
       await addDue();
       await addMarks();
       await addPast();
+      await addTrash();
     },
   );
 }
@@ -177,6 +182,7 @@ typedef TodoRow = ({
   int mine,
   int peer,
   String past,
+  int deletedMs,
 });
 // Diary ids are UUIDs. Namespace private todo drafts in the same account vault.
 Future<Map<String, String>> todoDrafts(String owner) =>
@@ -201,6 +207,13 @@ Future<void> editTitle(
   if (!await verify() || todoTitle(title) != title) {
     throw StateError('identity');
   }
+  final active = await db
+      .customSelect(
+        'SELECT 1 FROM todos WHERE author=? AND id=? AND deleted_ms=0',
+        variables: [Variable.withString(owner), Variable.withString(row.id)],
+      )
+      .getSingleOrNull();
+  if (active == null) throw StateError('deleted');
   final key = 'todo:${row.id}';
   if (confirmed) {
     await db.customStatement('DELETE FROM drafts WHERE id=? AND body=?', [
@@ -215,7 +228,7 @@ Future<void> editTitle(
   ]);
   if (shared) return;
   final count = await db.customUpdate(
-    "UPDATE todos SET title=? WHERE author=? AND id=? AND title=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
+    "UPDATE todos SET title=? WHERE deleted_ms=0 AND author=? AND id=? AND title=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
     variables: [
       Variable.withString(title),
       Variable.withString(owner),
@@ -236,7 +249,7 @@ Future<void> reopenLocal(
 ) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   await db.customStatement(
-    "UPDATE todos SET mine=0,past=? WHERE author=? AND id=? AND mine=? AND mine<>0 AND peer=0 AND past=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
+    "UPDATE todos SET mine=0,past=? WHERE deleted_ms=0 AND author=? AND id=? AND mine=? AND mine<>0 AND peer=0 AND past=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
     ['${row.past}${row.mine},$now;', owner, row.id, row.mine, row.past],
   );
 });
@@ -255,7 +268,7 @@ Future<void> markTodo(
       ? "(assignment_state IS NULL OR assignment_state LIKE 'draft:%') AND mine=0"
       : "assignment_state='sent'";
   await db.customStatement(
-    'UPDATE todos SET title=COALESCE(?,title),mine=?,peer=?,due_ms=COALESCE(?,due_ms) WHERE author=? AND id=? AND $filter AND past=COALESCE(?,past)',
+    'UPDATE todos SET title=COALESCE(?,title),mine=?,peer=?,due_ms=COALESCE(?,due_ms) WHERE deleted_ms=0 AND author=? AND id=? AND $filter AND past=COALESCE(?,past)',
     [syncedTitle, mine, peer ?? 0, syncedDue, owner, id, expectedPast],
   );
 });
@@ -271,7 +284,7 @@ Future<void> todoDue(
       ? "assignment_state='sent'"
       : "(assignment_state IS NULL OR assignment_state LIKE 'draft:%')";
   final count = await db.customUpdate(
-    'UPDATE todos SET due_ms=? WHERE author=? AND id=? AND mine=0 AND peer=0 AND $filter',
+    'UPDATE todos SET due_ms=? WHERE deleted_ms=0 AND author=? AND id=? AND mine=0 AND peer=0 AND $filter',
     variables: [
       Variable.withInt(due),
       Variable.withString(owner),
@@ -288,12 +301,47 @@ Future<void> todoState(
 ) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   await db.customStatement(
-    'UPDATE todos SET assignment_state=? WHERE author=? AND id=? AND mine=0 AND peer=0',
+    'UPDATE todos SET assignment_state=? WHERE deleted_ms=0 AND author=? AND id=? AND mine=0 AND peer=0',
     [state, owner, id],
   );
 });
+Future<void> trashRow(
+  String owner,
+  TodoRow row,
+  Future<bool> Function() verify, {
+  int? remoteMs,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  if (remoteMs == null &&
+      row.state != null &&
+      !row.state!.startsWith('draft:')) {
+    throw StateError('shared');
+  }
+  await db.customStatement(
+    'UPDATE todos SET deleted_ms=? WHERE author=? AND id=? AND deleted_ms=0 AND title=? AND assignment_state IS ? AND due_ms=? AND mine=? AND peer=? AND past=?',
+    [
+      remoteMs ?? DateTime.now().millisecondsSinceEpoch,
+      owner,
+      row.id,
+      row.title,
+      row.state,
+      row.due,
+      row.mine,
+      row.peer,
+      row.past,
+    ],
+  );
+  if ((await db.customSelect('SELECT changes() AS n').getSingle()).read<int>(
+        'n',
+      ) !=
+      1) {
+    throw StateError('stale');
+  }
+});
+
 Future<List<TodoRow>> todoRows(
   String owner, {
+  bool trash = false,
   String? append,
   Future<bool> Function()? verify,
 }) => _queued(owner, (db) async {
@@ -309,7 +357,7 @@ Future<List<TodoRow>> todoRows(
   }
   final rows = await db
       .customSelect(
-        'SELECT id,title,assignment_state,due_ms,mine,peer,past FROM todos WHERE author=? ORDER BY rowid DESC',
+        'SELECT id,title,assignment_state,due_ms,mine,peer,past,deleted_ms FROM todos WHERE deleted_ms${trash ? '>0' : '=0'} AND author=? ORDER BY rowid DESC',
         variables: [Variable.withString(owner)],
       )
       .get();
@@ -320,6 +368,7 @@ Future<List<TodoRow>> todoRows(
           title: r.read<String>('title'),
           mine: r.read<int>('mine'),
           past: r.read<String>('past'),
+          deletedMs: r.read<int>('deleted_ms'),
           peer: r.read<int>('peer'),
           due: r.read<int>('due_ms'),
           state: r.readNullable<String>('assignment_state'),

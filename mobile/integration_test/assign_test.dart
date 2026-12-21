@@ -12,6 +12,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 
+import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -30,13 +31,13 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.712a';
+    const marker = 'test.713b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
 
     if (!cold) {
       final sms = await repo.sendCode(
-        Platform.isIOS ? '10000008873' : '10000008875',
+        Platform.isIOS ? '10000008773' : '10000008776',
       );
 
       await repo.verify(sms, sms.developmentCode, '禾');
@@ -104,7 +105,7 @@ void main() {
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
       final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000008883' : '10000008885'),
+        PhoneRequest(phone: Platform.isIOS ? '10000008783' : '10000008786'),
       );
       final author = await api.verifyCode(
         VerifyRequest(
@@ -240,6 +241,29 @@ void main() {
             .title,
         '海边东门约会',
       );
+      final journal = await diaryRows(
+        owner,
+        append: {
+          'author': owner,
+          'time': DateTime.now().toIso8601String(),
+          'subject': '自己',
+          'date': false,
+          'backup': false,
+          'body': '海边东门约会的日记',
+          'todo': incoming.todo,
+        },
+      );
+      expect(find.text('删除待办 · 取件'), findsNothing);
+      await tap('删除待办 · 海边东门约会');
+      expect(find.textContaining('相关日记保留'), findsOneWidget);
+      await tap('取消删除');
+      expect((await api.todoBoard(author.token)).items.length, 2);
+      await tap('删除待办 · 海边东门约会');
+      await tap('移入回收站');
+      await waitFor(() => find.text('待办回收站（1）').evaluate().isNotEmpty);
+      expect((await api.todoBoard(author.token)).items.single.title, '取件');
+      expect(await diaryRows(owner), journal);
+      expect((await todoDrafts(owner))[incoming.todo], '私密候选北门');
       await tap('关闭指派同步');
       await create('离线买水');
       await tap('指派负责人');
@@ -251,10 +275,9 @@ void main() {
       await vault.write(key: marker, value: owner);
     } else {
       expect(previous, owner);
-      expect(find.textContaining('到期 · 2020'), findsOneWidget);
-
-      expect(find.textContaining('私密候选北门'), findsOneWidget);
-      expect(find.textContaining('海边东门约会 · 负责人'), findsOneWidget);
+      expect((await todoDrafts(owner)).values, contains('私密候选北门'));
+      expect((await diaryRows(owner)).first['body'], '海边东门约会的日记');
+      expect(find.text('删除待办 · 海边东门约会'), findsNothing);
       expect(find.text('接受指派'), findsNothing);
       if (await vault.read(key: '$marker.offline') == null) {
         await tap('设定到期时间');
@@ -269,21 +292,39 @@ void main() {
         await waitFor(() => find.text('完成 · 离线买水').evaluate().isNotEmpty);
         await tap('完成 · 离线买水');
         await waitFor(
-          () => find.textContaining('完成人 · 我').evaluate().length == 2,
+          () => find.textContaining('完成人 · 我').evaluate().length == 1,
+        );
+        await waitFor(
+          () =>
+              t
+                  .widget<TextButton>(
+                    find.widgetWithText(TextButton, '修改内容 · 离线买水'),
+                  )
+                  .onPressed !=
+              null,
         );
         await tap('修改内容 · 离线买水');
+        await waitFor(() => find.byType(TextFormField).evaluate().isNotEmpty);
         await t.enterText(find.byType(TextFormField), '南门买水');
         await tap('保存修改');
         await waitFor(() => find.text('撤销完成 · 南门买水').evaluate().isNotEmpty);
+        await tap('删除待办 · 南门买水');
+        await tap('取消删除');
+        expect(find.text('撤销完成 · 南门买水'), findsOneWidget);
+        await tap('删除待办 · 南门买水');
+        await tap('移入回收站');
+        await waitFor(() => find.text('待办回收站（2）').evaluate().isNotEmpty);
         await vault.write(key: '$marker.offline', value: 'yes');
         debugPrint('OFFLINE_SAVED');
       } else {
-        expect(find.text('撤销完成 · 南门买水'), findsOneWidget);
-        expect(find.textContaining('到期 · 2031'), findsOneWidget);
-        expect(find.textContaining('完成人 · 我'), findsNWidgets(2));
+        expect(find.text('撤销完成 · 南门买水'), findsNothing);
+        await tap('待办回收站（2）');
+        expect(find.text('南门买水'), findsOneWidget);
+        expect(find.text('海边东门约会'), findsOneWidget);
+        expect(find.textContaining('回收站到期'), findsNWidgets(2));
         await vault.delete(key: '$marker.offline');
         await vault.delete(key: marker);
-        expect(find.textContaining('撤销于'), findsOneWidget);
+
         debugPrint('OFFLINE_RESTORED');
       }
     }

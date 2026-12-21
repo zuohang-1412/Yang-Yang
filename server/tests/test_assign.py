@@ -53,6 +53,19 @@ def test_assign(client, engine):
     post(client, b, URL + "/accept", dict(stale, revision=2))
     assert devices() == before
     pending = post(client, a, URL, dict(body, todo=str(uuid4())))["items"]
+    invitation = next(item for item in pending if not item["accepted"])
+    delete = {
+        "requestId": invitation["requestId"],
+        "revision": 0,
+        "accepted": False,
+        "senderMs": 0,
+        "recipientMs": 0,
+    }
+    post(client, b, URL + "/trash", delete, 404)
+    post(client, a, URL + "/trash", delete)
+    post(client, b, URL + "/accept", {"requestId": invitation["requestId"]}, 404)
+    assert len(board(b)["items"]) == 2
+    pending = post(client, a, URL, dict(body, todo=str(uuid4())))["items"]
     with engine.begin() as conn:
         conn.execute(
             text("update accounts set active=false where public_id=:id"),
@@ -205,3 +218,43 @@ def test_complete(client, engine):
     post(client, x, URL + "/edit", dict(edit, revision=3), 404)
     post(client, a, undo, new, 404)
     post(client, a, undo, dict(new, revision=3))
+    trash = URL + "/trash"
+    snapshot = dict(body, revision=4, accepted=True, senderMs=0, recipientMs=0)
+    for user in (x, b):
+        post(client, user, trash, snapshot, 404)
+    post(client, a, trash, dict(snapshot, accepted=False), 404)
+    post(client, a, trash, dict(snapshot, revision=3), 404)
+    assert (
+        client.post(trash, json=snapshot, headers={"Authorization": "Bearer expired"}).status_code
+        == 401
+    )
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(
+            pool.map(
+                lambda _: client.post(trash, json=snapshot, headers=bearer(a)).status_code, range(2)
+            )
+        )
+    assert codes == [200, 200]
+    receipt = read(a)["deleted"]
+    assert receipt[0]["todo"] == row["todo"] and receipt[0]["deletedMs"] > 0
+    assert post(client, a, trash, snapshot)["deleted"] == receipt
+    post(client, b, trash, snapshot, 404)
+    post(client, a, trash, dict(snapshot, senderMs=1), 404)
+    assert not read(b)["deleted"]
+    for endpoint in (path, undo, URL + "/accept"):
+        post(client, b, endpoint, dict(body, revision=5), 404)
+    post(client, a, URL + "/edit", dict(edit, revision=5), 404)
+    post(client, a, URL + "/due", dict(body, revision=5, dueMs=0), 404)
+    post(
+        client,
+        a,
+        URL,
+        {
+            "todo": row["todo"],
+            "recipient": target,
+            "title": changed["title"],
+            "dueMs": changed["dueMs"],
+        },
+        404,
+    )
+    assert not read(a)["items"] and not read(b)["items"]
