@@ -3,36 +3,32 @@ import 'transport.dart';
 
 final class AcceptBinding {
   const AcceptBinding({
+    required this.password,
     required this.ref,
     required this.code,
-    required this.password,
-    required this.challenge,
-    required this.sms,
+    required this.phone,
     required this.existing,
     required this.consent,
   });
+  final String password;
   final String ref;
   final String code;
-  final String password;
-  final String challenge;
-  final String sms;
+  final String phone;
   final bool existing;
   final bool consent;
   factory AcceptBinding.fromJson(Map<String, dynamic> data) => AcceptBinding(
+    password: data['password'] as String,
     ref: data['ref'] as String,
     code: data['code'] as String,
-    password: data['password'] as String,
-    challenge: data['challenge'] as String,
-    sms: data['sms'] as String,
+    phone: data['phone'] as String,
     existing: data['existing'] as bool,
     consent: data['consent'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'password': password,
     'ref': ref,
     'code': code,
-    'password': password,
-    'challenge': challenge,
-    'sms': sms,
+    'phone': phone,
     'existing': existing,
     'consent': consent,
   };
@@ -49,27 +45,6 @@ final class AcceptTodo {
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
-  };
-}
-
-final class AddChildPhone {
-  const AddChildPhone({
-    required this.challengeId,
-    required this.code,
-    required this.password,
-  });
-  final String challengeId;
-  final String code;
-  final String password;
-  factory AddChildPhone.fromJson(Map<String, dynamic> data) => AddChildPhone(
-    challengeId: data['challengeId'] as String,
-    code: data['code'] as String,
-    password: data['password'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'challengeId': challengeId,
-    'code': code,
-    'password': password,
   };
 }
 
@@ -585,21 +560,21 @@ final class ChildAuthorizations {
 
 final class ChildLogin {
   const ChildLogin({
-    required this.publicId,
     required this.password,
+    required this.publicId,
     required this.device,
   });
-  final String publicId;
   final String password;
+  final String publicId;
   final String device;
   factory ChildLogin.fromJson(Map<String, dynamic> data) => ChildLogin(
-    publicId: data['publicId'] as String,
     password: data['password'] as String,
+    publicId: data['publicId'] as String,
     device: data['device'] as String,
   );
   Map<String, dynamic> toJson() => {
-    'publicId': publicId,
     'password': password,
+    'publicId': publicId,
     'device': device,
   };
 }
@@ -2034,6 +2009,35 @@ final class PartnershipState {
   };
 }
 
+final class PasswordLogin {
+  const PasswordLogin({
+    required this.password,
+    required this.phone,
+    required this.device,
+  });
+  final String password;
+  final String phone;
+  final String device;
+  factory PasswordLogin.fromJson(Map<String, dynamic> data) => PasswordLogin(
+    password: data['password'] as String,
+    phone: data['phone'] as String,
+    device: data['device'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'phone': phone,
+    'device': device,
+  };
+}
+
+final class PasswordProof {
+  const PasswordProof({required this.password});
+  final String password;
+  factory PasswordProof.fromJson(Map<String, dynamic> data) =>
+      PasswordProof(password: data['password'] as String);
+  Map<String, dynamic> toJson() => {'password': password};
+}
+
 final class PastCompletion {
   const PastCompletion({
     required this.revision,
@@ -2112,77 +2116,15 @@ final class PendingElderInvitation {
   Map<String, dynamic> toJson() => {'invitationId': invitationId};
 }
 
-final class PhoneChallenge {
-  const PhoneChallenge({
-    required this.challengeId,
-    required this.expiresIn,
-    required this.retryAfter,
-    required this.developmentCode,
-  });
-  final String challengeId;
-  final int expiresIn;
-  final int retryAfter;
-  final String developmentCode;
-  factory PhoneChallenge.fromJson(Map<String, dynamic> data) => PhoneChallenge(
-    challengeId: data['challengeId'] as String,
-    expiresIn: data['expiresIn'] as int,
-    retryAfter: data['retryAfter'] as int,
-    developmentCode: data['developmentCode'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'challengeId': challengeId,
-    'expiresIn': expiresIn,
-    'retryAfter': retryAfter,
-    'developmentCode': developmentCode,
-  };
-}
-
-final class PhoneProof {
-  const PhoneProof({required this.challengeId, required this.code});
-  final String challengeId;
-  final String code;
-  factory PhoneProof.fromJson(Map<String, dynamic> data) => PhoneProof(
-    challengeId: data['challengeId'] as String,
-    code: data['code'] as String,
-  );
-  Map<String, dynamic> toJson() => {'challengeId': challengeId, 'code': code};
-}
-
-final class PhoneRecovery {
-  const PhoneRecovery({
-    required this.publicId,
-    required this.device,
-    required this.confirmed,
-    required this.challengeId,
-    required this.code,
-  });
-  final String publicId;
-  final String device;
-  final bool confirmed;
-  final String challengeId;
-  final String code;
-  factory PhoneRecovery.fromJson(Map<String, dynamic> data) => PhoneRecovery(
-    publicId: data['publicId'] as String,
-    device: data['device'] as String,
-    confirmed: data['confirmed'] as bool,
-    challengeId: data['challengeId'] as String,
-    code: data['code'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'publicId': publicId,
-    'device': device,
-    'confirmed': confirmed,
-    'challengeId': challengeId,
-    'code': code,
-  };
-}
-
-final class PhoneRequest {
-  const PhoneRequest({required this.phone});
+final class PhonePassword {
+  const PhonePassword({required this.password, required this.phone});
+  final String password;
   final String phone;
-  factory PhoneRequest.fromJson(Map<String, dynamic> data) =>
-      PhoneRequest(phone: data['phone'] as String);
-  Map<String, dynamic> toJson() => {'phone': phone};
+  factory PhonePassword.fromJson(Map<String, dynamic> data) => PhonePassword(
+    password: data['password'] as String,
+    phone: data['phone'] as String,
+  );
+  Map<String, dynamic> toJson() => {'password': password, 'phone': phone};
 }
 
 final class PreferencePolicy {
@@ -2430,6 +2372,31 @@ final class RecordEdit {
   };
 }
 
+final class Registration {
+  const Registration({
+    required this.password,
+    required this.phone,
+    required this.device,
+    required this.nickname,
+  });
+  final String password;
+  final String phone;
+  final String device;
+  final String nickname;
+  factory Registration.fromJson(Map<String, dynamic> data) => Registration(
+    password: data['password'] as String,
+    phone: data['phone'] as String,
+    device: data['device'] as String,
+    nickname: data['nickname'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'phone': phone,
+    'device': device,
+    'nickname': nickname,
+  };
+}
+
 final class RegistrationPermission {
   const RegistrationPermission({
     required this.consentId,
@@ -2651,31 +2618,6 @@ final class ReviewProposal {
     'managerName': managerName,
     'createdAt': createdAt,
     'status': status,
-  };
-}
-
-final class ReviewRecovery {
-  const ReviewRecovery({
-    required this.publicId,
-    required this.device,
-    required this.confirmed,
-    required this.receipt,
-  });
-  final String publicId;
-  final String device;
-  final bool confirmed;
-  final String receipt;
-  factory ReviewRecovery.fromJson(Map<String, dynamic> data) => ReviewRecovery(
-    publicId: data['publicId'] as String,
-    device: data['device'] as String,
-    confirmed: data['confirmed'] as bool,
-    receipt: data['receipt'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'publicId': publicId,
-    'device': device,
-    'confirmed': confirmed,
-    'receipt': receipt,
   };
 }
 
@@ -3206,31 +3148,6 @@ final class TrashTodo {
   };
 }
 
-final class VerifyRequest {
-  const VerifyRequest({
-    required this.challengeId,
-    required this.code,
-    required this.nickname,
-    required this.device,
-  });
-  final String challengeId;
-  final String code;
-  final String nickname;
-  final String device;
-  factory VerifyRequest.fromJson(Map<String, dynamic> data) => VerifyRequest(
-    challengeId: data['challengeId'] as String,
-    code: data['code'] as String,
-    nickname: data['nickname'] as String,
-    device: data['device'] as String,
-  );
-  Map<String, dynamic> toJson() => {
-    'challengeId': challengeId,
-    'code': code,
-    'nickname': nickname,
-    'device': device,
-  };
-}
-
 final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
@@ -3290,13 +3207,13 @@ final class WithdrawalRequest {
 final class ApiClient {
   const ApiClient(this.transport);
   final Transport transport;
-  Future<PhoneChallenge> sendCode(PhoneRequest body) async {
-    return PhoneChallenge.fromJson(
-      await transport.send('POST', '/v1/challenges', body: body.toJson()),
+  Future<SignIn> register(Registration body) async {
+    return SignIn.fromJson(
+      await transport.send('POST', '/v1/registrations', body: body.toJson()),
     );
   }
 
-  Future<SignIn> verifyCode(VerifyRequest body) async {
+  Future<SignIn> login(PasswordLogin body) async {
     return SignIn.fromJson(
       await transport.send('POST', '/v1/sessions', body: body.toJson()),
     );
@@ -3312,18 +3229,6 @@ final class ApiClient {
     await transport.send('DELETE', '/v1/session', token: token);
   }
 
-  Future<SignIn> recoverPhone(PhoneRecovery body) async {
-    return SignIn.fromJson(
-      await transport.send('POST', '/v1/recover/phone', body: body.toJson()),
-    );
-  }
-
-  Future<SignIn> recoverReview(ReviewRecovery body) async {
-    return SignIn.fromJson(
-      await transport.send('POST', '/v1/recover/review', body: body.toJson()),
-    );
-  }
-
   Future<Profile> renameSelf(Nickname body, String token) async {
     return Profile.fromJson(
       await transport.send(
@@ -3335,18 +3240,7 @@ final class ApiClient {
     );
   }
 
-  Future<PhoneChallenge> changeCode(PhoneRequest body, String token) async {
-    return PhoneChallenge.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/me/challenge',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<Profile> changePhone(PhoneProof body, String token) async {
+  Future<Profile> changePhone(PhonePassword body, String token) async {
     return Profile.fromJson(
       await transport.send(
         'POST',
@@ -3357,18 +3251,7 @@ final class ApiClient {
     );
   }
 
-  Future<PhoneChallenge> closureCode(PhoneRequest body, String token) async {
-    return PhoneChallenge.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/me/closure/code',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<Preview> closurePreview(PhoneProof body, String token) async {
+  Future<Preview> closurePreview(PasswordProof body, String token) async {
     return Preview.fromJson(
       await transport.send(
         'POST',
@@ -3447,7 +3330,7 @@ final class ApiClient {
     );
   }
 
-  Future<BindingStatus> addChildPhone(AddChildPhone body, String token) async {
+  Future<BindingStatus> addChildPhone(PhonePassword body, String token) async {
     return BindingStatus.fromJson(
       await transport.send(
         'POST',

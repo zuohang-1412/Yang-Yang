@@ -9,6 +9,8 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
@@ -28,13 +30,12 @@ void main() {
     const marker = 'test.707b';
     final previous = await vault.read(key: marker);
     final cold = previous != null;
-    late final Future<void> resendReady;
     if (!cold) {
-      final sms = await repo.sendCode(
-        Platform.isIOS ? '10000009353' : '10000009354',
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900009353' : '13900009354',
+        '禾',
       );
-      resendReady = Future<void>.delayed(Duration(seconds: sms.retryAfter + 3));
-      await repo.verify(sms, sms.developmentCode, '禾');
     }
     final owner = (await repo.diaryOwner())!;
     await t.pumpWidget(
@@ -93,19 +94,18 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.text('保存待办'), findsNothing);
-      final other = await repo.sendCode(
-        Platform.isIOS ? '10000009363' : '10000009364',
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900009363' : '13900009364',
+        '阿远',
       );
-      await repo.verify(other, other.developmentCode, '阿远');
 
       expect(await todoRows((await repo.diaryOwner())!), isEmpty);
       await repo.signOut();
-      // 本地模拟短信同号重发间隔为一分钟。
-      await resendReady;
-      final again = await repo.sendCode(
-        Platform.isIOS ? '10000009353' : '10000009354',
+      await repo.login(
+        Platform.isIOS ? '13900009353' : '13900009354',
+        testPassword,
       );
-      await repo.verify(again, again.developmentCode, '禾');
 
       expect((await todoRows(owner)).map((e) => e.title), ['周末去看海']);
       await vault.write(key: marker, value: owner);

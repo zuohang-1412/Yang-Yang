@@ -23,11 +23,10 @@ void main() {
       const MethodChannel('yangyang/epoch'),
       (call) async => dir.path,
     );
-    const prefix = 'yangyang.development.';
     const vault = FlutterSecureStorage();
     FlutterSecureStorage.setMockInitialValues({
-      '${prefix}session': 'a',
-      '${prefix}diaryOwner': '${sha256.convert(utf8.encode("a"))}:禾',
+      IdentityRepository.sessionKey: 'a',
+      IdentityRepository.bindingKey: '${sha256.convert(utf8.encode("a"))}:禾',
     });
     expect(await diaryRows("禾"), isEmpty);
     Future<void> open() async {
@@ -293,7 +292,7 @@ void main() {
     await t.tap(find.text('补记发生时间'));
     await t.pumpAndSettle();
     expect(find.byType(TextFormField), findsOneWidget);
-    await vault.write(key: '${prefix}session', value: 'b');
+    await vault.write(key: IdentityRepository.sessionKey, value: 'b');
     IdentityRepository.sessionRevision.value++;
     await t.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);

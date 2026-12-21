@@ -1,6 +1,6 @@
 from sqlalchemy import text
 
-from .support import bearer, request_code
+from .support import bearer, credentials
 from .test_primary import URL, setup_family
 
 
@@ -11,18 +11,13 @@ def test_closure(client, engine):
         return client.post("/v1/me/closure/" + path, json=data, headers=bearer(user))
 
     def preview():
-        with engine.begin() as c:
-            c.execute(text("update sms_challenges set retry_at=now()"))
-        r = post("code", {"phone": "10000008392"}).json()
-        proof = {"challengeId": r["challengeId"], "code": r["developmentCode"]}
+        proof = {"password": credentials(8392)["password"]}
         assert post("preview", proof, b).status_code == 401
         return post("preview", proof).json()
 
-    with engine.begin() as c:
-        c.execute(text("update sms_challenges set retry_at=now()"))
-    second = client.post("/v1/sessions", json=request_code(client, 8392)).json()
+    second = client.post("/v1/sessions", json=credentials(8392)).json()
     original = client.get(URL, headers=bearer(a)).json()
-    assert post("code", {"phone": "10000008393"}).status_code == 409
+    assert post("preview", {"password": "wrong-password"}).status_code == 401
     p = preview()
     assert not p["ready"]
     assert post("export", {"ticket": p["ticket"]}, second).status_code == 401
@@ -78,8 +73,7 @@ def test_export_and_cancel(client, engine):
         return client.post("/v1/me/closure/" + path, json=data, headers=bearer(b))
 
     def preview():
-        r = post("code", {"phone": "10000008311"}).json()
-        p = post("preview", {"challengeId": r["challengeId"], "code": r["developmentCode"]}).json()
+        p = post("preview", {"password": credentials(8311)["password"]}).json()
         assert p["ready"]
         return {"ticket": p["ticket"]}
 
@@ -142,20 +136,17 @@ def test_transfer_before_closure(client, engine):
     def post(path, data, user=a):
         return client.post("/v1/me/closure/" + path, json=data, headers=bearer(user))
 
-    def preview(user, phone):
-        r = post("code", {"phone": phone}, user).json()
-        p = post(
-            "preview", {"challengeId": r["challengeId"], "code": r["developmentCode"]}, user
-        ).json()
+    def preview(user, n):
+        p = post("preview", {"password": credentials(n)["password"]}, user).json()
         assert p["ready"]
         return {"ticket": p["ticket"], "confirmed": True}
 
-    stale = preview(b, "10000008322")
+    stale = preview(b, 8322)
     act(a, "apply")
     for user in (b, g, kid):
         act(user, "agree")
     assert post("decision", stale, b).status_code == 409
-    assert post("decision", preview(a, "10000008321")).status_code == 200
+    assert post("decision", preview(a, 8321)).status_code == 200
     with engine.begin() as c:
         assert (
             c.scalar(

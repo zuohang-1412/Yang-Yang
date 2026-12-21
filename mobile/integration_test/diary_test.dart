@@ -19,6 +19,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
@@ -39,10 +41,11 @@ void main() {
     final previous = await vault.read(key: marker);
     final cold = previous != null;
     if (!cold) {
-      final sms = await repo.sendCode(
-        Platform.isIOS ? '10000007813' : '10000007814',
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900007813' : '13900007814',
+        '禾',
       );
-      await repo.verify(sms, sms.developmentCode, '禾');
     }
     final owner = (await repo.diaryOwner())!;
     final pref = 'yangyang.development.preference.$owner.personal';
@@ -285,16 +288,10 @@ void main() {
       final client = http.Client();
       addTearDown(client.close);
       final api = ApiClient(Transport(client));
-      final sms = await api.sendCode(
-        PhoneRequest(phone: Platform.isIOS ? '10000007803' : '10000007804'),
-      );
-      final author = await api.verifyCode(
-        VerifyRequest(
-          challengeId: sms.challengeId,
-          code: sms.developmentCode,
-          nickname: '虚构小雨',
-          device: Platform.isIOS ? 'ios' : 'android',
-        ),
+      final author = await testSession(
+        api,
+        Platform.isIOS ? '13900007803' : '13900007804',
+        '虚构小雨',
       );
       if ((await api.myFamilies(author.token)).items.isEmpty) {
         final invitation = await api.invitePartner(

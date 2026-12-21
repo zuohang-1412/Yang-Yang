@@ -1,3 +1,5 @@
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
 import "dart:io";
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../test/family_support.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('出示伴侣码、核对扫码人、受邀账号接受', (t) async {
@@ -20,21 +24,13 @@ void main() {
     addTearDown(client.close);
     final api = ApiClient(Transport(client));
     Future<SignIn> login(int n) async {
-      final c = await api.sendCode(PhoneRequest(phone: '1000000$n'));
-      return api.verifyCode(
-        VerifyRequest(
-          challengeId: c.challengeId,
-          code: c.developmentCode,
-          nickname: '家人$n',
-          device: Platform.operatingSystem,
-        ),
-      );
+      return testSession(api, '1390000$n', '家人$n');
     }
 
     const n = int.fromEnvironment('YY_N');
     final a = await login(n), b = await login(n + 1);
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': a.token,
+      IdentityRepository.sessionKey: a.token,
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();

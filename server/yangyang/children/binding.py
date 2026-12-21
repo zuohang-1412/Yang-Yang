@@ -1,4 +1,3 @@
-import hashlib
 import secrets
 from datetime import datetime, timedelta
 from typing import Literal
@@ -12,9 +11,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
 from yangyang.family.models import Family, Membership
-from yangyang.identity.api import DB, Current, authenticate_phone, digest, profile
-from yangyang.identity.models import Account, Challenge, DeviceSession, Person
-from yangyang.identity.schema import Model, Problem, SignIn, VerifyRequest
+from yangyang.identity.api import DB, Current, check_available, digest, issue_session, lock_self
+from yangyang.identity.models import Account, DeviceSession, Person
+from yangyang.identity.passwords import hash_password, verify_password
+from yangyang.identity.schema import Model, PasswordProof, PhonePassword, Problem, SignIn
 
 from .joins import now
 from .models import ChildManager, ChildOrigin
@@ -60,12 +60,10 @@ class BindingQueue(Model):
     items: list[BindingItem]
 
 
-class AcceptBinding(Model):
+class AcceptBinding(PasswordProof):
     ref: UUID
     code: str = Field(min_length=16, max_length=64)
-    password: str = Field(max_length=128)
-    challenge: str = Field(max_length=36)
-    sms: str = Field(max_length=6)
+    phone: str = Field(pattern=r"^(?:1[3-9][0-9]{9})?$")
     existing: bool
     consent: bool
 
@@ -80,9 +78,8 @@ class BindingStatus(Model):
     status: str
 
 
-class ChildLogin(Model):
+class ChildLogin(PasswordProof):
     public_id: str = Field(pattern=r"^YY[0-9]{10}$")
-    password: str = Field(min_length=10, max_length=128)
     device: Literal["ios", "android"]
 
 
@@ -182,10 +179,6 @@ def start(body: StartBinding, current: Current, db: DB, request: Request) -> Iss
     return result
 
 
-def derive(password, ref):
-    return hashlib.scrypt(password.encode(), salt=ref.bytes, n=16384, r=8, p=1)
-
-
 @router.post("/accept", operation_id="acceptBinding")
 def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
     b = db.scalar(
@@ -194,28 +187,24 @@ def accept(body: AcceptBinding, db: DB, request: Request) -> BindingItem:
     check(db, b)
     if b.ref != body.ref or not body.consent:
         stop()
-    b.target = f"YY{secrets.randbelow(10**10):010d}"
-    if body.challenge:
-        try:
-            proof = VerifyRequest(
-                challenge_id=UUID(body.challenge), code=body.sms, nickname="", device="ios"
-            )
-        except ValueError:
+    key = digest(request, "phone", body.phone) if body.phone else None
+    if key:
+        check_available(db, key)
+    if body.existing:
+        if not key:
             stop()
-        challenge, _ = authenticate_phone(proof, request, db)
-        b.phone = challenge.phone_key
-        a = db.scalar(select(Account).where(Account.phone_key == b.phone).with_for_update())
-        if bool(a) != body.existing:
-            stop()
-        if a:
-            if not a.active or db.scalar(select(Person).where(Person.account_id == a.account_id)):
-                raise HTTPException(409, "profile_conflict")
-            b.target = a.public_id
-            b.existing = True
+        account = db.scalar(select(Account).where(Account.phone_key == key).with_for_update())
+        verify_password(db, account, body.password)
+        if db.scalar(select(Person).where(Person.account_id == account.account_id)):
+            raise HTTPException(409, "profile_conflict")
+        b.target = account.public_id
+        b.existing = True
     else:
-        if body.sms or body.existing or len(body.password.strip()) < 10:
+        if key and db.scalar(select(Account.account_id).where(Account.phone_key == key)):
             stop()
-        b.password = derive(body.password, b.ref)
+        b.target = f"YY{secrets.randbelow(10**10):010d}"
+        b.password = hash_password(body.password)
+    b.phone = key
     if b.expires <= now(db):
         stop()
     b.key = None
@@ -255,9 +244,7 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
         b.password = b.phone = None
     elif set(b.votes) == set(b.snapshot["guardians"]):
         if b.phone:
-            sms = db.get(Challenge, b.phone, with_for_update=True)
-            if not sms or sms.reassigned:
-                stop()
+            check_available(db, b.phone)
         a = db.scalar(select(Account).where(Account.public_id == b.target).with_for_update())
         if b.existing:
             if (
@@ -270,7 +257,7 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
         else:
             if a or (b.phone and db.scalar(select(Account).where(Account.phone_key == b.phone))):
                 stop()
-            a = Account(public_id=b.target, phone_key=b.phone)
+            a = Account(public_id=b.target, phone_key=b.phone, password_hash=b.password)
             db.add(a)
             try:
                 db.flush()
@@ -282,6 +269,7 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
         if b.expires <= now(db):
             stop()
         p.account_id = a.account_id
+        b.password = None
         b.state = "bound"
         b.phone = None
     result = BindingStatus(status="waiting" if b.state == "open" else b.state)
@@ -292,35 +280,19 @@ def review(body: BindingVote, current: Current, db: DB) -> BindingStatus:
 @router.post("/login", operation_id="childLogin")
 def login(body: ChildLogin, db: DB, request: Request) -> SignIn:
     row = db.execute(
-        select(Binding, Account, Person)
-        .join(Person, Person.person_id == Binding.kid)
-        .join(Account, Account.account_id == Person.account_id)
+        select(Account, Person)
+        .join(Person, Person.account_id == Account.account_id)
+        .join(Binding, Binding.kid == Person.person_id)
         .where(
             Binding.state == "bound",
             Binding.target == body.public_id,
             Account.public_id == body.public_id,
-            Account.active,
         )
-    ).first()
-    if (
-        not row
-        or not row[0].password
-        or not secrets.compare_digest(row[0].password, derive(body.password, row[0].ref))
-    ):
-        raise HTTPException(401, "invalid_login")
-    _, a, p = row
-    token = secrets.token_urlsafe(32)
-    db.add(
-        DeviceSession(
-            token_key=digest(request, "token", token),
-            device=body.device,
-            account_id=a.account_id,
-            expires_at=now(db) + timedelta(days=30),
-        )
-    )
-    result = SignIn(token=token, profile=profile(a, p), created=False)
-    db.commit()
-    return result
+        .with_for_update(of=Account)
+    ).one_or_none()
+    verify_password(db, row[0] if row else None, body.password)
+    account, person = row
+    return issue_session(request, db, account, person, body.device, False)
 
 
 class CodeCheck(Model):
@@ -339,17 +311,11 @@ def preview(body: CodeCheck, db: DB, request: Request) -> BindingItem:
     return item(b)
 
 
-class AddChildPhone(Model):
-    challenge_id: UUID
-    code: str = Field(pattern=r"^[0-9]{6}$")
-    password: str = Field(min_length=10, max_length=128)
-
-
 @router.post("/phone", operation_id="addChildPhone")
 def add_child_phone(
-    body: AddChildPhone, current: Current, db: DB, request: Request
+    body: PhonePassword, current: Current, db: DB, request: Request
 ) -> BindingStatus:
-    _, account, person = current
+    account, person = lock_self(db, current)
     binding = db.scalar(
         select(Binding).where(
             Binding.kid == person.person_id,
@@ -357,25 +323,12 @@ def add_child_phone(
             Binding.state == "bound",
         )
     )
-    if account.phone_key or not binding or not binding.password:
+    if account.phone_key or not binding:
         raise HTTPException(409, "phone_unavailable")
-    if not secrets.compare_digest(binding.password, derive(body.password, binding.ref)):
-        raise HTTPException(401, "invalid_login")
-    challenge, _ = authenticate_phone(body, request, db)
-    # 等待并发请求完成后重新读取，禁止后提交的号码替换先绑定的号码。
-    locked = db.scalar(
-        select(Account)
-        .where(
-            Account.account_id == account.account_id, Account.active, Account.phone_key.is_(None)
-        )
-        .with_for_update()
-    )
-    if not locked:
-        raise HTTPException(409, "phone_unavailable")
-    if db.scalar(select(Account.account_id).where(Account.phone_key == challenge.phone_key)):
-        db.commit()
-        raise HTTPException(409, "phone_review")
-    locked.phone_key = challenge.phone_key
+    verify_password(db, account, body.password)
+    key = digest(request, "phone", body.phone)
+    check_available(db, key)
+    account.phone_key = key
     try:
         db.commit()
     except IntegrityError:

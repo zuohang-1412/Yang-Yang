@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
-from .support import bearer, request_code
+from .support import bearer, credentials
 from .test_care_grants import GRANTS, SAMPLE, VIEW, answer, bootstrap, items, request_for
 from .test_child_roles import actor_id
 from .test_parent_invitations import home, post
@@ -16,18 +16,15 @@ def stop(client, user, grant, status=200):
     return post(client, user, STOP, {"grantId": grant["grantId"]}, status)
 
 
-def another_device(client, engine, n):
-    # 此处仅调整隔离测试 schema 的重发计时。
-    with engine.begin() as conn:
-        conn.execute(text("UPDATE sms_challenges SET retry_at=now()"))
-    return client.post("/v1/sessions", json=request_code(client, n) | {"device": "android"}).json()
+def another_device(client, n):
+    return client.post("/v1/sessions", json=credentials(n) | {"device": "android"}).json()
 
 
 @pytest.mark.parametrize("end", ["manual", "expired"])
 def test_stop_every_session_without_losing_attribution_or_relationship(client, engine, end):
     n = 751 if end == "manual" else 754
     owner, partner, gran = bootstrap(client, engine, n)
-    second = another_device(client, engine, n + 2)
+    second = another_device(client, n + 2)
     assert gran["profile"] == second["profile"] and gran["token"] != second["token"]
     family = home(client, owner)
     grant = post(client, owner, GRANTS, request_for(client, owner, gran))

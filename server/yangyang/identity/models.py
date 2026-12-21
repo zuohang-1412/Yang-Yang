@@ -25,6 +25,9 @@ class Account(Base):
     account_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     public_id: Mapped[str] = mapped_column(String(16), unique=True)
     phone_key: Mapped[bytes | None] = mapped_column(unique=True)
+    password_hash: Mapped[bytes | None]
+    failed_attempts: Mapped[int] = mapped_column(server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     active: Mapped[bool] = mapped_column(default=True)
     closure_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

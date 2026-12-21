@@ -1,6 +1,5 @@
 import unicodedata
-from typing import Literal
-from uuid import UUID
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
@@ -10,21 +9,26 @@ class Model(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
-class PhoneRequest(Model):
-    # 本地仅接收预留的虚构号码，不收集真实手机号。
-    phone: str = Field(pattern=r"^1000000[0-9]{4}$")
+Phone = Annotated[str, Field(pattern=r"^1[3-9][0-9]{9}$")]
 
 
-class PhoneChallenge(Model):
-    challenge_id: UUID
-    expires_in: int
-    retry_after: int
-    development_code: str
+class PasswordProof(Model):
+    password: str = Field(min_length=10, max_length=128, repr=False)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value):
+        if len(value.strip()) < 10:
+            raise ValueError("密码至少 10 位")
+        return value
 
 
-class PhoneProof(Model):
-    challenge_id: UUID
-    code: str = Field(pattern=r"^[0-9]{6}$")
+class PhonePassword(PasswordProof):
+    phone: Phone
+
+
+class PasswordLogin(PhonePassword):
+    device: Literal["ios", "android"]
 
 
 class Nickname(Model):
@@ -38,8 +42,8 @@ class Nickname(Model):
         return value.strip()
 
 
-class VerifyRequest(Nickname, PhoneProof):
-    device: Literal["ios", "android"]
+class Registration(Nickname, PasswordLogin):
+    pass
 
 
 class Profile(Model):
@@ -55,18 +59,3 @@ class SignIn(Model):
 
 class Problem(Model):
     code: str
-
-
-class Recovery(Model):
-    public_id: str = Field(pattern=r"^YY[0-9]{10}$")
-    device: Literal["ios", "android"]
-    confirmed: bool
-
-
-class PhoneRecovery(Recovery):
-    challenge_id: UUID
-    code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class ReviewRecovery(Recovery):
-    receipt: str = Field(pattern=r"^[a-f0-9]{24}$")

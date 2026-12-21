@@ -16,7 +16,6 @@ import '../features/family/presentation/invitations_screen.dart';
 import '../features/family/presentation/relations_screen.dart';
 import '../features/family/presentation/elder_invitation_screen.dart';
 import '../features/identity/presentation/account_screen.dart';
-import '../features/startup/presentation/demo_screen.dart';
 
 final _routerProvider = Provider<GoRouter>((ref) {
   // 会话过期时重新创建账号页，避免复用栈底仍带有旧身份的首页。
@@ -24,7 +23,7 @@ final _routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     initialLocation: '/account',
     routes: [
-      GoRoute(path: '/demo', builder: (_, _) => const DemoScreen()),
+      GoRoute(path: '/demo', redirect: (_, _) => '/account'),
       GoRoute(path: "/growth", builder: (_, _) => const GrowthScreen()),
       GoRoute(path: '/home-joins', builder: (_, _) => const HomeJoinScreen()),
       GoRoute(

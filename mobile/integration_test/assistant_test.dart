@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/identity/presentation/account_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('双入口与切换账号', (t) async {
@@ -19,8 +21,7 @@ void main() {
     final repo = c.read(identityProvider);
     // 使用独立的两位 PREFIX，先为尾号 64 的虚构账号准备 --solo 建档同意。
     const prefix = String.fromEnvironment('PREFIX');
-    final sms1 = await repo.sendCode('1000000${prefix}64');
-    await repo.verify(sms1, sms1.developmentCode, '禾');
+    await testAccount(repo, '1390000${prefix}64', '禾');
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
@@ -87,8 +88,7 @@ void main() {
     await tap('查询当前对象');
     await tap('选为待办对象');
     await repo.signOut();
-    final next = await repo.sendCode('1000000${prefix}65');
-    await repo.verify(next, next.developmentCode, '远');
+    await testAccount(repo, '1390000${prefix}65', '远');
     await t.pumpAndSettle();
     await wait('账号已切换');
     expect(find.textContaining('禾'), findsNothing);

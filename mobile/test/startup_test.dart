@@ -24,8 +24,8 @@ void main() {
   }) async {
     FlutterSecureStorage.setMockInitialValues({
       if (onRequest != null) ...{
-        'yangyang.development.session': 'fixture',
-        'yangyang.development.diaryOwner':
+        IdentityRepository.sessionKey: 'fixture',
+        IdentityRepository.bindingKey:
             '${sha256.convert(utf8.encode("fixture"))}:YY0000000001',
       },
     });
@@ -57,8 +57,8 @@ void main() {
     testWidgets('真实入口禁止网络时自动切换，已有会话 $hasSession', (t) async {
       FlutterSecureStorage.setMockInitialValues({
         if (hasSession) ...{
-          'yangyang.development.session': 'fixture',
-          'yangyang.development.diaryOwner':
+          IdentityRepository.sessionKey: 'fixture',
+          IdentityRepository.bindingKey:
               '${sha256.convert(utf8.encode("fixture"))}:YY0000000001',
         },
       });
@@ -68,7 +68,7 @@ void main() {
           await t.pumpWidget(const ProviderScope(child: YangYangApp()));
           await t.pumpAndSettle();
           expect(find.byType(StartupScreen), findsNothing);
-          expect(find.text(hasSession ? '私人日记' : '手机号登录或注册'), findsOneWidget);
+          expect(find.text(hasSession ? '私人日记' : '手机号登录'), findsOneWidget);
           expect(clients, hasSession ? 1 : 0);
         },
         createHttpClient: (_) {
@@ -92,7 +92,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.byType(StartupScreen), findsNothing);
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
@@ -120,7 +120,7 @@ void main() {
     expect(find.text('我的助手'), findsOneWidget);
     expect(find.text('最近时光'), findsOneWidget);
     expect(find.text('申请注销'), findsNothing);
-    expect(find.text('手机号登录或注册'), findsNothing);
+    expect(find.text('手机号登录'), findsNothing);
   });
 
   testWidgets('慢网不阻塞闪屏，恢复失败能打开本机入口或重试', (t) async {
@@ -168,7 +168,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('退出此设备'));
     await t.pumpAndSettle();
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     expect(find.text('今日待办'), findsNothing);
     expect(find.byType(StartupScreen), findsNothing);
   });
@@ -192,7 +192,7 @@ void main() {
       expect(find.byType(StartupScreen), findsNothing);
     }
     await t.pumpAndSettle();
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     expect(find.text('今日待办'), findsNothing);
   });
 
@@ -202,7 +202,7 @@ void main() {
       onRequest: (_) async => Response('{"code":"sign_in_required"}', 401),
     );
     await t.pumpAndSettle();
-    expect(find.text('手机号登录或注册'), findsOneWidget);
+    expect(find.text('手机号登录'), findsOneWidget);
     expect(find.text('私人日记'), findsNothing);
     expect(await const FlutterSecureStorage().readAll(), isEmpty);
   });
@@ -229,7 +229,7 @@ void main() {
       );
     }
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('获取验证码'));
+    await t.ensureVisible(find.text('登录'));
     expect(t.takeException(), isNull);
   });
 }

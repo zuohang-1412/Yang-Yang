@@ -8,6 +8,8 @@ import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/action_check.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('本人操作入口', (t) async {
@@ -17,10 +19,9 @@ void main() {
     final repo = c.read(identityProvider);
     const prefix = String.fromEnvironment('PREFIX');
     Future<String> login(String suffix) async {
-      final sms = await repo.sendCode('1000000$prefix$suffix');
-      return (await repo.verify(
-        sms,
-        sms.developmentCode,
+      return (await testAccount(
+        repo,
+        '1390000$prefix$suffix',
         '禾',
       )).profile.yangyangId;
     }

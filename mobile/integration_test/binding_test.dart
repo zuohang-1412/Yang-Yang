@@ -1,3 +1,5 @@
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,14 +36,13 @@ void main() {
         ref: issued.ref,
         code: issued.code,
         password: password,
-        challenge: '',
-        sms: '',
+        phone: '',
         existing: false,
         consent: true,
       ),
     );
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': token,
+      IdentityRepository.sessionKey: token,
     });
     await t.pumpWidget(const ProviderScope(child: YangYangApp()));
     await t.pumpAndSettle();
@@ -61,13 +62,8 @@ void main() {
     expect(session.profile.nickname, '豆豆');
     expect((await api.homeJoins(token)).choices, isEmpty);
     const phone = String.fromEnvironment('YY_PHONE');
-    final sms = await api.sendCode(PhoneRequest(phone: phone));
     final result = await api.addChildPhone(
-      AddChildPhone(
-        challengeId: sms.challengeId,
-        code: sms.developmentCode,
-        password: password,
-      ),
+      PhonePassword(phone: phone, password: password),
       session.token,
     );
     expect(result.status, 'bound');

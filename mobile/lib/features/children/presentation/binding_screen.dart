@@ -16,7 +16,7 @@ class BindingScreen extends ConsumerStatefulWidget {
 class _BindingState extends ConsumerState<BindingScreen> {
   List<JoinChoice> choices = [];
   List<BindingItem> pending = [];
-  String message = '', code = '', password = '', phone = '', sms = '', id = '';
+  String message = '', code = '', password = '', phone = '', id = '';
   bool busy = false, existing = false, login = false;
   String nickname = '', repeat = '';
   bool usePhone = false;
@@ -24,12 +24,10 @@ class _BindingState extends ConsumerState<BindingScreen> {
 
   void clearForm() {
     preview = null;
-    challenge = null;
     usePhone = existing = false;
-    password = repeat = code = sms = phone = nickname = id = message = '';
+    password = repeat = code = phone = nickname = id = message = '';
   }
 
-  PhoneChallenge? challenge;
   @override
   void initState() {
     super.initState();
@@ -52,9 +50,12 @@ class _BindingState extends ConsumerState<BindingScreen> {
     try {
       await task(ref.read(identityProvider));
     } on ApiFailure catch (e) {
-      message = e.code == 'profile_conflict'
-          ? '已有另一份档案，请先核对，未合并。'
-          : '未完成，请核对凭据、年龄、监护资格及有效期。';
+      message = switch (e.code) {
+        'profile_conflict' => '已有另一份档案，请先核对，未合并。',
+        'login_limited' => '尝试次数过多，请 5 分钟后再试。',
+        'invalid_login' => '账号或密码不正确。',
+        _ => '未完成，请核对凭据、年龄、监护资格及有效期。',
+      };
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -142,53 +143,66 @@ class _BindingState extends ConsumerState<BindingScreen> {
     ] else ...[
       Text('请确认这是你的档案\n${preview!.name}'),
       button('不是我，返回', (_) async => clearForm()),
-      if (!usePhone) ...[
-        const Text('无需手机号。请自己设置密码，不要告诉别人。'),
-        field('设置密码（至少 10 位）', (v) => password = v, secret: true),
-        field('再次输入密码', (v) => repeat = v, secret: true),
-        button('改用模拟手机号', (_) async {
-          password = repeat = '';
-          usePhone = true;
-        }),
-      ] else if (challenge == null) ...[
-        field('虚构号码 1000000 开头共 11 位', (v) => phone = v.trim()),
+      SwitchListTile(
+        value: usePhone,
+        title: const Text('用手机号登录'),
+        onChanged: busy
+            ? null
+            : (v) => setState(() {
+                usePhone = v;
+                if (existing) password = repeat = '';
+                existing = false;
+                phone = '';
+              }),
+      ),
+      if (usePhone) ...[
+        field('手机号', (v) => phone = v.trim()),
         CheckboxListTile(
-          title: const Text('登录已有手机账号'),
+          title: const Text('使用已有手机账号'),
           value: existing,
-          onChanged: busy ? null : (v) => setState(() => existing = v!),
+          onChanged: busy
+              ? null
+              : (v) => setState(() {
+                  existing = v!;
+                  password = repeat = '';
+                  message = '';
+                }),
         ),
-        button('获取模拟验证码', (r) async {
-          challenge = await r.sendCode(phone);
-        }),
-      ] else ...[
-        Text('模拟验证码 ${challenge!.developmentCode}'),
-        field('验证码', (v) => sms = v.trim()),
-      ],
-      if (!usePhone || challenge != null)
-        button(challenge == null ? '同意绑定并设置密码' : '验证手机并同意绑定', (r) async {
-          if (!usePhone &&
-              (password.trim().length < 10 || password != repeat)) {
-            message = '请两次输入相同的密码，至少 10 位';
-            return;
-          }
-          final result = await r.accept(
-            AcceptBinding(
-              ref: preview!.ref,
-              code: code,
-              password: challenge == null ? password : '',
-              challenge: challenge?.challengeId ?? '',
-              sms: sms,
-              existing: existing,
-              consent: true,
-            ),
-          );
-          message =
-              '请记下秧秧 ID ${result.target}。全部监护人复核后再用${challenge == null ? "秧秧 ID 和密码" : "手机号"}登录。';
-          login = challenge == null;
-          final notice = message;
-          clearForm();
-          message = notice;
-        }),
+      ] else
+        const Text('无需手机号。请自己设置密码，不要告诉别人。'),
+      field(
+        existing ? '当前登录密码' : '设置密码（至少 10 位）',
+        (v) => password = v,
+        secret: true,
+      ),
+      if (!existing) field('再次输入密码', (v) => repeat = v, secret: true),
+      button(existing ? '验证密码并同意绑定' : '同意绑定并设置密码', (r) async {
+        if (usePhone && !RegExp(r'^1[3-9][0-9]{9}$').hasMatch(phone)) {
+          message = '请输入正确的 11 位手机号';
+          return;
+        }
+        if (!existing &&
+            (password.trim().runes.length < 10 ||
+                password.runes.length > 128 ||
+                password != repeat)) {
+          message = '请两次输入相同的密码，长度为 10 至 128 位';
+          return;
+        }
+        final result = await r.accept(
+          AcceptBinding(
+            ref: preview!.ref,
+            code: code,
+            password: password,
+            phone: phone,
+            existing: existing,
+            consent: true,
+          ),
+        );
+        final method = usePhone ? '手机号' : '秧秧 ID';
+        login = !usePhone;
+        clearForm();
+        message = '请记下秧秧 ID ${result.target}。全部监护人复核后再用$method和密码登录。';
+      }),
     ],
   ];
   @override
@@ -201,7 +215,7 @@ class _BindingState extends ConsumerState<BindingScreen> {
         children: [
           const Note(
             Icons.lock_outline_rounded,
-            '仅限本地模拟。绑定后档案号不变，父母继续协助，不能读取私人日记。',
+            '绑定后档案号不变，父母继续协助，不能读取私人日记。',
             title: '沿用孩子的成长档案',
             tone: Leaf.lake,
             tint: Leaf.sky,

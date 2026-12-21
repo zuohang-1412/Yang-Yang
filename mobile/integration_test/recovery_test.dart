@@ -4,9 +4,11 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/main.dart' as client;
 
+import 'accounts.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('取消、复核失败后仍可用原手机号恢复', (t) async {
+  testWidgets('错误密码不能进入账号，重新输入正确密码可登录', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     client.main();
     await t.pumpAndSettle();
@@ -20,23 +22,18 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('找回本人账号');
-    await tap('取消找回');
-    await tap('找回本人账号');
-    await tap('改用本人复核');
     const id = String.fromEnvironment('YY_ID');
-    await t.enterText(find.byType(TextField).first, id);
-    await t.enterText(find.byType(TextField).last, '000000000000000000000000');
-    await tap('确认恢复并退出其他设备');
-    expect(find.textContaining('核验未通过'), findsOneWidget);
-    await tap('改用原手机号');
+    expect(find.text('找回本人账号'), findsNothing);
     await t.enterText(
-      find.byType(TextField).last,
+      find.byType(TextField).first,
       const String.fromEnvironment('YY_PHONE'),
     );
-    await tap('获取模拟短信');
-    await tap('填入模拟短信验证码');
-    await tap('确认恢复并退出其他设备');
+    await t.enterText(find.byType(TextField).last, 'incorrect-password');
+    await tap('登录');
+    expect(find.text('手机号或密码不正确'), findsOneWidget);
+    expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    await t.enterText(find.byType(TextField).last, testPassword);
+    await tap('登录');
     expect(find.text('欢迎回来，小禾'), findsOneWidget);
     await t.tap(find.byTooltip('个人空间'));
     await t.pumpAndSettle();

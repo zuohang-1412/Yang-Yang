@@ -14,6 +14,8 @@ from yangyang.main import create_app
 
 
 def approve(app, public_id, device):
+    if device != "independent":
+        raise ValueError("仅用于独立管理档案核验")
     request = Request({"type": "http", "app": app})
     with app.state.sessions.begin() as db:
         if not db.scalar(
@@ -38,6 +40,6 @@ def approve(app, public_id, device):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_id")
-    parser.add_argument("device", choices=["ios", "android", "independent"])
+    parser.add_argument("device", choices=["independent"])
     args = parser.parse_args()
     print(approve(create_app(), args.public_id, args.device))

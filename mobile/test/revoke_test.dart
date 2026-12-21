@@ -14,7 +14,7 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 void main() {
   testWidgets('共同记录冲突保留输入，恢复前检查最新权限，换号立即锁定', (t) async {
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': 'mock',
+      IdentityRepository.sessionKey: 'mock',
     });
     var version = 0;
     var allowed = true;
@@ -190,7 +190,7 @@ void main() {
 
   testWidgets('断网重连先核权，仅发送独立有效任务，后台轮询清理预览和队列', (t) async {
     FlutterSecureStorage.setMockInitialValues({
-      'yangyang.development.session': 'mock',
+      IdentityRepository.sessionKey: 'mock',
     });
     final keys = ['view', 'share', 'transfer'];
     final calls = <String>[];
