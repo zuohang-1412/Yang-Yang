@@ -134,6 +134,31 @@ void main() {
         'backup': false,
       },
     );
+    if (peopleTest) {
+      final h = await repo.authenticated(
+        (a, t) async => (await a.myRosters(t)).items.single,
+      );
+      final labels = journalLabels({
+        for (final p in h.people)
+          memberKey(h.familyId, p.ref): '${p.name} · ${h.name}',
+      });
+      for (final p in h.people.where((p) => p.name == '苗苗')) {
+        final k = memberKey(h.familyId, p.ref);
+        await diaryRows(
+          owner,
+          append: {
+            'author': owner,
+            'body': '去年$k',
+            'subject': '自己',
+            'kind': '时光日记',
+            'time': DateTime.now().toIso8601String(),
+            'occurredAt': '2023-02-01T00:00:00',
+            'journalFamily': h.familyId,
+            'journalPeople': {k: labels[k]},
+          },
+        );
+      }
+    }
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
@@ -157,6 +182,11 @@ void main() {
     const fixture =
         'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
     const picker = '从相册加入一张照片';
+    if (peopleTest) {
+      await hit(find.text('补记发生时间'));
+      await t.enterText(find.byType(TextFormField).last, '2024-02-29 23:59');
+      await hit(find.text('确定'));
+    }
     String? pair;
     if (peopleTest) {
       final recorder = ui.PictureRecorder();
@@ -250,7 +280,7 @@ void main() {
     if (const bool.fromEnvironment('PHOTO_TEST')) expect(row['photo'], fixture);
     expect(row['author'], owner);
     expect(row['kind'], '时光日记');
-    expect(row['occurredAt'], row['time']);
+    if (!peopleTest) expect(row['occurredAt'], row['time']);
     expect(row['recipients'], isNull);
     if (peopleTest) {
       await hit(find.text('标记人物').first);
@@ -286,12 +316,37 @@ void main() {
       await hit(find.text('时光'));
       expect(find.textContaining('切换家庭 ·'), findsOneWidget);
       expect(find.text(story), findsOneWidget);
+      await hit(find.byType(DropdownButton<int>).first);
+      await hit(find.text('2024年'));
+      await hit(find.byType(DropdownButton<int>).last);
+      await hit(find.text('2月'));
+      expect(find.text('2024年2月 · 1 篇'), findsOneWidget);
       for (final k in keys) {
         await hit(
           find.widgetWithText(ChoiceChip, '标记 · ${journalPeople(tagged)[k]}'),
         );
         expect(find.text(story), findsOneWidget);
       }
+      await hit(find.byType(DropdownButton<int>).first);
+      await hit(find.text('2023年'));
+      expect(find.text('2023年2月 · 1 篇'), findsOneWidget);
+      expect(find.text(story), findsNothing);
+      expect(find.text('去年${keys.last}'), findsOneWidget);
+      expect(find.text('去年${keys.first}'), findsNothing);
+      await hit(find.text('全部对象'));
+      expect(find.text('2023年2月 · 2 篇'), findsOneWidget);
+      await hit(
+        find.widgetWithText(
+          ChoiceChip,
+          '标记 · ${journalPeople(tagged)[keys.last]}',
+        ),
+      );
+      await hit(find.byType(DropdownButton<int>).last);
+      await hit(find.text('3月'));
+      expect(find.text(story), findsNothing);
+      await hit(find.text('清除年月'));
+      expect(find.text('去年${keys.first}'), findsNothing);
+      expect(find.text(story), findsOneWidget);
       await hit(find.text('全部对象'));
       expect(find.text(story), findsOneWidget);
       await hit(find.byTooltip('取消标记').first);
@@ -300,6 +355,15 @@ void main() {
       expect(journalPeople(after).keys.toSet(), {keys.last});
       expect(after['photo'], pair);
       expect(after['id'], row['id']);
+      await t.drag(find.byType(ListView).last, const Offset(0, 900));
+      await settle();
+      await hit(find.byType(DropdownButton<int>).first);
+      expect(find.text('2023年'), findsWidgets);
+      IdentityRepository.sessionRevision.value++;
+      await settle();
+      expect(find.text('2023年'), findsNothing);
+      expect(find.text(story), findsNothing);
+      expect(find.textContaining('苗苗'), findsNothing);
       return;
     }
     await hit(find.text('只看时光日记'));

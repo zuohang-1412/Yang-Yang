@@ -56,7 +56,9 @@ Future<void> main() async {
       journal['approval'] != null ||
       (await pendingLife(author)).isNotEmpty ||
       tags.keys.any(
-        (k) => onDay(rows, null, k).single['id'] != journal['id'],
+        (k) =>
+            onDay(inMonth(rows, DateTime.utc(2020, 5)), null, k).single['id'] !=
+            journal['id'],
       ) ||
       journal['photo'] != fixture ||
       rows.length != 2 ||
@@ -100,7 +102,7 @@ Future<void> main() async {
     }
   }
   debugPrint(
-    'journal110 verified before=${before.length} after=${rows.length}',
+    'journal111 verified before=${before.length} after=${rows.length}',
   );
   runApp(const SizedBox());
 }

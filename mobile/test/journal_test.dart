@@ -5,6 +5,43 @@ import 'package:yangyang/features/family_space.dart';
 import 'package:yangyang/features/visibility.dart';
 
 void main() {
+  test('按发生年月隔离跨年、闰日与月界，兼容旧时间并排除回收站和他家', () {
+    const row = <String, dynamic>{
+      'kind': '时光日记',
+      'journalFamily': 'A',
+      'time': '2026-01-01',
+      'occurredAt': '2024-02-29T23:59:59',
+    };
+    const old = {
+      'kind': '时光日记',
+      'journalFamily': 'A',
+      'time': '2024-02-01T00:00:00',
+    };
+    final active = onDay(
+      [
+        row,
+        old,
+        {...row, 'journalFamily': 'B'},
+        {...row, 'trashedAt': 'today'},
+        {...row, 'occurredAt': '2024-03-01T00:00:00'},
+        {...row, 'occurredAt': '2023-02-28'},
+        {...row, 'occurredAt': '2023-12-31T23:59:59'},
+        {...row, 'occurredAt': '2024-01-01T00:00:00'},
+      ].where((r) => inFamily(r, 'A')).toList(),
+      null,
+    );
+    expect(inMonth(active, DateTime.utc(2024, 2)), [row, old]);
+    expect(inMonth(active, DateTime.utc(2026, 1)), isEmpty);
+    for (final m in [
+      DateTime.utc(2023, 2),
+      DateTime.utc(2023, 12),
+      DateTime.utc(2024, 1),
+      DateTime.utc(2024, 3),
+    ]) {
+      expect(inMonth(active, m), hasLength(1));
+    }
+  });
+
   test('旧故事按对象与接收人共同限家，旧日记不接受标记', () {
     const row = {'kind': '时光日记', 'memberKey': 'member:A:child'};
     expect(canTagInFamily(row, 'A'), isTrue);
