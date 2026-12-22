@@ -18,31 +18,151 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 import 'accounts.dart';
 
-void main() {
+void main() => runSync();
+void runSync({bool deletion = false}) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Let iOS finish publishing its initial accessibility state before the test.
   setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
   });
-  testWidgets('共同记录同步编辑', (t) async {
-    final c = ProviderContainer();
-    addTearDown(c.dispose);
-    c.listen(identityProvider, (_, _) {});
-    final repo = c.read(identityProvider);
+  testWidgets(deletion ? '同步删除' : '共同记录同步编辑', (t) async {
     const vault = FlutterSecureStorage(
       iOptions: IOSOptions(
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.sync812';
+    final link = Transport();
+    addTearDown(link.close);
+    final c = ProviderContainer(
+      overrides: [
+        identityProvider.overrideWithValue(
+          IdentityRepository(ApiClient(link), vault),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    final repo = c.read(identityProvider);
+    final marker = deletion ? 'test.sync813' : 'test.sync812';
     const legacyKey = 'yy.edit.fixture.editor.author.spring.0.0';
     const legacy = '{"operation":"old","text":"旧版散步","version":0}';
+    Future<void> remove(
+      ApiClient api,
+      String authorToken,
+      ContentRow row,
+    ) async {
+      final r = (await api.contentList(authorToken)).items.singleWhere(
+        (r) => r.outgoing && r.creator == row.creator && r.asset == row.asset,
+      );
+      await api.deleteRecord(
+        RecordDelete(
+          familyId: r.familyId,
+          creator: r.creator,
+          recipient: r.recipient,
+          asset: r.asset,
+          version: r.recordVersion,
+          scope: r.scope,
+          localOnly: false,
+          viewRevision: 0,
+          trashDays: 7,
+        ),
+        authorToken,
+      );
+    }
+
     final key = await vault.read(key: marker);
     if (key != null) {
+      if (deletion) link.close();
       final local = jsonDecode((await vault.read(key: key))!);
       expect(local['text'], '本机看花');
       expect(local['version'], 0);
       expect(await vault.read(key: legacyKey), legacy);
+      if (deletion) {
+        debugPrint('COLD813 OFFLINE OK');
+        final state = jsonDecode((await vault.read(key: '$marker.state'))!);
+        final authorToken = state[0] as String;
+        final peerToken = state[1] as String;
+        final row = ContentRow.fromJson(state[2]);
+        final change = RecordEdit.fromJson({
+          ...state[3] as Map<String, dynamic>,
+          "operation": local["operation"],
+          "text": local["text"],
+        });
+        final reconnect = Transport();
+        addTearDown(reconnect.close);
+        final api = ApiClient(reconnect);
+        expect((await api.contentList(authorToken)).trash.single.version, 1);
+        Future<void> blocked() async {
+          expect(
+            (await api.contentList(peerToken)).items
+                .any((r) => r.creator == row.creator && r.asset == row.asset),
+            false,
+          );
+          await expectLater(
+            api.editRecord(change, peerToken),
+            throwsA(
+              isA<ApiFailure>().having(
+                (e) => e.code,
+                'code',
+                'content_unavailable',
+              ),
+            ),
+          );
+        }
+
+        await blocked();
+        final restore = RestoreRecord(
+          familyId: row.familyId,
+          creator: row.creator,
+          asset: row.asset,
+          version: 1,
+        );
+        await api.restoreRecord(restore, authorToken);
+        expect(
+          (await api.contentList(authorToken)).items
+              .singleWhere(
+                (r) =>
+                    r.outgoing &&
+                    r.creator == row.creator &&
+                    r.asset == row.asset,
+              )
+              .grants,
+          isEmpty,
+        );
+        await blocked();
+        await remove(api, authorToken, row);
+        await api.eraseRecord(
+          EraseRecord(
+            familyId: row.familyId,
+            creator: row.creator,
+            asset: row.asset,
+            version: 3,
+            reason: 'permanent',
+          ),
+          authorToken,
+        );
+        await blocked();
+        await expectLater(
+          api.restoreRecord(restore, authorToken),
+          throwsA(isA<ApiFailure>()),
+        );
+
+        await expectLater(
+          api.contentAction(
+            ContentAction(
+              familyId: row.familyId,
+              creator: row.creator,
+              recipient: row.recipient,
+              key: 'view',
+              mode: 'allow',
+            ),
+            authorToken,
+          ),
+          throwsA(isA<ApiFailure>()),
+        );
+        await blocked();
+        await vault.delete(key: '$marker.state');
+        debugPrint('ERASE813 OK');
+      }
       await vault.delete(key: legacyKey);
       await vault.delete(key: marker);
       debugPrint('COLD812 OK');
@@ -135,7 +255,7 @@ void main() {
       creator: row.creator,
       recipient: row.recipient,
       asset: row.asset,
-      text: '另一端散步',
+      text: deletion ? '本机看花' : '另一端散步',
       version: row.recordVersion,
       editRevision: row.grants.singleWhere((g) => g.key == 'edit').revision,
       viewRevision: row.grants.singleWhere((g) => g.key == 'view').revision,
@@ -161,9 +281,30 @@ void main() {
       ),
     );
     expect((await api.deviceBoard(peer.token)).here.trusted, true);
+    if (deletion) link.close();
     await t.enterText(field, '本机看花');
     FocusManager.instance.primaryFocus?.unfocus();
     await t.pumpAndSettle();
+    if (deletion) {
+      await remove(api, author.token, row);
+      await tap('保存共同记录');
+      expect(find.byType(TextField), findsNothing);
+      final k = draftKey(row);
+      await acknowledgeDraft(k, change.operation);
+      expect(jsonDecode((await vault.read(key: k))!)['text'], '本机看花');
+      await vault.write(
+        key: '$marker.state',
+        value: jsonEncode([
+          author.token,
+          await vault.read(key: IdentityRepository.sessionKey),
+          row.toJson(),
+          change.toJson(),
+        ]),
+      );
+      await vault.write(key: marker, value: k);
+      debugPrint('WARM813 OK');
+      return;
+    }
     await api.editRecord(change, peer.token);
     await api.editRecord(change, peer.token);
     await tap('保存共同记录');

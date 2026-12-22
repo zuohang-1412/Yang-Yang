@@ -226,7 +226,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
     IdentityRepository.sessionRevision.addListener(lockRecords);
     load();
     timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (offline || cache.index.isNotEmpty || cache.pending.isNotEmpty) {
+      if (rows.isNotEmpty ||
+          trash.isNotEmpty ||
+          offline ||
+          cache.index.isNotEmpty ||
+          cache.pending.isNotEmpty) {
         refresh();
       }
     });
@@ -461,7 +465,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
     });
   }
 
-  Future<bool> updateRecord(ContentRow row, String text) async {
+  Future<bool> updateRecord(
+    ContentRow row,
+    String text,
+    String? inputOperation,
+  ) async {
     if (busy ||
         checking ||
         session != IdentityRepository.sessionRevision.value ||
@@ -473,25 +481,11 @@ class _ContentState extends ConsumerState<ContentScreen> {
     bool saved = false;
     try {
       final key = draftKey(row);
-      final operation = await _withDraftLock(() async {
-        final old = await drafts.read(key: key);
-        final previous = old == null ? null : jsonDecode(old);
-        final operation =
-            previous?['text'] == text &&
-                previous?['version'] == row.recordVersion
-            ? previous['operation'] as String
-            : const Uuid().v4();
-        await drafts.write(
-          key: key,
-          value: jsonEncode({
-            'operation': operation,
-            'text': text,
-            'version': row.recordVersion,
-          }),
-        );
-        return operation;
-      });
+      final operation = await stageDraft(row, text);
       staged = true;
+      if (inputOperation != null) {
+        await acknowledgeDraft(inputKey(row), inputOperation);
+      }
       if (!mounted || session != IdentityRepository.sessionRevision.value) {
         return false;
       }
@@ -836,6 +830,28 @@ Future<T> _withDraftLock<T>(Future<T> Function() action) async {
   }
 }
 
+String inputKey(ContentRow row) => '${draftKey(row)}.input';
+
+Future<String> stageDraft(ContentRow row, String text) =>
+    _withDraftLock(() async {
+      final key = draftKey(row);
+      final old = await drafts.read(key: key);
+      final previous = old == null ? null : jsonDecode(old);
+      final operation =
+          previous?['text'] == text && previous?['version'] == row.recordVersion
+          ? previous['operation'] as String
+          : const Uuid().v4();
+      await drafts.write(
+        key: key,
+        value: jsonEncode({
+          'operation': operation,
+          'text': text,
+          'version': row.recordVersion,
+        }),
+      );
+      return operation;
+    });
+
 Future<void> acknowledgeDraft(String key, String operation) =>
     _withDraftLock(() async {
       final raw = await drafts.read(key: key);
@@ -869,7 +885,7 @@ class _Editor extends ConsumerStatefulWidget {
   });
   final ContentRow row;
   final VoidCallback invalidate;
-  final Future<bool> Function(ContentRow, String)? save;
+  final Future<bool> Function(ContentRow, String, String?)? save;
   @override
   ConsumerState<_Editor> createState() => _EditorState();
 }
@@ -878,11 +894,15 @@ class _EditorState extends ConsumerState<_Editor> {
   final body = TextEditingController();
   bool open = false;
   late ContentRow base;
-  Future<void> restore() async {
+  String? inputOperation;
+
+  Future<void> restore({bool input = false}) async {
     try {
       final session = IdentityRepository.sessionRevision.value;
       final original = widget.row;
-      final raw = await drafts.read(key: draftKey(original));
+      final raw = await _withDraftLock(
+        () => drafts.read(key: input ? inputKey(original) : draftKey(original)),
+      );
       if (!mounted || session != IdentityRepository.sessionRevision.value) {
         return;
       }
@@ -906,6 +926,7 @@ class _EditorState extends ConsumerState<_Editor> {
         final draft = jsonDecode(raw);
         setState(() {
           base = widget.row;
+          if (input) inputOperation = draft['operation'] as String;
           body.text = draft['text'] as String;
         });
         if (draft['version'] != widget.row.recordVersion) {
@@ -942,8 +963,33 @@ class _EditorState extends ConsumerState<_Editor> {
     }
     return Column(
       children: [
+        const Text('输入会在本机单独暂存，取消会丢弃本次试写。保存会替换原私密草稿。'),
         TextField(
           controller: body,
+          // A remote deletion can unmount this editor before Save.
+          onChanged: (value) async {
+            try {
+              final key = inputKey(base);
+              final operation = inputOperation = const Uuid().v4();
+              final version = base.recordVersion;
+              await _withDraftLock(
+                () => drafts.write(
+                  key: key,
+                  value: jsonEncode({
+                    'operation': operation,
+                    'text': value,
+                    'version': version,
+                  }),
+                ),
+              );
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('本机草稿未能保存，请重试')));
+              }
+            }
+          },
           maxLength: 500,
           enabled: widget.save != null,
           enableSuggestions: false,
@@ -954,7 +1000,11 @@ class _EditorState extends ConsumerState<_Editor> {
           onPressed: widget.save == null
               ? null
               : () async {
-                  final saved = await widget.save!(base, body.text);
+                  final saved = await widget.save!(
+                    base,
+                    body.text,
+                    inputOperation,
+                  );
                   if (saved && mounted) setState(() => open = false);
                 },
           child: const Text('保存共同记录'),
@@ -966,7 +1016,33 @@ class _EditorState extends ConsumerState<_Editor> {
           child: const Text('恢复本机私密草稿'),
         ),
         TextButton(
-          onPressed: () => setState(() => open = false),
+          onPressed: widget.save == null ? null : () => restore(input: true),
+          child: const Text('恢复本机暂存输入'),
+        ),
+        TextButton(
+          onPressed: widget.save == null
+              ? null
+              : () async {
+                  final operation = inputOperation;
+                  if (operation != null) {
+                    try {
+                      await acknowledgeDraft(inputKey(base), operation);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('暂存输入未清除，请重试')),
+                        );
+                      }
+                      return;
+                    }
+                  }
+                  if (mounted) {
+                    setState(() {
+                      inputOperation = null;
+                      open = false;
+                    });
+                  }
+                },
           child: const Text('取消修改'),
         ),
       ],

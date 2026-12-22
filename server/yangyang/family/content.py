@@ -312,6 +312,8 @@ def restore_record(body: RestoreRecord, current: Current, db: DB) -> ContentResu
 
 
 def process_trash(body, current, db):
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     unavailable = HTTPException(404, "content_unavailable")
     db.get(Family, body.family_id, with_for_update=True)
     owner = db.scalar(
@@ -355,6 +357,8 @@ class RecordDelete(Selection):
 
 @router.post("/content/delete", operation_id="deleteRecord")
 def delete_record(body: RecordDelete, current: Current, db: DB) -> ContentResult:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     action = ContentAction(
         family_id=body.family_id,
         creator=body.creator,

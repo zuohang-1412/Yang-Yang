@@ -97,6 +97,17 @@ void main() {
     expect(find.text('private'), findsOneWidget);
     await tap('取消修改');
     await tap('修改共同记录');
+    expect(find.textContaining('输入会在本机单独暂存'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '新版试写');
+    await t.pumpAndSettle();
+    const key = 'yy.edit.home01.editor.owner1.spring.0.0';
+    expect(jsonDecode((await drafts.read(key: key))!)['text'], 'private');
+    expect(jsonDecode((await drafts.read(key: '$key.input'))!)['text'], '新版试写');
+    await t.enterText(find.byType(TextField), '');
+    await tap('取消修改');
+    expect(await drafts.read(key: '$key.input'), isNull);
+    expect(jsonDecode((await drafts.read(key: key))!)['text'], 'private');
+    await tap('修改共同记录');
     offline = true;
     await tap('恢复本机私密草稿');
     expect(find.text('private'), findsNothing);
