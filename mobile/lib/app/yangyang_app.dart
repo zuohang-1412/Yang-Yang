@@ -1,3 +1,4 @@
+import '../features/diary.dart' show ForegroundHost;
 import 'privacy.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -102,7 +103,7 @@ class YangYangApp extends ConsumerWidget {
           nav?.popUntil((route) => route.isFirst);
           router.go('/');
         },
-        child: child!,
+        child: ForegroundHost(unlocked: () => !back.blocked, child: child!),
       ),
       debugShowCheckedModeBanner: false,
       theme: yangTheme(),

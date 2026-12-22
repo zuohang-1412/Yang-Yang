@@ -173,6 +173,8 @@ Future<void>? _tail;
 Future<List<Map<String, dynamic>>> diaryRows(
   String owner, {
   Map<String, dynamic>? append,
+  String? approval,
+  String? recordId,
   DiaryEdit? edit,
   bool trash = false,
   int trashDays = 30,
@@ -245,8 +247,15 @@ Future<List<Map<String, dynamic>>> diaryRows(
     }
     final rows = await db
         .customSelect(
-          'SELECT diary.id, payload, drafts.body AS draft FROM diary LEFT JOIN drafts USING(id) WHERE author=? ORDER BY diary.rowid DESC',
-          variables: [Variable.withString(owner)],
+          'SELECT diary.id, payload, drafts.body AS draft FROM diary LEFT JOIN drafts USING(id) WHERE author=? '
+          "${recordId == null ? '' : 'AND diary.id=? '}"
+          "${approval == null ? '' : "AND json_extract(payload, '\$.approval')=? AND json_extract(payload, '\$.textPending')=1 "}"
+          'ORDER BY diary.rowid DESC',
+          variables: [
+            Variable.withString(owner),
+            if (recordId != null) Variable.withString(recordId),
+            if (approval != null) Variable.withString(approval),
+          ],
         )
         .get();
     if (edit != null && !edit.active()) throw StateError("session");
@@ -980,8 +989,9 @@ Future<List<String>> pendingLife(
 Future<void> markTextPending(
   String owner,
   Map<String, dynamic> row,
-  bool pending,
-) => _queued(owner, (db) async {
+  bool pending, {
+  String? approval,
+}) => _queued(owner, (db) async {
   final id = row['id'] as String;
   final stored = await db
       .customSelect(
@@ -1002,7 +1012,10 @@ Future<void> markTextPending(
   }
   if (pending) {
     data['textPending'] = true;
+    data['approval'] = approval;
   } else {
+    if (data['approval'] != row['approval']) throw StateError('changed');
+    data.remove('approval');
     data.remove('textPending');
   }
   await db.customStatement(

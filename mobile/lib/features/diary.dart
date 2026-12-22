@@ -1,3 +1,10 @@
+import 'dart:async';
+
+import 'package:crypto/crypto.dart';
+import 'package:uuid/uuid.dart';
+
+import 'reminders.dart' show vault, sampleText;
+
 import 'package:file_selector/file_selector.dart';
 
 import 'dart:convert';
@@ -18,6 +25,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
+
+part 'foreground.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
     DateTime.tryParse((row['occurredAt'] ?? row['time']).toString())?.toLocal();
@@ -82,6 +91,8 @@ class Diary extends ConsumerStatefulWidget {
 }
 
 class _DiaryState extends ConsumerState<Diary> {
+  late final updates = ref.read(_updatesProvider);
+  void redrawUpdates() => setState(() {});
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
   late DiaryView view = widget.initialView;
@@ -250,6 +261,7 @@ class _DiaryState extends ConsumerState<Diary> {
   @override
   void initState() {
     super.initState();
+    updates.attached = this;
     IdentityRepository.sessionRevision.addListener(lock);
     load();
   }
@@ -343,6 +355,7 @@ class _DiaryState extends ConsumerState<Diary> {
     setState(() {
       busy = true;
       readingBoard = false;
+      updates.epoch++;
       visit = visits.advance();
       verified = null;
       members.clear();
@@ -398,6 +411,13 @@ class _DiaryState extends ConsumerState<Diary> {
       }
       await openAttachments(owner!, fresh.familyId, fresh.member);
       if (!stillHere()) return;
+      if (updates.scope != null &&
+          (updates.scope!.family != fresh.familyId ||
+              updates.scope!.member != fresh.member)) {
+        await vault.delete(key: updates.key(owner!));
+        if (!stillHere()) return;
+        updates.invalidate();
+      }
       home = verified = fresh;
       view = DiaryView.write;
       current = (revision: revision, owner: owner!, family: fresh);
@@ -418,6 +438,7 @@ class _DiaryState extends ConsumerState<Diary> {
     if (picker != null && picker.isActive) {
       picker.navigator?.removeRoute(picker);
     }
+    updates.invalidate();
     home = verified = null;
     current = null;
     reception = '';
@@ -450,6 +471,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
   @override
   void dispose() {
+    if (updates.attached == this) updates.attached = null;
     IdentityRepository.sessionRevision.removeListener(lock);
     scroll.dispose();
     detail.dispose();
@@ -489,6 +511,7 @@ class _DiaryState extends ConsumerState<Diary> {
           status = '';
         });
         if (!reloading && widget.pickFamily) await switchHome();
+        if (active) await updates.restore();
       }
     } catch (_) {
       if (stillHere()) setState(() => status = '无法打开日记，请稍后重试');
@@ -810,6 +833,7 @@ class _DiaryState extends ConsumerState<Diary> {
         }
       }
 
+      final permit = updates.permit(target.family);
       final home = this.home?.name ?? target.family;
       if (!mounted || !stillHere()) return;
       final ok = await showDialog<bool>(
@@ -820,7 +844,7 @@ class _DiaryState extends ConsumerState<Diary> {
             title: const Text('开启生活内容同步'),
             content: SingleChildScrollView(
               child: Text(
-                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。离线时留在本机，联网后需再次确认。接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${sharedText(row)}',
+                '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。附件 0 件。${permit == null ? '离线时留在本机，联网后需再次确认。' : '本次确认后允许前台自动重试此版本。'}接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${sharedText(row)}',
               ),
             ),
             actions: [
@@ -838,9 +862,16 @@ class _DiaryState extends ConsumerState<Diary> {
       );
       syncDialog = null;
       if (!stillHere() || ok != true) return;
-      await markTextPending(id, row, true);
+      if (permit != updates.permit(target.family)) return;
+      await markTextPending(id, row, true, approval: permit);
+      row['approval'] = permit;
       row['textPending'] = true;
       if (!stillHere()) return;
+      if (permit != null) {
+        updates.hasWork = true;
+        updates.runAfterManual = true;
+        return;
+      }
       await verifyHome();
       if (!stillHere()) return;
       await check();
@@ -868,6 +899,7 @@ class _DiaryState extends ConsumerState<Diary> {
         );
         return sendCheckedLife(api, t, check, sharedText(row), stillHere);
       });
+      if (!stillHere()) return;
       await markTextPending(id, row, false);
       row.remove('textPending');
       if (stillHere()) syncStatus[key] = '已同步所选文字';
@@ -876,7 +908,13 @@ class _DiaryState extends ConsumerState<Diary> {
         syncStatus[key] = syncFailure(error, '未能确认同步结果，请联网重新核对范围');
       }
     } finally {
-      if (stillHere()) setState(() => busy = false);
+      if (stillHere()) {
+        setState(() => busy = false);
+        if (updates.runAfterManual) {
+          updates.runAfterManual = false;
+          unawaited(updates.tick());
+        }
+      }
     }
   }
 
@@ -1079,6 +1117,7 @@ class _DiaryState extends ConsumerState<Diary> {
                         view == DiaryView.history) ...[
                       if (reception.isNotEmpty)
                         Semantics(liveRegion: true, child: Text(reception)),
+                      ...updates.controls(this),
                       if (pendingStop)
                         const Text('停止共享待同步，对方可能仍可查看。联网后点下方按钮重试。'),
                       TextButton(
@@ -1483,7 +1522,11 @@ class _DiaryState extends ConsumerState<Diary> {
                                   child: const Text('预览生活内容同步'),
                                 ),
                                 if (row['textPending'] == true)
-                                  const Text('待发送或核对结果 · 请联网重新预览并确认，不会自动发送'),
+                                  if (row['approval'] != null &&
+                                      row['approval'] == updates.approval)
+                                    const Text('已确认 · 等待前台核对')
+                                  else
+                                    const Text('待发送或核对结果 · 请联网重新预览并确认，不会自动发送'),
                                 if (syncStatus.containsKey(row['id']))
                                   Text(syncStatus[row['id']]!),
                               ],

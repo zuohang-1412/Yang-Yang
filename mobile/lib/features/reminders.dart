@@ -569,12 +569,6 @@ class _QuotaPageState extends State<_QuotaPage> {
   bool get active =>
       mounted && revision == IdentityRepository.sessionRevision.value;
 
-  static const sizes = {1: 4000, 2: 750, 3: 250, 4: 250};
-  String sampleText(String owner, int id) {
-    final prefix = '虚构春游 · $owner · $id';
-    return prefix + '.' * (sizes[id]! - utf8.encode(prefix).length);
-  }
-
   List<int>? space;
   String? last;
   bool timeError = false;
@@ -933,4 +927,10 @@ class _QuotaPageState extends State<_QuotaPage> {
       },
     ),
   );
+}
+
+const sizes = {1: 4000, 2: 750, 3: 250, 4: 250};
+String sampleText(String owner, int id) {
+  final prefix = '虚构春游 · $owner · $id';
+  return prefix + '.' * (sizes[id]! - utf8.encode(prefix).length);
 }
