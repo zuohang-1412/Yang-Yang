@@ -109,8 +109,24 @@ class IdentityRepository {
     return next;
   }
 
+  static String photoPrefix(String token) =>
+      '$_scope.photos.${sha256.convert(utf8.encode(token))}';
+  Future<void> _clearPhotos() async {
+    final token = await _store.read(key: sessionKey);
+    if (token == null) return;
+    final prefix = photoPrefix(token);
+    if (await _store.read(key: prefix) == null) return;
+    for (final k in (await _store.readAll()).keys.where(
+      (k) => k.startsWith('$prefix.'),
+    )) {
+      await _store.delete(key: k);
+    }
+    await _store.delete(key: prefix);
+  }
+
   Future<void> _clear(int revision) => _change(() async {
     if (revision != sessionRevision.value) return;
+    await _clearPhotos();
     await _store.delete(key: sessionKey);
     sessionRevision.value++;
     await _store.delete(key: bindingKey);
@@ -172,6 +188,7 @@ class IdentityRepository {
     }
     try {
       await _change(() async {
+        await _clearPhotos();
         await _bind(session.token, session.profile);
         await _store.write(key: sessionKey, value: session.token);
         sessionRevision.value++;

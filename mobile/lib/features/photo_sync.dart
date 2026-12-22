@@ -1,0 +1,503 @@
+part of 'diary.dart';
+
+String photoDigest(Uint8List bytes) => sha256.convert(bytes).toString();
+
+Future<Uint8List> syncPreview(Uint8List raw) async {
+  final image = await decodePhoto(raw, preview: true);
+  try {
+    final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    if (photoDigest(bytes) == photoDigest(raw)) {
+      // Re-render identical tiny PNGs with a transparent border.
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
+      final pic = recorder.endRecording();
+      final padded = await pic.toImage(image.width + 1, image.height + 1);
+      pic.dispose();
+      try {
+        return (await padded.toByteData(format: ui.ImageByteFormat.png))!.buffer
+            .asUint8List();
+      } finally {
+        padded.dispose();
+      }
+    }
+    return bytes;
+  } finally {
+    image.dispose();
+  }
+}
+
+Future<void> verifyPhotoFile(
+  PhotoFile file,
+  PhotoInfo info,
+  bool original,
+) async {
+  final bytes = base64Decode(file.data);
+  if (bytes.length != file.size ||
+      photoDigest(bytes) != file.digest ||
+      original &&
+          (info.access != 'original' ||
+              info.size != file.size ||
+              info.digest != file.digest)) {
+    throw const FormatException();
+  }
+  (await decodePhoto(bytes, preview: !original)).dispose();
+}
+
+class _Photos extends StatefulWidget {
+  const _Photos(this.repo, this.home, this.row, this.active);
+  final IdentityRepository repo;
+  final LocalFamily? home;
+  final Map<String, dynamic>? row;
+  final bool Function() active;
+  @override
+  State<_Photos> createState() => _PhotosState();
+}
+
+class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
+  Timer? expiry, refresh;
+  bool foreground = true;
+  int epoch = 0;
+  int ticket = 0;
+  bool get valid => active && foreground && ticket == epoch;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (!foreground) {
+      epoch++;
+      lock();
+    } else if (active && !busy) {
+      run();
+    }
+  }
+
+  void expire(Duration remaining) {
+    expiry?.cancel();
+    expiry = Timer(remaining, () {
+      if (!active) return;
+      epoch++;
+      lock();
+      if (!busy && foreground) run();
+    });
+  }
+
+  PhotoBoard? board;
+  PhotoScope? scope;
+  String? cacheKey;
+  String message = '';
+  bool busy = false;
+  final files = <String, PhotoFile>{};
+  final originals = <String>{};
+  bool get active => mounted && widget.active();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (active &&
+          foreground &&
+          !busy &&
+          board != null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        run();
+      }
+    });
+    IdentityRepository.sessionRevision.addListener(lock);
+    run();
+  }
+
+  void lock() {
+    if (mounted) {
+      setState(() {
+        files.clear();
+        board = null;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    IdentityRepository.sessionRevision.removeListener(lock);
+    WidgetsBinding.instance.removeObserver(this);
+    refresh?.cancel();
+    expiry?.cancel();
+    super.dispose();
+  }
+
+  Future<void> purge() async {
+    files.clear();
+    originals.clear();
+    board = null;
+    if (cacheKey != null) await vault.delete(key: cacheKey!);
+  }
+
+  Future<void> save() async {
+    if (!valid) return;
+    expire(const Duration(hours: 24));
+    await vault.write(
+      key: cacheKey!,
+      value: jsonEncode({
+        'board': board!.toJson(),
+        'originals': originals.toList(),
+        'time': DateTime.now().toUtc().toIso8601String(),
+        'files': files.map((k, v) => MapEntry(k, v.toJson())),
+      }),
+    );
+  }
+
+  Future<void> offline() async {
+    final text = await vault.read(key: cacheKey!);
+    if (text == null) return;
+    final data = jsonDecode(text);
+    final age = DateTime.now().toUtc().difference(DateTime.parse(data['time']));
+    if (age.isNegative || age >= const Duration(hours: 24)) {
+      await purge();
+      message = '离线授权已到期，请联网核对';
+      return;
+    }
+    expire(const Duration(hours: 24) - age);
+    final last = PhotoBoard.fromJson(data['board']);
+    for (final item in last.items.where(
+      (i) => i.target == last.here && i.recipient == scope!.member,
+    )) {
+      final json = data['files'][item.asset];
+      if (json == null) continue;
+      final file = PhotoFile.fromJson(json);
+      final original = data['originals'].contains(item.asset);
+      await verifyPhotoFile(file, item, original);
+      files[item.asset] = file;
+      if (original) originals.add(item.asset);
+    }
+    board = last;
+    message = '离线 · 按上次核验（${data['time']}）回看，权限可能变化，最长24小时';
+  }
+
+  bool online = false;
+  Future<void> run({
+    PhotoChange? change,
+    PhotoInfo? read,
+    bool original = false,
+    bool clear = false,
+  }) async {
+    if (busy || !active || !foreground) return;
+    ticket = epoch;
+    setState(() {
+      busy = true;
+      message = '正在核对授权';
+      online = false;
+    });
+    bool checked = false;
+    try {
+      await widget.repo.authenticated((api, token) async {
+        final prefix = IdentityRepository.photoPrefix(token);
+        final home = widget.home;
+        if (home != null) {
+          scope = PhotoScope(family: home.familyId, member: home.member);
+        } else {
+          final saved = await vault.read(key: prefix);
+          if (saved == null) {
+            message = '请先切换家庭';
+            return;
+          }
+          scope = PhotoScope.fromJson(jsonDecode(saved));
+        }
+        final s = scope!;
+        cacheKey = '$prefix.${s.family}.${s.member}';
+        if (clear) {
+          await purge();
+          message = '已清除本机同步副本';
+          return;
+        }
+        if (!valid) return;
+        final fresh = await api.photoBoard(s, token);
+        checked = true;
+        if (!valid) return;
+        final old = await vault.read(key: cacheKey!);
+        await purge();
+        board = fresh;
+        if (!valid) return;
+        await vault.write(key: prefix, value: jsonEncode(s.toJson()));
+        if (old != null) {
+          try {
+            final data = jsonDecode(old);
+            final previous = PhotoBoard.fromJson(data['board']);
+            for (final i in fresh.items.where(
+              (i) => i.target == fresh.here && i.recipient == s.member,
+            )) {
+              if (!previous.items.any(
+                (p) => p.asset == i.asset && p.version == i.version,
+              )) {
+                continue;
+              }
+              final json = data['files'][i.asset];
+              if (json == null) continue;
+              final file = PhotoFile.fromJson(json);
+              final full = data['originals'].contains(i.asset);
+              await verifyPhotoFile(file, i, full);
+              files[i.asset] = file;
+              if (full) originals.add(i.asset);
+            }
+          } catch (_) {
+            message = '本机副本损坏，请重新下载';
+          }
+        }
+        await save();
+        if (!valid) return;
+        if (change != null) {
+          await api.changePhoto(change, token);
+          board = await api.photoBoard(s, token);
+          await purgeChanged();
+          await save();
+        }
+        if (read != null) {
+          if (!fresh.items.any(
+            (i) =>
+                i.asset == read.asset &&
+                i.version == read.version &&
+                i.target == fresh.here &&
+                (!original || i.access == 'original'),
+          )) {
+            throw const ApiFailure('stale_photo');
+          }
+          final file = await api.readPhotoFile(
+            PhotoRead(
+              family: s.family,
+              member: s.member,
+              asset: read.asset,
+              version: read.version,
+              kind: original ? 'original' : 'preview',
+            ),
+            token,
+          );
+          await verifyPhotoFile(file, read, original);
+          if (!valid) return;
+          files[read.asset] = file;
+          if (original) originals.add(read.asset);
+          await save();
+        }
+        online = true;
+        if (message == '正在核对授权') {
+          message = '已核对 · 本机设备 ${fresh.here.substring(0, 8)}';
+        }
+      });
+    } on ApiFailure catch (e) {
+      if (!valid) return;
+      if (e.code == 'network') {
+        message = '网络中断，请重试';
+        if (!checked && cacheKey != null) {
+          files.clear();
+          originals.clear();
+          board = null;
+          try {
+            await offline();
+          } catch (_) {
+            await purge();
+            message = '副本损坏，请联网重试';
+          }
+        }
+      } else {
+        await purge();
+        message = '设备、身份或授权失效，请重新核对';
+      }
+    } catch (_) {
+      files.clear();
+      originals.clear();
+      message = '校验或保存失败，请重试';
+    } finally {
+      if (active) {
+        setState(() {
+          busy = false;
+        });
+        if (!valid) {
+          lock();
+          if (foreground) unawaited(run());
+        }
+      }
+    }
+  }
+
+  Future<void> purgeChanged() async {
+    files.removeWhere(
+      (id, _) => !board!.items.any(
+        (i) =>
+            i.asset == id &&
+            (!originals.contains(id) || i.access == 'original'),
+      ),
+    );
+    originals.removeWhere((id) => !files.containsKey(id));
+  }
+
+  final operations = <String, String>{};
+  Future<void> send(PhotoTarget device, bool full) async {
+    final row = widget.row!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('确认同步照片'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StoryPhoto(
+                photo: row['photo'],
+                digest: row['photoHash'],
+                active: widget.active,
+              ),
+              Text(
+                '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('确认发送'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !active) return;
+    try {
+      final data = row['photo'] as String;
+      if (row['photoHash'] != null &&
+          sha256.convert(utf8.encode(data)).toString() != row['photoHash']) {
+        throw const FormatException();
+      }
+      final raw = base64Decode(data);
+      final bytes = full ? raw : await syncPreview(raw);
+      final key = '${device.target}.$full';
+      await run(
+        change: PhotoChange(
+          family: scope!.family,
+          member: scope!.member,
+          target: device.target,
+          recipient: device.member,
+          asset: operations.putIfAbsent(key, () => const Uuid().v4()),
+          version: 0,
+          access: full ? 'original' : 'preview',
+          data: base64Encode(bytes),
+          digest: photoDigest(bytes),
+        ),
+      );
+    } catch (_) {
+      if (active) setState(() => message = '照片损坏，未发送');
+    }
+  }
+
+  void restrict(PhotoInfo i, String access) => run(
+    change: PhotoChange(
+      family: scope!.family,
+      member: scope!.member,
+      target: i.target,
+      recipient: i.recipient,
+      asset: i.asset,
+      version: i.version,
+      access: access,
+      data: '',
+      digest: i.digest,
+    ),
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('同步照片')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.active() && foreground) ...[
+            Text(message),
+            const Text('预览不算异机备份。默认仅本机。'),
+            if (!busy) ...[
+              TextButton(
+                onPressed: () => run(),
+                child: const Text('联网核对 / 重试'),
+              ),
+              TextButton(
+                onPressed: () => run(clear: true),
+                child: const Text('清除本机同步副本'),
+              ),
+              if (board != null) ...[
+                Text('家庭 ${scope!.family.substring(0, 8)}'),
+                if (widget.row != null && online)
+                  for (final d in board!.devices.where(
+                    (d) => d.target != board!.here,
+                  )) ...[
+                    Text('${d.name} · ${d.device} ${d.target.substring(0, 8)}'),
+                    Wrap(
+                      children: [
+                        TextButton(
+                          onPressed: () => send(d, false),
+                          child: const Text('仅发预览'),
+                        ),
+                        TextButton(
+                          onPressed: () => send(d, true),
+                          child: const Text('允许原图'),
+                        ),
+                      ],
+                    ),
+                  ],
+                for (final i in board!.items) ...[
+                  const Divider(),
+                  Text(
+                    '${i.asset.substring(0, 8)} → ${i.target.substring(0, 8)} · ${i.access == "original" ? "允许原图" : "仅预览"}',
+                  ),
+                  if (i.sender == scope!.member && online)
+                    Wrap(
+                      children: [
+                        if (i.access == 'original')
+                          TextButton(
+                            onPressed: () => restrict(i, 'preview'),
+                            child: const Text('降为预览'),
+                          ),
+                        TextButton(
+                          onPressed: () => restrict(i, 'revoked'),
+                          child: const Text('撤回照片'),
+                        ),
+                      ],
+                    ),
+                  if (i.target == board!.here &&
+                      i.recipient == scope!.member) ...[
+                    if (files.containsKey(i.asset)) ...[
+                      StoryPhoto(
+                        key: ObjectKey(files[i.asset]),
+                        photo: files[i.asset]!.data,
+                        digest: null,
+                        active: widget.active,
+                        original: originals.contains(i.asset),
+                      ),
+                      Text(originals.contains(i.asset) ? '原图已同步' : '仅缓存预览'),
+                    ],
+                    if (online && !originals.contains(i.asset))
+                      Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: () => run(read: i),
+                            child: const Text('查看预览'),
+                          ),
+                          if (i.access == 'original')
+                            TextButton(
+                              onPressed: () => run(read: i, original: true),
+                              child: const Text('下载原图'),
+                            ),
+                        ],
+                      ),
+                  ],
+                ],
+              ],
+            ],
+          ] else
+            const Text('身份已变化，请返回'),
+        ],
+      ),
+    ),
+  );
+}

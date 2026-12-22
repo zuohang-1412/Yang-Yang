@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -127,3 +128,19 @@ class FaceCode(Base):
     receiver: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.account_id"))
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closed: Mapped[bool] = mapped_column(default=False)
+
+
+class PhotoGrant(Base):
+    __tablename__ = "photo_grants"
+    asset: Mapped[UUID] = mapped_column(primary_key=True)
+    family: Mapped[UUID]
+    sender: Mapped[UUID]
+    recipient: Mapped[UUID]
+    device: Mapped[UUID]
+    target: Mapped[UUID]
+    version: Mapped[int]
+    access: Mapped[str] = mapped_column(Text)
+    digest: Mapped[str] = mapped_column(Text)
+    size: Mapped[int]
+    preview: Mapped[bytes]
+    original: Mapped[bytes]

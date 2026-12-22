@@ -2975,6 +2975,203 @@ final class PhonePassword {
   Map<String, dynamic> toJson() => {'password': password, 'phone': phone};
 }
 
+final class PhotoBoard {
+  const PhotoBoard({
+    required this.here,
+    required this.devices,
+    required this.items,
+  });
+  final String here;
+  final List<PhotoTarget> devices;
+  final List<PhotoInfo> items;
+  factory PhotoBoard.fromJson(Map<String, dynamic> data) => PhotoBoard(
+    here: data['here'] as String,
+    devices: (data['devices'] as List)
+        .map((item) => PhotoTarget.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => PhotoInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'here': here,
+    'devices': devices.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PhotoChange {
+  const PhotoChange({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.target,
+    required this.recipient,
+    required this.version,
+    required this.access,
+    required this.data,
+    required this.digest,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final String target;
+  final String recipient;
+  final int version;
+  final String access;
+  final String data;
+  final String digest;
+  factory PhotoChange.fromJson(Map<String, dynamic> data) => PhotoChange(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    target: data['target'] as String,
+    recipient: data['recipient'] as String,
+    version: data['version'] as int,
+    access: data['access'] as String,
+    data: data['data'] as String,
+    digest: data['digest'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'target': target,
+    'recipient': recipient,
+    'version': version,
+    'access': access,
+    'data': data,
+    'digest': digest,
+  };
+}
+
+final class PhotoFile {
+  const PhotoFile({
+    required this.data,
+    required this.digest,
+    required this.size,
+  });
+  final String data;
+  final String digest;
+  final int size;
+  factory PhotoFile.fromJson(Map<String, dynamic> data) => PhotoFile(
+    data: data['data'] as String,
+    digest: data['digest'] as String,
+    size: data['size'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'data': data,
+    'digest': digest,
+    'size': size,
+  };
+}
+
+final class PhotoInfo {
+  const PhotoInfo({
+    required this.asset,
+    required this.sender,
+    required this.target,
+    required this.recipient,
+    required this.version,
+    required this.access,
+    required this.size,
+    required this.digest,
+  });
+  final String asset;
+  final String sender;
+  final String target;
+  final String recipient;
+  final int version;
+  final String access;
+  final int size;
+  final String digest;
+  factory PhotoInfo.fromJson(Map<String, dynamic> data) => PhotoInfo(
+    asset: data['asset'] as String,
+    sender: data['sender'] as String,
+    target: data['target'] as String,
+    recipient: data['recipient'] as String,
+    version: data['version'] as int,
+    access: data['access'] as String,
+    size: data['size'] as int,
+    digest: data['digest'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'asset': asset,
+    'sender': sender,
+    'target': target,
+    'recipient': recipient,
+    'version': version,
+    'access': access,
+    'size': size,
+    'digest': digest,
+  };
+}
+
+final class PhotoRead {
+  const PhotoRead({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.version,
+    required this.kind,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final int version;
+  final String kind;
+  factory PhotoRead.fromJson(Map<String, dynamic> data) => PhotoRead(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+    kind: data['kind'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'version': version,
+    'kind': kind,
+  };
+}
+
+final class PhotoScope {
+  const PhotoScope({required this.family, required this.member});
+  final String family;
+  final String member;
+  factory PhotoScope.fromJson(Map<String, dynamic> data) => PhotoScope(
+    family: data['family'] as String,
+    member: data['member'] as String,
+  );
+  Map<String, dynamic> toJson() => {'family': family, 'member': member};
+}
+
+final class PhotoTarget {
+  const PhotoTarget({
+    required this.member,
+    required this.target,
+    required this.name,
+    required this.device,
+  });
+  final String member;
+  final String target;
+  final String name;
+  final String device;
+  factory PhotoTarget.fromJson(Map<String, dynamic> data) => PhotoTarget(
+    member: data['member'] as String,
+    target: data['target'] as String,
+    name: data['name'] as String,
+    device: data['device'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'member': member,
+    'target': target,
+    'name': name,
+    'device': device,
+  };
+}
+
 final class PreferencePolicy {
   const PreferencePolicy({required this.owner, required this.allowed});
   final String owner;
@@ -5045,6 +5242,39 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/delete',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoBoard> photoBoard(PhotoScope body, String token) async {
+    return PhotoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/list',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoInfo> changePhoto(PhotoChange body, String token) async {
+    return PhotoInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/change',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoFile> readPhotoFile(PhotoRead body, String token) async {
+    return PhotoFile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/read',
         body: body.toJson(),
         token: token,
       ),
