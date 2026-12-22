@@ -1,3 +1,4 @@
+import "conditional.dart";
 import 'birthday_rule.dart';
 import 'anniversary.dart';
 
@@ -21,6 +22,8 @@ import 'diary_store.dart';
 import 'calendar.dart';
 import '../api/client.g.dart' show CalendarSearch;
 import 'identity/data/identity_repository.dart';
+
+part 'conditional_page.dart';
 
 const categories = ['活动变更', '到期', '交接'];
 const alerts = MethodChannel('yangyang/reminders');
@@ -158,7 +161,12 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) refresh();
+    if (state != AppLifecycleState.resumed) {
+      generation++;
+      pendingDrafts.clear();
+    } else {
+      refresh();
+    }
   }
 
   Future<void> load() async {
@@ -170,6 +178,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
           rules[i].load(data['rules'][i]);
         }
         seen.addAll(List<String>.from(data['seen']));
+        enabledDrafts.addAll(List<int>.from(data['conditions'] ?? []));
+        acknowledged.addAll(Map<String, String>.from(data['checked'] ?? {}));
       }
       if (!valid) return;
       setState(() => ready = true);
@@ -182,7 +192,12 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   }
 
   Future<bool> save() async {
-    final data = jsonEncode({'rules': rules, 'seen': seen.toList()});
+    final data = jsonEncode({
+      'rules': rules,
+      'seen': seen.toList(),
+      'conditions': enabledDrafts.toList(),
+      'checked': acknowledged,
+    });
     final ownerKey = key;
     final pending = writes.then((_) => vault.write(key: ownerKey, value: data));
     writes = pending.catchError((Object _) {});
@@ -325,8 +340,69 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     );
   }
 
-  Future<bool> verifyBirthday() async =>
+  Future<bool> verifyOwner() async =>
       active && await widget.repo.diaryOwner() == widget.owner && active;
+
+  final enabledDrafts = <int>{};
+  final acknowledged = <String, String>{};
+  final pendingDrafts = <int, String>{};
+  final signals = ValueNotifier<int>(0);
+  int generation = 0;
+  Future<void> pollDrafts() async {
+    final serial = ++generation;
+    final next = <int, String>{};
+    bool current() => serial == generation && active && ready;
+    try {
+      if (enabledDrafts.isEmpty || !await verifyOwner()) return;
+
+      for (final i in enabledDrafts.toList()) {
+        Usage? q;
+        if (i == 2) {
+          try {
+            q = await widget.repo.authenticated((a, t) => a.quotaUsage(t));
+          } catch (_) {
+            continue;
+          }
+          if (!current()) return;
+          if (q == null || q.owner != widget.owner) {
+            continue;
+          }
+          if (q.limitBytes > 0 &&
+              q.usedBytes >= 0 &&
+              q.usedBytes * 10 <= q.limitBytes * 9 &&
+              acknowledged.remove('2') != null) {
+            await save();
+          }
+        }
+        final token = conditionKey(
+          i,
+          draftClock(),
+          used: q?.usedBytes,
+          limit: q?.limitBytes,
+        );
+        if (token != null && acknowledged['$i'] != token) next[i] = token;
+      }
+      if (!await verifyOwner()) next.clear();
+    } catch (_) {
+      next.clear();
+    } finally {
+      if (current()) {
+        next.removeWhere(
+          (i, key) =>
+              acknowledged['$i'] == key ||
+              windowWarning(i, draftClock()) != null,
+        );
+        setState(() {
+          pendingDrafts
+            ..clear()
+            ..addAll(next);
+        });
+        signals.value++;
+        changed?.call();
+      }
+    }
+  }
+
   Future<void> refresh() async {
     if (!active || !ready || busy) return;
     busy = true;
@@ -336,7 +412,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         return;
       }
       try {
-        await checkBirthday(widget.owner, verifyBirthday);
+        await pollDrafts();
+        await checkBirthday(widget.owner, verifyOwner);
       } catch (_) {
         // Retry next foreground check without blocking other reminders.
       }
@@ -419,7 +496,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     tooltip: '提醒与免打扰',
     onPressed: ready && valid ? open : null,
     icon: Badge(
-      isLabelVisible: counts.values.any((n) => n > 0),
+      isLabelVisible:
+          pendingDrafts.isNotEmpty || counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
     ),
   );
@@ -536,6 +614,19 @@ class _SettingsState extends State<_Settings> {
       ),
       title: const Text('提醒与免打扰'),
       actions: [
+        IconButton(
+          tooltip: "条件草稿",
+          icon: Badge(
+            isLabelVisible: b.pendingDrafts.isNotEmpty,
+            child: const Icon(Icons.auto_awesome_outlined),
+          ),
+          onPressed: !b.active
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => _Drafts(b)),
+                ),
+        ),
         IconButton(
           tooltip: '生日规则',
           icon: const Icon(Icons.cake_outlined),
@@ -1101,7 +1192,7 @@ class _BirthdayState extends State<_BirthdayPage> {
       }
       message = await checkBirthday(
         b.widget.owner,
-        b.verifyBirthday,
+        b.verifyOwner,
         confirm: rule,
         expectedDue: due,
         automatic: continuous,
