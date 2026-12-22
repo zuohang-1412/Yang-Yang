@@ -274,3 +274,190 @@ def test_two_parents_invite_same_account(client, engine):
         assert len(result["children"]) == 1
         assert result["children"][0]["nickname"] == "家人8812"
         assert result["children"][0]["parentRole"] == "account_member"
+
+
+def test_share_one_child_record(client, engine):
+    from fastapi.testclient import TestClient
+
+    receiver = TestClient(client.app)
+    a, m, g, k, r = setup_join(client, engine, 8590)
+    act(client, m, r, "select", listing(client, m)["choices"][0]["authorization"])
+    for u in [g, m]:
+        act(client, u, r, "approve")
+    with engine.begin() as c:
+        c.execute(
+            text("insert into child_managers(child_id,account_id,role) values (:k,:a,'joint')"),
+            {"k": k, "a": actor_id(c, a)},
+        )
+
+        c.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :f, person_id,false from people where account_id=:a"""),
+            {"f": home(client, a)["familyId"], "a": actor_id(c, g)},
+        )
+        c.execute(
+            text("insert into child_managers(child_id,account_id,role) values (:k,:a,'joint')"),
+            {"k": k, "a": actor_id(c, g)},
+        )
+
+    def records(device, user):
+        return next(
+            x for x in device.get("/v1/growth", headers=bearer(user)).json()["items"] if x["shared"]
+        )
+
+    for kind, n in [("height", 1020), ("height", 1050), ("weight", 160), ("vaccine", 1)]:
+        post(
+            client,
+            m,
+            "/v1/growth",
+            {
+                "amount": n,
+                "vaccine": int(kind == "vaccine"),
+                "activity": kind,
+                "ticket": records(client, m)["ticket"],
+            },
+        )
+    post(
+        client,
+        m,
+        "/v1/growth",
+        {"activity": "vaccine", "amount": 1, "vaccine": 2, "ticket": records(client, m)["ticket"]},
+    )
+
+    def target(e, user):
+        return next(
+            t for t in e["targets"] if t["viewer"].startswith(user["profile"]["nickname"] + "（")
+        )
+
+    url = "/v1/growth/share"
+    for fact in ["体重 16 kg", "疫苗 A 第 1 剂", "疫苗 B 第 1 剂"]:
+
+        def toggle(user, action, expected=fact):
+            row = next(e for e in records(client, m)["entries"] if e["fact"] == expected)
+            post(client, m, url, {"ticket": target(row, user)["ticket"], "action": action})
+
+        toggle(a, "share")
+        assert not records(receiver, g)["entries"]
+        toggle(g, "share")
+        assert [e["fact"] for e in records(receiver, a)["entries"]] == [fact]
+        toggle(a, "stop")
+        assert not records(receiver, a)["entries"]
+        assert [e["fact"] for e in records(receiver, g)["entries"]] == [fact]
+        toggle(g, "stop")
+        assert not records(receiver, g)["entries"]
+    card = records(client, m)
+    assert not records(receiver, a)["entries"]
+    selected = next(e for e in card["entries"] if e["fact"] == "身高 102 cm")
+    body = {"ticket": target(selected, a)["ticket"], "action": "share"}
+    url = "/v1/growth/share"
+    post(receiver, a, url, body, 409)
+    for _ in range(2):
+        post(client, m, url, body)
+    post(client, m, "/v1/growth", {"amount": 1100, "activity": "height", "ticket": card["ticket"]})
+    received = records(receiver, a)["entries"]
+    assert [e["activity"] for e in received] == ["height"]
+    assert received[0]["fact"] == selected["fact"]
+    assert received[0]["createdAt"] == selected["createdAt"]
+    assert not received[0]["targets"]
+
+    def choice():
+        return target(
+            next(
+                e for e in records(client, m)["entries"] if e["createdAt"] == selected["createdAt"]
+            ),
+            a,
+        )["ticket"]
+
+    stop = {"ticket": choice(), "action": "stop"}
+    post(client, m, url, stop)
+    post(client, m, url, body, 409)
+    assert not records(receiver, a)["entries"]
+    body["ticket"] = choice()
+    post(client, m, url, body)
+    post(client, m, url, stop, 409)
+    with engine.begin() as c:
+        c.execute(
+            text("update child_managers set ends_at=now() where child_id=:k and role='primary'"),
+            {"k": k},
+        )
+    post(client, m, url, body, 409)
+    assert not records(receiver, a)["entries"]
+
+
+def test_two_households_independent_care(client, engine):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from .test_care_grants import GRANTS, OPTIONS, VIEW, answer, items
+    from .test_elder_invitations import respond, send_elder
+    from .test_families import families
+    from .test_stop_care import stop
+
+    a, m, g, k, r = setup_join(client, engine, 9370)
+    act(client, m, r, "select", listing(client, m)["choices"][0]["authorization"])
+    for u in [g, m]:
+        act(client, u, r, "approve")
+    other = home(client, a)["familyId"]
+    # 同一主要代管人在另一家也有独立成员资格和亲子关系。
+    with engine.begin() as c:
+        params = {"f": other, "k": k, "a": actor_id(c, m)}
+        c.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :f, person_id,false from people where account_id=:a"""),
+            params,
+        )
+        c.execute(
+            text("""insert into parent_links(family_id,child_id,parent_id,role)
+            select :f,:k,person_id,'father' from people where account_id=:a"""),
+            params,
+        )
+
+    grants = []
+    for i, owner in enumerate([m, a]):
+        device = TestClient(client.app)
+        elder = register(device, 9374 + i)
+        family = next(f for f in families(client, owner) if (f["familyId"] == other) == (i == 1))
+        with engine.begin() as c:
+            ref = c.scalar(
+                text("select member_ref from memberships where family_id=:f and person_id=:k"),
+                {"f": family["familyId"], "k": k},
+            )
+        invite = send_elder(
+            client,
+            owner,
+            context(family)
+            | {
+                "childRef": str(ref),
+                "role": ["maternal_grandmother", "paternal_grandmother"][i],
+                "yangyangId": public(elder),
+            },
+        )
+        respond(device, elder, invite)
+        option = next(o for o in items(client, m, OPTIONS) if o["childRef"] == str(ref))
+        now = datetime.now(UTC)
+        grant = post(
+            client,
+            m,
+            GRANTS,
+            context(option)
+            | {
+                "childRef": str(ref),
+                "recipientRef": option["recipients"][0]["memberRef"],
+                "category": "sleep",
+                "access": "view",
+                "requestId": str(uuid4()),
+                "startsAt": (now - timedelta(seconds=5)).isoformat(),
+                "endsAt": (now + timedelta(hours=1)).isoformat(),
+            },
+        )
+        scope = {"grantId": grant["grantId"], "category": "sleep"}
+        post(device, elder, VIEW, scope, 409)
+        answer(device, elder, grant)
+        post(device, elder, VIEW, scope)
+        assert not items(device, elder, "/v1/growth")
+        grants.append((device, elder, grant, scope))
+    stop(client, m, grants[0][2])
+    for i, (device, elder, _, scope) in enumerate(grants):
+        post(device, elder, VIEW, scope, 200 if i else 409)

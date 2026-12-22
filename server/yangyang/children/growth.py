@@ -1,5 +1,6 @@
 import hmac
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
@@ -10,19 +11,36 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
-from .models import ChildManager, GrowthEntry
+from .models import ChildManager, GrowthEntry, GrowthShare
 from .parents import valid_manager
 
 router = APIRouter(prefix="/v1", responses={422: {"model": Problem}, 409: {"model": Problem}})
-Activity = Literal["walk", "read"]
+Activity = Literal["walk", "read", "height", "weight", "vaccine"]
+HEALTH = {"height", "weight", "vaccine"}
+
+
+class GrowthTarget(Model):
+    family: str
+    viewer: str
+    ticket: str
+    active: bool
+
+
+class GrowthDecision(Model):
+    ticket: str
+    action: Literal["share", "stop"]
 
 
 class GrowthRecord(Model):
+    fact: str
     activity: Activity
     created_at: str
+    targets: list[GrowthTarget]
+    incoming: bool
 
 
 class GrowthCard(Model):
+    home: str
     family: str
     child: str
     viewers: str
@@ -36,6 +54,8 @@ class GrowthList(Model):
 
 
 class GrowthInput(Model):
+    amount: int = 0
+    vaccine: int = 0
     ticket: str
     activity: Activity
 
@@ -104,6 +124,135 @@ def scopes(db, actor, key):
         yield member, home, name, ticket, audience
 
 
+def destinations(db, entry, key):
+    # 仅原作者所在的有效代管范围，目标家必须有独立获权的代管人。
+    if entry.activity not in HEALTH:
+        return
+    source = next(
+        (row for row in scopes(db, entry.author, key) if row[0].member_ref == entry.member_ref),
+        None,
+    )
+    if source is None:
+        return
+    child = source[0].person_id
+    for manager in db.scalars(
+        select(ChildManager)
+        .join(Account, Account.account_id == ChildManager.account_id)
+        .where(
+            ChildManager.child_id == child, Account.active, ChildManager.account_id != entry.author
+        )
+    ):
+        for member, home, _, stamp, _ in scopes(db, manager.account_id, key):
+            if member.person_id != child or member.member_ref == entry.member_ref:
+                continue
+            family = f"{home.name} · {str(member.member_ref)[-6:]}"
+            viewer, ref = db.execute(
+                select(Person.nickname, Membership.member_ref)
+                .join(Membership, Membership.person_id == Person.person_id)
+                .where(
+                    Person.account_id == manager.account_id, Membership.family_id == home.family_id
+                )
+            ).one()
+            viewer = f"{viewer}（{str(ref)[-6:]}）"
+            snapshot = (
+                source[3],
+                stamp,
+                entry.entry_id,
+                entry.fact,
+                entry.created_at,
+                family,
+                viewer,
+            )
+            audience = hmac.digest(key, repr(snapshot).encode(), "sha256").hex()
+            share = db.get(GrowthShare, (manager.account_id, entry.entry_id, member.member_ref))
+            active = bool(share and share.active and share.audience == audience)
+            generation = share.generation if share else 0
+            token = hmac.digest(key, f"{audience}:{generation}:{active}".encode(), "sha256").hex()
+            yield (
+                member.member_ref,
+                manager.account_id,
+                audience,
+                GrowthTarget(
+                    family=family, viewer=viewer, ticket=f"{entry.entry_id}.{token}", active=active
+                ),
+            )
+
+
+def history(db, member, actor, key):
+    incoming = select(GrowthShare.entry_id).where(
+        GrowthShare.reader == actor, GrowthShare.target == member.member_ref, GrowthShare.active
+    )
+    entries = db.scalars(
+        select(GrowthEntry)
+        .where((GrowthEntry.member_ref == member.member_ref) | GrowthEntry.entry_id.in_(incoming))
+        .order_by(GrowthEntry.created_at.desc(), GrowthEntry.entry_id)
+    )
+    for entry in entries:
+        external = entry.member_ref != member.member_ref
+        targets = []
+        if external:
+            if not any(
+                target == member.member_ref and reader == actor and option.active
+                for target, reader, _, option in destinations(db, entry, key)
+            ):
+                continue
+        elif entry.author == actor:
+            targets = [option for _, _, _, option in destinations(db, entry, key)]
+        yield GrowthRecord(
+            activity=entry.activity,
+            fact=entry.fact,
+            created_at=entry.created_at.isoformat(),
+            targets=targets,
+            incoming=external,
+        )
+
+
+@router.post("/growth/share", operation_id="shareGrowth")
+def decide(body: GrowthDecision, request: Request, current: Current, db: DB) -> GrowthResult:
+    actor = current[1].account_id
+    key = request.app.state.key
+    try:
+        entry_id = UUID(body.ticket.partition(".")[0])
+    except ValueError:
+        raise HTTPException(409, "growth_unavailable") from None
+    for entry in db.scalars(
+        select(GrowthEntry)
+        .where(
+            GrowthEntry.entry_id == entry_id,
+            GrowthEntry.author == actor,
+            GrowthEntry.activity.in_(HEALTH),
+        )
+        .order_by(GrowthEntry.entry_id)
+        .with_for_update()
+    ):
+        for target, reader, audience, option in destinations(db, entry, key):
+            share = db.get(GrowthShare, (reader, entry.entry_id, target))
+            desired = body.action == "share"
+            if (
+                share
+                and share.audience == audience
+                and share.active == desired
+                and share.last_ticket == body.ticket
+            ):
+                return GrowthResult(saved=True)
+            if option.ticket != body.ticket or option.active == desired:
+                continue
+            db.merge(
+                GrowthShare(
+                    entry_id=entry.entry_id,
+                    target=target,
+                    reader=reader,
+                    audience=audience,
+                    generation=share.generation + 1 if share else 1,
+                    active=desired,
+                    last_ticket=body.ticket,
+                )
+            )
+            db.commit()
+            return GrowthResult(saved=True)
+    raise HTTPException(409, "growth_unavailable")
+
+
 @router.get("/growth", operation_id="myGrowth")
 def growth(request: Request, current: Current, db: DB) -> GrowthList:
     items = []
@@ -115,23 +264,15 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
             .select_from(Membership)
             .where(Membership.person_id == member.person_id)
         )
-        entries = db.scalars(
-            select(GrowthEntry)
-            .where(GrowthEntry.member_ref == member.member_ref)
-            .order_by(GrowthEntry.created_at.desc(), GrowthEntry.entry_id)
-            .limit(20)
-        ).all()
         items.append(
             GrowthCard(
+                home=str(home.family_id),
                 family=f"{home.name} · {str(member.member_ref)[-6:]}",
                 child=name,
                 viewers=audience,
                 shared=count > 1,
                 ticket=ticket,
-                entries=[
-                    GrowthRecord(activity=e.activity, created_at=e.created_at.isoformat())
-                    for e in entries
-                ],
+                entries=list(history(db, member, current[1].account_id, request.app.state.key)),
             )
         )
     return GrowthList(items=items)
@@ -142,7 +283,25 @@ def add_growth(body: GrowthInput, request: Request, current: Current, db: DB) ->
     actor = current[1].account_id
     for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
         if hmac.compare_digest(body.ticket.encode(), ticket.encode()):
-            db.add(GrowthEntry(member_ref=member.member_ref, author=actor, activity=body.activity))
+            n = body.amount
+            if body.activity != "vaccine" and body.vaccine:
+                raise HTTPException(422, "invalid_measurement")
+            match body.activity:
+                case "height" if 0 < n <= 3000:
+                    fact = f"身高 {n / 10:g} cm"
+                case "weight" if 0 < n <= 5000:
+                    fact = f"体重 {n / 10:g} kg"
+                case "vaccine" if 1 <= n <= 9 and body.vaccine in (1, 2):
+                    fact = f"疫苗 {'AB'[body.vaccine - 1]} 第 {n} 剂"
+                case "walk" | "read" if n == 0:
+                    fact = ""
+                case _:
+                    raise HTTPException(422, "invalid_measurement")
+            db.add(
+                GrowthEntry(
+                    member_ref=member.member_ref, author=actor, activity=body.activity, fact=fact
+                )
+            )
             db.commit()
             return GrowthResult(saved=True)
     raise HTTPException(409, "growth_unavailable")

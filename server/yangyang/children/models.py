@@ -288,9 +288,21 @@ class JoinVote(Base):
 
 
 class GrowthEntry(Base):
+    fact: Mapped[str] = mapped_column(String(64), server_default="")
     __tablename__ = "growth_entries"
     entry_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     member_ref: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), index=True)
     author: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
     activity: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GrowthShare(Base):
+    reader: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), primary_key=True)
+    __tablename__ = "growth_shares"
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey("growth_entries.entry_id"), primary_key=True)
+    target: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), primary_key=True)
+    audience: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int]
+    active: Mapped[bool]
+    last_ticket: Mapped[str] = mapped_column(String(110))
