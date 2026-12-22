@@ -22,7 +22,7 @@ void main() {
   Future<void> start(
     WidgetTester t, {
     Future<Response> Function(Request)? onRequest,
-    bool simple = false,
+    String? legacySettings,
     bool personal = false,
     Future<void>? gate,
   }) async {
@@ -36,7 +36,7 @@ void main() {
           ],
           'seen': [],
         }),
-      if (simple) 'yangyang.device.display.v1': '14',
+      'yangyang.device.display.v1': ?legacySettings,
       if (onRequest != null) ...{
         IdentityRepository.sessionKey: 'fixture',
         IdentityRepository.bindingKey:
@@ -126,20 +126,146 @@ void main() {
     expect(find.byType(StartupScreen), findsNothing);
   });
 
-  testWidgets('简明首页在大字下直达日记、待办和纪念日', (t) async {
-    t.view.physicalSize = const Size(320, 568);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
+  testWidgets('标准首页和日记无手动遮挡，个人空间直接显示应用锁', (t) async {
     await start(
       t,
-      simple: true,
       onRequest: (_) async =>
           Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
     );
     await t.pumpAndSettle();
-    expect(find.text('简明首页'), findsOneWidget);
-    expect(find.text('最近时光'), findsNothing);
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    void expectNoCover() {
+      expect(find.byTooltip('一键遮挡'), findsNothing);
+      expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
+    }
+
+    expect(find.text('今日待办'), findsOneWidget);
+    expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
+    expectNoCover();
+    await tap(find.byTooltip('个人空间'));
+    expectNoCover();
+    expect(find.widgetWithText(SwitchListTile, '应用锁'), findsOneWidget);
+    for (final name in ['隐私与显示', '简明首页', '阅读显示', '增大字号', '高对比度']) {
+      expect(find.text(name), findsNothing);
+    }
+    await tap(find.byType(BackButton));
+    await tap(find.text('私人日记'));
+    expectNoCover();
+    expect(find.text('保存到本机'), findsOneWidget);
+  });
+
+  testWidgets('小屏大字下个人空间可设置应用锁，取消验证保持关闭', (t) async {
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 568);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    var verified = false;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => verified,
+    );
+    await start(
+      t,
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('个人空间'));
+    final lock = find.widgetWithText(SwitchListTile, '应用锁');
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    verified = true;
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isTrue);
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    expect(MediaQuery.textScalerOf(t.element(lock)).scale(10), 20);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('从旧版升级后切换应用锁，重启保留状态，取消验证不能关闭', (t) async {
+    var verified = true;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => verified,
+    );
+    await start(
+      t,
+      legacySettings: '14',
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    final app = t.widget<ProviderScope>(find.byType(ProviderScope));
+    Future<void> restart() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpWidget(app);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tap(Finder finder) async {
+      await t.ensureVisible(finder);
+      await t.pumpAndSettle();
+      await t.tap(finder);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.text('今日待办'), findsOneWidget);
+    await tap(find.byTooltip('个人空间'));
+    await tap(find.text('应用锁'));
+    await restart();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+    expect(find.text('今日待办'), findsNothing);
+    await tap(find.text('验证并查看'));
+    await tap(find.byTooltip('个人空间'));
+    verified = false;
+    await tap(find.text('应用锁'));
+    await restart();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+    verified = true;
+    await tap(find.text('验证并查看'));
+    await tap(find.byTooltip('个人空间'));
+    await tap(find.text('应用锁'));
+    await restart();
+    expect(find.text('秧秧已锁定'), findsNothing);
+    expect(find.text('今日待办'), findsOneWidget);
+  });
+
+  testWidgets('旧版启用三项显示偏好后升级到标准首页，小屏大字仍可打开日记、待办和纪念日', (t) async {
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await start(
+      t,
+      legacySettings: '14',
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('简明首页'), findsNothing);
+    expect(find.text('最近时光'), findsOneWidget);
+    expect(find.text('我的助手'), findsOneWidget);
+    expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
+    await t.ensureVisible(find.text('私人日记'));
+    await t.pumpAndSettle();
     await t.tap(find.text('私人日记'));
     await t.pumpAndSettle();
     for (final name in ['待办', '纪念日']) {

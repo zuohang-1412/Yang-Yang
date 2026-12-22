@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../../../app/design.dart';
+import '../../../app/privacy.dart';
 import '../../diary.dart';
 import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
@@ -435,6 +436,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               .push(MaterialPageRoute<void>(builder: (_) => const Diary())),
       label: const Text('写私人日记'),
     ),
+    const SizedBox(height: 14),
+    const Surface(padding: 2, child: AppLockTile()),
     const Section('登录与资料'),
     ProfileEditor(
       key: ValueKey('edit-${profile.yangyangId}'),
