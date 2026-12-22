@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 part 'foreground.dart';
+part 'photo_sync.dart';
 part 'future_letter.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
@@ -751,6 +752,21 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  void photos([Map<String, dynamic>? row]) {
+    final here = captureVisit();
+    final h = home;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _Photos(
+          ref.read(identityProvider),
+          h,
+          row,
+          () => here() && home == h,
+        ),
+      ),
+    );
+  }
+
   bool Function() captureVisit() {
     final issued = visit;
     return () => active && issued == visit;
@@ -852,7 +868,7 @@ class _DiaryState extends ConsumerState<Diary> {
     final impact = [
       if (row['recipients'] != null)
         '已同步的文字将停止共享。离线时对方仍可能查看，联网后请打开同步核对。恢复不会重新分享。',
-      if (row['photo'] != null) '照片随故事保留，系统相册不变。',
+      if (row['photo'] != null) '照片随故事保留，系统相册不变。已发送的照片需在同步照片中单独撤回。',
       row['kind'] == '时光日记' ? '这条时光日记将移入本机回收站。' : '这条私人日记将移入本机回收站。',
       '默认保留 30 天。关联草稿将清除，待备份将取消。',
     ].join();
@@ -1608,6 +1624,12 @@ class _DiaryState extends ConsumerState<Diary> {
     return Scaffold(
       appBar: AppBar(
         actions: [
+          if (owner != null && view == DiaryView.history)
+            IconButton(
+              tooltip: '同步照片',
+              onPressed: busy ? null : () => photos(),
+              icon: const Icon(Icons.photo_library_outlined),
+            ),
           if (owner != null)
             TextButton(
               onPressed: busy && !readingBoard ? null : switchHome,
@@ -2288,11 +2310,18 @@ class _DiaryState extends ConsumerState<Diary> {
                                   child: const Text('播放本机视频'),
                                 ),
                               Text(scopeLabel(row), style: Leaf.caption),
+                              if (row['photo'] is String &&
+                                  home != null &&
+                                  inFamily(row, home!.familyId))
+                                TextButton(
+                                  onPressed: busy ? null : () => photos(row),
+                                  child: const Text('选择照片同步权限'),
+                                ),
                               if (photoOnly(row))
                                 Text(
                                   row['video'] != null
                                       ? '视频仅保存在本机'
-                                      : '照片仅保存在本机，添加正文后可单独发送文字',
+                                      : '照片默认仅本机，添加正文后可单独发送文字',
                                 )
                               else if ((row['recipients'] as List?)
                                           ?.isNotEmpty ==
