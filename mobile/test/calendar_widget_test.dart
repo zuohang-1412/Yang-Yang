@@ -28,6 +28,23 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/meal-invite')) {
+      expect(body!['ref'], 'first-guest');
+      if (body['token'] != '') writes++;
+      await mealDelay?.future;
+      return const ScheduleCard(
+        token: 'original',
+        sender: '甲',
+        recipient: '奶奶 · YY001',
+        incoming: false,
+        title: '一起聚餐',
+        place: '',
+        start: 1,
+        end: 7200001,
+        day: false,
+        state: 'preview',
+      ).toJson();
+    }
     if (path.endsWith('/meal')) {
       expect((body!['guests'] as List).map((g) => g['ref']), [
         'first-guest',
@@ -326,7 +343,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'test',
     });
-    const verified = true;
+    var verified = true;
     final transport = CalendarTransport()
       ..mealMode = true
       ..guestName = "奶奶";
@@ -368,6 +385,19 @@ void main() {
 
     await select();
     expect(find.textContaining('均空闲\n'), findsOneWidget);
+    const preview = '核对聚餐邀请 · first-guest';
+    await tap(preview);
+    expect(find.textContaining('YY001'), findsOneWidget);
+    await tap('取消聚餐邀请预览');
+    expect(transport.writes, 0);
+    transport.mealDelay = Completer();
+    await tap(preview);
+    await tap('家 · first');
+    await tap('个人视图');
+    transport.mealDelay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('YY001'), findsNothing);
+    await select();
     transport.revoked = true;
     await t.pump(const Duration(seconds: 21));
     await t.pumpAndSettle();
@@ -385,12 +415,22 @@ void main() {
     expect(find.textContaining('无法核对忙闲'), findsOneWidget);
     transport.offline = false;
     await tap('联网刷新或重试');
-    transport.mealDelay = Completer();
     await select();
+    transport.mealDelay = Completer();
+    await tap(preview);
     IdentityRepository.sessionRevision.value++;
     transport.mealDelay!.complete();
     await t.pumpAndSettle();
     expect(find.textContaining('待核对\n'), findsNothing);
+    expect(find.text('个人视图'), findsNothing);
+    expect(find.textContaining('YY001'), findsNothing);
+    await tap('共享日历');
+    await tap('个人视图');
+    await select();
+    await tap(preview);
+    verified = false;
+    await tap('确认只发给此人');
+    expect(find.textContaining('YY001'), findsNothing);
     expect(find.text('个人视图'), findsNothing);
     expect(transport.writes, 0);
   });
