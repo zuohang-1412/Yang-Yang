@@ -24,7 +24,7 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.calendar.094';
+    const marker = 'test.calendar.095';
     final cold = await vault.read(key: marker) == 'restart';
     final link = cold ? Offline() : Transport(), peer = Transport();
     addTearDown(link.close);
@@ -196,6 +196,48 @@ void main() {
     await tap('按操作编号核对保存结果');
     expect(await repo.pendingOperation(mine), isNull);
     expect((await readMine()).revision, after.revision);
+    await tap('邀请家人参与 · 查回执');
+    final choice = find.text(
+      '个人安排 · ${stamp(added.start)} · 核对 ${session.profile.nickname} · ${session.profile.yangyangId}',
+    );
+    Future<int> countPending() async => (await api.scheduleInvitations(
+      ScheduleRequest(owner: partner, action: 'read', token: ''),
+      session.token,
+    )).cards.where((c) => c.incoming && c.state == 'pending').length;
+    final prior = await countPending();
+    Future<void> selectInvite() async {
+      await t.ensureVisible(choice);
+      await t.pumpAndSettle();
+      await t.tap(choice);
+      await settle();
+    }
+
+    await selectInvite();
+    await tap('取消邀请预览');
+    expect(await countPending(), prior);
+    await selectInvite();
+    await tap('确认发送邀请');
+    final incoming =
+        (await api.scheduleInvitations(
+          ScheduleRequest(owner: partner, action: 'read', token: ''),
+          session.token,
+        )).cards.lastWhere(
+          (c) => c.incoming && c.start == added.start && c.state == 'pending',
+        );
+    expect(
+      (await api.readCalendar(q, session.token)).items.single.revision,
+      other.revision,
+    );
+    await api.scheduleInvitations(
+      ScheduleRequest(owner: partner, action: 'accept', token: incoming.token),
+      session.token,
+    );
+    await tap('邀请家人参与 · 查回执');
+    expect(find.textContaining('已接受 ·'), findsWidgets);
+    expect(
+      (await api.readCalendar(q, session.token)).items.single.revision,
+      other.revision + 1,
+    );
     await vault.write(key: marker, value: 'restart');
     debugPrint('COMMON_ONLINE_OK');
   });

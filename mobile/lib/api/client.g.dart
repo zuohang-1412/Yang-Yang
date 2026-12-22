@@ -3652,6 +3652,93 @@ final class SampleRequest {
   };
 }
 
+final class ScheduleBox {
+  const ScheduleBox({required this.family, required this.cards});
+  final String family;
+  final List<ScheduleCard> cards;
+  factory ScheduleBox.fromJson(Map<String, dynamic> data) => ScheduleBox(
+    family: data['family'] as String,
+    cards: (data['cards'] as List)
+        .map((item) => ScheduleCard.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'cards': cards.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ScheduleCard {
+  const ScheduleCard({
+    required this.token,
+    required this.sender,
+    required this.recipient,
+    required this.incoming,
+    required this.title,
+    required this.place,
+    required this.start,
+    required this.end,
+    required this.day,
+    required this.state,
+  });
+  final String token;
+  final String sender;
+  final String recipient;
+  final bool incoming;
+  final String title;
+  final String place;
+  final int start;
+  final int end;
+  final bool day;
+  final String state;
+  factory ScheduleCard.fromJson(Map<String, dynamic> data) => ScheduleCard(
+    token: data['token'] as String,
+    sender: data['sender'] as String,
+    recipient: data['recipient'] as String,
+    incoming: data['incoming'] as bool,
+    title: data['title'] as String,
+    place: data['place'] as String,
+    start: data['start'] as int,
+    end: data['end'] as int,
+    day: data['day'] as bool,
+    state: data['state'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'sender': sender,
+    'recipient': recipient,
+    'incoming': incoming,
+    'title': title,
+    'place': place,
+    'start': start,
+    'end': end,
+    'day': day,
+    'state': state,
+  };
+}
+
+final class ScheduleRequest {
+  const ScheduleRequest({
+    required this.owner,
+    required this.action,
+    required this.token,
+  });
+  final String owner;
+  final String action;
+  final String token;
+  factory ScheduleRequest.fromJson(Map<String, dynamic> data) =>
+      ScheduleRequest(
+        owner: data['owner'] as String,
+        action: data['action'] as String,
+        token: data['token'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'action': action,
+    'token': token,
+  };
+}
+
 final class Selection {
   const Selection({
     required this.familyId,
@@ -4925,6 +5012,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/calendar/personal',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ScheduleBox> scheduleInvitations(
+    ScheduleRequest body,
+    String token,
+  ) async {
+    return ScheduleBox.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/invitations',
         body: body.toJson(),
         token: token,
       ),

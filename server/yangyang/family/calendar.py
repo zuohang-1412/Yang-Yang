@@ -206,7 +206,17 @@ def save(body: CalendarEdit, current: Current, db: DB):
         changes[e.key] = (
             body.revision + 1 if moved else me.calendar.get("changes", {}).get(e.key, 0)
         )
-    me.calendar = {**me.calendar, "edit": raw, "revision": body.revision + 1, "changes": changes}
+    epochs = dict(me.calendar.get("epochs", {}))
+    for event in raw["events"]:
+        if event != previous.get(event["key"]):
+            epochs[event["key"]] = body.revision + 1
+    me.calendar = {
+        **me.calendar,
+        "epochs": epochs,
+        "edit": raw,
+        "revision": body.revision + 1,
+        "changes": changes,
+    }
     db.commit()
 
 
@@ -399,3 +409,162 @@ def evaluate(body, current, db, request, plan):
     }
     db.commit()
     return CommonResult(source="", saved=True, confirmed=False, slots=[])
+
+
+class ScheduleRequest(Model):
+    owner: UUID
+    action: str
+    token: str
+
+
+class ScheduleCard(Model):
+    token: str
+    sender: str
+    recipient: str
+    incoming: bool
+    title: str
+    place: str
+    start: int
+    end: int
+    day: bool
+    state: str
+
+
+class ScheduleBox(Model):
+    family: str
+    cards: list[ScheduleCard]
+
+
+@router.post("/invitations", operation_id="scheduleInvitations")
+def invitations(body: ScheduleRequest, current: Current, db: DB, request: Request) -> ScheduleBox:
+    from yangyang.identity.models import Account
+
+    fid = db.scalar(
+        select(M.family_id).where(M.member_ref == body.owner, M.person_id == current[2].person_id)
+    )
+    if not fid:
+        raise HTTPException(404, "family")
+    family = db.scalar(select(Family).where(Family.family_id == fid).with_for_update())
+    rows = db.scalars(
+        select(M)
+        .where(M.family_id == fid)
+        .order_by(M.member_ref)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    people = {m.member_ref: m for m in rows if adult(db, m)}
+    me = people.get(body.owner)
+    if not me or me.person_id != current[2].person_id:
+        raise HTTPException(404, "member")
+
+    def identity(m):
+        p = db.get(Person, m.person_id)
+        return f"{p.nickname} · {db.get(Account, p.account_id).public_id}"
+
+    cards = []
+    matched = False
+    for sender in people.values():
+        history = sender.calendar.get("invitations", {})
+        for raw in sender.calendar.get("edit", {}).get("events", []):
+            e = Appointment.model_validate(raw)
+            if e.guests or e.key in sender.calendar.get("copies", []):
+                continue
+            for ref, target in people.items():
+                if target == sender or me not in (target, sender):
+                    continue
+                source = (
+                    fid,
+                    family.name,
+                    family.roster_version,
+                    sender.calendar.get("epochs", {}).get(e.key, 0),
+                    sender.member_ref,
+                    identity(sender),
+                    ref,
+                    identity(target),
+                    raw,
+                )
+                token = digest(request, "schedule", str(source)).hex()
+                record = history.get(token, {})
+                state = record.get("state", "preview")
+                if target == me and state in ("preview", "withdrawn"):
+                    continue
+                if body.token == token and body.action != "read":
+                    matched = True
+                    transition = {
+                        ("preview", True, "send"): "pending",
+                        ("pending", True, "withdraw"): "withdrawn",
+                        ("pending", False, "accept"): "accepted",
+                        ("pending", False, "decline"): "declined",
+                    }.get((state, sender == me, body.action))
+                    if transition == "accepted":
+                        edit = (
+                            CalendarEdit.model_validate(me.calendar["edit"])
+                            if me.calendar
+                            else CalendarEdit(
+                                owner=body.owner, revision=0, books="", events=[], windows=[]
+                            )
+                        )
+                        if len(edit.events) >= 500 or any(x.key == token for x in edit.events):
+                            raise HTTPException(409, "calendar")
+                        edit.books = edit.books or "个人"
+                        edit.revision = me.calendar.get("revision", 0)
+                        edit.events.append(
+                            e.model_copy(
+                                update={
+                                    "key": token,
+                                    "book": edit.books.splitlines()[0],
+                                    "first": 0,
+                                    "second": 0,
+                                }
+                            )
+                        )
+                        me.calendar = {
+                            "changes": {},
+                            **me.calendar,
+                            "edit": edit.model_dump(mode="json"),
+                            "revision": edit.revision + 1,
+                            "copies": [*me.calendar.get("copies", []), token],
+                        }
+                    if transition:
+                        state = transition
+                        sender.calendar = {
+                            **sender.calendar,
+                            "invitations": {
+                                **history,
+                                token: {
+                                    "state": state,
+                                    "recipient": identity(target),
+                                    "title": e.title,
+                                    "place": e.place,
+                                    "start": e.start,
+                                    "end": e.end,
+                                    "day": e.day,
+                                },
+                            },
+                        }
+                cards.append(
+                    ScheduleCard(
+                        token=token,
+                        sender=identity(sender),
+                        recipient=identity(target),
+                        incoming=target == me,
+                        title=e.title,
+                        place=e.place,
+                        start=e.start,
+                        end=e.end,
+                        day=e.day,
+                        state=state,
+                    )
+                )
+    if body.action != "read" and not matched:
+        raise HTTPException(409, "refresh")
+    live = {c.token for c in cards}
+    for key, record in me.calendar.get("invitations", {}).items():
+        if key not in live:
+            old = dict(record)
+            if old["state"] == "pending":
+                old["state"] = "expired"
+            cards.append(ScheduleCard(token=key, sender=identity(me), incoming=False, **old))
+    result = ScheduleBox(family=family.name, cards=cards)
+    db.commit()
+    return result
