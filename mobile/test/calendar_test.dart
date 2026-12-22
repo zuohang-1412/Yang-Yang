@@ -4,6 +4,21 @@ import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/features/reminders.dart';
 
 void main() {
+  test('文字待办按本地自然日解析，矛盾时留空', () {
+    final now = DateTime(2027, 12, 31, 23, 59);
+    expect(parseTodo('明早送孩子', now), ('2028-01-01 08:00', '送孩子'));
+    expect(parseTodo('明早7点30分送孩子', now), ('2028-01-01 07:30', '送孩子'));
+    expect(parseTodo('后天下午3点半买菜', now), ('2028-01-02 15:30', '买菜'));
+    for (final text in [
+      '明早和后天',
+      '明早下午',
+      '明天25:00开会',
+      '买菜',
+      '2027-02-29 12:00吃饭',
+    ]) {
+      expect(parseTodo(text, now), ('', text));
+    }
+  });
   test('跨日、跨月、本地周和时区', () {
     final d = DateTime.parse('2027-01-01T00:30:00+08:00');
     expect(d, DateTime.utc(2026, 12, 31, 16, 30));
