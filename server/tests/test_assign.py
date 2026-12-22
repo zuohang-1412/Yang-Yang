@@ -157,8 +157,26 @@ def test_complete(client, engine):
     post(client, b, URL + "/accept", body)
     post(client, x, path, body, 404)
     post(client, a, path, dict(body, revision=0), 404)
+
+    def trust(value):
+        with engine.begin() as conn:
+            conn.execute(
+                text("""update device_sessions set trusted=:value
+            where account_id=(select account_id from accounts where public_id=:id)"""),
+                {"value": value, "id": a["profile"]["yangyangId"]},
+            )
+
+    trust(False)
+    for endpoint in (path, URL + "/reopen"):
+        post(client, a, endpoint, body, 409)
+    trust(True)
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda u: post(client, u, path, body), [a, b, b, a]))
+        list(
+            pool.map(
+                lambda u: post(client, u, path, dict(body, operatedMs=101 if u == a else 202)),
+                [a, b, b, a],
+            )
+        )
     (first,) = read(a)["items"]
     assert first["senderOperation"] and first["recipientOperation"]
     assert first["senderOperation"] != first["recipientOperation"]
@@ -168,9 +186,14 @@ def test_complete(client, engine):
     assert read(b)["items"][0]["senderMs"] == first["senderMs"]
     post(client, a, URL + "/due", dict(body, dueMs=0), 404)
     undo = URL + "/reopen"
+    assert (first["senderMs"], first["recipientMs"]) == (101, 202)
     post(client, x, undo, body, 404)
+    request = dict(body, operatedMs=303, seenSenderMs=101, seenRecipientMs=202)
+    for stale in (body, dict(request, operatedMs=0), dict(request, seenRecipientMs=0)):
+        post(client, b, undo, stale, 409)
+    assert read(a)["items"] == [first]
     with ThreadPoolExecutor(3) as pool:
-        list(pool.map(lambda _: post(client, b, undo, body), range(3)))
+        list(pool.map(lambda _: post(client, b, undo, request), range(3)))
     for op in (undo, path):
         post(client, a, op, body, 404)
     (second,) = read(a)["items"]
@@ -179,14 +202,15 @@ def test_complete(client, engine):
     (past,) = second["history"]
     assert past["senderMs"] == first["senderMs"]
     assert past["recipientMs"] == first["recipientMs"]
+    assert past["reopenedMs"] == 303
     assert not past["reopenedBySender"]
     new = dict(body, revision=2)
-    post(client, a, undo, new, 404)
+    post(client, a, undo, new, 409)
     again = post(client, a, path, new)["items"][0]
     assert again["senderOperation"] != first["senderOperation"]
     assert past["senderOperation"] == first["senderOperation"]
     assert past["recipientOperation"] == first["recipientOperation"]
-    assert post(client, b, undo, body)["items"] == read(b)["items"]
+    assert post(client, b, undo, request)["items"] == read(b)["items"]
     assert read(a)["items"] == [again]
     edit = dict(new, title="约会改到西门")
     for user in (b, x):
@@ -217,7 +241,15 @@ def test_complete(client, engine):
     assert not read(x)["items"]
     post(client, x, URL + "/edit", dict(edit, revision=3), 404)
     post(client, a, undo, new, 404)
-    post(client, a, undo, dict(new, revision=3))
+    post(
+        client, a, undo, dict(new, revision=3, operatedMs=404, seenSenderMs=again["senderMs"]), 409
+    )
+    post(
+        client,
+        a,
+        undo,
+        dict(new, revision=3, operatedMs=404, seenSenderMs=again["senderMs"], seenRecipientMs=0),
+    )
     trash = URL + "/trash"
     snapshot = dict(body, revision=4, accepted=True, senderMs=0, recipientMs=0)
     for user in (x, b):

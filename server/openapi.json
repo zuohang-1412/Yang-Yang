@@ -1063,6 +1063,13 @@
       "CompleteTodo": {
         "additionalProperties": false,
         "properties": {
+          "operatedMs": {
+            "default": 0,
+            "maximum": 4102444800000.0,
+            "minimum": 0.0,
+            "title": "Operatedms",
+            "type": "integer"
+          },
           "requestId": {
             "format": "uuid",
             "title": "Requestid",
@@ -1071,6 +1078,18 @@
           "revision": {
             "minimum": 0.0,
             "title": "Revision",
+            "type": "integer"
+          },
+          "seenRecipientMs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Seenrecipientms",
+            "type": "integer"
+          },
+          "seenSenderMs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Seensenderms",
             "type": "integer"
           }
         },

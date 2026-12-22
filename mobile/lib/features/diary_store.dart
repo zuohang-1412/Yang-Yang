@@ -1045,3 +1045,36 @@ Future<void> togglePurchase(
     [jsonEncode(row), id, owner],
   );
 });
+
+class PendingStatus implements Exception {}
+
+Future<Map<String, String>> statusQueue(
+  String owner, {
+  String? id,
+  String? insert,
+  String? discard,
+  Future<bool> Function()? verify,
+}) => _queued(owner, (db) async {
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS todo_status(id TEXT PRIMARY KEY, payload TEXT NOT NULL)',
+  );
+  if (id != null) {
+    if (verify == null || !await verify()) throw StateError('identity');
+    if (insert != null) {
+      final added = await db.customUpdate(
+        'INSERT OR IGNORE INTO todo_status VALUES (?,?)',
+        variables: [Variable(id), Variable(insert)],
+      );
+      if (added == 0) throw PendingStatus();
+    } else {
+      await db.customStatement(
+        'DELETE FROM todo_status WHERE id=? AND payload=?',
+        [id, discard],
+      );
+    }
+  }
+  return {
+    for (final r in await db.customSelect('SELECT * FROM todo_status').get())
+      r.read<String>('id'): r.read<String>('payload'),
+  };
+});

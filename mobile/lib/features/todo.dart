@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'delete_dialog.dart';
 import '../app/design.dart';
 
@@ -225,11 +227,13 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
 
   Future<void> load() async {
     try {
+      final queue = await statusQueue(widget.owner);
       final data = await todoRows(widget.owner);
       final removed = await todoRows(widget.owner, trash: true);
       final drafts = await todoDrafts(widget.owner);
       if (mounted && await widget.verify() && mounted) {
         setState(() {
+          pending = queue;
           items = data;
           bin = removed;
           privateDrafts = drafts;
@@ -273,6 +277,24 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     }
   }
 
+  Map<String, String> pending = {};
+  final session = IdentityRepository.sessionRevision.value;
+  Future<bool> current() async =>
+      mounted &&
+      await widget.verify() &&
+      mounted &&
+      session == IdentityRepository.sessionRevision.value;
+
+  Future<void> discardStatus(String id, String value) async {
+    final remaining = await statusQueue(
+      widget.owner,
+      id: id,
+      discard: value,
+      verify: current,
+    );
+    if (await current()) setState(() => pending = remaining);
+  }
+
   TodoBoard? board;
   String? choosing;
   final draft = TextEditingController();
@@ -289,6 +311,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     EditTodo? edit,
   }) async {
     if (busy) return;
+    final at = widget.clock().millisecondsSinceEpoch;
     setState(() {
       editing = null;
       busy = true;
@@ -324,6 +347,23 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
           );
           if (!mounted || !await widget.verify() || !mounted) return;
         }
+        if (complete != null) {
+          if (pending.containsKey(complete.requestId)) throw PendingStatus();
+          final op = CompleteTodo(
+            requestId: complete.requestId,
+            revision: complete.revision,
+            operatedMs: at,
+            seenSenderMs: complete.senderMs,
+            seenRecipientMs: complete.recipientMs,
+          );
+          pending = await statusQueue(
+            widget.owner,
+            id: op.requestId,
+            insert: jsonEncode({...op.toJson(), 'undo': undo}),
+            verify: current,
+          );
+        }
+        if (!await current()) return;
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
           if (remove != null) {
@@ -334,14 +374,46 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             return api.trashTodo(remove, token);
           }
           if (edit != null) return api.editTodo(edit, token);
-          if (complete != null) {
-            return (undo ? api.reopenTodo : api.completeTodo)(
-              CompleteTodo(
-                requestId: complete.requestId,
-                revision: complete.revision,
-              ),
-              token,
-            );
+          if (pending.isNotEmpty &&
+              due == null &&
+              accept == null &&
+              to == null) {
+            var live = await api.todoBoard(token);
+            for (final entry in pending.entries.toList()) {
+              if (!await current()) throw StateError('identity');
+              final data = jsonDecode(entry.value) as Map<String, dynamic>;
+              final op = CompleteTodo.fromJson(data);
+              final reopen = data['undo'] == true;
+              final row = live.items
+                  .where((r) => r.requestId == entry.key && r.accepted)
+                  .firstOrNull;
+              if (row == null) {
+                await discardStatus(entry.key, entry.value);
+                continue;
+              }
+              if (row.revision != op.revision ||
+                  reopen &&
+                      (row.senderMs != op.seenSenderMs ||
+                          row.recipientMs != op.seenRecipientMs)) {
+                if (reopen &&
+                    row.history.any(
+                      (h) =>
+                          h.revision == op.revision &&
+                          h.reopenedMs == op.operatedMs &&
+                          h.reopenedBySender != row.incoming,
+                    )) {
+                  await discardStatus(entry.key, entry.value);
+                }
+                continue;
+              }
+              live = await (reopen ? api.reopenTodo : api.completeTodo)(
+                op,
+                token,
+              );
+              if (!await current()) throw StateError('identity');
+              await discardStatus(entry.key, entry.value);
+            }
+            return live;
           }
           if (due != null) return api.changeDue(due, token);
           if (accept != null) {
@@ -366,7 +438,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
           }
           return api.todoBoard(token);
         });
-        if (!mounted || !await widget.verify() || !mounted) return;
+        if (!await current()) return;
         for (final row in items) {
           final receipt = result.deleted
               .where((d) => d.todo == row.id)
@@ -414,10 +486,16 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             confirmed: true,
           );
         }
+        if (!await current()) return;
         board = result;
       }
       choosing = null;
       await load();
+    } on PendingStatus {
+      if (await current()) {
+        await load();
+        if (mounted) setState(() => message = '请先核对或放弃这条待办的旧稿，再更改状态');
+      }
     } catch (_) {
       if (mounted) await load();
       if (mounted) {
@@ -796,6 +874,23 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               child: const Text('保存待办'),
             ),
             if (message.isNotEmpty) Text(message),
+            for (final e in pending.entries)
+              ListTile(
+                title: Text(
+                  "待核对 · ${jsonDecode(e.value)['undo'] == true ? '撤销' : '完成'} · ${time(jsonDecode(e.value)['operatedMs'])}",
+                ),
+                subtitle: Text(
+                  board?.items
+                          .where((r) => r.requestId == e.key)
+                          .firstOrNull
+                          ?.title ??
+                      '开启指派同步后核对权限及最新状态',
+                ),
+                trailing: TextButton(
+                  onPressed: busy ? null : () => discardStatus(e.key, e.value),
+                  child: const Text('放弃草稿'),
+                ),
+              ),
             if (bin.isNotEmpty)
               ExpansionTile(
                 title: Text('待办回收站（${bin.length}）'),

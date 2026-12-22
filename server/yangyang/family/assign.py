@@ -293,6 +293,9 @@ def update_content(body, current, db):
 
 
 class CompleteTodo(AcceptTodo):
+    operated_ms: int = Field(default=0, ge=0, le=4102444800000, strict=True)
+    seen_sender_ms: int = Field(default=0, ge=0, strict=True)
+    seen_recipient_ms: int = Field(default=0, ge=0, strict=True)
     revision: int = Field(ge=0, strict=True)
 
 
@@ -307,6 +310,8 @@ def reopen(body: CompleteTodo, current: Current, db: DB) -> TodoBoard:
 
 
 def transition(body, current, db, undo):
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
     pairs = roster(db, current, True)
     row = db.get(Assignment, body.request_id, with_for_update=True)
     if not row or row.deleted_ms or not row.accepted:
@@ -329,8 +334,18 @@ def transition(body, current, db, undo):
         ):
             return board(current, db)
         raise HTTPException(404, "unavailable")
-    now = time_ns() // 1000000
+    now = body.operated_ms or time_ns() // 1000000
     if undo:
+        if (
+            not {"seen_sender_ms", "seen_recipient_ms"}.issubset(body.model_fields_set)
+            or not body.operated_ms
+            or (body.seen_sender_ms, body.seen_recipient_ms)
+            != (
+                row.sender_ms,
+                row.recipient_ms,
+            )
+        ):
+            raise HTTPException(409, "changed")
         if not (row.sender_ms or row.recipient_ms):
             raise HTTPException(404, "unavailable")
         row.history = [
