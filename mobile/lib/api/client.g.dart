@@ -758,16 +758,31 @@ final class CodeCheck {
 }
 
 final class CompleteTodo {
-  const CompleteTodo({required this.revision, required this.requestId});
+  const CompleteTodo({
+    required this.revision,
+    required this.requestId,
+    this.operatedMs = 0,
+    this.seenSenderMs = 0,
+    this.seenRecipientMs = 0,
+  });
   final int revision;
   final String requestId;
+  final int operatedMs;
+  final int seenSenderMs;
+  final int seenRecipientMs;
   factory CompleteTodo.fromJson(Map<String, dynamic> data) => CompleteTodo(
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    operatedMs: (data['operatedMs'] ?? 0) as int,
+    seenSenderMs: (data['seenSenderMs'] ?? 0) as int,
+    seenRecipientMs: (data['seenRecipientMs'] ?? 0) as int,
   );
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
+    'operatedMs': operatedMs,
+    'seenSenderMs': seenSenderMs,
+    'seenRecipientMs': seenRecipientMs,
   };
 }
 
