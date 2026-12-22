@@ -79,7 +79,13 @@ class _CalendarState extends State<SharedCalendar>
     WidgetsBinding.instance.addObserver(this);
 
     timer = Timer.periodic(const Duration(seconds: 20), (_) async {
-      if (!open || busy || data == null || writing || checking != null) return;
+      if (!open || busy || data == null || writing || checking != null) {
+        return;
+      }
+      if (candidate != null && home != null) {
+        await validatePreview(home!);
+        return;
+      }
       final recheck = result != null;
       final before = (ref, partner, monday);
       final expected = sequence + 1;
@@ -187,6 +193,11 @@ class _CalendarState extends State<SharedCalendar>
           id != generation) {
         return;
       }
+      final markers = {
+        for (final item in result.items)
+          item.selfRef: await widget.repo.pendingOperation(item.selfRef),
+      };
+      if (!mounted || id != generation) return;
       setState(() {
         data = result;
         final live = home;
@@ -196,6 +207,7 @@ class _CalendarState extends State<SharedCalendar>
           if (edit == null) error = "日历已更新，已清空旧表单，请重新核对";
         }
         if (home == null) choose(result.items.firstOrNull);
+        pendingPlan = markers[ref];
         if (edit != null) reset();
       });
     } catch (_) {

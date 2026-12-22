@@ -24,7 +24,7 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.calendar.093';
+    const marker = 'test.calendar.094';
     final cold = await vault.read(key: marker) == 'restart';
     final link = cold ? Offline() : Transport(), peer = Transport();
     addTearDown(link.close);
@@ -62,7 +62,11 @@ void main() {
       expect(find.textContaining('周末散步'), findsNothing);
       expect(find.textContaining('未确认草稿'), findsNothing);
       expect(find.textContaining('共同空闲 ·'), findsNothing);
+      expect(find.textContaining('个人安排'), findsNothing);
+      expect(find.text('确认加入个人日程'), findsNothing);
       await vault.delete(key: marker);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle();
       debugPrint('COMMON_OFFLINE_OK');
       return;
     }
@@ -133,6 +137,65 @@ void main() {
     await change('allow');
     await tap('核对共同空闲');
     expect(find.textContaining('共同空闲 ·'), findsWidgets);
+    Future<CalendarHome> readMine() async =>
+        (await repo.authenticated((a, t) => a.readCalendar(q, t))).items.single;
+    final before = await readMine();
+    await tap('预览个人日程');
+    await tap('取消预览');
+    expect((await readMine()).revision, before.revision);
+    await tap('预览个人日程');
+    await change('revoke');
+    await tap('确认加入个人日程');
+    expect((await readMine()).revision, before.revision);
+    await change('allow');
+    await tap('核对共同空闲');
+    final available = await repo.authenticated(
+      (a, t) => a.commonWeek(
+        CommonWeek(
+          owner: mine,
+          peer: partner,
+          monday: w,
+          zone: 'Asia/Shanghai',
+          action: 'check',
+          revision: before.revision,
+        ),
+        t,
+      ),
+    );
+    final slot = available.slots.lastWhere((s) => s.end - s.start >= 1800000);
+    expect(slot.end - slot.start, greaterThanOrEqualTo(3600000));
+    final last = find.text('预览个人日程').last;
+    await t.ensureVisible(last);
+    await t.pumpAndSettle();
+    await t.tap(last);
+    await settle();
+    await tap('修改候选');
+    await tap('+30 分钟');
+    await tap('返回预览');
+    final other = (await api.readCalendar(q, session.token)).items.single;
+    await tap('确认加入个人日程');
+    final after = await readMine();
+    expect(after.events.length, before.events.length + 1);
+    expect(after.revision, before.revision + 1);
+
+    expect(
+      (await api.readCalendar(q, session.token)).items.single.revision,
+      other.revision,
+    );
+    final added = after.events.singleWhere(
+      (e) => !before.events.any((b) => b.key == e.key),
+    );
+    expect(added.title, '个人安排');
+    expect(added.owner, mine);
+    expect(added.guests, isEmpty);
+    expect(added.start, slot.start + 1800000);
+    expect(added.end, slot.start + 3600000);
+    expect([added.first, added.second], [0, 0]);
+    await repo.planMarker(mine, added.key);
+    await tap('联网刷新或重试');
+    await tap('按操作编号核对保存结果');
+    expect(await repo.pendingOperation(mine), isNull);
+    expect((await readMine()).revision, after.revision);
     await vault.write(key: marker, value: 'restart');
     debugPrint('COMMON_ONLINE_OK');
   });

@@ -99,7 +99,7 @@ def test_common_week(client, engine):
         }
         return post(second if u == b else client, u, "/v1/calendar/common", body | kw)
 
-    pending = {"saved": False, "confirmed": False, "slots": []}
+    pending = {"source": "", "saved": False, "confirmed": False, "slots": []}
     assert call(a) == call(z) == pending
     assert call(a, "allow")["saved"]
     assert call(b) == pending and not home(b)["slots"]
@@ -132,6 +132,68 @@ def test_common_week(client, engine):
         {"ref": ra, "start": w, "end": event["start"]},
         {"ref": ra, "start": event["end"], "end": w + week},
     ]
+    from concurrent.futures import ThreadPoolExecutor
+    from uuid import uuid4
+
+    def proposal():
+        return {
+            "week": {
+                "owner": ra,
+                "peer": rb,
+                "monday": w,
+                "zone": "Asia/Shanghai",
+                "action": "confirm",
+                "revision": home(a)["revision"],
+            },
+            "source": call(a)["source"],
+            "operation": str(uuid4()),
+            "manual": False,
+            "title": "private plan",
+            "start": w,
+            "end": w + 1800000,
+        }
+
+    def execute(payload, c=client, user=a):
+        return post(c, user, "/v1/calendar/personal", payload)
+
+    def status(payload):
+        return execute(payload | {"week": payload["week"] | {"action": "status", "peer": ra}})
+
+    old = proposal()
+    before = home(a)
+    assert not execute(old, user=z)["saved"]
+    assert not execute(old | {"start": w - 1})["saved"]
+    assert not execute(old | {"source": "stale"})["saved"]
+    assert not execute(old | {"start": event["start"], "end": event["start"] + 1800000})["saved"]
+    assert call(b, "revoke")["saved"]
+    assert not execute(old)["saved"]
+    assert call(b, "allow")["saved"]
+    assert not execute(old)["saved"]
+    assert home(a) == before
+    late = proposal()
+    assert not status(late)["saved"]
+    assert not execute(late)["saved"]
+    first = proposal()
+    other = home(b)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(execute, first, c) for c in (client, second)]
+        assert all(j.result()["saved"] for j in jobs)
+    assert status(first)["saved"]
+    assert not execute(first | {"title": "different"})["saved"]
+    assert not execute(first | {"start": w + 3600000, "end": w + 5400000})["saved"]
+    assert execute(first)["saved"]
+    assert not execute(first | {"operation": str(uuid4())})["saved"]
+    assert home(b) == other
+    current = home(a)
+    assert current["revision"] == before["revision"] + 1
+    assert current["grants"] == before["grants"]
+    assert len(current["events"]) == 1 and not current["events"][0]["guests"]
+    changed = proposal()
+    data.update(revision=home(b)["revision"])
+    data["events"][0]["title"] = "changed"
+    assert second.post("/v1/calendar/save", headers=bearer(b), json=data).status_code == 204
+    assert not execute(changed | {"start": w + 3600000, "end": w + 5400000})["saved"]
+    assert home(a) == current
     assert call(b, "revoke")["saved"]
     assert call(b, "allow", revision=0) == pending
     assert call(a) == call(b) == pending
@@ -142,4 +204,14 @@ def test_common_week(client, engine):
     data.update(revision=home(b)["revision"], windows=[{"ref": ra, "start": w, "end": w + week}])
     assert second.post("/v1/calendar/save", headers=bearer(b), json=data).status_code == 204
     assert home(a)["slots"] and call(a) == pending
+    manual = proposal() | {"manual": True, "start": w + 3600000, "end": w + 5400000}
+    # Different operation numbers from the same revision cannot both append.
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [
+            pool.submit(execute, body, c)
+            for body, c in ((manual, client), (manual | {"operation": str(uuid4())}, second))
+        ]
+        assert sorted(j.result()["saved"] for j in jobs) == [False, True]
+    assert home(a)["events"][0] == current["events"][0]
+    assert len(home(a)["events"]) == 2
     second.close()

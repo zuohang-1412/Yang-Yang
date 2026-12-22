@@ -25,15 +25,199 @@ mixin _Common on State<SharedCalendar> {
   int sequence = 0;
   int offset = 0;
   String receipt = '';
+  Slot? candidate;
+  int proposed = 0;
+  String planTitle = '';
+  bool manual = false, editing = false;
+  String? pendingPlan;
+
+  Future<void> validatePreview(CalendarHome h) async {
+    final id = sequence;
+    checking = id;
+    try {
+      if (manual &&
+          await widget.verify() &&
+          proposed >= DateTime.now().millisecondsSinceEpoch) {
+        return;
+      }
+      if (manual) throw StateError("expired");
+      final request = CommonWeek(
+        owner: h.selfRef,
+        peer: partner!,
+        monday: monday!,
+        zone: 'Asia/Shanghai',
+        action: 'check',
+        revision: h.revision,
+      );
+      final reply = await widget.repo.authenticated(
+        (a, t) => a.commonWeek(request, t),
+      );
+      if (await widget.verify() &&
+          mounted &&
+          id == sequence &&
+          reply.confirmed &&
+          reply.source == result?.source &&
+          proposed >= DateTime.now().millisecondsSinceEpoch) {
+        return;
+      }
+    } catch (_) {
+      // A failed refresh must hide the old suggestion.
+    } finally {
+      if (checking == id) checking = null;
+    }
+    if (mounted && sequence == id && !writing) setState(invalidateWeek);
+  }
+
+  void preview(Slot s, bool byHand) {
+    setState(() {
+      candidate = s;
+      manual = byHand;
+      if (byHand) result = null;
+      proposed = ((s.start + 59999) ~/ 60000) * 60000;
+      planTitle = '个人安排';
+      editing = byHand;
+      receipt = '';
+    });
+  }
+
+  Future<void> commitPlan(
+    CalendarHome h,
+    Future<void> Function() refresh,
+  ) async {
+    if (writing || (pendingPlan == null && (candidate == null || editing))) {
+      return;
+    }
+    final id = sequence;
+    bool valid() => mounted && sequence == id;
+    final check = pendingPlan != null;
+    final operation = pendingPlan ?? const Uuid().v4();
+    final request = PersonalPlan(
+      week: CommonWeek(
+        owner: h.selfRef,
+        peer: partner ?? h.selfRef,
+        monday: monday ?? commonMonday(),
+        zone: 'Asia/Shanghai',
+        action: check ? 'status' : 'confirm',
+        revision: h.revision,
+      ),
+      operation: operation,
+      source: manual ? '' : result?.source ?? '',
+      manual: manual,
+      title: planTitle,
+      start: proposed,
+      end: proposed + 1800000,
+    );
+    setState(() {
+      writing = true;
+      candidate = null;
+      receipt = '保存结果待核对';
+    });
+    try {
+      if (!await widget.verify() || !valid()) return;
+      if (!check) {
+        await widget.repo.planMarker(h.selfRef, operation);
+        if (!valid()) return;
+        pendingPlan = operation;
+      }
+      final (reply, session) = await widget.repo.authenticated(
+        (a, t) async => (await a.personalPlan(request, t), t),
+      );
+      if (!valid() ||
+          !await widget.verify() ||
+          !valid() ||
+          !await widget.repo.authenticated((a, t) async => session == t) ||
+          !valid()) {
+        if (valid()) setState(invalidateWeek);
+        return;
+      }
+      if (check && !reply.confirmed) return;
+      await widget.repo.planMarker(h.selfRef, null);
+      if (!valid()) return;
+      pendingPlan = null;
+      receipt = reply.saved
+          ? '已加入个人日程，未发送邀请'
+          : check
+          ? '未查到成功记录，请核对日历'
+          : '来源或时间已变化，请重新核对';
+      await refresh();
+    } catch (_) {
+      if (valid()) setState(invalidateWeek);
+    } finally {
+      if (mounted) setState(() => writing = false);
+    }
+  }
+
+  Widget planPreview(CalendarHome h, Slot s, Future<void> Function() refresh) {
+    final finish = proposed + 1800000;
+    return Column(
+      children: [
+        Text(manual ? '手动选时，未核对共同空闲' : '依据 · 与 $partner 的共同空闲'),
+        Text(
+          '原时间 · 本人无原事项（新增）\n原候选或手选范围 · ${_localTime(s.start)} 至 ${_localTime(s.end)}',
+        ),
+        Text('新时间 · ${_localTime(proposed)} 至 ${_localTime(finish)}（北京时间）'),
+        Text(
+          '写入日历 · ${h.books.isEmpty ? "个人" : const LineSplitter().convert(h.books).first}',
+        ),
+        Text('对象 · ${h.name} 的本人 ${h.selfRef}\n仅本人可见 · 不提醒 · 不通知对方，不发送邀请'),
+        if (editing) ...[
+          TextFormField(
+            initialValue: planTitle,
+            maxLength: 120,
+            decoration: const InputDecoration(labelText: '个人日程标题'),
+            onChanged: (v) => setState(() => planTitle = v),
+          ),
+          Wrap(
+            children: [
+              for (final n in [-1440, -30, 30, 1440])
+                TextButton(
+                  onPressed:
+                      proposed + n * 60000 < s.start ||
+                          finish + n * 60000 > s.end
+                      ? null
+                      : () => setState(() => proposed += n * 60000),
+                  child: Text('${n > 0 ? "+" : ""}$n 分钟'),
+                ),
+            ],
+          ),
+          TextButton(
+            onPressed: planTitle.trim().isEmpty
+                ? null
+                : () => setState(() => editing = false),
+            child: const Text('返回预览'),
+          ),
+        ] else ...[
+          Text('标题 · $planTitle'),
+          TextButton(
+            onPressed: () => setState(() => editing = true),
+            child: const Text('修改候选'),
+          ),
+          TextButton(
+            onPressed: () => commitPlan(h, refresh),
+            child: const Text('确认加入个人日程'),
+          ),
+        ],
+        TextButton(
+          onPressed: () => setState(() => candidate = null),
+          child: const Text('取消预览'),
+        ),
+      ],
+    );
+  }
+
   void invalidateWeek() {
+    candidate = null;
+    planTitle = '';
+
     checking = null;
     sequence++;
     result = null;
   }
 
-  void forgetWeek() {
+  void forgetWeek({bool collapse = false}) {
     invalidateWeek();
     receipt = '';
+    if (!collapse) pendingPlan = null;
     offset = 0;
     partner = null;
     monday = null;
@@ -110,7 +294,7 @@ mixin _Common on State<SharedCalendar> {
         TextButton(
           onPressed: () => setState(() {
             if (expanded) {
-              forgetWeek();
+              forgetWeek(collapse: true);
             } else {
               expanded = true;
             }
@@ -131,7 +315,7 @@ mixin _Common on State<SharedCalendar> {
                 }),
               ),
           if (writing)
-            const Text('正在保存授权…')
+            const Text('正在核对保存结果…')
           else if (receipt.isNotEmpty)
             Text(receipt),
           for (final g in h.grants)
@@ -189,13 +373,46 @@ mixin _Common on State<SharedCalendar> {
                   ),
               ],
             ),
+          if (pendingPlan != null && !writing && !loading)
+            TextButton(
+              onPressed: () => commitPlan(h, refresh),
+              child: const Text('按操作编号核对保存结果'),
+            ),
+          if (ready && pendingPlan == null && candidate != null)
+            planPreview(h, candidate!, refresh),
+          if (ready &&
+              pendingPlan == null &&
+              candidate == null &&
+              monday! + 7 * _dayMs >
+                  DateTime.now().millisecondsSinceEpoch + 1920000)
+            TextButton(
+              onPressed: () => preview(
+                Slot(
+                  ref: h.selfRef,
+                  start: monday! > DateTime.now().millisecondsSinceEpoch
+                      ? monday!
+                      : DateTime.now().millisecondsSinceEpoch + 60000,
+                  end: monday! + 7 * _dayMs,
+                ),
+                true,
+              ),
+              child: const Text('手动选时（不核对共同空闲）'),
+            ),
           if (!ready || result?.confirmed != true)
             const Text('待确认')
           else if (result!.slots.isEmpty)
             const Text('该周暂无共同空闲')
           else
-            for (final s in result!.slots)
+            for (final s in result!.slots) ...[
               Text('共同空闲 · ${_localTime(s.start)} 至 ${_localTime(s.end)}'),
+              if (candidate == null &&
+                  pendingPlan == null &&
+                  s.end - ((s.start + 59999) ~/ 60000) * 60000 >= 1800000)
+                TextButton(
+                  onPressed: () => preview(s, false),
+                  child: const Text('预览个人日程'),
+                ),
+            ],
         ],
       ],
     );

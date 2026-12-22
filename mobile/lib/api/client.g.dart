@@ -938,14 +938,17 @@ final class CodeCheck {
 
 final class CommonResult {
   const CommonResult({
+    required this.source,
     required this.saved,
     required this.confirmed,
     required this.slots,
   });
+  final String source;
   final bool saved;
   final bool confirmed;
   final List<Slot> slots;
   factory CommonResult.fromJson(Map<String, dynamic> data) => CommonResult(
+    source: data['source'] as String,
     saved: data['saved'] as bool,
     confirmed: data['confirmed'] as bool,
     slots: (data['slots'] as List)
@@ -953,6 +956,7 @@ final class CommonResult {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'source': source,
     'saved': saved,
     'confirmed': confirmed,
     'slots': slots.map((item) => item.toJson()).toList(),
@@ -2846,6 +2850,43 @@ final class PendingElderInvitation {
   factory PendingElderInvitation.fromJson(Map<String, dynamic> data) =>
       PendingElderInvitation(invitationId: data['invitationId'] as String);
   Map<String, dynamic> toJson() => {'invitationId': invitationId};
+}
+
+final class PersonalPlan {
+  const PersonalPlan({
+    required this.week,
+    required this.operation,
+    required this.source,
+    required this.start,
+    required this.end,
+    required this.title,
+    required this.manual,
+  });
+  final CommonWeek week;
+  final String operation;
+  final String source;
+  final int start;
+  final int end;
+  final String title;
+  final bool manual;
+  factory PersonalPlan.fromJson(Map<String, dynamic> data) => PersonalPlan(
+    week: CommonWeek.fromJson(data['week'] as Map<String, dynamic>),
+    operation: data['operation'] as String,
+    source: data['source'] as String,
+    start: data['start'] as int,
+    end: data['end'] as int,
+    title: data['title'] as String,
+    manual: data['manual'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'week': week.toJson(),
+    'operation': operation,
+    'source': source,
+    'start': start,
+    'end': end,
+    'title': title,
+    'manual': manual,
+  };
 }
 
 final class PhonePassword {
@@ -4873,6 +4914,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/calendar/common',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CommonResult> personalPlan(PersonalPlan body, String token) async {
+    return CommonResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/personal',
         body: body.toJson(),
         token: token,
       ),
