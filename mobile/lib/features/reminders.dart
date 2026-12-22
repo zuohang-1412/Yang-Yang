@@ -1,3 +1,14 @@
+import 'diary.dart'
+    show
+        lettersDue,
+        personalLetters,
+        letterChanges,
+        letterClock,
+        Diary,
+        DiaryView;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+
 import "conditional.dart";
 import 'birthday_rule.dart';
 import 'anniversary.dart';
@@ -137,6 +148,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(clear);
+    letterChanges.addListener(checkLetters);
     load();
   }
 
@@ -159,6 +171,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    letterChanges.removeListener(checkLetters);
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(clear);
@@ -168,6 +181,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
+      checkId++;
+      setState(() => hasLetter = false);
       generation++;
       pendingDrafts.clear();
     } else {
@@ -491,7 +506,33 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     }
   }
 
+  int checkId = 0;
+  bool hasLetter = false;
+  Future<void> checkLetters() async {
+    if (!active) return;
+    final ticket = ++checkId;
+    final owner = widget.owner;
+    bool found = false;
+    try {
+      final now = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(letterClock)();
+      found =
+          personalLetters(owner) &&
+          await lettersDue(owner, now) &&
+          await widget.repo.diaryOwner() == owner;
+    } catch (_) {
+      found = false;
+    }
+    if (active && ticket == checkId && owner == widget.owner) {
+      setState(() => hasLetter = found && personalLetters(owner));
+      changed?.call();
+    }
+  }
+
   Future<void> refresh() async {
+    checkLetters();
     if (!active || !ready || busy) return;
     final ticket = controls;
     busy = true;
@@ -590,7 +631,9 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     onPressed: ready && valid ? open : null,
     icon: Badge(
       isLabelVisible:
-          pendingDrafts.isNotEmpty || counts.values.any((n) => n > 0),
+          (valid && hasLetter && personalLetters(widget.owner)) ||
+          pendingDrafts.isNotEmpty ||
+          counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
     ),
   );
@@ -757,6 +800,20 @@ class _SettingsState extends State<_Settings> {
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (b.hasLetter && personalLetters(b.widget.owner))
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            const Diary(initialView: DiaryView.history),
+                      ),
+                    );
+                    if (mounted) b.checkLetters();
+                  },
+                  child: const Text('有信到期，前往个人时光'),
+                ),
               const Text(
                 '本机前台每分钟检查共享待办变更与成长活动、纪念日（到期）、逾期待办、照护与代管交接。静默结束后再次核对。起止相同表示不静默。',
               ),

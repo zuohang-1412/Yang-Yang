@@ -125,7 +125,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       context,
       MaterialPageRoute<void>(builder: (_) => Diary(initialView: view)),
     );
-    if (mounted) _refresh();
+    if (mounted) {
+      letterChanges.value++;
+      _refresh();
+    }
   }
 
   @override
