@@ -93,6 +93,10 @@ class _CalendarState extends State<SharedCalendar>
         }
       }
       if (!mounted || busy || data == null) return;
+      if (canRetry && home != null) {
+        await commitPlan(home!, () => load(), probeOnly: true);
+        return;
+      }
       if (candidate != null && home != null) {
         await validatePreview(home!);
         return;
@@ -145,6 +149,15 @@ class _CalendarState extends State<SharedCalendar>
 
   ScheduleBox? inbox;
   String? invitePreview;
+  String inviteResult = '';
+  String? retryInvite;
+  static const actions = {
+    'send': '发送',
+    'withdraw': '撤回',
+    'accept': '接受',
+    'decline': '拒绝',
+  };
+  String inviteKey(CalendarHome h) => 'invite.${h.selfRef}';
 
   Future<void> invitations(
     CalendarHome h, [
@@ -154,29 +167,80 @@ class _CalendarState extends State<SharedCalendar>
     if (busy || ref != h.selfRef) return;
     final id = ++generation;
     bool active() => mounted && generation == id && ref == h.selfRef;
+    Future<bool> verified() async {
+      if (!active()) return false;
+      if (!await widget.verify()) throw StateError('identity');
+      return active();
+    }
+
     setState(() {
       busy = true;
-      inbox = null;
-      invitePreview = null;
+      if (action != 'read') {
+        inbox = null;
+        invitePreview = null;
+      }
       error = '';
     });
     try {
-      if (!await widget.verify() || !active()) return;
+      if (!await verified()) return;
+      final key = inviteKey(h);
+      final pending = await widget.repo.pendingOperation(key);
+      if (!await verified()) return;
+      if (action != 'read') {
+        if (pending != null &&
+            (pending != retryInvite || pending != '$action:$token')) {
+          throw StateError('check first');
+        }
+        await widget.repo.planMarker(key, '$action:$token');
+        if (!await verified()) return;
+      }
       final result = await widget.repo.authenticated(
         (a, t) => a.scheduleInvitations(
           ScheduleRequest(owner: h.selfRef, action: action, token: token),
           t,
         ),
       );
-      if (!active() || !await widget.verify() || !active()) return;
+      if (!await verified()) return;
+      var message = '';
+      String? retry;
+      if (pending != null || action != 'read') {
+        final parts = (pending ?? '$action:$token').split(':');
+        final card = result.cards
+            .where((c) => c.token == parts.last)
+            .firstOrNull;
+        final state = card?.state;
+        final expected = const {
+          'send': 'preview',
+          'withdraw': 'pending',
+          'accept': 'pending',
+          'decline': 'pending',
+        }[parts.first];
+        message = state == expected
+            ? '未完成，请核对原邀请后按原编号重试'
+            : state == null || state == 'expired'
+            ? '原邀请或权限已变化，已停止，请重新预览'
+            : '已核对，请以邀请状态为准。更正请回日历或邀请处理';
+        if (state == expected && expected != null) {
+          retry = pending;
+        } else {
+          await widget.repo.planMarker(key, null);
+        }
+        if (!await verified()) return;
+      }
       setState(() {
+        retryInvite = retry;
+        inviteResult = message;
         inbox = result;
       });
       if (action == 'accept') await load();
     } catch (_) {
       if (active()) {
         setState(() {
-          error = '无法确认结果，请联网查回执。来源或成员变化时请重新核对。';
+          inbox = null;
+          invitePreview = null;
+          retryInvite = null;
+          inviteResult = '';
+          error = '邀请待核对 · 无法确认结果，请联网查回执。来源或成员变化时请重新核对。';
         });
       }
     } finally {
@@ -199,11 +263,16 @@ class _CalendarState extends State<SharedCalendar>
     };
     return [
       button('邀请家人参与 · 查回执', () => invitations(h)),
+      if (inviteResult.isNotEmpty) Text(inviteResult),
       if (box != null) ...[
         Text('家庭 ${box.family} · 本人成员编号 ${h.selfRef}'),
         if (box.cards.isEmpty) const Text('没有邀请或可邀请的个人事项'),
-        for (final c in box.cards)
-          if (c.state == 'preview' && invitePreview != c.token)
+        for (final c in box.cards.where(
+          (c) => retryInvite == null || retryInvite!.endsWith(':${c.token}'),
+        ))
+          if (retryInvite == null &&
+              c.state == 'preview' &&
+              invitePreview != c.token)
             button(
               '${c.title} · ${stamp(c.start)} · 核对 ${c.recipient}',
               () => setState(() => invitePreview = c.token),
@@ -215,16 +284,21 @@ class _CalendarState extends State<SharedCalendar>
             Text(
               '双方可见 · ${c.title} · ${c.place.isEmpty ? "未填地点" : c.place}\n${stamp(c.start)} 至 ${stamp(c.end)} ${c.day ? "全天" : ""}',
             ),
-            if (c.state == 'preview') ...[
+            if (retryInvite case final String original)
+              button(
+                '按原编号重试${actions[original.split(':').first]}邀请',
+                () => invitations(h, original.split(':').first, c.token),
+              )
+            else if (c.state == 'preview') ...[
               button('确认发送邀请', () => invitations(h, 'send', c.token)),
               button('取消邀请预览', () => setState(() => invitePreview = null)),
             ],
-            if (c.state == 'pending' && c.incoming) ...[
+            if (retryInvite == null && c.state == 'pending' && c.incoming) ...[
               button('接受并加入我的日程', () => invitations(h, 'accept', c.token)),
               button('拒绝邀请', () => invitations(h, 'decline', c.token)),
               button('稍后处理', () => setState(() => inbox = null)),
             ],
-            if (c.state == 'pending' && !c.incoming)
+            if (retryInvite == null && c.state == 'pending' && !c.incoming)
               button('撤回邀请', () => invitations(h, 'withdraw', c.token)),
           ],
         button(
@@ -253,6 +327,8 @@ class _CalendarState extends State<SharedCalendar>
 
   void choose(CalendarHome? h) {
     forgetWeek();
+    retryInvite = null;
+    inviteResult = '';
     reset();
     ref = h?.selfRef;
     snapshot = h == null ? null : (h.selfRef, h.revision);
@@ -315,6 +391,10 @@ class _CalendarState extends State<SharedCalendar>
         for (final item in result.items)
           item.selfRef: await widget.repo.pendingOperation(item.selfRef),
       };
+      final pendingInvites = {
+        for (final item in result.items)
+          item.selfRef: await widget.repo.pendingOperation(inviteKey(item)),
+      };
       if (!mounted || id != generation) return;
       setState(() {
         data = result;
@@ -326,6 +406,9 @@ class _CalendarState extends State<SharedCalendar>
         }
         if (home == null) choose(result.items.firstOrNull);
         pendingPlan = markers[ref];
+        if (pendingInvites[ref] != null && inbox == null) {
+          inviteResult = '邀请待核对，请查回执';
+        }
         if (edit != null) reset();
       });
     } catch (_) {
@@ -334,7 +417,7 @@ class _CalendarState extends State<SharedCalendar>
           data = null;
           inbox = null;
           invitePreview = null;
-          error = '未能确认最新权限或保存结果，请联网重试并核对日历';
+          error = '离线操作待核对 · 未能确认最新权限或保存结果，请联网重试并核对日历';
         });
       }
     } finally {

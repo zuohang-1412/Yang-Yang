@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,19 +15,61 @@ import 'package:yangyang/features/calendar.dart';
 
 import 'sharing_test.dart' show Offline;
 
+class Interrupted extends Transport {
+  bool dropPlan = false, loseInvite = false;
+  int attempts = 0;
+  final actions = <String>[];
+  String? operation, payload;
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (path.endsWith('/personal') && (dropPlan || operation != null)) {
+      operation ??= body!['operation'] as String;
+      if (operation == body!['operation']) {
+        actions.add(body['week']['action'] as String);
+      }
+      if (dropPlan) {
+        payload = jsonEncode(body);
+        dropPlan = false;
+        throw const ApiFailure('network');
+      }
+    }
+    final assignment = path == '/v1/assignments' && method == 'POST';
+    if (assignment && ++attempts == 1) throw const ApiFailure('network');
+    final response = await super.send(method, path, body: body, token: token);
+    if (assignment) throw const ApiFailure('network');
+    if (loseInvite &&
+        path.endsWith('/invitations') &&
+        body?['action'] == 'send') {
+      loseInvite = false;
+      throw const ApiFailure('network');
+    }
+    return response;
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('共享日历共同周授权', (t) async {
+  // Allow iOS to publish its initial accessibility state before the test
+  // binding records the baseline number of semantics handles.
+  setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
+  });
+  testWidgets('共享日历共同周授权', (t) async {
     final n = Platform.isIOS ? 6520 : 6510;
     const vault = FlutterSecureStorage(
       iOptions: IOSOptions(
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    const marker = 'test.calendar.095';
+    const marker = 'test.calendar.096';
     final cold = await vault.read(key: marker) == 'restart';
-    final link = cold ? Offline() : Transport(), peer = Transport();
+    final interrupted = Interrupted();
+    final link = cold ? Offline() : interrupted, peer = Transport();
     addTearDown(link.close);
     addTearDown(peer.close);
     final repo = IdentityRepository(ApiClient(link), vault);
@@ -39,9 +82,12 @@ void main() {
 
     Future<void> tap(String label) async {
       final f = find.text(label).first;
-      await t.ensureVisible(f);
-      await t.pumpAndSettle();
-      await t.tap(f);
+      for (var i = 0; i < 4; i++) {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        if (f.hitTestable().evaluate().isNotEmpty) break;
+      }
+      await t.tap(f.hitTestable());
       await settle();
     }
 
@@ -64,6 +110,11 @@ void main() {
       expect(find.textContaining('共同空闲 ·'), findsNothing);
       expect(find.textContaining('个人安排'), findsNothing);
       expect(find.text('确认加入个人日程'), findsNothing);
+      final member = (await vault.read(key: '$marker.member'))!;
+      final stored = (await repo.pendingOperation(member))!;
+      expect(PersonalPlan.fromJson(jsonDecode(stored)).week.owner, member);
+      expect(find.textContaining('待核对'), findsWidgets);
+      await vault.delete(key: '$marker.member');
       await vault.delete(key: marker);
       await t.pumpWidget(const SizedBox.shrink());
       await settle();
@@ -107,6 +158,11 @@ void main() {
     )).items.single.selfRef;
     await change('revoke');
     await tap('共享日历');
+    if (await repo.pendingOperation(mine) != null) {
+      await tap('找共同空闲时间');
+      await tap('按操作编号核对保存结果');
+      await tap('找共同空闲时间');
+    }
     await tap('找共同空闲时间');
     for (final f in [find.textContaining(' · $partner').first]) {
       await t.ensureVisible(f);
@@ -145,7 +201,14 @@ void main() {
     expect((await readMine()).revision, before.revision);
     await tap('预览个人日程');
     await change('revoke');
-    await tap('确认加入个人日程');
+    await settle();
+    final confirm = find.text('确认加入个人日程');
+    if (confirm.evaluate().isNotEmpty) {
+      await t.ensureVisible(confirm);
+      await t.pumpAndSettle();
+      if (confirm.evaluate().isNotEmpty) await t.tap(confirm);
+      await settle();
+    }
     expect((await readMine()).revision, before.revision);
     await change('allow');
     await tap('核对共同空闲');
@@ -173,7 +236,12 @@ void main() {
     await tap('+30 分钟');
     await tap('返回预览');
     final other = (await api.readCalendar(q, session.token)).items.single;
+    interrupted.dropPlan = true;
     await tap('确认加入个人日程');
+    expect(find.textContaining('待核对'), findsWidgets);
+    await tap('按操作编号核对保存结果');
+    await tap('按原编号重试');
+    expect(interrupted.actions, ['confirm', 'probe', 'confirm']);
     final after = await readMine();
     expect(after.events.length, before.events.length + 1);
     expect(after.revision, before.revision + 1);
@@ -216,7 +284,11 @@ void main() {
     await tap('取消邀请预览');
     expect(await countPending(), prior);
     await selectInvite();
+    interrupted.loseInvite = true;
     await tap('确认发送邀请');
+    expect(find.textContaining('邀请待核对'), findsWidgets);
+    await tap('邀请家人参与 · 查回执');
+    expect(await countPending(), prior + 1);
     final incoming =
         (await api.scheduleInvitations(
           ScheduleRequest(owner: partner, action: 'read', token: ''),
@@ -238,7 +310,41 @@ void main() {
       (await api.readCalendar(q, session.token)).items.single.revision,
       other.revision + 1,
     );
+    await tap('收起共享日历');
+    final task = '取件${DateTime.now().millisecondsSinceEpoch}';
+    await t.enterText(find.byType(TextField).first, task);
+    await tap('保存待办');
+    await tap('开启本次指派同步');
+    await tap('指派负责人');
+    final recipient = (await repo.authenticated((a, t) => a.todoBoard(t)))
+        .people
+        .singleWhere((p) => p.ref == partner)
+        .name;
+    await tap('发送申请给 $recipient');
+    expect(find.textContaining('指派结果待核对'), findsWidgets);
+    await tap('开启本次指派同步');
+    await tap('重试原申请给 $recipient');
+    final row = (await api.todoBoard(session.token)).items
+        .singleWhere((r) => r.title == task);
+    await api.acceptTodo(
+      AcceptTodo(revision: row.revision, requestId: row.requestId),
+      session.token,
+    );
+    await tap('开启本次指派同步');
+    await tap('刷新指派');
+    expect(find.text('$task · 负责人 · $recipient'), findsOneWidget);
+    expect(find.textContaining('重试原申请'), findsNothing);
+    final original = (await repo.authenticated((a, t) => a.todoBoard(t))).items
+        .singleWhere((r) => r.todo == row.todo);
+    expect(original.requestId, row.requestId);
+    expect(original.accepted, isTrue);
+    expect(interrupted.attempts, 2);
+    debugPrint('F09_RESULT_OK');
+    await repo.planMarker(mine, interrupted.payload!);
+    await vault.write(key: '$marker.member', value: mine);
     await vault.write(key: marker, value: 'restart');
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle();
     debugPrint('COMMON_ONLINE_OK');
   });
 }

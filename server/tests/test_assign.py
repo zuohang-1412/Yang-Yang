@@ -295,3 +295,36 @@ def test_complete(client, engine):
         404,
     )
     assert not read(a)["items"] and not read(b)["items"]
+
+
+def test_f09_lost_creation_reply_after_family_update(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    author, recipient, _ = setup(client, engine, 9840, combined=False)
+    independent = TestClient(client.app)
+
+    def read():
+        return independent.get(URL, headers=bearer(author)).json()
+
+    original = {
+        "todo": str(uuid4()),
+        "recipient": read()["people"][0]["ref"],
+        "title": "虚构取件",
+    }
+    assert not read()["items"]
+    post(client, author, URL, original)  # Lose the creation reply.
+    (incoming,) = independent.get(URL, headers=bearer(recipient)).json()["items"]
+    decision = {"requestId": incoming["requestId"], "revision": incoming["revision"]}
+    post(independent, recipient, URL + "/accept", decision)
+    post(independent, recipient, URL + "/complete", dict(decision, operatedMs=456))
+    (updated,) = read()["items"]
+    assert updated["accepted"] and updated["recipientMs"] == 456
+    assert updated["requestId"] == incoming["requestId"]
+    with ThreadPoolExecutor(2) as pool:
+        replies = [pool.submit(post, c, author, URL, original) for c in (client, independent)]
+        assert all(r.result()["items"] == [updated] for r in replies)
+    post(client, author, URL, dict(original, title="不同内容"), 404)
+    assert read()["items"] == [updated]
+    independent.close()

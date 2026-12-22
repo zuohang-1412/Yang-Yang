@@ -265,7 +265,8 @@ def evaluate(body, current, db, request, plan):
         body.zone != "Asia/Shanghai"
         or (start + 8 * 3600000) % (7 * day) != 4 * day
         or (body.owner == body.peer and body.action != "status")
-        or body.action not in (("confirm", "status") if plan else ("check", "allow", "revoke"))
+        or body.action
+        not in (("confirm", "status", "probe") if plan else ("check", "allow", "revoke"))
     ):
         return pending
     fid = db.scalar(
@@ -295,7 +296,12 @@ def evaluate(body, current, db, request, plan):
     if plan:
         operation = str(plan.operation)
         receipts = me.calendar.get("personal", {})
-        fingerprint = digest(request, "personal", plan.model_dump_json()).hex()
+        probe = body.action == "probe"
+        original = plan.model_copy(update={"week": body.model_copy(update={"action": "confirm"})})
+        fingerprint = digest(request, "personal", original.model_dump_json()).hex()
+        reservations = me.calendar.get("reservations", {})
+        if body.action != "status" and reservations.get(operation, fingerprint) != fingerprint:
+            return pending
         if operation in receipts:
             receipt = receipts[operation]
             if body.action != "status" and receipt != fingerprint:
@@ -384,6 +390,18 @@ def evaluate(body, current, db, request, plan):
     )
     if len(edit.events) >= 500 or any(e.key == operation for e in edit.events):
         return pending
+    if probe:
+        # Reserve the exact confirmed payload under the same row lock as writes.
+        # Legacy status still retires a missing ID permanently.
+        if operation not in reservations:
+            me.calendar = {
+                "changes": {},
+                **me.calendar,
+                "edit": edit.model_dump(mode="json"),
+                "reservations": {**reservations, operation: fingerprint},
+            }
+            db.commit()
+        return CommonResult(source="retry", saved=False, confirmed=True, slots=[])
     edit.books = edit.books or "个人"
     edit.revision = body.revision
     edit.events.append(
@@ -405,6 +423,7 @@ def evaluate(body, current, db, request, plan):
         **me.calendar,
         "edit": edit.model_dump(mode="json"),
         "revision": body.revision + 1,
+        "reservations": {k: v for k, v in reservations.items() if k != operation},
         "personal": {**receipts, operation: fingerprint},
     }
     db.commit()

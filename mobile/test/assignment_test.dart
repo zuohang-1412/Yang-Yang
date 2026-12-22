@@ -15,6 +15,7 @@ final deletedAt = DateTime.now().millisecondsSinceEpoch;
 
 class LostReply extends Fake implements Transport {
   bool visible = true;
+  String recipient = '阿远';
   int writes = 0;
   bool switchOnReply = false;
   int sends = 0;
@@ -78,7 +79,7 @@ class LostReply extends Fake implements Transport {
     }
     return TodoBoard(
       deleted: deleted,
-      people: const [Candidate(ref: 'peer', name: '阿远')],
+      people: [Candidate(ref: 'peer', name: recipient)],
       items: [if (visible) ?saved],
     ).toJson();
   }
@@ -169,9 +170,15 @@ void main() {
     await tap('指派负责人');
     repo.fail = true;
     await tap('发送申请给 阿远');
-    expect((await todoRows('禾')).single.state, 'retry:peer');
+    expect((await todoRows('禾')).single.state, startsWith('retry:peer:'));
     repo.fail = false;
+    repo.transport.recipient = '新名称';
     await tap('开启本次指派同步');
+    expect(find.textContaining('重试原申请'), findsNothing);
+    expect(find.text('重新确认原负责人和内容'), findsOneWidget);
+    expect(repo.transport.sends, 0);
+    repo.transport.recipient = '阿远';
+    await tap('刷新指派');
     expect(find.text('重试原申请给 阿远'), findsOneWidget);
     await tap('重试原申请给 阿远');
     expect(repo.transport.sends, 1);
