@@ -170,3 +170,13 @@ def test_photos(client, engine, video):
     assert not call(b, "list", new_scope)["items"]
     for who in (dst, new_scope):
         call(b, "read", who | {"asset": new_asset, "kind": "original", "version": 1}, 403)
+
+    if not video:
+        from .test_leave import change, end, preview
+
+        pending = upload | {"asset": str(uuid4()), "recipient": new_scope["member"]}
+        call(b, "change", pending, 403)
+        end(client, b)
+        change(client, b, "leave", preview(client, b)["target"])
+        call(a, "change", pending, 403)
+        call(b, "list", new_scope, 403)

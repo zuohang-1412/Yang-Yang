@@ -690,11 +690,20 @@ class _DiaryState extends ConsumerState<Diary> {
     super.dispose();
   }
 
+  final selectedPhotos = <String>{};
+  List<Map<String, dynamic>> activePhotos() => onDay(entries, null)
+      .where(
+        (r) =>
+            selectedPhotos.contains(r['id']) &&
+            eligiblePhoto(r, owner!, home!.familyId),
+      )
+      .toList();
   final exportIds = <String>{};
   StoryPlan? preview;
   int generation = 0;
   void clearExport() {
     generation++;
+    selectedPhotos.clear();
     exportIds.clear();
     preview = null;
   }
@@ -752,18 +761,25 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  void photos([Map<String, dynamic>? row, bool video = false]) {
+  void photos([
+    Map<String, dynamic>? row,
+    bool video = false,
+    bool history = false,
+  ]) {
     final here = captureVisit();
     final h = home;
+    final snapshot = history ? activePhotos() : null;
+    final account = owner!;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _Photos(
           video,
-          owner!,
+          account,
           ref.read(identityProvider),
           h,
           row,
           () => here() && home == h,
+          snapshot,
         ),
       ),
     );
@@ -2169,6 +2185,39 @@ class _DiaryState extends ConsumerState<Diary> {
                                       : () => photos(row, true),
                                   child: const Text('选择视频同步权限'),
                                 ),
+                              if (home != null &&
+                                  eligiblePhoto(
+                                    row,
+                                    owner!,
+                                    home!.familyId,
+                                  )) ...[
+                                CheckboxListTile(
+                                  key: ValueKey('share-${row['id']}'),
+                                  title: const Text('选入旧合影'),
+                                  value: selectedPhotos.contains(row['id']),
+                                  onChanged: locked
+                                      ? null
+                                      : (v) => setState(() {
+                                          if (v == true) {
+                                            selectedPhotos.add(row['id']);
+                                          } else {
+                                            selectedPhotos.remove(row['id']);
+                                          }
+                                        }),
+                                ),
+                                if (selectedPhotos.contains(row['id']))
+                                  TextButton(
+                                    onPressed:
+                                        locked ||
+                                            activePhotos().length !=
+                                                selectedPhotos.length
+                                        ? null
+                                        : () => photos(row, false, true),
+                                    child: Text(
+                                      '主动分享旧记录（${selectedPhotos.length} 张）',
+                                    ),
+                                  ),
+                              ],
                               if (row['photo'] is String &&
                                   home != null &&
                                   inFamily(row, home!.familyId))

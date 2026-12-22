@@ -47,6 +47,14 @@ Future<void> verifyPhotoFile(
   (await decodePhoto(bytes, preview: !original)).dispose();
 }
 
+bool eligiblePhoto(Map<String, dynamic> r, String owner, String family) =>
+    r['kind'] == '时光日记' &&
+    r['author'] == owner &&
+    r['trashedAt'] == null &&
+    inFamily(r, family) &&
+    r['photo'] is String &&
+    (recordDay(r)?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false);
+
 class _Photos extends StatefulWidget {
   final bool video;
   final String owner;
@@ -57,7 +65,9 @@ class _Photos extends StatefulWidget {
     this.home,
     this.row,
     this.active,
+    this.history,
   );
+  final List<Map<String, dynamic>>? history;
   final IdentityRepository repo;
   final LocalFamily? home;
   final Map<String, dynamic>? row;
@@ -111,6 +121,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
       if (active &&
           foreground &&
           !busy &&
+          !reviewing &&
           board != null &&
           ModalRoute.of(context)?.isCurrent == true) {
         run();
@@ -120,7 +131,10 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     run();
   }
 
+  DialogRoute<bool>? reviewDialog;
   void lock() {
+    final route = reviewDialog;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
     epoch++;
     if (mounted) {
       setState(() {
@@ -286,7 +300,31 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
               await uploadVideo(token, change.toJson(), null);
             }
           } else {
-            await api.changePhoto(change, token);
+            if (widget.history != null && change.version == 0) {
+              if (!fresh.devices.any(
+                (d) =>
+                    d.target == change.target && d.member == change.recipient,
+              )) {
+                throw const ApiFailure('stale_photo');
+              }
+              await checkHistory();
+              final receipt =
+                  fresh.items
+                      .where((i) => i.asset == change.asset)
+                      .firstOrNull ??
+                  await api.changePhoto(change, token);
+              if (receipt.version != 1 ||
+                  receipt.sender != s.member ||
+                  receipt.recipient != change.recipient ||
+                  receipt.target != change.target ||
+                  receipt.access != change.access ||
+                  receipt.digest != change.digest) {
+                throw const ApiFailure('stale_photo');
+              }
+              delivered.add(change.asset);
+            } else {
+              await api.changePhoto(change, token);
+            }
           }
           board = await (video
               ? api.videoBoard(s, token)
@@ -458,8 +496,127 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     }
   }
 
+  int reviewEpoch = -1;
+  bool reviewing = false;
+  final delivered = <String>{};
+  Future<void> checkHistory() async {
+    if (epoch != reviewEpoch) throw const FormatException();
+    final rows = await diaryRows(widget.owner);
+    for (final old in widget.history!) {
+      final current = rows.singleWhere((r) => r['id'] == old['id']);
+      if (!eligiblePhoto(current, widget.owner, scope!.family) ||
+          jsonEncode(current) != jsonEncode(old)) {
+        throw const FormatException();
+      }
+      final data = current['photo'] as String;
+      if (current['photoHash'] != null &&
+          sha256.convert(utf8.encode(data)).toString() !=
+              current['photoHash']) {
+        throw const FormatException();
+      }
+    }
+    if (!valid ||
+        await widget.repo.diaryOwner() != widget.owner ||
+        epoch != reviewEpoch ||
+        !valid) {
+      throw const FormatException();
+    }
+  }
+
+  Future<void> shareHistory(PhotoTarget device, bool full) async {
+    if (reviewing || busy || !valid) return;
+    reviewEpoch = epoch;
+    setState(() => reviewing = true);
+    final rows = widget.history!;
+    try {
+      for (final (index, row) in rows.indexed) {
+        await checkHistory();
+        final raw = base64Decode(row['photo']);
+        (await decodePhoto(raw, preview: true)).dispose();
+        if (!valid || !mounted || reviewEpoch != epoch) return;
+        final route = DialogRoute<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text('核对合影 ${index + 1}/${rows.length}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StoryPhoto(
+                    photo: row['photo'],
+                    digest: row['photoHash'],
+                    active: () => valid && epoch == reviewEpoch,
+                  ),
+                  Text(
+                    '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "允许原图，可能含位置" : "仅发预览"}。不含正文或其他附件。删除本机记录不会撤回已发照片，另存副本无法收回。',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text(index + 1 == rows.length ? '确认发送' : '下一张'),
+              ),
+            ],
+          ),
+        );
+        reviewDialog = route;
+        final ok = await Navigator.of(context, rootNavigator: true).push(route);
+        reviewDialog = null;
+        if (ok != true || !valid || reviewEpoch != epoch) return;
+      }
+      for (final row in rows) {
+        await checkHistory();
+        final raw = base64Decode(row['photo']);
+        final bytes = full ? raw : await syncPreview(raw);
+        final digest = photoDigest(bytes);
+        final key =
+            '${row["id"]}.$digest.${device.member}.${device.target}.$full';
+        final asset = operations.putIfAbsent(key, () => const Uuid().v4());
+        if (delivered.contains(asset)) {
+          if (board?.items.any(
+                (i) => i.asset == asset && i.version == 1 && i.digest == digest,
+              ) !=
+              true) {
+            throw const FormatException();
+          }
+          continue;
+        }
+        if (!valid) return;
+        await run(
+          change: PhotoChange(
+            family: scope!.family,
+            member: scope!.member,
+            target: device.target,
+            recipient: device.member,
+            asset: asset,
+            version: 0,
+            access: full ? 'original' : 'preview',
+            data: base64Encode(bytes),
+            digest: digest,
+          ),
+        );
+        if (!valid || !delivered.contains(asset)) {
+          message = '发送未完成，请联网核对后按原权限重试';
+          return;
+        }
+      }
+      message = '已核对 ${rows.length} 张合影的发送回执';
+    } catch (_) {
+      message = '记录或身份已变化，请返回重新选择并预览';
+    } finally {
+      if (mounted) setState(() => reviewing = false);
+    }
+  }
+
   final operations = <String, String>{};
   Future<void> send(PhotoTarget device, bool full) async {
+    if (widget.history != null) return shareHistory(device, full);
     final row = widget.row!;
     final ok = await showDialog<bool>(
       context: context,
@@ -568,7 +725,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
           if (widget.active() && foreground) ...[
             Text(message),
             Text(video ? '同步和封面均不算备份。默认仅本机。' : '预览不算异机备份。默认仅本机。'),
-            if (!busy) ...[
+            if (!busy && !reviewing) ...[
               TextButton(
                 onPressed: () => run(),
                 child: const Text('联网核对 / 重试'),
