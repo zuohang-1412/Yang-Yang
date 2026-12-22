@@ -28,6 +28,7 @@ Future<Directory> openAttachments(
 
 bool inFamily(Map<String, dynamic> row, String? family) {
   if (family == null) return true;
+  if (row['kind'] == '时光日记' && row['journalFamily'] != family) return false;
   final key = row['memberKey'];
   if (key != null && !key.toString().startsWith('member:$family:')) {
     return false;

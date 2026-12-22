@@ -175,6 +175,7 @@ Future<void>? _tail;
 Future<List<Map<String, dynamic>>> diaryRows(
   String owner, {
   Map<String, dynamic>? append,
+  bool Function()? appendActive,
   String? approval,
   String? recordId,
   DiaryEdit? edit,
@@ -238,7 +239,9 @@ Future<List<Map<String, dynamic>>> diaryRows(
       }
     }
     if (append != null) {
-      if (append.containsKey('id') || append['author'] != owner) {
+      if (appendActive?.call() == false ||
+          append.containsKey('id') ||
+          append['author'] != owner) {
         throw StateError('author');
       }
       await db.customStatement('INSERT INTO diary VALUES (?, ?, ?)', [
@@ -260,7 +263,9 @@ Future<List<Map<String, dynamic>>> diaryRows(
           ],
         )
         .get();
-    if (edit != null && !edit.active()) throw StateError("session");
+    if (appendActive?.call() == false || (edit != null && !edit.active())) {
+      throw StateError("session");
+    }
     return rows
         .map((row) {
           final entry =
@@ -673,7 +678,7 @@ Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
       )
       .get();
   const visible =
-      "FROM diary WHERE author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL ";
+      "FROM diary WHERE json_type(payload,'\$.journalFamily') IS NULL AND author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL ";
   const stamp =
       "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time'))";
   final records = await db

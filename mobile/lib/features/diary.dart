@@ -252,6 +252,7 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  bool journalOnly = false;
   String kind = '日记';
   bool date = false, backup = false, busy = false;
   List<Map<String, dynamic>> allEntries = [];
@@ -337,7 +338,7 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  Future<void> switchHome() async {
+  Future<void> switchHome({bool personal = false}) async {
     if (!active || (busy && !readingBoard) || owner == null) return;
     if (editing != null ||
         detail.text.isNotEmpty ||
@@ -373,6 +374,16 @@ class _DiaryState extends ConsumerState<Diary> {
       (api, t) async => (await api.localFamilies(t)).items,
     );
     try {
+      if (personal) {
+        await vault.delete(key: updates.key(owner!));
+        if (!stillHere()) return;
+        updates.invalidate();
+        home = null;
+        current = null;
+        journalOnly = true;
+        status = '';
+        return;
+      }
       final list = await fetch();
       if (!mounted || !stillHere()) return;
       final pick = await showDialog<LocalFamily>(
@@ -931,6 +942,10 @@ class _DiaryState extends ConsumerState<Diary> {
       setState(() => status = '写点内容再保存');
       return;
     }
+    final now = DateTime.now();
+    final journal = kind == '时光日记';
+    final journalFamily =
+        family ?? (chosen.isEmpty ? null : chosen.first.family);
     final entry = <String, dynamic>{
       'author': id,
       if (chosen.isNotEmpty) 'recipients': [for (final a in chosen) a.json],
@@ -939,8 +954,10 @@ class _DiaryState extends ConsumerState<Diary> {
       'date': date,
       'body': body.text.trim(),
       'backup': backup,
-      if (event != null) 'occurredAt': event!.toIso8601String(),
-      'time': DateTime.now().toIso8601String(),
+      if (journal && journalFamily != null) 'journalFamily': journalFamily,
+      if (event != null || journal)
+        'occurredAt': (event ?? now).toIso8601String(),
+      'time': now.toIso8601String(),
     };
     setState(() => busy = true);
     try {
@@ -975,6 +992,7 @@ class _DiaryState extends ConsumerState<Diary> {
         id,
         includeTrash: true,
         append: old == null ? entry : null,
+        appendActive: old == null ? () => stillHere() && owner == id : null,
         edit: old == null
             ? null
             : (
@@ -989,6 +1007,14 @@ class _DiaryState extends ConsumerState<Diary> {
           entries = next;
           if (old != null) syncStatus.remove(old['id']);
           if (event != null) day = DateUtils.dateOnly(event!);
+          if (old == null) {
+            journalOnly = journal;
+            if (journal) {
+              view = DiaryView.history;
+              day = null;
+              selection = null;
+            }
+          }
           editing = null;
           clearDetails();
           body.clear();
@@ -1020,11 +1046,14 @@ class _DiaryState extends ConsumerState<Diary> {
   Widget build(BuildContext context) {
     final stillHere = captureVisit();
     final locked = busy || editing != null;
-    final visible = onDay(entries, day, filter);
+    final history = journalOnly
+        ? entries.where((r) => r['kind'] == '时光日记').toList()
+        : entries;
+    final visible = onDay(history, day, filter);
     final options = <String, String>{
       if (selection != null) selection!.key: selection!.value,
     };
-    for (final row in onDay(entries, null)) {
+    for (final row in onDay(history, null)) {
       options.putIfAbsent(
         subjectKey(row),
         () => row['memberKey'] == null
@@ -1215,28 +1244,29 @@ class _DiaryState extends ConsumerState<Diary> {
                                 labelText: prompts[kind],
                               ),
                             ),
-                          SegmentedButton<bool>(
-                            showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(
-                                value: false,
-                                icon: Icon(Icons.edit_note_rounded),
-                                label: Text('记事'),
-                              ),
-                              ButtonSegment(
-                                value: true,
-                                icon: Icon(Icons.favorite_border_rounded),
-                                label: Text('约会'),
-                              ),
-                            ],
-                            selected: {date},
-                            onSelectionChanged: editing != null || busy
-                                ? null
-                                : (s) => setState(() {
-                                    date = s.single;
-                                    clearDetails();
-                                  }),
-                          ),
+                          if (kind != '时光日记')
+                            SegmentedButton<bool>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(
+                                  value: false,
+                                  icon: Icon(Icons.edit_note_rounded),
+                                  label: Text('记事'),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  icon: Icon(Icons.favorite_border_rounded),
+                                  label: Text('约会'),
+                                ),
+                              ],
+                              selected: {date},
+                              onSelectionChanged: editing != null || busy
+                                  ? null
+                                  : (s) => setState(() {
+                                      date = s.single;
+                                      clearDetails();
+                                    }),
+                            ),
                           TextButton(
                             onPressed: locked
                                 ? null
@@ -1379,7 +1409,31 @@ class _DiaryState extends ConsumerState<Diary> {
                   if (owner != null &&
                       (view == DiaryView.write ||
                           view == DiaryView.history)) ...[
-                    if (view == DiaryView.history &&
+                    if (home != null && view == DiaryView.history)
+                      TextButton(
+                        onPressed: locked
+                            ? null
+                            : () => switchHome(personal: true),
+                        child: const Text('回到个人时光（停止本机前台重试）'),
+                      ),
+                    FilterChip(
+                      label: const Text('只看时光日记'),
+                      selected: journalOnly,
+                      onSelected: locked
+                          ? null
+                          : (value) => setState(() {
+                              journalOnly = value;
+                              selection = null;
+                              day = null;
+                            }),
+                    ),
+                    if (journalOnly &&
+                        visible.isEmpty &&
+                        day == null &&
+                        filter == null)
+                      const Text('还没有时光日记。在「写日记」中选「时光日记」，写下文字即可。'),
+                    if (!journalOnly &&
+                        view == DiaryView.history &&
                         visible.isEmpty &&
                         filter == null &&
                         day == null) ...[

@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 
-const recordKinds = ['日记', '影像', '健康', '账目', '购物清单', '日程'];
+const recordKinds = ['日记', '时光日记', '影像', '健康', '账目', '购物清单', '日程'];
 const prompts = {
   '健康': '体温（摄氏度，30–45）',
   '账目': '支出金额（元）',
@@ -37,6 +37,7 @@ Map<String, dynamic> offlineFields(String kind, String detail, String? photo) {
   final value = detail.trim();
   final result = <String, dynamic>{'kind': kind};
   switch (kind) {
+    case '时光日记':
     case '日记':
       break;
     case '影像':
