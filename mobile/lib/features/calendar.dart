@@ -7,7 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 part "text_todo.dart";
-part "today_sources.dart";
+part 'today_sources.dart';
+part 'common_week.dart';
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
   final start = DateTime(d.year, d.month, switch (mode) {
@@ -52,7 +53,8 @@ class SharedCalendar extends StatefulWidget {
   State<SharedCalendar> createState() => _CalendarState();
 }
 
-class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
+class _CalendarState extends State<SharedCalendar>
+    with WidgetsBindingObserver, _Common {
   Calendars? data;
   String? ref;
   (String, int)? snapshot;
@@ -75,8 +77,25 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (open && !busy && data != null) load();
+
+    timer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!open || busy || data == null || writing || checking != null) return;
+      final recheck = result != null;
+      final before = (ref, partner, monday);
+      final expected = sequence + 1;
+      await load();
+      if (!mounted ||
+          !recheck ||
+          sequence != expected ||
+          before != (ref, partner, monday)) {
+        return;
+      }
+      final live = home;
+      if (live != null &&
+          live.people.any((p) => p.ref == partner) &&
+          monday! >= commonMonday()) {
+        await requestWeek(live, 'check', () => load());
+      }
     });
   }
 
@@ -97,6 +116,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
       load();
     } else {
       generation++;
+      forgetWeek();
       setState(() {
         data = null;
         busy = false;
@@ -116,6 +136,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
   }
 
   void choose(CalendarHome? h) {
+    forgetWeek();
     reset();
     ref = h?.selfRef;
     snapshot = h == null ? null : (h.selfRef, h.revision);
@@ -124,6 +145,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
   }
 
   Future<void> load([CalendarEdit? edit, CalendarHome? expected]) async {
+    invalidateWeek();
     final id = ++generation;
     setState(() {
       busy = true;
@@ -480,7 +502,10 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
         if (error.isNotEmpty) Text(error),
         button('联网刷新或重试', () => load()),
         if (data?.items.isEmpty == true) const Text('暂无可用家庭'),
-        if (home case final h?) ...view(h),
+        if (home case final h?) ...[
+          ...view(h),
+          commonPanel(h, busy, () => load()),
+        ],
       ],
     ],
   );

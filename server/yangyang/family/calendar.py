@@ -1,8 +1,10 @@
+from time import time
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 
 from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Person
@@ -57,6 +59,7 @@ class VisibleAppointment(Appointment):
 
 
 class CalendarHome(Model):
+    grants: list[Slot]
     self_ref: UUID
     name: str
     people: list[CalendarMember]
@@ -139,6 +142,13 @@ def read(body: CalendarSearch, current: Current, db: DB) -> Calendars:
                     slots.extend(free(ref, w, busy))
         homes.append(
             CalendarHome(
+                grants=[
+                    Slot(ref=r, start=w, end=w + 604800000)
+                    for r, w, z in me.calendar.get("common", [])
+                    if UUID(r) in people
+                    and z == "Asia/Shanghai"
+                    and w + 604800000 > int(time() * 1000)
+                ],
                 self_ref=me.member_ref,
                 name=db.get(Family, me.family_id).name,
                 people=[
@@ -196,5 +206,95 @@ def save(body: CalendarEdit, current: Current, db: DB):
         changes[e.key] = (
             body.revision + 1 if moved else me.calendar.get("changes", {}).get(e.key, 0)
         )
-    me.calendar = {"edit": raw, "revision": body.revision + 1, "changes": changes}
+    me.calendar = {**me.calendar, "edit": raw, "revision": body.revision + 1, "changes": changes}
     db.commit()
+
+
+class CommonWeek(Model):
+    owner: UUID
+    peer: UUID
+    monday: int
+    zone: str
+    action: str
+    revision: int
+
+
+class CommonResult(Model):
+    saved: bool
+    confirmed: bool
+    slots: list[Slot]
+
+
+@router.post("/common", operation_id="commonWeek")
+def common(body: CommonWeek, current: Current, db: DB) -> CommonResult:
+    pending = CommonResult(saved=False, confirmed=False, slots=[])
+    day = 86400000
+    start = body.monday
+    end = start + 7 * day
+    if (
+        body.zone != "Asia/Shanghai"
+        or (start + 8 * 3600000) % (7 * day) != 4 * day
+        or body.owner == body.peer
+        or body.action not in ("check", "allow", "revoke")
+    ):
+        return pending
+    fid = db.scalar(
+        select(M.family_id).where(M.member_ref == body.owner, M.person_id == current[2].person_id)
+    )
+    if not fid:
+        return pending
+    # Lock in stable order before inspecting either grant or event snapshot.
+    rows = db.execute(
+        select(M, M.calendar["common"])
+        .options(defer(M.calendar))
+        .where(M.family_id == fid)
+        .order_by(M.member_ref)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    people = {m.member_ref: m for m, _ in rows if adult(db, m)}
+    consent = {m.member_ref: grants or [] for m, grants in rows}
+    me = people.get(body.owner)
+    peer = people.get(body.peer)
+    if not me or not peer or me.person_id != current[2].person_id or me.person_id == peer.person_id:
+        return pending
+    now = int(time() * 1000)
+    if body.action != "check":
+        if body.revision != me.calendar.get("revision", 0):
+            return pending
+        if body.action == "allow" and not now < end <= 4200000000000:
+            return pending
+        edit = me.calendar.get("edit") or CalendarEdit(
+            owner=body.owner, revision=0, books="", events=[], windows=[]
+        ).model_dump(mode="json")
+        grant = [str(body.peer), start, body.zone]
+        grants = [g for g in me.calendar.get("common", []) if g[1] + 7 * day > now and g != grant]
+        if body.action == "allow":
+            if len(grants) >= 100:
+                return pending
+            grants.append(grant)
+        me.calendar = {
+            "changes": {},
+            **me.calendar,
+            "edit": edit,
+            "revision": body.revision + 1,
+            "common": grants,
+        }
+        db.commit()
+        return CommonResult(saved=True, confirmed=False, slots=[])
+    if (
+        end <= now
+        or [str(body.peer), start, body.zone] not in consent[body.owner]
+        or [str(body.owner), start, body.zone] not in consent[body.peer]
+    ):
+        return pending
+    pair = {body.owner, body.peer}
+    busy = [
+        e
+        for ref, member in people.items()
+        if member.calendar
+        for e in CalendarEdit.model_validate(member.calendar["edit"]).events
+        if ref in pair or any(g.ref in pair for g in e.guests)
+    ]
+    window = Slot(ref=body.owner, start=max(start, now), end=end)
+    return CommonResult(saved=False, confirmed=True, slots=list(free(body.owner, window, busy)))
