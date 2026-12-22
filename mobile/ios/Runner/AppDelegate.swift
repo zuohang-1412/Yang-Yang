@@ -1,10 +1,23 @@
+import UniformTypeIdentifiers
 import PhotosUI
 import Flutter
 import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+  private var choose: FlutterResult?
+  private var destination: URL?
+  private var folder: URL?
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    choose?(false)
+    choose = nil
+  }
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    destination = urls.first
+    choose?(destination != nil)
+    choose = nil
+  }
   private var stream: FileHandle?
   private var video = false
   private var photoReply: FlutterResult?
@@ -65,6 +78,49 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
+        case "pickStories":
+          guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
+            root.presentedViewController == nil else { result(false); return }
+          let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+          self.choose = result
+          picker.delegate = self
+          root.present(picker, animated: true)
+        case "writeStory":
+          guard let root = self.destination, let args = call.arguments as? [String: Any],
+            let name = args["name"] as? String, let bytes = args["bytes"] as? FlutterStandardTypedData,
+            root.startAccessingSecurityScopedResource() else {
+            result(FlutterError(code: "scope", message: nil, details: nil)); return
+          }
+          defer { root.stopAccessingSecurityScopedResource() }
+          do {
+            let dir = self.folder ?? root.appendingPathComponent("Stories-" + UUID().uuidString)
+            if self.folder == nil {
+              try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+              self.folder = dir
+            }
+            let target = dir.appendingPathComponent(name)
+            if args["append"] as? Bool == true {
+              let handle = try FileHandle(forWritingTo: target)
+              defer { try? handle.close() }
+              try handle.seekToEnd()
+              try handle.write(contentsOf: bytes.data)
+            } else {
+              try bytes.data.write(to: target, options: .withoutOverwriting)
+            }
+            result(nil)
+          } catch { result(FlutterError(code: "save", message: nil, details: nil)) }
+        case "finishStories":
+          defer { self.folder = nil; self.destination = nil }
+          if call.arguments as? Bool != true, let dir = self.folder {
+            guard let root = self.destination, root.startAccessingSecurityScopedResource() else {
+              result(FlutterError(code: "cleanup", message: nil, details: nil)); return
+            }
+            defer { root.stopAccessingSecurityScopedResource() }
+            do { try FileManager.default.removeItem(at: dir) }
+            catch { result(FlutterError(code: "cleanup", message: nil, details: nil)); return }
+          }
+          result(nil)
         case "closeVideo":
           try? self.stream?.close()
           self.stream = nil
