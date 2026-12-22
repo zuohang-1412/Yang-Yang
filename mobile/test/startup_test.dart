@@ -126,7 +126,7 @@ void main() {
     expect(find.byType(StartupScreen), findsNothing);
   });
 
-  testWidgets('登录后从个人空间调整显示，一键遮挡保留返回拦截', (t) async {
+  testWidgets('标准与简明首页、个人空间和日记均无手动遮挡，显示偏好仍生效', (t) async {
     await start(
       t,
       onRequest: (_) async =>
@@ -140,13 +140,16 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap(find.byTooltip('一键遮挡'));
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.text('今日待办'), findsNothing);
-    expect(find.text('内容已遮挡'), findsOneWidget);
-    await tap(find.text('解除遮挡'));
+    void expectNoCover() {
+      expect(find.byTooltip('一键遮挡'), findsNothing);
+      expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
+    }
+
+    expect(find.text('今日待办'), findsOneWidget);
+    expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
+    expectNoCover();
     await tap(find.byTooltip('个人空间'));
+    expectNoCover();
     await tap(find.text('隐私与显示'));
     expect(find.text('应用锁'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
@@ -164,10 +167,10 @@ void main() {
     await tap(find.byType(BackButton));
     await tap(find.byType(BackButton));
     expect(find.text('简明首页'), findsOneWidget);
+    expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
+    expectNoCover();
     await tap(find.text('私人日记'));
-    await tap(find.byTooltip('一键遮挡'));
-    expect(find.text('保存到本机'), findsNothing);
-    await tap(find.text('解除遮挡'));
+    expectNoCover();
     expect(find.text('保存到本机'), findsOneWidget);
   });
 

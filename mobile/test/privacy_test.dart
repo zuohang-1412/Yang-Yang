@@ -16,7 +16,8 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({key: value});
       await t.pumpWidget(app);
       await t.pumpAndSettle();
-      expect(find.text('内容已遮挡'), findsOneWidget);
+      expect(find.text(value == '1' ? '秧秧已锁定' : '暂时无法读取隐私设置'), findsOneWidget);
+      expect(find.text('解除遮挡'), findsNothing);
       expect(find.text('私人日记'), findsNothing);
       await t.pumpWidget(const SizedBox());
     }
@@ -81,6 +82,35 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('未开应用锁时离开自动保护内容，回来直接恢复原页面', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('注册新账号'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('注册新账号'));
+    await t.pumpAndSettle();
+    expect(find.text('注册并登录'), findsOneWidget);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+      await t.pump();
+      expect(find.text('注册并登录'), findsNothing);
+      expect(find.bySemanticsLabel('注册并登录'), findsNothing);
+    }
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('注册并登录'), findsOneWidget);
+    expect(find.text('验证并查看'), findsNothing);
+    expect(find.text('解除遮挡'), findsNothing);
+  });
+
   testWidgets('验证失败、换号与后台迟到回调不得恢复弹窗或旧会话', (t) async {
     FlutterSecureStorage.setMockInitialValues({key: '1'});
     var result = Completer<bool>();
@@ -127,6 +157,9 @@ void main() {
     await t.pumpAndSettle();
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
     expect(find.text('虚构私密内容'), findsNothing);
     expect(find.bySemanticsLabel('虚构私密内容'), findsNothing);
     IdentityRepository.sessionRevision.value++;

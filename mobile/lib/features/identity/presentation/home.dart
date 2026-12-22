@@ -138,11 +138,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           child: ListView(
             padding: const EdgeInsets.all(24),
             children: [
-              Text('简明首页', style: Theme.of(context).textTheme.headlineMedium),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const CoverButton(),
+                  Expanded(
+                    child: Text(
+                      '简明首页',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                  ),
                   ReminderBell(
                     profile.yangyangId,
                     widget.repository,
@@ -199,7 +202,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-                const CoverButton(),
                 ReminderBell(
                   profile.yangyangId,
                   widget.repository,

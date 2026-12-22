@@ -89,12 +89,12 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
   void changed() {
     epoch++;
     if (enabled || busy) {
-      cover();
+      if (enabled) _lock();
       widget.reset();
     }
   }
 
-  void cover() {
+  void _lock() {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       epoch++;
@@ -116,7 +116,7 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
           state == AppLifecycleState.paused ||
           state == AppLifecycleState.hidden) {
         epoch++;
-        if (enabled) cover();
+        if (enabled) _lock();
       }
     }
   }
@@ -129,7 +129,7 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
       failed = false;
     });
     try {
-      if (bit == 1 || bit == null && enabled) {
+      if (bit == 1 || bit == null) {
         final ok = await auth.authenticate(localizedReason: '验证本机身份以访问秧秧');
         // 系统验证可能在窗口重新获得焦点前完成。后台和换号仍会作废本次验证。
         if (mounted && inactive && ok && ticket == epoch) {
@@ -192,7 +192,6 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
                     busy: busy,
                     failed: failed,
                     toggle: apply,
-                    cover: cover,
                     child: widget.child,
                   ),
                 ),
@@ -206,18 +205,18 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
                         child: ListView(
                           padding: const EdgeInsets.all(24),
                           children: [
-                            const Text('内容已遮挡'),
+                            Text(ready ? '秧秧已锁定' : '暂时无法读取隐私设置'),
                             if (ready)
                               FilledButton(
                                 onPressed: busy ? null : () => apply(),
-                                child: Text(enabled ? '验证并查看' : '解除遮挡'),
+                                child: const Text('验证并查看'),
                               )
                             else
                               TextButton(
                                 onPressed: load,
                                 child: const Text('重新读取设置'),
                               ),
-                            if (failed) const Text('操作未完成，请检查设备锁屏设置后重试。'),
+                            if (ready && failed) const Text('验证未完成，请重试。'),
                           ],
                         ),
                       ),
@@ -254,7 +253,6 @@ class _PrivacyScope extends InheritedWidget {
     required this.busy,
     required this.failed,
     required this.toggle,
-    required this.cover,
     required super.child,
   });
 
@@ -262,7 +260,6 @@ class _PrivacyScope extends InheritedWidget {
   final bool busy;
   final bool failed;
   final ValueChanged<int> toggle;
-  final VoidCallback cover;
 
   static _PrivacyScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PrivacyScope>();
@@ -276,21 +273,6 @@ class _PrivacyScope extends InheritedWidget {
 
 bool simpleHome(BuildContext context) =>
     (_PrivacyScope.maybeOf(context)?.flags ?? 0) & 8 != 0;
-
-class CoverButton extends StatelessWidget {
-  const CoverButton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final state = _PrivacyScope.maybeOf(context);
-    if (state == null) return const SizedBox.shrink();
-    return IconButton(
-      tooltip: '一键遮挡',
-      onPressed: state.cover,
-      icon: const Icon(Icons.visibility_off_outlined),
-    );
-  }
-}
 
 class PrivacySettingsTile extends StatelessWidget {
   const PrivacySettingsTile({super.key});

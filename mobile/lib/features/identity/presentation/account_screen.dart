@@ -180,7 +180,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       : () => setState(() => _personal = false),
                 ),
                 title: const Text('个人空间'),
-                actions: const [CoverButton()],
               ),
         body: SafeArea(
           top: profile == null,

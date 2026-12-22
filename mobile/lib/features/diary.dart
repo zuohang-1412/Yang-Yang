@@ -7,7 +7,6 @@ import 'family_space.dart';
 import '../api/client.g.dart';
 import '../api/transport.dart';
 import '../app/design.dart';
-import '../app/privacy.dart';
 import 'todo.dart';
 import 'anniversary.dart';
 import 'visibility.dart';
@@ -1007,7 +1006,6 @@ class _DiaryState extends ConsumerState<Diary> {
                     : '切换家庭 · ${home!.familyId.substring(0, 6)}',
               ),
             ),
-          if (owner != null) const CoverButton(),
         ],
         title: Text(switch (view) {
           DiaryView.write => '私人日记',
