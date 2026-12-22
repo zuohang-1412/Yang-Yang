@@ -853,6 +853,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            TodaySources(repo: widget.repo, verify: widget.verify),
             SharedCalendar(repo: widget.repo, verify: widget.verify),
             const Row(
               children: [

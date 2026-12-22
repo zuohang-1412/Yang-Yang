@@ -26,6 +26,10 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+  Future<String?> conflictPreference(String member) =>
+      _store.read(key: "$_scope.conflict.$member");
+  Future<void> setConflictPreference(String member, String value) =>
+      _store.write(key: "$_scope.conflict.$member", value: value);
   static final sessionRevision = ValueNotifier(0);
   // Do not restore SMS-era sessions or send another service's bearer token.
   static final _scope =

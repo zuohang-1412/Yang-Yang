@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 part "text_todo.dart";
+part "today_sources.dart";
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
   final start = DateTime(d.year, d.month, switch (mode) {
