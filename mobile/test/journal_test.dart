@@ -1,0 +1,39 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yangyang/features/diary.dart';
+import 'package:yangyang/features/family_space.dart';
+import 'package:yangyang/features/visibility.dart';
+
+void main() {
+  test('时光日记按家庭隔离，个人视角仍可找回作者原文', () {
+    const private = {'kind': '时光日记', 'journalFamily': 'A'};
+    expect(inFamily(private, 'A'), isTrue);
+    expect(inFamily(private, 'B'), isFalse);
+    expect(inFamily(private, null), isTrue);
+    expect(inFamily({'kind': '时光日记'}, 'A'), isFalse);
+    expect(inFamily({...private, 'memberKey': 'member:B:x'}, 'A'), isFalse);
+    expect(inFamily({'kind': '日记'}, 'A'), isTrue);
+  });
+  test('授权变化保留原选范围，不能按旧名单发送', () {
+    const person = Audience('A', 1, 'x', '禾');
+    final row = {
+      'kind': '时光日记',
+      'journalFamily': 'A',
+      'recipients': [person.json],
+      'time': '2026-12-22',
+      'occurredAt': '2020-05-20T08:30:00',
+    };
+    expect(allowed({person}, {person}, 'A'), isTrue);
+    expect(allowed({person}, {person}, 'B'), isFalse);
+    expect(allowed({person}, {const Audience('A', 2, 'x', '禾')}, 'A'), isFalse);
+    expect(allowed({person}, {}, 'A'), isFalse);
+    expect(scopeLabel(row), contains('禾'));
+    expect(onDay([row], DateTime(2020, 5, 20)), [row]);
+    expect(onDay([row], DateTime(2026, 12, 22)), isEmpty);
+    expect(
+      onDay([
+        {...row, 'trashedAt': '2026-12-23'},
+      ], null),
+      isEmpty,
+    );
+  });
+}

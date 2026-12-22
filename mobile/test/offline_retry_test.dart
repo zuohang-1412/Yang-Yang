@@ -34,7 +34,7 @@ void main() {
     expect(max.runes.length, lessThanOrEqualTo(20000));
   });
 
-  testWidgets('七类离线记录按账号重开，原图只留本机，发生时间不随重试变化', (t) async {
+  testWidgets('八类离线记录按账号重开，原图只留本机，发生时间不随重试变化', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -86,7 +86,7 @@ void main() {
         );
       }
     }
-    expect(await diaryRows(owner), hasLength(6));
+    expect(await diaryRows(owner), hasLength(recordKinds.length));
     await todoRows(owner, append: '虚构待办', verify: () async => true);
     expect((await todoRows(owner)).single.title, '虚构待办');
     expect(await diaryRows('虚构乙'), isEmpty);
