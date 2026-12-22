@@ -30,6 +30,7 @@ mixin _Common on State<SharedCalendar> {
   String planTitle = '';
   bool manual = false, editing = false;
   String? pendingPlan;
+  bool canRetry = false;
 
   Future<void> validatePreview(CalendarHome h) async {
     final id = sequence;
@@ -82,42 +83,59 @@ mixin _Common on State<SharedCalendar> {
 
   Future<void> commitPlan(
     CalendarHome h,
-    Future<void> Function() refresh,
-  ) async {
+    Future<void> Function() refresh, {
+    bool probeOnly = false,
+  }) async {
+    if (probeOnly && pendingPlan == null) return;
     if (writing || (pendingPlan == null && (candidate == null || editing))) {
       return;
     }
     final id = sequence;
     bool valid() => mounted && sequence == id;
-    final check = pendingPlan != null;
+    final marker = pendingPlan;
+    final original = marker != null && marker.startsWith('{')
+        ? PersonalPlan.fromJson(jsonDecode(marker) as Map<String, dynamic>)
+        : null;
+    if (original != null && original.week.owner != h.selfRef) return;
+    final check = marker != null && (!canRetry || probeOnly);
     final operation = pendingPlan ?? const Uuid().v4();
-    final request = PersonalPlan(
-      week: CommonWeek(
-        owner: h.selfRef,
-        peer: partner ?? h.selfRef,
-        monday: monday ?? commonMonday(),
-        zone: 'Asia/Shanghai',
-        action: check ? 'status' : 'confirm',
-        revision: h.revision,
-      ),
-      operation: operation,
-      source: manual ? '' : result?.source ?? '',
-      manual: manual,
-      title: planTitle,
-      start: proposed,
-      end: proposed + 1800000,
-    );
+    final request = original != null
+        ? PersonalPlan.fromJson({
+            ...original.toJson(),
+            'week': {
+              ...original.week.toJson(),
+              'action': check ? 'probe' : 'confirm',
+            },
+          })
+        : PersonalPlan(
+            week: CommonWeek(
+              owner: h.selfRef,
+              peer: partner ?? h.selfRef,
+              monday: monday ?? commonMonday(),
+              zone: 'Asia/Shanghai',
+              action: check ? 'status' : 'confirm',
+              revision: h.revision,
+            ),
+            operation: operation,
+            source: manual ? '' : result?.source ?? '',
+            manual: manual,
+            title: planTitle,
+            start: proposed,
+            end: proposed + 1800000,
+          );
     setState(() {
       writing = true;
       candidate = null;
+      canRetry = false;
       receipt = '保存结果待核对';
     });
     try {
       if (!await widget.verify() || !valid()) return;
-      if (!check) {
-        await widget.repo.planMarker(h.selfRef, operation);
+      if (marker == null) {
+        final payload = jsonEncode(request.toJson());
+        await widget.repo.planMarker(h.selfRef, payload);
         if (!valid()) return;
-        pendingPlan = operation;
+        pendingPlan = payload;
       }
       final (reply, session) = await widget.repo.authenticated(
         (a, t) async => (await a.personalPlan(request, t), t),
@@ -130,14 +148,26 @@ mixin _Common on State<SharedCalendar> {
         if (valid()) setState(invalidateWeek);
         return;
       }
-      if (check && !reply.confirmed) return;
+      if (check &&
+          reply.source == 'retry' &&
+          reply.confirmed &&
+          !reply.saved &&
+          original != null) {
+        setState(() {
+          canRetry = true;
+          receipt =
+              '尚未保存 · ${original.title} · ${_localTime(original.start)}（北京时间） · 仅本人可见';
+        });
+        return;
+      }
+      if (check && original == null && !reply.confirmed) return;
       await widget.repo.planMarker(h.selfRef, null);
       if (!valid()) return;
       pendingPlan = null;
       receipt = reply.saved
           ? '已加入个人日程，未发送邀请'
           : check
-          ? '未查到成功记录，请核对日历'
+          ? '条件已变或原编号已关闭，请重新预览。撤权后停止操作'
           : '来源或时间已变化，请重新核对';
       await refresh();
     } catch (_) {
@@ -206,6 +236,7 @@ mixin _Common on State<SharedCalendar> {
   }
 
   void invalidateWeek() {
+    canRetry = false;
     candidate = null;
     planTitle = '';
 
@@ -229,8 +260,10 @@ mixin _Common on State<SharedCalendar> {
   Future<void> requestWeek(
     CalendarHome h,
     String action,
-    Future<void> Function() refresh,
-  ) async {
+    Future<void> Function() refresh, {
+    bool probeOnly = false,
+  }) async {
+    if (probeOnly && pendingPlan == null) return;
     if (writing) return;
 
     writing = action != 'check';
@@ -301,6 +334,8 @@ mixin _Common on State<SharedCalendar> {
           }),
           child: const Text('找共同空闲时间'),
         ),
+        if (!expanded && pendingPlan != null)
+          const Text('个人日程待核对 · 打开共同空闲时间查询'),
         if (expanded) ...[
           const Text('只比对本家日历，按北京时间（UTC+8）。双方须选同一周。每次仅授权所选成员和周次，可分别撤回。'),
           for (final p in h.people)
@@ -376,7 +411,7 @@ mixin _Common on State<SharedCalendar> {
           if (pendingPlan != null && !writing && !loading)
             TextButton(
               onPressed: () => commitPlan(h, refresh),
-              child: const Text('按操作编号核对保存结果'),
+              child: Text(canRetry ? '按原编号重试' : '按操作编号核对保存结果'),
             ),
           if (ready && pendingPlan == null && candidate != null)
             planPreview(h, candidate!, refresh),

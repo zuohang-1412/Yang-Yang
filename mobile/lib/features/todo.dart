@@ -343,7 +343,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
           await todoState(
             widget.owner,
             item!.id,
-            'retry:${to.ref}',
+            assignmentMarker(item, to),
             widget.verify,
           );
           if (!mounted || !await widget.verify() || !mounted) return;
@@ -427,9 +427,20 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
             );
           }
           if (to != null) {
+            if (item!.state?.startsWith('retry:') == true) {
+              final latest = await api.todoBoard(token);
+              if (!await current() ||
+                  latest.deleted.any((d) => d.todo == item.id) ||
+                  latest.items.any((r) => !r.incoming && r.todo == item.id) ||
+                  !latest.people.any(
+                    (p) => p.ref == to.ref && p.name == to.name,
+                  )) {
+                return latest;
+              }
+            }
             return api.sendTodo(
               SendTodo(
-                todo: item!.id,
+                todo: item.id,
                 title: item.title,
                 dueMs: item.due,
                 recipient: to.ref,
@@ -502,7 +513,9 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           board = null;
-          message = '待办或权限可能已变化，请重新开启同步，刷新后再确认';
+          message = to == null
+              ? '待办或权限可能已变化，请重新开启同步，刷新后再确认'
+              : '指派结果待核对，请开启同步按原编号查询，已完成请在待办中更正';
         });
       }
     } finally {
@@ -674,14 +687,20 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     });
   }
 
+  String assignmentMarker(TodoRow row, Candidate to) =>
+      'retry:${to.ref}:${jsonEncode([to.name, row.id, row.title, row.due])}';
+
   List<Widget> controls(TodoRow row) {
     final sent = board?.items
         .where((r) => !r.incoming && r.todo == row.id)
         .firstOrNull;
     final state = row.state;
-    final retry = board?.people
-        .where((p) => state == 'retry:${p.ref}')
+    final target = board?.people
+        .where((p) => state?.split(':').take(2).join(':') == 'retry:${p.ref}')
         .firstOrNull;
+    final retry = target != null && state == assignmentMarker(row, target)
+        ? target
+        : null;
     final editable = state == null || state.startsWith('draft:');
     final status = sent == null
         ? state == null
@@ -689,8 +708,12 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
               : editable
               ? '待发送草稿 · ${state.substring(6)}'
               : board == null
-              ? '指派状态待联网核对'
-              : '申请暂不可见，请核对资格或刷新'
+              ? '指派结果待核对，请联网开启同步'
+              : target == null
+              ? '申请暂不可见，已停止，请核对资格'
+              : retry == null
+              ? '确认信息已变化，请重新预览'
+              : '尚未查到，核对内容和负责人后可重试'
         : sent.accepted
         ? '负责人 · ${sent.name}'
         : '待确认 · ${sent.name}';
@@ -803,6 +826,15 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
         TextButton(
           onPressed: () => setState(() => editing = null),
           child: const Text('取消改期'),
+        ),
+      ],
+      if (sent == null && retry == null && target != null) ...[
+        Text(
+          '重新预览 · ${row.title} · ${dueLabel(row.due, widget.clock())} · ${target.name}',
+        ),
+        TextButton(
+          onPressed: busy ? null : () => change(item: row, to: target),
+          child: const Text('重新确认原负责人和内容'),
         ),
       ],
       if (sent == null && retry != null)

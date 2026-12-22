@@ -173,11 +173,21 @@ def test_common_week(client, engine):
     late = proposal()
     assert not status(late)["saved"]
     assert not execute(late)["saved"]
+
+    def probe(payload):
+        return execute(payload | {"week": payload["week"] | {"action": "probe"}}, second)
+
+    assert not probe(late)["confirmed"]
     first = proposal()
+    assert probe(first)["source"] == "retry"
+    assert not execute(first | {"title": "different"})["saved"]
+    assert not probe(first | {"title": "different"})["confirmed"]
+    assert probe(first)["source"] == "retry"
     other = home(b)
     with ThreadPoolExecutor(2) as pool:
         jobs = [pool.submit(execute, first, c) for c in (client, second)]
         assert all(j.result()["saved"] for j in jobs)
+    assert probe(first)["saved"]
     assert status(first)["saved"]
     assert not execute(first | {"title": "different"})["saved"]
     assert not execute(first | {"start": w + 3600000, "end": w + 5400000})["saved"]
