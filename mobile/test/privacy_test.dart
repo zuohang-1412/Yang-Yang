@@ -12,37 +12,129 @@ void main() {
   const key = 'yangyang.device.display.v1';
   const app = ProviderScope(child: YangYangApp());
   testWidgets('首次读取失败和已锁冷启动都不可见', (t) async {
-    for (final value in ['invalid', '1']) {
+    for (final value in ['invalid', '-1', '16', '1']) {
       FlutterSecureStorage.setMockInitialValues({key: value});
       await t.pumpWidget(app);
       await t.pumpAndSettle();
-      expect(find.text('内容已遮挡'), findsOneWidget);
+      expect(find.text(value == '1' ? '秧秧已锁定' : '暂时无法读取隐私设置'), findsOneWidget);
+      expect(find.text('解除遮挡'), findsNothing);
       expect(find.text('私人日记'), findsNothing);
       await t.pumpWidget(const SizedBox());
     }
   });
-  testWidgets('三个显示选项独立保存，遮挡阻止返回下层', (t) async {
+  testWidgets('登录和注册铺满屏幕，底部安全区内没有全局按钮', (t) async {
+    t.view.devicePixelRatio = 3;
+    t.view.physicalSize = const Size(1320, 2868);
+    t.view.padding = const FakeViewPadding(bottom: 102);
+    t.view.viewPadding = const FakeViewPadding(bottom: 102);
+    addTearDown(t.view.reset);
     FlutterSecureStorage.setMockInitialValues({});
     await t.pumpWidget(app);
     await t.pumpAndSettle();
-    Future<void> tap(Finder f) async {
-      await t.tap(f);
+    for (final next in ['注册新账号', '返回登录']) {
+      final page = find.ancestor(
+        of: find.text(next),
+        matching: find.byType(Scaffold),
+      );
+      expect(t.getRect(page), const Rect.fromLTWH(0, 0, 440, 956));
+      expect(find.bySemanticsLabel('一键遮挡'), findsNothing);
+      expect(find.bySemanticsLabel('应用锁与长辈模式'), findsNothing);
+      expect(find.byIcon(Icons.settings), findsNothing);
+      expect(find.text('隐私与显示'), findsNothing);
+      expect(find.text('应用锁'), findsNothing);
+      await t.ensureVisible(find.text(next));
+      await t.pumpAndSettle();
+      await t.tap(find.text(next));
       await t.pumpAndSettle();
     }
-
-    await tap(find.bySemanticsLabel('应用锁与长辈模式'));
-    for (final name in ['增大字号', '高对比度', '简明首页']) {
-      await tap(find.text(name));
-    }
-    await tap(find.text('完成'));
-    expect(await const FlutterSecureStorage().read(key: key), '14');
-    expect(find.text('试用示例家庭'), findsNothing);
-    await tap(find.bySemanticsLabel('一键遮挡'));
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.text('手机号登录'), findsNothing);
-    await tap(find.text('解除遮挡'));
     expect(find.text('手机号登录'), findsOneWidget);
+  });
+
+  testWidgets('旧版全部开关开启时仍需验证，解锁后仅用系统字号和对比度', (t) async {
+    FlutterSecureStorage.setMockInitialValues({key: '15'});
+    t.platformDispatcher.textScaleFactorTestValue = 1;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => true,
+    );
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+    expect(find.text('手机号登录'), findsNothing);
+    await t.tap(find.text('验证并查看'));
+    await t.pumpAndSettle();
+    final form = t.element(find.text('手机号登录'));
+    expect(MediaQuery.textScalerOf(form).scale(10), 10);
+    expect(MediaQuery.highContrastOf(form), isFalse);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+  });
+
+  testWidgets('系统调整字号和高对比度时登录页同步更新', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final platform = t.platformDispatcher;
+    addTearDown(platform.clearTextScaleFactorTestValue);
+    addTearDown(platform.clearAccessibilityFeaturesTestValue);
+    platform.textScaleFactorTestValue = 1.7;
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+    );
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    BuildContext form() => t.element(find.text('手机号登录'));
+    expect(MediaQuery.textScalerOf(form()).scale(10), 17);
+    expect(MediaQuery.highContrastOf(form()), isTrue);
+    final border = Theme.of(form())
+        .inputDecorationTheme
+        .enabledBorder!
+        .borderSide;
+    platform.textScaleFactorTestValue = 1;
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures();
+    await t.pumpAndSettle();
+    expect(MediaQuery.textScalerOf(form()).scale(10), 10);
+    expect(MediaQuery.highContrastOf(form()), isFalse);
+    final normal = Theme.of(form())
+        .inputDecorationTheme
+        .enabledBorder!
+        .borderSide;
+    expect(border.width, greaterThan(normal.width));
+    expect(
+      border.color.computeLuminance(),
+      lessThan(normal.color.computeLuminance()),
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('未开应用锁时离开自动保护内容，回来直接恢复原页面', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('注册新账号'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('注册新账号'));
+    await t.pumpAndSettle();
+    expect(find.text('注册并登录'), findsOneWidget);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+      await t.pump();
+      expect(find.text('注册并登录'), findsNothing);
+      expect(find.bySemanticsLabel('注册并登录'), findsNothing);
+    }
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('注册并登录'), findsOneWidget);
+    expect(find.text('验证并查看'), findsNothing);
+    expect(find.text('解除遮挡'), findsNothing);
   });
 
   testWidgets('验证失败、换号与后台迟到回调不得恢复弹窗或旧会话', (t) async {
@@ -87,8 +179,13 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(find.text('虚构私密内容'), findsOneWidget);
-    await t.tap(find.bySemanticsLabel('一键遮挡'));
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await t.pumpAndSettle();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
     expect(find.text('虚构私密内容'), findsNothing);
     expect(find.bySemanticsLabel('虚构私密内容'), findsNothing);
     IdentityRepository.sessionRevision.value++;
