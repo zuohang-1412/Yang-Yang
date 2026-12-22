@@ -25,11 +25,22 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/personal')) {
+      writes++;
+      await delay?.future;
+      return const CommonResult(
+        source: '',
+        saved: true,
+        confirmed: true,
+        slots: [],
+      ).toJson();
+    }
     if (path.endsWith('/common') && body!['action'] != 'check') writes++;
     await delay?.future;
     if (offline) throw const ApiFailure('network');
     if (path.endsWith('/common')) {
       return CommonResult(
+        source: "test",
         saved: false,
         confirmed: granted,
         slots: [
@@ -331,6 +342,7 @@ void main() {
     await tap('共享日历');
 
     await tap('找共同空闲时间');
+    await tap('后一周');
     await tap('与 远 · guest');
     await tap(t.widget<Text>(find.textContaining(' 至 ').last).data!);
     transport.delay = Completer();
@@ -352,6 +364,13 @@ void main() {
     await t.pump(const Duration(seconds: 21));
     await t.pumpAndSettle();
     expect(find.textContaining('共同空闲 ·'), findsOneWidget);
+    await tap('预览个人日程');
+    await tap('修改候选');
+    await tap('+30 分钟');
+    await t.pump(const Duration(seconds: 21));
+    await t.pumpAndSettle();
+    await tap('返回预览');
+    expect(find.textContaining("写入日历 · 家事"), findsOneWidget);
     transport.granted = false;
     await t.pump(const Duration(seconds: 21));
     await t.pumpAndSettle();
@@ -359,8 +378,15 @@ void main() {
     transport.granted = true;
     await tap('核对共同空闲');
     expect(find.textContaining('共同空闲 ·'), findsOneWidget);
+    await tap('预览个人日程');
+    final confirm = find.text('确认加入个人日程');
+    await t.ensureVisible(confirm);
+    await t.pumpAndSettle();
     transport.delay = Completer();
-    await tap('核对共同空闲');
+    await t.tap(confirm);
+    await t.tap(confirm);
+    await t.pumpAndSettle();
+    expect(transport.writes, 2);
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'different',
     });

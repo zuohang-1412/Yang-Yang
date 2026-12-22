@@ -1,12 +1,12 @@
 from time import time
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import defer
 
-from yangyang.identity.api import DB, Current
+from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Model, Problem
 
@@ -219,23 +219,43 @@ class CommonWeek(Model):
     revision: int
 
 
+class PersonalPlan(Model):
+    week: CommonWeek
+    operation: UUID
+    source: str
+    start: int
+    end: int
+    title: str = Field(max_length=120)
+    manual: bool
+
+
 class CommonResult(Model):
+    source: str
     saved: bool
     confirmed: bool
     slots: list[Slot]
 
 
 @router.post("/common", operation_id="commonWeek")
-def common(body: CommonWeek, current: Current, db: DB) -> CommonResult:
-    pending = CommonResult(saved=False, confirmed=False, slots=[])
+def common(body: CommonWeek, current: Current, db: DB, request: Request) -> CommonResult:
+    return evaluate(body, current, db, request, None)
+
+
+@router.post("/personal", operation_id="personalPlan")
+def personal(body: PersonalPlan, current: Current, db: DB, request: Request) -> CommonResult:
+    return evaluate(body.week, current, db, request, body)
+
+
+def evaluate(body, current, db, request, plan):
+    pending = CommonResult(source="", saved=False, confirmed=False, slots=[])
     day = 86400000
     start = body.monday
     end = start + 7 * day
     if (
         body.zone != "Asia/Shanghai"
         or (start + 8 * 3600000) % (7 * day) != 4 * day
-        or body.owner == body.peer
-        or body.action not in ("check", "allow", "revoke")
+        or (body.owner == body.peer and body.action != "status")
+        or body.action not in (("confirm", "status") if plan else ("check", "allow", "revoke"))
     ):
         return pending
     fid = db.scalar(
@@ -244,8 +264,9 @@ def common(body: CommonWeek, current: Current, db: DB) -> CommonResult:
     if not fid:
         return pending
     # Lock in stable order before inspecting either grant or event snapshot.
+    private = plan and (plan.manual or body.action == "status")
     rows = db.execute(
-        select(M, M.calendar["common"])
+        select(M, M.member_ref if private else M.calendar["common"])
         .options(defer(M.calendar))
         .where(M.family_id == fid)
         .order_by(M.member_ref)
@@ -253,13 +274,40 @@ def common(body: CommonWeek, current: Current, db: DB) -> CommonResult:
         .execution_options(populate_existing=True)
     ).all()
     people = {m.member_ref: m for m, _ in rows if adult(db, m)}
-    consent = {m.member_ref: grants or [] for m, grants in rows}
+    consent = {} if private else {m.member_ref: grants or [] for m, grants in rows}
     me = people.get(body.owner)
     peer = people.get(body.peer)
-    if not me or not peer or me.person_id != current[2].person_id or me.person_id == peer.person_id:
+    if not me or me.person_id != current[2].person_id:
+        return pending
+    if body.action != "status" and (not peer or me.person_id == peer.person_id):
         return pending
     now = int(time() * 1000)
-    if body.action != "check":
+    if plan:
+        operation = str(plan.operation)
+        receipts = me.calendar.get("personal", {})
+        fingerprint = digest(request, "personal", plan.model_dump_json()).hex()
+        if operation in receipts:
+            receipt = receipts[operation]
+            if body.action != "status" and receipt != fingerprint:
+                return pending
+            return CommonResult(source="", saved=bool(receipt), confirmed=True, slots=[])
+        if body.action == "status":
+            # Serialize a negative receipt with any delayed confirm. No calendar
+            # version, event or permission changes when retiring this operation.
+            edit = me.calendar.get("edit") or CalendarEdit(
+                owner=body.owner, revision=0, books="", events=[], windows=[]
+            ).model_dump(mode="json")
+            me.calendar = {
+                "changes": {},
+                **me.calendar,
+                "edit": edit,
+                "personal": {**receipts, operation: False},
+            }
+            db.commit()
+            return CommonResult(source="", saved=False, confirmed=True, slots=[])
+        if body.revision != me.calendar.get("revision", 0):
+            return pending
+    elif body.action != "check":
         if body.revision != me.calendar.get("revision", 0):
             return pending
         if body.action == "allow" and not now < end <= 4200000000000:
@@ -281,20 +329,73 @@ def common(body: CommonWeek, current: Current, db: DB) -> CommonResult:
             "common": grants,
         }
         db.commit()
-        return CommonResult(saved=True, confirmed=False, slots=[])
-    if (
+        return CommonResult(source="", saved=True, confirmed=False, slots=[])
+    manual = plan and plan.manual
+    if not manual and (
         end <= now
         or [str(body.peer), start, body.zone] not in consent[body.owner]
         or [str(body.owner), start, body.zone] not in consent[body.peer]
     ):
         return pending
-    pair = {body.owner, body.peer}
+    pair = {body.owner} if manual else {body.owner, body.peer}
     busy = [
         e
         for ref, member in people.items()
-        if member.calendar
+        if not manual and member.calendar
         for e in CalendarEdit.model_validate(member.calendar["edit"]).events
+        if e.start < end and e.end > start
         if ref in pair or any(g.ref in pair for g in e.guests)
     ]
     window = Slot(ref=body.owner, start=max(start, now), end=end)
-    return CommonResult(saved=False, confirmed=True, slots=list(free(body.owner, window, busy)))
+    slots = list(free(body.owner, window, busy))
+    # Bind the snapshot, not the moving lower bound of this week's free time.
+    versions = (
+        [(str(r), m.calendar.get("revision", 0)) for r, m in people.items() if r in pair]
+        if not manual
+        else []
+    )
+    source = digest(request, "common", str((body.owner, body.peer, start, versions, busy))).hex()
+    if not plan:
+        return CommonResult(source=source, saved=False, confirmed=True, slots=slots)
+    if (
+        not plan.title.strip()
+        or plan.end - plan.start != 1800000
+        or plan.start % 60000
+        or (manual and plan.source)
+        or end > 4200000000000
+        or (not manual and plan.source != source)
+        or not any(s.start <= plan.start < plan.end <= s.end for s in slots)
+    ):
+        return pending
+    edit = (
+        CalendarEdit.model_validate(me.calendar["edit"])
+        if me.calendar
+        else CalendarEdit(owner=body.owner, revision=0, books="", events=[], windows=[])
+    )
+    if len(edit.events) >= 500 or any(e.key == operation for e in edit.events):
+        return pending
+    edit.books = edit.books or "个人"
+    edit.revision = body.revision
+    edit.events.append(
+        Appointment(
+            key=operation,
+            book=edit.books.splitlines()[0],
+            title=plan.title.strip(),
+            place="",
+            start=plan.start,
+            end=plan.end,
+            day=False,
+            first=0,
+            second=0,
+            guests=[],
+        )
+    )
+    me.calendar = {
+        "changes": {},
+        **me.calendar,
+        "edit": edit.model_dump(mode="json"),
+        "revision": body.revision + 1,
+        "personal": {**receipts, operation: fingerprint},
+    }
+    db.commit()
+    return CommonResult(source="", saved=True, confirmed=False, slots=[])

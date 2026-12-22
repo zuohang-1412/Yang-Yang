@@ -26,6 +26,10 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+  Future<String?> pendingOperation(String member) =>
+      _store.read(key: '$_scope.plan.$member');
+  Future<void> planMarker(String member, String? operation) =>
+      _store.write(key: '$_scope.plan.$member', value: operation);
   Future<String?> conflictPreference(String member) =>
       _store.read(key: "$_scope.conflict.$member");
   Future<void> setConflictPreference(String member, String value) =>
