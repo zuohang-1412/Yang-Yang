@@ -130,8 +130,7 @@ class FaceCode(Base):
     closed: Mapped[bool] = mapped_column(default=False)
 
 
-class PhotoGrant(Base):
-    __tablename__ = "photo_grants"
+class MediaGrant:
     asset: Mapped[UUID] = mapped_column(primary_key=True)
     family: Mapped[UUID]
     sender: Mapped[UUID]
@@ -143,4 +142,12 @@ class PhotoGrant(Base):
     digest: Mapped[str] = mapped_column(Text)
     size: Mapped[int]
     preview: Mapped[bytes]
-    original: Mapped[bytes]
+    original: Mapped[bytes] = mapped_column(deferred=True)
+
+
+class PhotoGrant(MediaGrant, Base):
+    __tablename__ = "photo_grants"
+
+
+class VideoGrant(MediaGrant, Base):
+    __tablename__ = "video_grants"

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'offline_record.dart' show decodePhoto;
 
 import 'family_space.dart';
@@ -1394,6 +1396,7 @@ Future<void> _serveClip(
   bool Function() active,
   ClipViewer view, {
   String? owner,
+  bool synced = false,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final path = '/${const Uuid().v4()}.mp4';
@@ -1428,7 +1431,9 @@ Future<void> _serveClip(
       for (var offset = start; offset <= end && open && active();) {
         Future<List<QueryRow>> fetch(_Database db) => db
             .customSelect(
-              "SELECT part,bytes FROM journal_clip JOIN diary ON diary.id=story WHERE story=? AND part BETWEEN ? AND ? AND json_extract(payload, '\$.trashedAt') IS NULL ORDER BY part",
+              synced
+                  ? "SELECT part,bytes FROM journal_clip WHERE story=? AND part BETWEEN ? AND ? ORDER BY part"
+                  : "SELECT part,bytes FROM journal_clip JOIN diary ON diary.id=story WHERE story=? AND part BETWEEN ? AND ? AND json_extract(payload, '\$.trashedAt') IS NULL ORDER BY part",
               variables: [
                 Variable.withString(story),
                 Variable.withInt(offset ~/ 131072),
@@ -1468,3 +1473,101 @@ Future<void> _serveClip(
     await server.close(force: true);
   }
 }
+
+// Separate encrypted database per session and family. Never a diary/export row.
+Future<void> pruneVideos(String key, Set<String> keep) => _queued(key, (
+  db,
+) async {
+  for (final row
+      in await db
+          .customSelect('SELECT DISTINCT story FROM journal_clip')
+          .get()) {
+    final id = row.read<String>('story');
+    if (!keep.contains(id)) {
+      await db.customStatement('DELETE FROM journal_clip WHERE story=?', [id]);
+    }
+  }
+});
+
+Future<void> receiveVideo(
+  String key,
+  String id,
+  int size,
+  String digest,
+  bool Function() active,
+  Future<Uint8List> Function(int) fetch,
+  Future<void> Function() confirm,
+  ClipViewer probe,
+) => _queued(key, (db) async {
+  if (size <= 0 || size > clipLimit) throw const FormatException();
+  await db.customStatement('DELETE FROM journal_clip WHERE story=?', [id]);
+  Stream<Uint8List> parts() async* {
+    for (int i = 0; i * 131072 < size; i++) {
+      if (!active()) throw StateError('inactive');
+      final bytes = await fetch(i);
+      if (bytes.length != min(131072, size - i * 131072) || !active()) {
+        throw const FormatException();
+      }
+      await db.customStatement('INSERT INTO journal_clip VALUES (?,?,?)', [
+        id,
+        i,
+        bytes,
+      ]);
+      yield bytes;
+    }
+  }
+
+  if ((await sha256.bind(parts()).single).toString() != digest) {
+    throw const FormatException();
+  }
+  await _serveClip(db, id, size, active, probe, synced: true);
+  await confirm();
+  if (!active()) throw StateError('inactive');
+});
+
+Future<void> playSynced(
+  String key,
+  String id,
+  int size,
+  String digest,
+  bool Function() active,
+  ClipViewer view,
+) async {
+  await _queued(key, (db) async {
+    Stream<Uint8List> parts() async* {
+      for (int i = 0; i * 131072 < size; i++) {
+        if (!active()) throw StateError('inactive');
+        final part = await db
+            .customSelect(
+              'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+              variables: [Variable.withString(id), Variable.withInt(i)],
+            )
+            .getSingle();
+        final bytes = part.read<Uint8List>('bytes');
+        if (bytes.length != min(131072, size - i * 131072)) {
+          throw const FormatException();
+        }
+        yield bytes;
+      }
+    }
+
+    if (size <= 0 ||
+        size > clipLimit ||
+        (await sha256.bind(parts()).single).toString() != digest) {
+      throw const FormatException();
+    }
+  });
+  if (active()) {
+    await _serveClip(null, id, size, active, view, owner: key, synced: true);
+  }
+}
+
+@visibleForTesting
+Future<int> syncedBlockCount(String key) => _queued(
+  key,
+  (db) async =>
+      (await db
+              .customSelect('SELECT count(*) AS n FROM journal_clip')
+              .getSingle())
+          .read<int>('n'),
+);

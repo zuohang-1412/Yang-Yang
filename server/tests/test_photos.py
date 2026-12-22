@@ -1,8 +1,11 @@
 import base64
 import io
+import json
 from hashlib import sha256
 from uuid import uuid4
 
+import av
+import pytest
 from PIL import Image
 from sqlalchemy import text
 
@@ -10,8 +13,9 @@ from .support import bearer, credentials
 from .test_child_registration import pair
 
 
-def test_photos(client, engine):
-    a, b, _ = pair(client, 9641)
+@pytest.mark.parametrize("video", [False, True])
+def test_photos(client, engine, video):
+    a, b, _ = pair(client, 9643 if video else 9641)
 
     def scope(user):
         h = client.get("/v1/spaces", headers=bearer(user)).json()["items"][0]
@@ -20,7 +24,17 @@ def test_photos(client, engine):
     src, dst = scope(a), scope(b)
 
     def call(user, path, body, status=200):
-        r = client.post("/v1/photos/" + path, headers=bearer(user), json=body)
+        url = "/v1/photos/" + ("videos/" if video else "") + path
+        if video and path == "change":
+            r = client.post(
+                url,
+                headers=bearer(user) | {"x-grant": json.dumps(body | {"data": ""})},
+                content=base64.b64decode(body["data"]),
+            )
+        else:
+            if video and path == "read":
+                body = {"part": 0} | body
+            r = client.post(url, headers=bearer(user), json=body)
         assert r.status_code == status, r.text[:100]
         return r.json()
 
@@ -28,6 +42,17 @@ def test_photos(client, engine):
     img = Image.new("RGB", (3, 3), "red")
     img.save(out, "JPEG", comment=b"location-secret")
     raw = out.getvalue()
+    if video:
+        out = io.BytesIO()
+        with av.open(out, "w", format="mp4") as movie:
+            track = movie.add_stream("mpeg4", rate=24)
+            track.width = track.height = 32
+            for packet in (
+                track.encode(av.VideoFrame.from_image(img.resize((32, 32)))) + track.encode()
+            ):
+                movie.mux(packet)
+        raw = out.getvalue()
+        raw += bytes(262144)
     upload = src | {
         "recipient": dst["member"],
         "target": call(b, "list", dst)["here"],
@@ -37,24 +62,63 @@ def test_photos(client, engine):
         "digest": sha256(raw).hexdigest(),
         "access": "original",
     }
+    if video:
+        call(a, "change", upload | {"access": "preview"}, 422)
+        limit = 50 * 1024 * 1024
+        padded = raw.ljust(limit, b"\0")
+        large = upload | {"asset": str(uuid4()), "data": "", "digest": sha256(padded).hexdigest()}
+        for content, status in [(padded + b"x", 413), (padded, 200)]:
+            result = client.post(
+                "/v1/photos/videos/change",
+                headers=bearer(a) | {"x-grant": json.dumps(large)},
+                content=content,
+            )
+            assert result.status_code == status
+        assert result.json()["size"] == limit
+        last = call(
+            b,
+            "read",
+            dst | {"asset": large["asset"], "version": 1, "kind": "original", "part": 399},
+        )
+        assert base64.b64decode(last["data"]) == padded[-131072:]
+        call(a, "change", large | {"version": 1, "access": "revoked"})
+        del padded, content, result
+        call(
+            a,
+            "change",
+            upload
+            | {"data": base64.b64encode(b"bad").decode(), "digest": sha256(b"bad").hexdigest()},
+            422,
+        )
     assert call(a, "change", upload) == call(a, "change", upload)
     with engine.connect() as conn:
         assert raw not in bytes(
             conn.scalar(
-                text("select original from photo_grants where asset=:id"), {"id": upload["asset"]}
+                text(
+                    "select original from video_grants where asset=:id"
+                    if video
+                    else "select original from photo_grants where asset=:id"
+                ),
+                {"id": upload["asset"]},
             )
         )
     read = dst | {"asset": upload["asset"], "version": 1, "kind": "original"}
     call(a, "read", read, 403)
     call(b, "read", read | {"family": str(uuid4())}, 403)
-    other = client.post("/v1/sessions", json=credentials(9642) | {"device": "android"}).json()
+    other = client.post(
+        "/v1/sessions", json=credentials(9644 if video else 9642) | {"device": "android"}
+    ).json()
     call(other, "read", read, 403)
     code = client.get("/v1/devices", headers=bearer(other)).json()["here"]["code"]
     assert (
         client.post(
             "/v1/devices",
             headers=bearer(b),
-            json={"code": code, "password": credentials(9642)["password"], "recover": False},
+            json={
+                "code": code,
+                "password": credentials(9644 if video else 9642)["password"],
+                "recover": False,
+            },
         ).status_code
         == 200
     )
@@ -71,7 +135,14 @@ def test_photos(client, engine):
             text("update device_sessions set trusted=true where scope_id=:id"),
             {"id": upload["target"]},
         )
-    assert base64.b64decode(call(b, "read", read)["data"]) == raw
+    for attempt in range(2):
+        assert (
+            b"".join(
+                base64.b64decode(call(b, "read", read | ({"part": i} if video else {}))["data"])
+                for i in range(3 if video else 1)
+            )
+            == raw
+        )
     down = upload | {"version": 1, "data": "", "access": "preview"}
     call(a, "change", down)
     call(b, "read", read, 403)

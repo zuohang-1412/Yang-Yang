@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
+import av
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, HTTPException, Request
 from PIL import Image, ImageOps
@@ -17,7 +18,7 @@ from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
-from .models import Family, PhotoGrant
+from .models import Family, PhotoGrant, VideoGrant
 
 router = APIRouter(
     prefix="/v1/photos", responses={n: {"model": Problem} for n in (401, 403, 409, 422)}
@@ -106,12 +107,21 @@ def info(row):
 
 @router.post("/list", operation_id="photoBoard")
 def board(body: PhotoScope, current: Current, db: DB) -> PhotoBoard:
+    return media_board(body, current, db, PhotoGrant)
+
+
+@router.post("/videos/list", operation_id="videoBoard")
+def videos(body: PhotoScope, current: Current, db: DB) -> PhotoBoard:
+    return media_board(body, current, db, VideoGrant)
+
+
+def media_board(body, current, db, grant):
     people = check(body, current, db)
     rows = db.scalars(
-        select(PhotoGrant).where(
-            PhotoGrant.family == body.family,
-            (PhotoGrant.sender == body.member) | (PhotoGrant.recipient == body.member),
-            PhotoGrant.access != "revoked",
+        select(grant).where(
+            grant.family == body.family,
+            (grant.sender == body.member) | (grant.recipient == body.member),
+            grant.access != "revoked",
         )
     )
     return PhotoBoard(
@@ -150,13 +160,57 @@ def cipher(request):
 
 
 def aad(row, kind):
-    return f"{row.family}/{row.sender}/{row.recipient}/{row.asset}/{kind}/{row.digest}".encode()
+    return (
+        b"video/" if isinstance(row, VideoGrant) else b""
+    ) + f"{row.family}/{row.sender}/{row.recipient}/{row.asset}/{kind}/{row.digest}".encode()
 
 
 @router.post("/change", operation_id="changePhoto")
 def change(body: PhotoChange, request: Request, current: Current, db: DB) -> PhotoInfo:
+    return media_change(body, request, current, db, PhotoGrant)
+
+
+BLOCK = 131072
+LIMIT = 400 * BLOCK
+
+
+@router.post("/videos/change", operation_id="changeVideo", openapi_extra={"x-attachment": True})
+async def video_change(request: Request, current: Current, db: DB) -> PhotoInfo:
+    try:
+        body = PhotoChange.model_validate_json(request.headers["x-grant"])
+        if body.data or (body.version == 0 and body.access != "original"):
+            raise ValueError
+    except (KeyError, ValueError):
+        raise HTTPException(422, "invalid_video") from None
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > LIMIT:
+            raise HTTPException(413, "video_size")
+        raw.extend(chunk)
+    return media_change(body, request, current, db, VideoGrant, raw)
+
+
+def video_preview(raw):
+    try:
+        if raw[4:8] != b"ftyp":
+            raise ValueError
+        with av.open(io.BytesIO(raw), format="mov", options={"enable_drefs": "0"}) as stream:
+            track = stream.streams.video[0]
+            if not (0 < track.width * track.height <= 4096 * 2160):
+                raise ValueError
+            frame = next(stream.decode(track))
+            image = frame.to_image()
+            image.thumbnail((320, 320))
+            out = io.BytesIO()
+            image.save(out, "JPEG")
+            return out.getvalue()
+    except (ValueError, IndexError, StopIteration, av.FFmpegError, OSError):
+        raise HTTPException(422, "invalid_video") from None
+
+
+def media_change(body, request, current, db, grant, payload=None):
     people = check(body, current, db)
-    row = db.get(PhotoGrant, body.asset)
+    row = db.get(grant, body.asset)
     if row and row.target != body.target:
         raise HTTPException(403, "unavailable")
     if row and (row.family, row.sender, row.recipient) != (
@@ -180,6 +234,7 @@ def change(body: PhotoChange, request: Request, current: Current, db: DB) -> Pho
             or row.access == "revoked"
             or body.digest != row.digest
             or body.data
+            or payload
             or body.access == "original"
         ):
             raise HTTPException(409, "stale_photo")
@@ -196,12 +251,15 @@ def change(body: PhotoChange, request: Request, current: Current, db: DB) -> Pho
         if body.version or body.access == "revoked":
             raise HTTPException(409, "stale_photo")
         try:
-            raw = base64.b64decode(body.data, validate=True)
+            raw = payload if payload is not None else base64.b64decode(body.data, validate=True)
         except ValueError:
             raise HTTPException(422, "invalid_photo") from None
-        if len(raw) > 4194304 or sha256(raw).hexdigest() != body.digest:
+        if (
+            len(raw) > (LIMIT if grant is VideoGrant else 4194304)
+            or sha256(raw).hexdigest() != body.digest
+        ):
             raise HTTPException(422, "invalid_photo")
-        row = PhotoGrant(
+        row = grant(
             asset=body.asset,
             family=body.family,
             sender=body.member,
@@ -219,9 +277,16 @@ def change(body: PhotoChange, request: Request, current: Current, db: DB) -> Pho
             nonce = os.urandom(12)
             return nonce + cipher(request).encrypt(nonce, data, aad(row, kind))
 
-        row.preview = seal("preview", preview(raw))
+        row.preview = seal("preview", video_preview(raw) if grant is VideoGrant else preview(raw))
         if body.access == "original":
-            row.original = seal("original", raw)
+            row.original = (
+                b"".join(
+                    seal(f"part-{i // BLOCK}", bytes(raw[i : i + BLOCK]))
+                    for i in range(0, len(raw), BLOCK)
+                )
+                if grant is VideoGrant
+                else seal("original", raw)
+            )
         db.add(row)
     result = info(row)
     db.commit()
@@ -230,8 +295,21 @@ def change(body: PhotoChange, request: Request, current: Current, db: DB) -> Pho
 
 @router.post("/read", operation_id="readPhotoFile")
 def read(body: PhotoRead, request: Request, current: Current, db: DB) -> PhotoFile:
+    return media_read(body, request, current, db, PhotoGrant)
+
+
+class VideoRead(PhotoRead):
+    part: int = Field(ge=0, lt=400)
+
+
+@router.post("/videos/read", operation_id="readVideoFile")
+def video_read(body: VideoRead, request: Request, current: Current, db: DB) -> PhotoFile:
+    return media_read(body, request, current, db, VideoGrant)
+
+
+def media_read(body, request, current, db, grant):
     people = check(body, current, db)
-    row = db.get(PhotoGrant, body.asset)
+    row = db.get(grant, body.asset)
     if (
         not row
         or row.family != body.family
@@ -244,8 +322,19 @@ def read(body: PhotoRead, request: Request, current: Current, db: DB) -> PhotoFi
         raise HTTPException(403, "unavailable")
     if row.version != body.version:
         raise HTTPException(409, "stale_photo")
-    blob = row.original if body.kind == "original" else row.preview
-    raw = cipher(request).decrypt(blob[:12], blob[12:], aad(row, body.kind))
+    kind = body.kind
+    if grant is VideoGrant and kind == "original":
+        if body.part * BLOCK >= row.size:
+            raise HTTPException(422, "invalid_part")
+        kind = f"part-{body.part}"
+        blob = db.scalar(
+            select(func.substr(grant.original, 1 + body.part * (BLOCK + 28), BLOCK + 28)).where(
+                grant.asset == body.asset
+            )
+        )
+    else:
+        blob = row.original if kind == "original" else row.preview
+    raw = cipher(request).decrypt(blob[:12], blob[12:], aad(row, kind))
     return PhotoFile(
         data=base64.b64encode(raw).decode(), size=len(raw), digest=sha256(raw).hexdigest()
     )
