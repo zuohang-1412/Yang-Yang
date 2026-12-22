@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,8 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'package:yangyang/features/calendar.dart';
 
 class CalendarTransport extends Transport {
+  Completer<void>? delay;
+  List<VisibleAppointment>? today;
   int revision = 0;
   CalendarEdit? saved;
   String guestName = '远';
@@ -19,6 +23,7 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    await delay?.future;
     if (offline) throw const ApiFailure('network');
     if (path.endsWith('/save')) {
       saved = CalendarEdit.fromJson(body!);
@@ -38,24 +43,33 @@ class CalendarTransport extends Transport {
             ],
             revision: revision,
             books: '家事\n工作',
-            events: [
-              if (query.isEmpty)
-                VisibleAppointment(
-                  key: 'hidden',
-                  book: '工作',
-                  title: '会议',
-                  place: '',
-                  start: 1800000000000,
-                  end: 1800003600000,
-                  day: false,
-                  first: 0,
-                  second: 0,
-                  guests: [],
-                  owner: ref,
-                  changed: 0,
+            events:
+                today ??
+                [
+                  if (query.isEmpty)
+                    VisibleAppointment(
+                      key: 'hidden',
+                      book: '工作',
+                      title: '会议',
+                      place: '',
+                      start: 1800000000000,
+                      end: 1800003600000,
+                      day: false,
+                      first: 0,
+                      second: 0,
+                      guests: [],
+                      owner: ref,
+                      changed: 0,
+                    ),
+                ],
+            slots: [
+              if (today != null)
+                Slot(
+                  ref: "guest",
+                  start: DateTime.now().millisecondsSinceEpoch,
+                  end: DateTime.now().millisecondsSinceEpoch + 3600000,
                 ),
             ],
-            slots: [],
             windows: [
               const Slot(
                 ref: 'guest',
@@ -70,6 +84,135 @@ class CalendarTransport extends Transport {
 }
 
 void main() {
+  test('本地今天截断跨午夜，相邻不重叠', () {
+    final day = DateTime(2026, 12, 22);
+    final m = day.millisecondsSinceEpoch;
+    VisibleAppointment event(int a, int b) => VisibleAppointment(
+      key: 'same',
+      book: '',
+      title: '同名',
+      place: '',
+      start: m + a,
+      end: m + b,
+      day: false,
+      first: 0,
+      second: 0,
+      guests: [],
+      owner: 'first',
+      changed: 0,
+    );
+    expect(todayOverlap(event(-20, 10), event(-10, 20), day), (m, m + 10));
+    expect(todayOverlap(event(-20, 10), event(10, 20), day), isNull);
+  });
+  testWidgets('删除或断网立即收起，未选事项不进入依据', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    final transport = CalendarTransport();
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    final m = DateTime.now().millisecondsSinceEpoch;
+    final rows = [
+      for (final name in ['一', '二', '三'])
+        VisibleAppointment(
+          key: name == '三' ? 'third' : 'same',
+          book: '家事',
+          title: name == '三' ? name : '同名',
+          place: name == '一' ? '山边' : '湖边',
+          start: m - 1000,
+          end: m + 60000,
+          day: false,
+          first: 0,
+          second: 0,
+          guests: [],
+          owner: name == '二' ? 'guest' : 'first',
+          changed: 0,
+        ),
+    ];
+    transport.today = [];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TodaySources(repo: repo, verify: () async => true),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String s) async {
+      await t.ensureVisible(find.text(s));
+      await t.tap(find.text(s));
+      await t.pumpAndSettle();
+    }
+
+    await tap('今天');
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(find.text('查看冲突建议'), findsNothing);
+    for (final offline in [false, true]) {
+      transport.today = rows;
+      await tap('重新核对来源');
+      for (final i in [0, 1]) {
+        final f = find.text('同名').at(i);
+        await t.ensureVisible(f);
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+      await tap('查看冲突建议');
+      expect(find.text('三'), findsNothing);
+      expect(find.textContaining('两项安排'), findsOneWidget);
+      await tap('回查来源 1');
+      expect(find.textContaining('山边'), findsOneWidget);
+      expect(find.textContaining('湖边'), findsNothing);
+      await tap('回查来源 2');
+      expect(find.textContaining('湖边'), findsOneWidget);
+      expect(find.textContaining('山边'), findsNothing);
+      transport.offline = offline;
+      transport.today = rows.skip(1).toList();
+      await tap('回查来源 1');
+      expect(find.textContaining('两项安排'), findsNothing);
+      expect(find.textContaining('山边'), findsNothing);
+    }
+  });
+  testWidgets('同名切家隔离关闭偏好，换号丢弃迟到结果', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    final transport = CalendarTransport();
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TodaySources(repo: repo, verify: () async => true),
+        ),
+      ),
+    );
+    Future<void> tap(String s) async {
+      await t.tap(find.text(s));
+      await t.pumpAndSettle();
+    }
+
+    await tap('今天');
+    await tap('关闭此类提示');
+    await tap('家 · other');
+    expect(find.text('恢复冲突提示'), findsNothing);
+    await tap('家 · first');
+    expect(find.text('恢复冲突提示'), findsOneWidget);
+    transport.delay = Completer<void>();
+    await tap('重新核对来源');
+    IdentityRepository.sessionRevision.value++;
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('家 · first'), findsNothing);
+    expect(find.text('今天'), findsOneWidget);
+  });
+
   testWidgets('文字待办缺项、重名、修正、取消和成员变化', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'test',
