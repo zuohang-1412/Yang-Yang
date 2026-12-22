@@ -1104,18 +1104,7 @@ Future<String> checkBirthday(
   DateTime? expectedDue,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('session');
-  await db.customStatement(
-    'CREATE TABLE IF NOT EXISTS birthday_rules(owner TEXT PRIMARY KEY, md TEXT, lead INTEGER, hour INTEGER, expiry TEXT)',
-  );
-  await db.customStatement(
-    'CREATE TABLE IF NOT EXISTS birthday_receipts(event TEXT PRIMARY KEY)',
-  );
-  final row = await db
-      .customSelect(
-        'SELECT * FROM birthday_rules WHERE owner=?',
-        variables: [Variable.withString(owner)],
-      )
-      .getSingleOrNull();
+  final row = await _birthday(db, owner);
   if (confirm == null && row == null) return '尚无持续授权';
   final rule =
       confirm ??
@@ -1127,21 +1116,36 @@ Future<String> checkBirthday(
       );
   if (!await verify()) throw StateError('session');
   final now = clock ?? DateTime.now();
+  if (confirm == null &&
+      (row!.data['paused'] == 1 || row.data['skip'] == dayCode(now))) {
+    if (dayCode(nextBirthdayAlert(now, rule.md, rule.days, rule.hour)) ==
+        dayCode(now)) {
+      await _record(db, '生日 · 跳过 · 暂停或已取消', now);
+    }
+    return '已暂停或本日任务已取消';
+  }
   final due = nextBirthdayAlert(now, rule.md, rule.days, rule.hour);
   if (expectedDue != null &&
       due.millisecondsSinceEpoch != expectedDue.millisecondsSinceEpoch) {
     throw StateError('stale preview');
   }
-  if (!inTerm(now, rule.end) || !inTerm(due, rule.end)) return '期限内无可执行提醒';
+  if (!inTerm(now, rule.end) || !inTerm(due, rule.end)) {
+    if (confirm == null) await _record(db, '生日 · 跳过 · 期限内无可执行提醒', now);
+    return '期限内无可执行提醒';
+  }
   final info =
       '每年 ${rule.md} 生日提前 ${rule.days} 天 · ${rule.hour} 时 · 至 ${rule.end}';
   if (automatic && confirm != null) {
+    await db.customStatement('DELETE FROM birthday_control');
+    await db.customStatement('UPDATE auto_tasks SET stopped=1');
+    await _record(db, '生日 · 已保存持续授权', now);
     await db.customStatement(
       'INSERT OR REPLACE INTO birthday_rules VALUES(?,?,?,?,?)',
       [owner, rule.md, rule.days, rule.hour, rule.end],
     );
   }
   if ((automatic || confirm == null) && dayCode(now) != dayCode(due)) {
+    if (!await verify()) throw StateError('session');
     return '持续授权中 · $info';
   }
   final event = birthdayReceipt(owner, rule, due);
@@ -1154,15 +1158,111 @@ Future<String> checkBirthday(
       null) {
     return '本次已创建 · $info';
   }
+  final id = const Uuid().v4();
+  if (confirm == null || automatic) {
+    await db.customStatement('INSERT INTO auto_tasks VALUES(?,?,0)', [
+      id,
+      rule.end,
+    ]);
+    await _record(db, '生日 · 已创建个人提醒', now);
+  }
+  if (!await verify()) throw StateError('session');
   await db.customStatement('INSERT INTO birthday_receipts VALUES(?)', [event]);
   await db.customStatement(
     'INSERT INTO todos(id,author,title,due_ms) VALUES(?,?,?,?)',
-    [
-      const Uuid().v4(),
-      owner,
-      '${rule.md} 生日提前 ${rule.days} 天提醒',
-      due.millisecondsSinceEpoch,
+    [id, owner, '${rule.md} 生日提前 ${rule.days} 天提醒', due.millisecondsSinceEpoch],
+  );
+  if (!await verify() ||
+      (clock == null && dayCode(DateTime.now()) != dayCode(now))) {
+    throw StateError('stale');
+  }
+  return '已创建个人提醒 · $info';
+});
+
+Future<QueryRow?> _birthday(_Database db, String owner) async {
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS birthday_control(paused INTEGER,skip TEXT)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS auto_tasks(id TEXT PRIMARY KEY,expiry TEXT,stopped INTEGER)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS auto_history(at_ms INTEGER,result TEXT)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS birthday_rules(owner TEXT PRIMARY KEY, md TEXT, lead INTEGER, hour INTEGER, expiry TEXT)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS birthday_receipts(event TEXT PRIMARY KEY)',
+  );
+  return await db
+      .customSelect(
+        'SELECT * FROM birthday_rules LEFT JOIN birthday_control ON 1=1 WHERE owner=?',
+        variables: [Variable.withString(owner)],
+      )
+      .getSingleOrNull();
+}
+
+Future<void> _record(_Database db, String result, DateTime now) async {
+  final last = await db
+      .customSelect('SELECT * FROM auto_history ORDER BY rowid DESC LIMIT 1')
+      .getSingleOrNull();
+  if (last?.data['result'] == result &&
+      dayCode(DateTime.fromMillisecondsSinceEpoch(last!.read<int>('at_ms'))) ==
+          dayCode(now)) {
+    return;
+  }
+  await db.customStatement('INSERT INTO auto_history VALUES(?,?)', [
+    now.millisecondsSinceEpoch,
+    result,
+  ]);
+}
+
+Future<Set<String>> stoppedTasks(String owner) => _queued(owner, (db) async {
+  await _birthday(db, owner);
+  return (await db
+          .customSelect(
+            'SELECT id FROM auto_tasks WHERE stopped=1 OR expiry<?',
+            variables: [Variable.withString(dayCode(DateTime.now()))],
+          )
+          .get())
+      .map((r) => r.read<String>('id'))
+      .toSet();
+});
+Future<({String? info, bool paused, List<String> history})> automationStatus(
+  String owner,
+  Future<bool> Function() verify, {
+  String? action,
+}) => _queued(owner, (db) async {
+  var row = await _birthday(db, owner);
+  if (action != null && row != null) {
+    await db.customStatement('DELETE FROM birthday_control');
+    if (action == '删除') {
+      await db.customStatement('DELETE FROM birthday_rules WHERE owner=?', [
+        owner,
+      ]);
+    } else {
+      await db.customStatement('INSERT INTO birthday_control VALUES(?,?)', [
+        action == '恢复' ? 0 : 1,
+        dayCode(DateTime.now()),
+      ]);
+    }
+    await db.customStatement('UPDATE auto_tasks SET stopped=1');
+    await _record(db, '生日 · 已$action · 旧任务跳过', DateTime.now());
+    row = await _birthday(db, owner);
+  }
+  final history = await db
+      .customSelect('SELECT * FROM auto_history ORDER BY rowid DESC LIMIT 100')
+      .get();
+  if (!await verify()) throw StateError('session');
+  return (
+    info: row == null
+        ? null
+        : "生日 ${row.data['md']} · 提前 ${row.data['lead']} 天 ${row.data['hour']} 时 · 至 ${row.data['expiry']}",
+    paused: row?.data['paused'] == 1,
+    history: [
+      for (final r in history)
+        "${DateTime.fromMillisecondsSinceEpoch(r.read<int>('at_ms')).toString().substring(0, 16)} ${r.data['result']}",
     ],
   );
-  return '已创建个人提醒 · $info';
 });

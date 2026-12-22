@@ -143,6 +143,12 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   void clear() {
     timer?.cancel();
     setState(() {
+      generation++;
+      controls++;
+      pendingDrafts.clear();
+      enabledDrafts.clear();
+      history.clear();
+      ends.clear();
       ready = false;
       counts.clear();
       titles.clear();
@@ -169,8 +175,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     }
   }
 
+  String? grant;
   Future<void> load() async {
     try {
+      final session = await vault.read(key: IdentityRepository.sessionKey);
+      grant = session == null ? null : fingerprint(session);
       final raw = await vault.read(key: key);
       if (raw != null) {
         final data = jsonDecode(raw);
@@ -178,10 +187,27 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
           rules[i].load(data['rules'][i]);
         }
         seen.addAll(List<String>.from(data['seen']));
+        ends.addAll(Map<String, String>.from(data['ends'] ?? {}));
+        history.addAll(List<String>.from(data['history'] ?? []));
         enabledDrafts.addAll(List<int>.from(data['conditions'] ?? []));
+        for (final i in enabledDrafts) {
+          ends.putIfAbsent('$i', () => '99991231');
+        }
         acknowledged.addAll(Map<String, String>.from(data['checked'] ?? {}));
+        if (data['grant'] != null && data['grant'] != grant) {
+          for (final i in enabledDrafts) {
+            cancelWindow(i);
+            logRule(i, '跳过 · 会话授权已失效');
+          }
+          enabledDrafts.clear();
+          await automationStatus(widget.owner, verifyOwner, action: '失权');
+          if (!valid || !await save()) return;
+        }
       }
       if (!valid) return;
+      if (grant != null && (raw == null || jsonDecode(raw)['grant'] == null)) {
+        if (!await save() || !valid) return;
+      }
       setState(() => ready = true);
       timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
       await refresh();
@@ -195,6 +221,9 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     final data = jsonEncode({
       'rules': rules,
       'seen': seen.toList(),
+      'grant': grant,
+      'ends': ends,
+      'history': history,
       'conditions': enabledDrafts.toList(),
       'checked': acknowledged,
     });
@@ -226,6 +255,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     if (i == 1) {
       titles.clear();
       final rows = await todoRows(widget.owner);
+      final blocked = await stoppedTasks(widget.owner);
       if (!active ||
           await widget.repo.diaryOwner() != widget.owner ||
           !active) {
@@ -236,6 +266,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       final due = rows
           .where(
             (r) =>
+                !blocked.contains(r.id) &&
                 r.state != 'sent' &&
                 r.mine == 0 &&
                 r.peer == 0 &&
@@ -343,6 +374,33 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   Future<bool> verifyOwner() async =>
       active && await widget.repo.diaryOwner() == widget.owner && active;
 
+  final ends = <String, String>{};
+  final history = <String>[];
+  bool expired(int i) => !inTerm(draftClock(), ends['$i'] ?? '99991231');
+  void logRule(int i, String result) {
+    final line =
+        "${draftClock().toString().substring(0, 16)} ${['早晨', '月底', '空间'][i]} · $result";
+    if (history
+        .take(3)
+        .any(
+          (e) =>
+              e.substring(0, 10) == line.substring(0, 10) &&
+              e.substring(16) == line.substring(16),
+        )) {
+      return;
+    }
+    history.insert(0, line);
+    if (history.length > 100) history.removeLast();
+  }
+
+  void cancelWindow(int i) {
+    final token =
+        pendingDrafts.remove(i) ??
+        (i == 2 ? 'low' : conditionKey(i, draftClock()));
+    if (token != null) acknowledged['$i'] = token;
+  }
+
+  int controls = 0;
   final enabledDrafts = <int>{};
   final acknowledged = <String, String>{};
   final pendingDrafts = <int, String>{};
@@ -351,20 +409,39 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   Future<void> pollDrafts() async {
     final serial = ++generation;
     final next = <int, String>{};
+    final previous = history.firstOrNull;
     bool current() => serial == generation && active && ready;
     try {
-      if (enabledDrafts.isEmpty || !await verifyOwner()) return;
+      if (!await verifyOwner() || !current()) return;
+      for (final key in ends.keys) {
+        final i = int.parse(key);
+        if (!enabledDrafts.contains(i) &&
+            windowWarning(i, draftClock()) == null) {
+          logRule(i, '跳过 · 已暂停');
+        }
+      }
 
       for (final i in enabledDrafts.toList()) {
+        if (!current()) return;
+        if (expired(i)) {
+          logRule(i, '跳过 · 授权到期');
+          continue;
+        }
         Usage? q;
         if (i == 2) {
           try {
             q = await widget.repo.authenticated((a, t) => a.quotaUsage(t));
           } catch (_) {
+            if (current()) logRule(i, "跳过 · 无法核实用量或权限");
             continue;
           }
           if (!current()) return;
-          if (q == null || q.owner != widget.owner) {
+          if (q == null || q.owner != widget.owner || expired(i)) {
+            logRule(i, "跳过 · 授权无效");
+            continue;
+          }
+          if (q.limitBytes <= 0 || q.usedBytes < 0) {
+            logRule(i, '跳过 · 容量数据不足');
             continue;
           }
           if (q.limitBytes > 0 &&
@@ -372,6 +449,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
               q.usedBytes * 10 <= q.limitBytes * 9 &&
               acknowledged.remove('2') != null) {
             await save();
+            if (!current()) return;
           }
         }
         final token = conditionKey(
@@ -379,6 +457,14 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
           draftClock(),
           used: q?.usedBytes,
           limit: q?.limitBytes,
+        );
+        logRule(
+          i,
+          token == null
+              ? '跳过 · 条件未满足'
+              : acknowledged['$i'] == token
+              ? '跳过 · 已核对'
+              : '待确认',
         );
         if (token != null && acknowledged['$i'] != token) next[i] = token;
       }
@@ -389,6 +475,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       if (current()) {
         next.removeWhere(
           (i, key) =>
+              expired(i) ||
               acknowledged['$i'] == key ||
               windowWarning(i, draftClock()) != null,
         );
@@ -397,6 +484,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
             ..clear()
             ..addAll(next);
         });
+        if (previous != history.firstOrNull) unawaited(save());
         signals.value++;
         changed?.call();
       }
@@ -405,6 +493,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   Future<void> refresh() async {
     if (!active || !ready || busy) return;
+    final ticket = controls;
     busy = true;
     try {
       if (await widget.repo.diaryOwner() != widget.owner) {
@@ -413,7 +502,10 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       }
       try {
         await pollDrafts();
-        await checkBirthday(widget.owner, verifyOwner);
+        await checkBirthday(
+          widget.owner,
+          () async => await verifyOwner() && ticket == controls,
+        );
       } catch (_) {
         // Retry next foreground check without blocking other reminders.
       }
@@ -464,6 +556,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
             allowed: () {
               final clock = DateTime.now();
               return active &&
+                  ticket == controls &&
                   !failed &&
                   config == jsonEncode(rule) &&
                   rule.window(clock) == slot;
@@ -1190,6 +1283,7 @@ class _BirthdayState extends State<_BirthdayPage> {
         message = '日期已变，请重新预览';
         return;
       }
+      if (continuous) b.controls++;
       message = await checkBirthday(
         b.widget.owner,
         b.verifyOwner,

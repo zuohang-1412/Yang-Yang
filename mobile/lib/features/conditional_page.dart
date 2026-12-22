@@ -44,12 +44,14 @@ class _DraftState extends State<_Drafts> with WidgetsBindingObserver {
   Future<void> toggle(int i, bool on) async {
     reset();
     b.generation++;
+    b.ends.putIfAbsent('$i', () => '99991231');
+    b.logRule(i, on ? '已开启' : '已暂停 · 跳过排队任务');
     b.setState(() {
       if (on) {
         b.enabledDrafts.add(i);
       } else {
         b.enabledDrafts.remove(i);
-        b.pendingDrafts.remove(i);
+        b.cancelWindow(i);
       }
     });
     if (!await b.save() && mounted) {
@@ -160,7 +162,8 @@ class _DraftState extends State<_Drafts> with WidgetsBindingObserver {
         final token = scope == null && b.enabledDrafts.contains(rule)
             ? (rule == 2 ? capacityToken : conditionKey(rule, finish))
             : null;
-        if (token != null) {
+        if (token != null && !b.expired(rule)) {
+          b.logRule(rule, '已核对');
           b.pendingDrafts.remove(rule);
           b.acknowledged['$rule'] = token;
           b.setState(() {});
@@ -204,50 +207,239 @@ class _DraftState extends State<_Drafts> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('条件草稿')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          '开启开关允许前台按分钟核验身份和对应条件（空间检查需读取用量），铃铛显示待确认。点标题单次检查，结果 15 秒后清除。不会改账、发送或购买。',
-        ),
-        for (final (i, title) in [
-          '早晨 · 本机本人日程',
-          '月底 · 本机个人账目',
-          '空间 · 本人剩余不足 10%',
-        ].indexed)
-          ListTile(
-            title: Text(title),
-            subtitle: b.pendingDrafts.containsKey(i) ? const Text('待确认') : null,
-            trailing: Switch(
-              value: b.enabledDrafts.contains(i),
-              onChanged: busy || !b.active ? null : (v) => toggle(i, v),
+    body: !b.valid
+        ? const SizedBox()
+        : ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextButton(
+                onPressed: !b.active
+                    ? null
+                    : () async {
+                        reset();
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => _Controls(b)),
+                        );
+                        if (mounted) redraw();
+                      },
+                child: const Text('管理自动化'),
+              ),
+              const Text(
+                '开启开关允许前台按分钟核验身份和对应条件（空间检查需读取用量），铃铛显示待确认。点标题单次检查，结果 15 秒后清除。不会改账、发送或购买。',
+              ),
+              for (final (i, title) in [
+                '早晨 · 本机本人日程',
+                '月底 · 本机个人账目',
+                '空间 · 本人剩余不足 10%',
+              ].indexed)
+                ListTile(
+                  title: Text(title),
+                  subtitle: b.pendingDrafts.containsKey(i)
+                      ? const Text('待确认')
+                      : null,
+                  trailing: Switch(
+                    value: b.enabledDrafts.contains(i),
+                    onChanged: busy || !b.active ? null : (v) => toggle(i, v),
+                  ),
+                  selected: selected == i,
+                  onTap: busy || !b.active
+                      ? null
+                      : () {
+                          reset();
+                          setState(() => selected = i);
+                        },
+                ),
+              if (selected != null)
+                FilledButton(
+                  onPressed: () => run(selected!),
+                  child: const Text('仅本次允许读取并检查'),
+                ),
+              if (busy) const LinearProgressIndicator(),
+              if (!busy && selected == null)
+                TextButton(
+                  onPressed: () => run(0, scope: ''),
+                  child: const Text('早晨仅本次核对可见家庭'),
+                ),
+              if (message.isNotEmpty) Text(message),
+              for (final h in homes.entries)
+                TextButton(
+                  onPressed: () => run(0, scope: h.key),
+                  child: Text('仅本次查看 ${h.value} 的获准安排'),
+                ),
+            ],
+          ),
+  );
+}
+
+class _Controls extends StatefulWidget {
+  const _Controls(this.b);
+  final _BellState b;
+  @override
+  State<_Controls> createState() => _ControlsState();
+}
+
+class _ControlsState extends State<_Controls> {
+  _BellState get b => widget.b;
+  String? info;
+  bool paused = false, busy = true;
+  List<String> history = [];
+  String error = '';
+  @override
+  void initState() {
+    super.initState();
+    IdentityRepository.sessionRevision.addListener(redraw);
+    load();
+  }
+
+  void redraw() => setState(() {});
+  @override
+  void dispose() {
+    IdentityRepository.sessionRevision.removeListener(redraw);
+    super.dispose();
+  }
+
+  Future<void> load([String? action]) async {
+    try {
+      final data = await automationStatus(
+        b.widget.owner,
+        b.verifyOwner,
+        action: action,
+      );
+      info = data.info;
+      paused = data.paused;
+      history = data.history;
+    } catch (_) {
+      error = '无法核实，请重新打开';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> change(int i, String action) async {
+    setState(() => busy = true);
+    if (action == '删除' &&
+        await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('删除此规则？'),
+                content: const Text('停止排队任务，保留待办、账目和历史。'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('取消'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('确认删除'),
+                  ),
+                ],
+              ),
+            ) !=
+            true) {
+      if (mounted) setState(() => busy = false);
+      return;
+    }
+    if (!mounted) return;
+    if (!b.active) {
+      setState(() => busy = false);
+      return;
+    }
+    b.controls++;
+    b.generation++;
+    if (i < 0) {
+      if (action == '修改') {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => _BirthdayPage(b)),
+        );
+        await load();
+      } else {
+        await load(action);
+      }
+      return;
+    }
+    final key = '$i';
+    if (action == '修改') {
+      final now = draftClock();
+      final date = await showDatePicker(
+        context: context,
+        firstDate: DateTime(now.year, now.month, now.day),
+        lastDate: DateTime(now.year + 10),
+        initialDate: now,
+      );
+      if (!mounted) return;
+      if (!b.active) {
+        setState(() => busy = false);
+        return;
+      }
+      if (date == null) {
+        setState(() => busy = false);
+        return;
+      }
+      b.ends[key] = dayCode(date);
+    } else if (action == '恢复') {
+      b.enabledDrafts.add(i);
+    } else {
+      b.enabledDrafts.remove(i);
+      b.cancelWindow(i);
+      if (action == '删除') b.ends.remove(key);
+    }
+    b.generation++;
+    b.logRule(
+      i,
+      action == '恢复' || action == '修改' ? '已$action' : '已$action · 跳过排队任务',
+    );
+    b.changed?.call();
+    if (!await b.save()) {
+      error = '保存失败，请重试';
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Widget card(int i, String title, bool stopped) => Column(
+    children: [
+      Text('$title · ${stopped ? "已暂停" : "已开启"}'),
+      Wrap(
+        children: [
+          for (final action in ['修改', stopped ? '恢复' : '暂停', '删除'])
+            TextButton(
+              onPressed: busy ? null : () => change(i, action),
+              child: Text(action),
             ),
-            selected: selected == i,
-            onTap: busy || !b.active
-                ? null
-                : () {
-                    reset();
-                    setState(() => selected = i);
-                  },
+        ],
+      ),
+    ],
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('自动化与历史')),
+    body: !b.valid
+        ? const SizedBox()
+        : ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (error.isNotEmpty) Text(error),
+              if (info != null) card(-1, info!, paused),
+              const Text('生日修改需重新填写并确认持续授权。恢复从下次触发开始。条件规则可修改截止日（含当天）。'),
+              for (final i in [0, 1, 2])
+                if (b.ends.containsKey('$i') || b.enabledDrafts.contains(i))
+                  card(
+                    i,
+                    "${['早晨', '月底', '空间'][i]} · ${b.expired(i)
+                        ? '已到期'
+                        : (b.ends['$i'] ?? '99991231') == '99991231'
+                        ? '长期'
+                        : '至 ${b.ends["$i"]}'}",
+                    !b.enabledDrafts.contains(i),
+                  ),
+              const Divider(),
+              const Text('执行历史 · 本机'),
+              for (final line in ([
+                ...history,
+                ...b.history,
+              ]..sort((a, b) => b.compareTo(a))))
+                Text(line),
+            ],
           ),
-        if (selected != null)
-          FilledButton(
-            onPressed: () => run(selected!),
-            child: const Text('仅本次允许读取并检查'),
-          ),
-        if (busy) const LinearProgressIndicator(),
-        if (!busy && selected == null)
-          TextButton(
-            onPressed: () => run(0, scope: ''),
-            child: const Text('早晨仅本次核对可见家庭'),
-          ),
-        if (message.isNotEmpty) Text(message),
-        for (final h in homes.entries)
-          TextButton(
-            onPressed: () => run(0, scope: h.key),
-            child: Text('仅本次查看 ${h.value} 的获准安排'),
-          ),
-      ],
-    ),
   );
 }

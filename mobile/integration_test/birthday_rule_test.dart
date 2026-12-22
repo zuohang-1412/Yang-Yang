@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:yangyang/features/reminders.dart';
 import 'package:yangyang/features/birthday_rule.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,6 +95,58 @@ void main() {
       ),
       contains('期限'),
     );
+    Navigator.pop(t.element(find.byType(Scaffold).last));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('条件草稿'));
+    await t.pumpAndSettle();
+    await tap('管理自动化');
+    for (var i = 0; i < 60 && !t.any(find.text('暂停')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await tap('暂停');
+    expect(await checkBirthday(owner, verify, clock: trigger), contains('暂停'));
+    final paused = await automationStatus(owner, verify);
+    expect(paused.history.first, contains('跳过 · 暂停'));
+    expect(await stoppedTasks(owner), hasLength(1));
+    await tap('恢复');
+    expect(await stoppedTasks(owner), hasLength(1));
+    await tap('删除');
+    await tap('取消');
+    expect((await automationStatus(owner, verify)).info, isNotNull);
+    await tap('删除');
+    await tap('确认删除');
+    expect(await stoppedTasks(owner), hasLength(1));
+    var checks = 0;
+    await expectLater(
+      checkBirthday(
+        owner,
+        () async => ++checks < 3,
+        confirm: (md: offset(1).substring(4), days: 1, hour: 0, end: offset(2)),
+        automatic: true,
+      ),
+      throwsStateError,
+    );
+
+    expect(await checkBirthday(owner, verify), '尚无持续授权');
+    expect(await todoRows(owner), hasLength(2));
+    final rule = (md: offset(1).substring(4), days: 1, hour: 0, end: offset(2));
+    await checkBirthday(owner, verify, confirm: rule, automatic: true);
+    await automationStatus(owner, verify, action: '失权');
+    expect(await stoppedTasks(owner), hasLength(2));
+    expect(await checkBirthday(owner, verify), contains('暂停'));
+    await automationStatus(owner, verify, action: '恢复');
+    expect(await stoppedTasks(owner), hasLength(2));
+    await automationStatus(owner, verify, action: '删除');
+    expect(await todoRows(owner), hasLength(3));
+    Navigator.pop(t.element(find.byType(Scaffold).last));
+    await t.pumpAndSettle();
+    Navigator.pop(t.element(find.byType(Scaffold).last));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('生日规则'));
+    await t.pumpAndSettle();
+    await fill(1, '20');
+    await fill(2, offset(22).substring(4));
+    await fill(4, offset(3));
     await tap('预览规则');
     expect(find.text('核对生日规则'), findsOneWidget);
     await repo.signOut();
@@ -110,6 +165,54 @@ void main() {
     );
     expect(await todoRows(other), isEmpty);
     await expectLater(checkBirthday(owner, verify), throwsStateError);
+    await repo.signOut();
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpAndSettle();
+    await testAccount(repo, phone, '虚构禾');
+    expect(await verify(), isTrue);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    await checkBirthday(
+      owner,
+      verify,
+      clock: yesterday,
+      confirm: (md: offset(0).substring(4), days: 1, hour: 0, end: offset(-1)),
+      automatic: true,
+    );
+    expect(await stoppedTasks(owner), hasLength(3));
+    expect(await todoRows(owner), hasLength(4));
+    await checkBirthday(
+      owner,
+      verify,
+      confirm: (md: offset(3).substring(4), days: 3, hour: 0, end: offset(2)),
+      automatic: true,
+    );
+    expect(await stoppedTasks(owner), hasLength(3));
+    final key = 'reminders.v1.$owner';
+    final old = jsonDecode((await vault.read(key: key))!);
+    expect(old['grant'], isNotNull);
+    old['conditions'] = [0, 1, 2];
+    await vault.write(key: key, value: jsonEncode(old));
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: ReminderBell(owner, repo))),
+    );
+    for (var i = 0; i < 80; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+      if (jsonDecode((await vault.read(key: key))!)['grant'] != old['grant']) {
+        break;
+      }
+    }
+    final fresh = jsonDecode((await vault.read(key: key))!);
+    expect(fresh['grant'], isNot(old['grant']));
+    expect(fresh['conditions'], isEmpty);
+    expect(
+      (fresh['history'] as List).where((e) => e.contains('会话授权已失效')),
+      hasLength(3),
+    );
+    final status = await automationStatus(owner, verify);
+    expect(status.paused, isTrue);
+    expect(status.history.join(), contains('失权'));
+    expect(await stoppedTasks(owner), hasLength(4));
+    expect(await todoRows(owner), hasLength(5));
     await repo.signOut();
   });
 }

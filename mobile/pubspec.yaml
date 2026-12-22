@@ -1,7 +1,7 @@
 name: yangyang
 description: 秧秧家庭生活客户端
 publish_to: none
-version: 0.9.12+105
+version: 0.9.13+106
 
 environment:
   sdk: ^3.14.3
