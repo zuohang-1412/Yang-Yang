@@ -2,18 +2,46 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'identity/data/identity_repository.dart';
+
+// Remove only our own route, even if a different page is now above it.
+Future<bool?> _confirmation({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  ValueNotifier<bool>? invalid,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<bool>(context: context, builder: builder);
+  void close() {
+    if (route.isActive) navigator.removeRoute(route);
+  }
+
+  final session = IdentityRepository.sessionRevision;
+  session.addListener(close);
+  invalid?.addListener(close);
+  try {
+    return await navigator.push(route);
+  } finally {
+    session.removeListener(close);
+    invalid?.removeListener(close);
+  }
+}
+
 Future<bool?> confirmRemoval(
   BuildContext context,
   String impact, {
   bool localOnly = false,
+  Widget? preview,
   ValueChanged<int>? onDays,
-}) => showDialog<bool>(
+}) => _confirmation(
   context: context,
   builder: (c) => AlertDialog(
     title: Text(localOnly ? '从我这里移除？' : '删除这条记录？'),
+    scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        ?preview,
         Text(impact),
         if (onDays != null)
           DropdownButtonFormField<int>(
@@ -49,6 +77,7 @@ String trashTiming(String start, String end) {
 class TrashTile extends StatefulWidget {
   const TrashTile({
     super.key,
+    this.preview,
     required this.end,
     required this.title,
     required this.subtitle,
@@ -57,6 +86,7 @@ class TrashTile extends StatefulWidget {
     required this.expired,
     this.clock = DateTime.now,
   });
+  final Widget? preview;
   final DateTime end;
   final String title, subtitle, restore;
   final ValueChanged<String?>? onAction;
@@ -68,6 +98,7 @@ class TrashTile extends StatefulWidget {
 
 class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
   Timer? timer;
+  final invalid = ValueNotifier(false);
   bool hidden = false;
   @override
   void initState() {
@@ -92,6 +123,7 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
     final delay = widget.end.difference(widget.clock());
     hidden = delay <= Duration.zero;
     if (hidden) {
+      invalid.value = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && hidden) widget.expired();
       });
@@ -104,6 +136,7 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    invalid.dispose();
     super.dispose();
   }
 
@@ -113,11 +146,23 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
     'withdraw': '撤回同意',
   };
   Future<void> confirm(String reason) async {
-    final ok = await showDialog<bool>(
+    final action = widget.onAction;
+    final end = widget.end;
+    invalid.value = false;
+    final ok = await _confirmation(
+      invalid: invalid,
       context: context,
       builder: (c) => AlertDialog(
         title: Text('${reasons[reason]}？'),
-        content: const Text('立即清除这条原件和无其他引用的应用内副本，无法恢复。不会删除系统相册或他人已另存的副本。'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.preview != null) widget.preview!,
+            Text(widget.title),
+            const Text('立即清除这条原件和无其他引用的应用内副本，无法恢复。不会删除系统相册或他人已另存的副本。'),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -130,8 +175,12 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (mounted && ok == true && widget.clock().isBefore(widget.end)) {
-      widget.onAction?.call(reason);
+    if (mounted &&
+        end == widget.end &&
+        widget.onAction != null &&
+        ok == true &&
+        widget.clock().isBefore(widget.end)) {
+      action?.call(reason);
     }
   }
 
@@ -145,6 +194,7 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.preview != null) widget.preview!,
           Text(widget.subtitle),
           Wrap(
             children: [

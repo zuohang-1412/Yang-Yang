@@ -5,6 +5,18 @@ import 'package:yangyang/features/family_space.dart';
 import 'package:yangyang/features/visibility.dart';
 
 void main() {
+  test('同一分钟纯图与同文故事能对应不同编号', () {
+    for (final body in ['', '故事']) {
+      final row = {
+        'id': 'abcd-1',
+        'body': body,
+        'photo': 'AQID',
+        'time': '2026-01-01T10:00:00',
+      };
+      expect(storyLabel(row), contains('时光照片 #abcd'));
+      expect(storyLabel(row), isNot(storyLabel({...row, 'id': 'efgh-2'})));
+    }
+  });
   test('按发生年月隔离跨年、闰日与月界，兼容旧时间并排除回收站和他家', () {
     const row = <String, dynamic>{
       'kind': '时光日记',

@@ -54,6 +54,18 @@ String subjectKey(Map<String, dynamic> row) =>
 
 String memberKey(String family, String member) => 'member:$family:$member';
 
+String storyLabel(Map<String, dynamic> row) {
+  final day = recordDay(row);
+  final time = day == null ? '日期未知' : minuteLabel(day);
+  final kind = row['photo'] == null ? '时光日记' : '时光照片';
+  final number = (row['id'] as String).split('-').first;
+  final text = (row['body'] as String).trim().characters;
+  return [
+    '$time · $kind #$number',
+    if (text.isNotEmpty) "${text.take(48)}${text.length > 48 ? '…' : ''}",
+  ].join('\n');
+}
+
 Map<String, String> journalLabels(Map<String, String> names) {
   String short(String key) {
     final ref = key.split(':').last;
@@ -703,6 +715,16 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  Widget? previewOf(Map<String, dynamic> row, bool Function() here) =>
+      row['photo'] == null
+      ? null
+      : StoryPhoto(
+          key: ValueKey((row['id'], row['version'])),
+          photo: row['photo'],
+          digest: row['photoHash'],
+          active: here,
+        );
+
   Future<void> recover(Map<String, dynamic> row, String? reason) async {
     final stillHere = captureVisit();
 
@@ -733,7 +755,13 @@ class _DiaryState extends ConsumerState<Diary> {
       }
       if (stillHere()) await load(reloading: true);
       if (stillHere()) {
-        setState(() => status = reason == null ? '已恢复为私人日记' : '已永久清除');
+        setState(
+          () => status = reason == null
+              ? row['kind'] == '时光日记'
+                    ? '已恢复时光日记，仅自己可见'
+                    : '已恢复为私人日记'
+              : '已永久清除',
+        );
       }
     } catch (_) {
       if (stillHere()) setState(() => status = '已到期或权限变化，操作未完成');
@@ -747,10 +775,23 @@ class _DiaryState extends ConsumerState<Diary> {
 
     final id = owner;
     if (id == null || busy || !stillHere()) return;
+    final impact = [
+      if (row['recipients'] != null)
+        '已同步的文字将停止共享。离线时对方仍可能查看，联网后请打开同步核对。恢复不会重新分享。',
+      if (row['photo'] != null) '照片随故事保留，系统相册不变。',
+      row['kind'] == '时光日记' ? '这条时光日记将移入本机回收站。' : '这条私人日记将移入本机回收站。',
+      '默认保留 30 天。关联草稿将清除，待备份将取消。',
+    ].join();
     var days = 30;
     final ok = await confirmRemoval(
       context,
-      '${row['recipients'] == null ? '' : '已同步的文字将停止共享。离线时对方仍可能查看，联网后请打开同步核对。恢复不会重新分享。'}这条私人日记将移入本机回收站，默认保留 30 天。关联草稿将清除，待备份将取消。',
+      impact,
+      preview: row['kind'] == '时光日记'
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text(storyLabel(row)), ?previewOf(row, stillHere)],
+            )
+          : null,
       onDays: (v) => days = v,
     );
     if (ok != true || !stillHere() || busy) return;
@@ -774,6 +815,7 @@ class _DiaryState extends ConsumerState<Diary> {
       );
       if (stillHere()) {
         setState(() {
+          if (expandedStory == row['id']) expandedStory = null;
           syncStatus.remove(row['id']);
           entries = next;
           status = '已移入本机回收站';
@@ -1911,6 +1953,7 @@ class _DiaryState extends ConsumerState<Diary> {
                                   spacing: 8,
                                   children: [
                                     TextButton(
+                                      key: ValueKey('remove-${row['id']}'),
                                       style: TextButton.styleFrom(
                                         foregroundColor: Leaf.clay,
                                       ),
@@ -1990,13 +2033,16 @@ class _DiaryState extends ConsumerState<Diary> {
                           TrashTile(
                             key: ValueKey(r['id']),
                             end: DateTime.parse(r['expiresAt']),
-                            title: r['body'],
+                            title: r['kind'] == '时光日记'
+                                ? storyLabel(r)
+                                : r['body'],
+                            preview: previewOf(r, stillHere),
                             subtitle: trashTiming(
                               r['trashedAt'],
                               r['expiresAt'],
                             ),
                             restore: '恢复',
-                            expired: load,
+                            expired: () => load(reloading: true),
                             onAction: busy
                                 ? null
                                 : (reason) => recover(r, reason),
