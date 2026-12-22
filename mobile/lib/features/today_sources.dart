@@ -20,7 +20,13 @@ part of 'calendar.dart';
 }
 
 class TodaySources extends StatefulWidget {
-  const TodaySources({super.key, required this.repo, required this.verify});
+  const TodaySources({
+    super.key,
+    required this.repo,
+    required this.verify,
+    this.onOpen,
+  });
+  final VoidCallback? onOpen;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -70,6 +76,7 @@ class _TodaySourcesState extends State<TodaySources>
     message = preference = '';
   });
   Future<void> refresh({String? member, int show = 0, String? save}) async {
+    if (!open) widget.onOpen?.call();
     final id = ++epoch;
     final target = member ?? home?.selfRef;
     bool active() => mounted && id == epoch;

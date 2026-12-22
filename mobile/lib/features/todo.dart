@@ -51,6 +51,9 @@ class Todos extends StatefulWidget {
 }
 
 class _TodosState extends State<Todos> with WidgetsBindingObserver {
+  // 打开一个入口时销毁另一个入口的结果和请求，避免同时显示两个家庭。
+  int calendarEpoch = 0, todayEpoch = 0;
+
   Timer? tick;
   void refresh() {
     tick?.cancel();
@@ -885,8 +888,18 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TodaySources(repo: widget.repo, verify: widget.verify),
-            SharedCalendar(repo: widget.repo, verify: widget.verify),
+            TodaySources(
+              key: ValueKey('today-$todayEpoch'),
+              onOpen: () => setState(() => calendarEpoch++),
+              repo: widget.repo,
+              verify: widget.verify,
+            ),
+            SharedCalendar(
+              key: ValueKey('calendar-$calendarEpoch'),
+              onOpen: () => setState(() => todayEpoch++),
+              repo: widget.repo,
+              verify: widget.verify,
+            ),
             const Row(
               children: [
                 Mark(Icons.task_alt_rounded),
