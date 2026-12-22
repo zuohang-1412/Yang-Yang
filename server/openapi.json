@@ -418,6 +418,13 @@
             "title": "Events",
             "type": "array"
           },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -454,6 +461,7 @@
           }
         },
         "required": [
+          "grants",
           "selfRef",
           "name",
           "people",
@@ -1301,6 +1309,74 @@
           "code"
         ],
         "title": "CodeCheck",
+        "type": "object"
+      },
+      "CommonResult": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saved",
+          "confirmed",
+          "slots"
+        ],
+        "title": "CommonResult",
+        "type": "object"
+      },
+      "CommonWeek": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "monday": {
+            "title": "Monday",
+            "type": "integer"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "peer": {
+            "format": "uuid",
+            "title": "Peer",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "peer",
+          "monday",
+          "zone",
+          "action",
+          "revision"
+        ],
+        "title": "CommonWeek",
         "type": "object"
       },
       "CompleteTodo": {
@@ -6818,6 +6894,79 @@
           }
         ],
         "summary": "Review"
+      }
+    },
+    "/v1/calendar/common": {
+      "post": {
+        "operationId": "commonWeek",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommonWeek"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommonResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Common"
       }
     },
     "/v1/calendar/read": {

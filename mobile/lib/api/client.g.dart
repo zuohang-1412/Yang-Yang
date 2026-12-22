@@ -296,6 +296,7 @@ final class CalendarEdit {
 
 final class CalendarHome {
   const CalendarHome({
+    required this.grants,
     required this.selfRef,
     required this.name,
     required this.people,
@@ -305,6 +306,7 @@ final class CalendarHome {
     required this.slots,
     required this.windows,
   });
+  final List<Slot> grants;
   final String selfRef;
   final String name;
   final List<CalendarMember> people;
@@ -314,6 +316,9 @@ final class CalendarHome {
   final List<Slot> slots;
   final List<Slot> windows;
   factory CalendarHome.fromJson(Map<String, dynamic> data) => CalendarHome(
+    grants: (data['grants'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
     selfRef: data['selfRef'] as String,
     name: data['name'] as String,
     people: (data['people'] as List)
@@ -334,6 +339,7 @@ final class CalendarHome {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'grants': grants.map((item) => item.toJson()).toList(),
     'selfRef': selfRef,
     'name': name,
     'people': people.map((item) => item.toJson()).toList(),
@@ -928,6 +934,62 @@ final class CodeCheck {
     code: data['code'] as String,
   );
   Map<String, dynamic> toJson() => {'nickname': nickname, 'code': code};
+}
+
+final class CommonResult {
+  const CommonResult({
+    required this.saved,
+    required this.confirmed,
+    required this.slots,
+  });
+  final bool saved;
+  final bool confirmed;
+  final List<Slot> slots;
+  factory CommonResult.fromJson(Map<String, dynamic> data) => CommonResult(
+    saved: data['saved'] as bool,
+    confirmed: data['confirmed'] as bool,
+    slots: (data['slots'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'saved': saved,
+    'confirmed': confirmed,
+    'slots': slots.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CommonWeek {
+  const CommonWeek({
+    required this.owner,
+    required this.peer,
+    required this.monday,
+    required this.zone,
+    required this.action,
+    required this.revision,
+  });
+  final String owner;
+  final String peer;
+  final int monday;
+  final String zone;
+  final String action;
+  final int revision;
+  factory CommonWeek.fromJson(Map<String, dynamic> data) => CommonWeek(
+    owner: data['owner'] as String,
+    peer: data['peer'] as String,
+    monday: data['monday'] as int,
+    zone: data['zone'] as String,
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'peer': peer,
+    'monday': monday,
+    'zone': zone,
+    'action': action,
+    'revision': revision,
+  };
 }
 
 final class CompleteTodo {
@@ -4803,6 +4865,17 @@ final class ApiClient {
       '/v1/calendar/save',
       body: body.toJson(),
       token: token,
+    );
+  }
+
+  Future<CommonResult> commonWeek(CommonWeek body, String token) async {
+    return CommonResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/common',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

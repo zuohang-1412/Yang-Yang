@@ -11,6 +11,8 @@ import 'package:yangyang/features/calendar.dart';
 class CalendarTransport extends Transport {
   Completer<void>? delay;
   List<VisibleAppointment>? today;
+  int writes = 0;
+  bool granted = true;
   int revision = 0;
   CalendarEdit? saved;
   String guestName = '远';
@@ -23,8 +25,22 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/common') && body!['action'] != 'check') writes++;
     await delay?.future;
     if (offline) throw const ApiFailure('network');
+    if (path.endsWith('/common')) {
+      return CommonResult(
+        saved: false,
+        confirmed: granted,
+        slots: [
+          Slot(
+            ref: 'first',
+            start: body!['monday'],
+            end: body['monday'] + 3600000,
+          ),
+        ],
+      ).toJson();
+    }
     if (path.endsWith('/save')) {
       saved = CalendarEdit.fromJson(body!);
       revision++;
@@ -35,6 +51,7 @@ class CalendarTransport extends Transport {
       items: [
         for (final ref in ['first', 'other'])
           CalendarHome(
+            grants: const [],
             selfRef: ref,
             name: '家',
             people: [
@@ -282,6 +299,80 @@ void main() {
     expect(edit.events.last.guests.single.ref, 'guest');
     expect(edit.windows.single.ref, 'guest');
     expect(edit.books, '家事\n工作');
+  });
+  testWidgets('共同空闲迟到结果不跨家或换号', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    final transport = CalendarTransport();
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => true),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    await tap('找共同空闲时间');
+    await tap('与 远 · guest');
+    await tap(t.widget<Text>(find.textContaining(' 至 ').last).data!);
+    transport.delay = Completer();
+    final allow = find.text('同意所选周仅分享忙闲');
+    await t.ensureVisible(allow);
+    await t.pumpAndSettle();
+    await t.tap(allow);
+    await t.tap(allow);
+    await t.pump(const Duration(seconds: 21));
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(transport.writes, 1);
+    transport.delay = Completer();
+    await tap('核对共同空闲');
+    await t.pump(const Duration(seconds: 21));
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('共同空闲 ·'), findsOneWidget);
+    await t.pump(const Duration(seconds: 21));
+    await t.pumpAndSettle();
+    expect(find.textContaining('共同空闲 ·'), findsOneWidget);
+    transport.granted = false;
+    await t.pump(const Duration(seconds: 21));
+    await t.pumpAndSettle();
+    expect(find.textContaining('共同空闲 ·'), findsNothing);
+    transport.granted = true;
+    await tap('核对共同空闲');
+    expect(find.textContaining('共同空闲 ·'), findsOneWidget);
+    transport.delay = Completer();
+    await tap('核对共同空闲');
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'different',
+    });
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('共同空闲 ·'), findsNothing);
+    transport.delay = Completer();
+    await tap('核对共同空闲');
+    await tap('家 · other');
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('共同空闲 ·'), findsNothing);
   });
   testWidgets('断线恢复核对编辑版本，切家清搜索', (t) async {
     FlutterSecureStorage.setMockInitialValues({
