@@ -126,6 +126,92 @@ void main() {
     expect(find.byType(StartupScreen), findsNothing);
   });
 
+  testWidgets('登录后从个人空间调整显示，一键遮挡保留返回拦截', (t) async {
+    await start(
+      t,
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('一键遮挡'));
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('今日待办'), findsNothing);
+    expect(find.text('内容已遮挡'), findsOneWidget);
+    await tap(find.text('解除遮挡'));
+    await tap(find.byTooltip('个人空间'));
+    await tap(find.text('隐私与显示'));
+    expect(find.text('应用锁'), findsOneWidget);
+    expect(find.text('跟随系统'), findsOneWidget);
+    await tap(find.text('简明首页'));
+    await tap(find.text('阅读显示'));
+    for (final name in ['增大字号', '高对比度']) {
+      await tap(find.text(name));
+    }
+    expect(
+      await const FlutterSecureStorage().read(
+        key: 'yangyang.device.display.v1',
+      ),
+      '14',
+    );
+    await tap(find.byType(BackButton));
+    await tap(find.byType(BackButton));
+    expect(find.text('简明首页'), findsOneWidget);
+    await tap(find.text('私人日记'));
+    await tap(find.byTooltip('一键遮挡'));
+    expect(find.text('保存到本机'), findsNothing);
+    await tap(find.text('解除遮挡'));
+    expect(find.text('保存到本机'), findsOneWidget);
+  });
+
+  testWidgets('小屏大字下个人空间可设置应用锁，取消验证保持关闭', (t) async {
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 568);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    var verified = false;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => verified,
+    );
+    await start(
+      t,
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('个人空间'));
+    await tap(find.text('隐私与显示'));
+    final lock = find.widgetWithText(SwitchListTile, '应用锁');
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    verified = true;
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isTrue);
+    await tap(find.text('应用锁'));
+    expect(t.widget<SwitchListTile>(lock).value, isFalse);
+    await tap(find.text('阅读显示'));
+    await tap(find.text('增大字号'));
+    expect(MediaQuery.textScalerOf(t.element(find.text('增大字号'))).scale(10), 20);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('简明首页在大字下直达日记、待办和纪念日', (t) async {
     t.view.physicalSize = const Size(320, 568);
     t.view.devicePixelRatio = 1;

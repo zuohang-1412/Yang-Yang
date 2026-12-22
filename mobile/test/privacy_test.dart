@@ -21,28 +21,64 @@ void main() {
       await t.pumpWidget(const SizedBox());
     }
   });
-  testWidgets('三个显示选项独立保存，遮挡阻止返回下层', (t) async {
+  testWidgets('登录和注册铺满屏幕，底部安全区内没有全局按钮', (t) async {
+    t.view.devicePixelRatio = 3;
+    t.view.physicalSize = const Size(1320, 2868);
+    t.view.padding = const FakeViewPadding(bottom: 102);
+    t.view.viewPadding = const FakeViewPadding(bottom: 102);
+    addTearDown(t.view.reset);
     FlutterSecureStorage.setMockInitialValues({});
     await t.pumpWidget(app);
     await t.pumpAndSettle();
-    Future<void> tap(Finder f) async {
-      await t.tap(f);
+    for (final next in ['注册新账号', '返回登录']) {
+      final page = find.ancestor(
+        of: find.text(next),
+        matching: find.byType(Scaffold),
+      );
+      expect(t.getRect(page), const Rect.fromLTWH(0, 0, 440, 956));
+      expect(find.bySemanticsLabel('一键遮挡'), findsNothing);
+      expect(find.bySemanticsLabel('应用锁与长辈模式'), findsNothing);
+      expect(find.byIcon(Icons.settings), findsNothing);
+      expect(find.text('隐私与显示'), findsNothing);
+      await t.ensureVisible(find.text(next));
+      await t.pumpAndSettle();
+      await t.tap(find.text(next));
       await t.pumpAndSettle();
     }
-
-    await tap(find.bySemanticsLabel('应用锁与长辈模式'));
-    for (final name in ['增大字号', '高对比度', '简明首页']) {
-      await tap(find.text(name));
-    }
-    await tap(find.text('完成'));
-    expect(await const FlutterSecureStorage().read(key: key), '14');
-    expect(find.text('试用示例家庭'), findsNothing);
-    await tap(find.bySemanticsLabel('一键遮挡'));
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.text('手机号登录'), findsNothing);
-    await tap(find.text('解除遮挡'));
     expect(find.text('手机号登录'), findsOneWidget);
+  });
+
+  testWidgets('默认照用系统大字和高对比度，偏好关闭时恢复系统样式', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final platform = t.platformDispatcher;
+    addTearDown(platform.clearTextScaleFactorTestValue);
+    addTearDown(platform.clearAccessibilityFeaturesTestValue);
+    platform.textScaleFactorTestValue = 1.7;
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+    );
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    BuildContext form() => t.element(find.text('手机号登录'));
+    expect(MediaQuery.textScalerOf(form()).scale(10), 17);
+    expect(MediaQuery.highContrastOf(form()), isTrue);
+    final border = Theme.of(form())
+        .inputDecorationTheme
+        .enabledBorder!
+        .borderSide;
+    platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures();
+    await t.pumpAndSettle();
+    expect(MediaQuery.highContrastOf(form()), isFalse);
+    final normal = Theme.of(form())
+        .inputDecorationTheme
+        .enabledBorder!
+        .borderSide;
+    expect(border.width, greaterThan(normal.width));
+    expect(
+      border.color.computeLuminance(),
+      lessThan(normal.color.computeLuminance()),
+    );
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('验证失败、换号与后台迟到回调不得恢复弹窗或旧会话', (t) async {
@@ -87,7 +123,9 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(find.text('虚构私密内容'), findsOneWidget);
-    await t.tap(find.bySemanticsLabel('一键遮挡'));
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pumpAndSettle();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await t.pumpAndSettle();
     expect(find.text('虚构私密内容'), findsNothing);
     expect(find.bySemanticsLabel('虚构私密内容'), findsNothing);

@@ -139,10 +139,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             padding: const EdgeInsets.all(24),
             children: [
               Text('简明首页', style: Theme.of(context).textTheme.headlineMedium),
-              ReminderBell(
-                profile.yangyangId,
-                widget.repository,
-                key: ValueKey(profile.yangyangId),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const CoverButton(),
+                  ReminderBell(
+                    profile.yangyangId,
+                    widget.repository,
+                    key: ValueKey(profile.yangyangId),
+                  ),
+                ],
               ),
               for (final action in <String, VoidCallback>{
                 '私人日记': () => _open(DiaryView.write),
@@ -193,6 +199,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+                const CoverButton(),
                 ReminderBell(
                   profile.yangyangId,
                   widget.repository,
