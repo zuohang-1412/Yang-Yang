@@ -42,6 +42,8 @@ mixin _Meal on State<SharedCalendar> {
   final households = <String>{};
   final mealGuests = <String, String>{};
   MealTimes? times;
+  ScheduleCard? mealCard;
+  String? mealRef;
   DateTime dinner = DateTime.now().add(const Duration(days: 1));
   int hour = 18;
   DateTime get mealStart =>
@@ -52,6 +54,8 @@ mixin _Meal on State<SharedCalendar> {
     planning = false;
     households.clear();
     mealGuests.clear();
+    mealCard = null;
+    mealRef = null;
     times = null;
   }
 
@@ -59,6 +63,7 @@ mixin _Meal on State<SharedCalendar> {
     Calendars calendars,
     bool disabled,
     VoidCallback compare,
+    Future<void> Function(String, String) invite,
   ) {
     final start = mealStart;
     final names = <String, String>{
@@ -68,6 +73,8 @@ mixin _Meal on State<SharedCalendar> {
             p.ref: '${h.name} · ${p.name} · ${p.ref.substring(0, 5)}',
     };
     void change(VoidCallback fn) => setState(() {
+      mealCard = null;
+      mealRef = null;
       times = null;
       fn();
     });
@@ -85,7 +92,9 @@ mixin _Meal on State<SharedCalendar> {
         child: Text(planning ? '收起聚餐比对' : '为跨家聚餐挑时间'),
       ),
       if (planning) ...[
-        const Text('至少选两个家庭，每家勾选具体家人。只比对所选家人在该家的忙闲，未授权为未知。不会发送邀请。'),
+        const Text(
+          '比对需至少选两个家庭，每家勾选具体家人。邀请可单选一人。只比对所选家人在该家的忙闲，未授权为未知。比对不会发送邀请。',
+        ),
         for (final h in calendars.items) ...[
           CheckboxListTile(
             title: Text('参加 · ${h.name} · ${h.selfRef.substring(0, 5)}'),
@@ -164,6 +173,40 @@ mixin _Meal on State<SharedCalendar> {
             start.add(const Duration(hours: 2)).millisecondsSinceEpoch,
           ))
             Text(row),
+        if (names.isNotEmpty && names.length == mealGuests.length) ...[
+          const Text('逐人邀请 · 每次只发给一位家人'),
+          for (final ref in names.keys) ...[
+            Text(names[ref]!),
+            TextButton(
+              onPressed: disabled ? null : () => invite(ref, ''),
+              child: Text('核对聚餐邀请 · $ref'),
+            ),
+            if (mealRef == ref && mealCard != null) ...[
+              Text('${mealCard!.sender} → ${mealCard!.recipient}'),
+              Text(
+                '双方仅可见上述账号和聚餐正文 · ${mealCard!.title} · ${stamp(mealCard!.start)} 至 ${stamp(mealCard!.end)}',
+              ),
+              if (mealCard!.state == 'preview') ...[
+                const Text('本人发起，已核对家庭成员及转交资格。不会附带他人日程、忙闲或名单。'),
+                TextButton(
+                  onPressed: disabled
+                      ? null
+                      : () => invite(ref, mealCard!.token),
+                  child: const Text('确认只发给此人'),
+                ),
+                TextButton(
+                  onPressed: disabled
+                      ? null
+                      : () => setState(() => mealCard = null),
+                  child: const Text('取消聚餐邀请预览'),
+                ),
+              ] else
+                Text(
+                  '${mealCard!.state == "pending" ? "已发送" : "已处理，请在该家查回执"} · ${mealCard!.recipient}',
+                ),
+            ],
+          ],
+        ],
       ],
     ];
   }

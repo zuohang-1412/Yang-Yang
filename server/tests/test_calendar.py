@@ -439,3 +439,91 @@ def test_meal(client, engine):
     guests[0]["ref"], guests[1]["ref"] = guests[1]["ref"], guests[0]["ref"]
     revoke()
     assert check() == {"allowed": [], "available": []}
+
+
+def test_meal_invitation(client, engine):
+    from sqlalchemy import text
+
+    d, b, guests, _ = two_homes(client, engine, 9760, True)
+    url = "/v1/calendar/meal-invite"
+    body = dict(guests[1], start=2100000000000, token="")
+    card = post(client, d, url, body)
+    assert card["state"] == "preview" and "私密小院" not in str(card)
+    inbox = {"owner": body["ref"], "action": "read", "token": ""}
+
+    def received():
+        return [
+            c for c in post(client, b, "/v1/calendar/invitations", inbox)["cards"] if c["incoming"]
+        ]
+
+    assert not received()
+    body.update(token=card["token"])
+    post(client, b, url, body, 404)
+    post(client, d, url, body | guests[0], 409)
+    post(client, d, url, body | {"start": 2100003600000}, 409)
+    for _ in range(2):
+        assert post(client, d, url, body)["state"] == "pending"
+    assert [c["token"] for c in received()] == [card["token"]]
+
+    from .test_families import families
+
+    for i, action in enumerate(("accept", "decline", "withdraw")):
+        plan = body | {"start": body["start"] + 3600000 * (i + 1), "token": ""}
+        plan["token"] = post(client, d, url, plan)["token"]
+        post(client, d, url, plan)
+        outgoing = action == "withdraw"
+        box = post(
+            client,
+            d if outgoing else b,
+            "/v1/calendar/invitations",
+            {
+                "owner": body["owner" if outgoing else "ref"],
+                "action": action,
+                "token": plan["token"],
+            },
+        )
+        assert (
+            next(c["state"] for c in box["cards"] if c["token"] == plan["token"])
+            == {"accept": "accepted", "decline": "declined", "withdraw": "withdrawn"}[action]
+        )
+    h = families(client, b)[0]
+    post(
+        client,
+        b,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "rosterVersion": h["rosterVersion"], "action": "end"},
+    )
+    post(client, d, url, body, 409)
+    post(client, d, url, body | {"token": ""}, 409)
+    assert not received()
+    other = body | guests[0] | {"token": ""}
+    other["token"] = post(client, d, url, other)["token"]
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE partnerships SET second_stopped=now() WHERE family_id=(SELECT family_id FROM memberships WHERE member_ref=:r)"
+            ),
+            {"r": other["owner"]},
+        )
+    post(client, d, url, other, 409)
+    post(client, d, url, other | {"token": ""}, 409)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE partnerships SET second_stopped=NULL WHERE family_id=(SELECT family_id FROM memberships WHERE member_ref=:r)"
+            ),
+            {"r": other["owner"]},
+        )
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE memberships SET member_ref=gen_random_uuid() WHERE member_ref=:r"),
+            {"r": other["ref"]},
+        )
+    post(client, d, url, other, 409)
+    assert not received()
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE memberships SET member_ref=gen_random_uuid() WHERE member_ref=:r"),
+            {"r": body["owner"]},
+        )
+    post(client, d, url, body, 404)

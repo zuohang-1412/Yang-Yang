@@ -2473,6 +2473,31 @@ final class MealGuest {
   Map<String, dynamic> toJson() => {'ref': ref, 'owner': owner};
 }
 
+final class MealInvitation {
+  const MealInvitation({
+    required this.ref,
+    required this.owner,
+    required this.start,
+    required this.token,
+  });
+  final String ref;
+  final String owner;
+  final int start;
+  final String token;
+  factory MealInvitation.fromJson(Map<String, dynamic> data) => MealInvitation(
+    ref: data['ref'] as String,
+    owner: data['owner'] as String,
+    start: data['start'] as int,
+    token: data['token'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'owner': owner,
+    'start': start,
+    'token': token,
+  };
+}
+
 final class MealSelection {
   const MealSelection({
     required this.start,
@@ -5073,6 +5098,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/calendar/personal',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ScheduleCard> mealInvite(MealInvitation body, String token) async {
+    return ScheduleCard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/meal-invite',
         body: body.toJson(),
         token: token,
       ),

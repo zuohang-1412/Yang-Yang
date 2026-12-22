@@ -11,7 +11,7 @@ from yangyang.identity.models import Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
-from .models import Family
+from .models import Family, Partnership
 from .models import Membership as M
 
 router = APIRouter(
@@ -529,10 +529,12 @@ class ScheduleBox(Model):
     cards: list[ScheduleCard]
 
 
-@router.post("/invitations", operation_id="scheduleInvitations")
-def invitations(body: ScheduleRequest, current: Current, db: DB, request: Request) -> ScheduleBox:
-    from yangyang.identity.models import Account
+class MealInvitation(MealGuest):
+    start: int
+    token: str
 
+
+def invitation_members(body, current, db):
     fid = db.scalar(
         select(M.family_id).where(M.member_ref == body.owner, M.person_id == current[2].person_id)
     )
@@ -551,20 +553,113 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
     if not me or me.person_id != current[2].person_id:
         raise HTTPException(404, "member")
 
-    def identity(m):
-        p = db.get(Person, m.person_id)
-        return f"{p.nickname} · {db.get(Account, p.account_id).public_id}"
+    pair = db.scalar(select(Partnership).where(Partnership.family_id == fid).with_for_update())
+    allowed = bool(
+        pair and not pair.ended_at and not pair.first_stopped and not pair.second_stopped
+    )
+    return family, people, me, allowed
 
+
+def identity(db, m):
+    from yangyang.identity.models import Account
+
+    p = db.get(Person, m.person_id)
+    return f"{p.nickname} · {db.get(Account, p.account_id).public_id}"
+
+
+def meal_token(request, family, sender, target, start, db):
+    source = (
+        family.family_id,
+        family.name,
+        family.roster_version,
+        sender.member_ref,
+        identity(db, sender),
+        target.member_ref,
+        identity(db, target),
+        start,
+    )
+    return digest(request, "meal-v1", str(source)).hex()
+
+
+@router.post("/meal-invite", operation_id="mealInvite")
+def invite_meal(body: MealInvitation, current: Current, db: DB, request: Request) -> ScheduleCard:
+    family, people, me, allowed = invitation_members(body, current, db)
+    target = people.get(body.ref)
+    if not allowed or not target or target == me or not 0 < body.start < 4199992800000:
+        raise HTTPException(409, "refresh")
+    token = meal_token(request, family, me, target, body.start, db)
+    history = me.calendar.get("invitations", {})
+    state = history.get(token, {}).get("state", "preview")
+    card = ScheduleCard(
+        token=token,
+        sender=identity(db, me),
+        recipient=identity(db, target),
+        incoming=False,
+        title="一起聚餐",
+        place="",
+        start=body.start,
+        end=body.start + 7200000,
+        day=False,
+        state=state,
+    )
+    if body.token:
+        if body.token != token:
+            raise HTTPException(409, "refresh")
+        if state == "preview":
+            card = card.model_copy(update={"state": "pending"})
+            record = card.model_dump(exclude={"token", "sender", "incoming"})
+            edit = CalendarEdit(owner=body.owner, revision=0, books="", events=[], windows=[])
+            me.calendar = {
+                "edit": edit.model_dump(mode="json"),
+                "changes": {},
+                **me.calendar,
+                "invitations": {**history, token: record},
+                "meals": {**me.calendar.get("meals", {}), token: str(body.ref)},
+            }
+            db.commit()
+    return card
+
+
+@router.post("/invitations", operation_id="scheduleInvitations")
+def invitations(body: ScheduleRequest, current: Current, db: DB, request: Request) -> ScheduleBox:
+
+    family, people, me, allowed = invitation_members(body, current, db)
+    fid = family.family_id
     cards = []
     matched = False
     for sender in people.values():
         history = sender.calendar.get("invitations", {})
-        for raw in sender.calendar.get("edit", {}).get("events", []):
+        events = [(raw, None) for raw in sender.calendar.get("edit", {}).get("events", [])]
+        if allowed:
+            for key, recipient in sender.calendar.get("meals", {}).items():
+                target = people.get(UUID(recipient))
+                record = history[key]
+                if (
+                    target
+                    and me in (sender, target)
+                    and key == meal_token(request, family, sender, target, record["start"], db)
+                ):
+                    event = Appointment(
+                        key=key,
+                        book="个人",
+                        title=record["title"],
+                        place="",
+                        start=record["start"],
+                        end=record["end"],
+                        day=False,
+                        first=0,
+                        second=0,
+                        guests=[],
+                    )
+                    events.append((event.model_dump(), target))
+        for raw, meal_target in events:
             e = Appointment.model_validate(raw)
             if e.guests or e.key in sender.calendar.get("copies", []):
                 continue
             for ref, target in people.items():
                 if target == sender or me not in (target, sender):
+                    continue
+                if meal_target and target != meal_target:
                     continue
                 source = (
                     fid,
@@ -572,12 +667,12 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
                     family.roster_version,
                     sender.calendar.get("epochs", {}).get(e.key, 0),
                     sender.member_ref,
-                    identity(sender),
+                    identity(db, sender),
                     ref,
-                    identity(target),
+                    identity(db, target),
                     raw,
                 )
-                token = digest(request, "schedule", str(source)).hex()
+                token = e.key if meal_target else digest(request, "schedule", str(source)).hex()
                 record = history.get(token, {})
                 state = record.get("state", "preview")
                 if target == me and state in ("preview", "withdrawn"):
@@ -627,7 +722,7 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
                                 **history,
                                 token: {
                                     "state": state,
-                                    "recipient": identity(target),
+                                    "recipient": identity(db, target),
                                     "title": e.title,
                                     "place": e.place,
                                     "start": e.start,
@@ -639,8 +734,8 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
                 cards.append(
                     ScheduleCard(
                         token=token,
-                        sender=identity(sender),
-                        recipient=identity(target),
+                        sender=identity(db, sender),
+                        recipient=identity(db, target),
                         incoming=target == me,
                         title=e.title,
                         place=e.place,
@@ -658,7 +753,7 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
             old = dict(record)
             if old["state"] == "pending":
                 old["state"] = "expired"
-            cards.append(ScheduleCard(token=key, sender=identity(me), incoming=False, **old))
+            cards.append(ScheduleCard(token=key, sender=identity(db, me), incoming=False, **old))
     result = ScheduleBox(family=family.name, cards=cards)
     db.commit()
     return result

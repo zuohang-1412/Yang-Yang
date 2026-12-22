@@ -397,10 +397,60 @@ class _CalendarState extends State<SharedCalendar>
     }
   }
 
+  Future<void> inviteMeal(String target, String token) async {
+    final id = ++generation;
+    final body = MealInvitation(
+      ref: target,
+      owner: mealGuests[target]!,
+      start: mealStart.millisecondsSinceEpoch,
+      token: token,
+    );
+    setState(() {
+      busy = true;
+      reading = token.isEmpty;
+      mealCard = null;
+      error = '';
+    });
+    Future<bool> verified() async {
+      if (!mounted || generation != id) return false;
+      final ok = await widget.verify();
+      if (!mounted || generation != id) return false;
+      if (!ok) closeSession();
+      return ok;
+    }
+
+    try {
+      if (!await verified()) return;
+      final card = await widget.repo.authenticated(
+        (a, t) => a.mealInvite(body, t),
+      );
+      if (!await verified()) return;
+      setState(() {
+        mealCard = card;
+        mealRef = target;
+      });
+    } catch (_) {
+      if (mounted && id == generation) {
+        setState(() {
+          clearMeal();
+          data = null;
+          error = '请重新核对成员、转交资格和邀请回执，不会自动改发';
+        });
+      }
+    } finally {
+      if (mounted && id == generation) {
+        setState(() {
+          busy = reading = false;
+        });
+      }
+    }
+  }
+
   Future<void> compareMeal() async {
     final id = ++generation;
     setState(() {
       busy = reading = true;
+      mealCard = null;
       times = null;
       error = '';
     });
@@ -852,7 +902,7 @@ class _CalendarState extends State<SharedCalendar>
             ],
           ),
         if (personal && data != null) ...[
-          ...mealPanel(data!, busy, compareMeal),
+          ...mealPanel(data!, busy, compareMeal, inviteMeal),
           ...overview(data!),
         ],
         if (home case final h?) ...[
