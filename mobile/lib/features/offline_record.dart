@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 
 const recordKinds = ['日记', '时光日记', '影像', '健康', '账目', '购物清单', '日程'];
@@ -20,17 +23,46 @@ Future<String> readPhoto(XFile file) async {
           bytes[0] == 255 && bytes[1] == 216)) {
     throw error;
   }
-  final codec = await ui.instantiateImageCodec(
-    bytes,
-    targetWidth: 120,
-    allowUpscaling: false,
-  );
-  try {
-    (await codec.getNextFrame()).image.dispose();
-  } finally {
-    codec.dispose();
-  }
+  (await decodePhoto(bytes, preview: true)).dispose();
   return base64Encode(bytes);
+}
+
+Future<ui.Image> decodePhoto(
+  Uint8List bytes, {
+  required bool preview,
+  bool legacy = false,
+}) async {
+  if (bytes.isEmpty || bytes.length > 4194304) {
+    throw const FormatException('图片大小异常');
+  }
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      final w = descriptor.width, h = descriptor.height;
+      final limit = legacy && preview ? 16384 : 8192;
+      if (w <= 0 || h <= 0 || w > limit || h > limit || w * h > limit * 2048) {
+        throw const FormatException('图片尺寸过大，请选择不超过 1677 万像素、单边不超过 8192 的照片');
+      }
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: preview && (w > 320 || h > 320)
+            ? (320 * w / (w > h ? w : h)).round().clamp(1, 320)
+            : null,
+        targetHeight: preview && (w > 320 || h > 320)
+            ? (320 * h / (w > h ? w : h)).round().clamp(1, 320)
+            : null,
+      );
+      try {
+        return (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
 }
 
 Map<String, dynamic> offlineFields(String kind, String detail, String? photo) {
@@ -38,7 +70,10 @@ Map<String, dynamic> offlineFields(String kind, String detail, String? photo) {
   final result = <String, dynamic>{'kind': kind};
   switch (kind) {
     case '时光日记':
-      if (photo != null) result['photo'] = photo;
+      if (photo != null) {
+        result['photo'] = photo;
+        result['photoHash'] = sha256.convert(utf8.encode(photo)).toString();
+      }
       break;
     case '日记':
       break;
@@ -93,7 +128,7 @@ String details(Map<String, dynamic> row) => switch (row['kind']) {
 
 bool photoOnly(Map<String, dynamic> row) =>
     row['kind'] == '时光日记' &&
-    row['photo'] != null &&
+    (row['photo'] != null || row['photoHash'] != null) &&
     (row['body'] as String).trim().isEmpty;
 
 String sharedText(Map<String, dynamic> row) {
