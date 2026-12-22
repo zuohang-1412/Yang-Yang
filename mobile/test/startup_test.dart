@@ -160,6 +160,46 @@ void main() {
     expect(find.text('保存到本机'), findsOneWidget);
   });
 
+  testWidgets('个人空间只复制当前秧秧 ID，剪贴板写入失败时可长按复制', (t) async {
+    final messenger = t.binding.defaultBinaryMessenger;
+    final writes = <Object?>[];
+    var fail = false;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        if (fail) throw PlatformException(code: 'unavailable');
+        writes.add(call.arguments);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await start(
+      t,
+      onRequest: (_) async =>
+          Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('个人空间'));
+    await t.pumpAndSettle();
+    final copy = find.byTooltip('复制秧秧 ID');
+    expect(copy, findsOneWidget);
+    expect(writes, isEmpty);
+    await t.tap(copy);
+    await t.pumpAndSettle();
+    expect(writes, [
+      {'text': 'YY0000000001'},
+    ]);
+    expect(find.text('已复制秧秧 ID'), findsOneWidget);
+    fail = true;
+    await t.tap(copy);
+    await t.pumpAndSettle();
+    expect(find.text('已复制秧秧 ID'), findsNothing);
+    expect(find.text('复制失败，请长按秧秧 ID 手动复制。'), findsOneWidget);
+    expect(find.widgetWithText(SelectableText, 'YY0000000001'), findsOneWidget);
+    expect(writes, hasLength(1));
+  });
+
   testWidgets('小屏大字下个人空间可设置应用锁，取消验证保持关闭', (t) async {
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
@@ -456,6 +496,10 @@ void main() {
     await t.tap(find.byTooltip('个人空间'));
     await t.pumpAndSettle();
     expect(find.text('YY0000000001'), findsOneWidget);
+    final copy = find.byTooltip('复制秧秧 ID');
+    await t.ensureVisible(copy);
+    await t.pumpAndSettle();
+    expect(copy.hitTestable(), findsOneWidget);
     await t.ensureVisible(find.text('退出此设备'));
     await t.pumpAndSettle();
     await t.tap(find.text('退出此设备'));

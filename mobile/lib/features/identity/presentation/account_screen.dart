@@ -414,6 +414,21 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     ),
   ];
 
+  Future<void> _copyId(String id) async {
+    var message = '已复制秧秧 ID';
+    try {
+      await Clipboard.setData(ClipboardData(text: id));
+    } on Exception {
+      message = '复制失败，请长按秧秧 ID 手动复制。';
+    }
+    if (!mounted || !_personal || _profile?.yangyangId != id) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
+  }
+
   List<Widget> _signedIn(Profile profile) => [
     Landscape(
       child: Column(
@@ -422,7 +437,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           _Title(profile.nickname),
           const SizedBox(height: 12),
           const Text('我的秧秧 ID', style: _hint),
-          SelectableText(profile.yangyangId, style: Leaf.title),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SelectableText(profile.yangyangId, style: Leaf.title),
+              Tooltip(
+                message: '复制秧秧 ID',
+                child: TextButton.icon(
+                  onPressed: _busy ? null : () => _copyId(profile.yangyangId),
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    minimumSize: const Size(64, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                  label: const Text('复制'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     ),
