@@ -1,7 +1,81 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:yangyang/features/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/anniversary.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('同日双提醒按本人合并，静默结束与重启去重', () async {
+    final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
+    FlutterSecureStorage.setMockInitialValues({
+      for (final kind in ['相识', '领证']) ...{
+        '$prefix.$kind': '2020-01-01',
+        '$prefix.lead.$kind': '3',
+      },
+    });
+
+    final rule = ReminderRule()..enabled = true;
+    var shows = 0;
+    final saved = <String>{};
+    Future<void> check(int hour) async {
+      final now = DateTime(2026, 12, 30, hour);
+      final seen = Set<String>.of(saved);
+      final current = await dueAnniversaries('A', now);
+      expect(current, hasLength(2));
+      await deliverReminder(
+        seen: seen,
+        fresh: current.difference(seen),
+        save: () async {
+          saved
+            ..clear()
+            ..addAll(seen);
+          return true;
+        },
+        verify: () async =>
+            (await dueAnniversaries('A', now)).containsAll(current),
+        allowed: () => rule.allows(hour * 60),
+        show: () async {
+          shows++;
+          return true;
+        },
+      );
+    }
+
+    await check(6);
+    expect(shows, 0);
+    expect(await dueAnniversaries('B', DateTime(2026, 12, 30)), isEmpty);
+    await check(7);
+    await check(8);
+    expect(shows, 1);
+    expect(saved, hasLength(2));
+  });
+
+  test('按设备日历跨年，窗口不含纪念日，当地日期改变后重新计算', () {
+    String? check(DateTime now) => anniversaryWindow('2019-01-01', 3, now);
+    expect(check(DateTime(2026, 12, 28, 23, 59)), isNull);
+    expect(check(DateTime(2026, 12, 29)), '2027-01-01');
+    expect(check(DateTime(2026, 12, 31, 23)), '2027-01-01');
+    expect(check(DateTime(2027)), isNull);
+    expect(check(DateTime.utc(2026, 12, 28, 18)), isNull);
+    expect(
+      check(DateTime.utc(2026, 12, 28, 18).add(const Duration(hours: 8))),
+      '2027-01-01',
+    );
+  });
+  test('平年二月末和闰年分别计算，日期更正后旧窗口失效', () {
+    expect(
+      anniversaryWindow('2024-02-29', 1, DateTime(2027, 2, 27)),
+      '2027-02-28',
+    );
+    expect(
+      anniversaryWindow('2024-02-29', 1, DateTime(2028, 2, 28)),
+      '2028-02-29',
+    );
+    expect(anniversaryWindow('2024-03-02', 1, DateTime(2028, 2, 28)), isNull);
+  });
   test('按自然日计算，闰日与跨年', () {
     expect(daysSince('2024-02-29', DateTime(2024, 2, 29, 23)), 0);
     expect(daysSince('2024-02-28', DateTime(2024, 3, 1)), 2);
