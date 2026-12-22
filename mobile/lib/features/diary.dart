@@ -1206,34 +1206,124 @@ class _DiaryState extends ConsumerState<Diary> {
             }
             throw StateError('decode');
           } else {
+            double? preview;
+            bool seeking = false;
+            bool active() => !invalid && here() && dialog?.isCurrent == true;
+            String clock(Duration time) =>
+                '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}';
             final route = DialogRoute<void>(
               context: context,
-              builder: (ctx) => AlertDialog(
-                content: AspectRatio(
-                  aspectRatio: controller.value.aspectRatio,
-                  child: VideoPlayer(controller),
-                ),
-                actions: [
-                  ValueListenableBuilder(
-                    valueListenable: controller,
-                    builder: (_, v, _) => TextButton(
-                      onPressed: v.isPlaying
-                          ? controller.pause
-                          : controller.play,
-                      child: Text(v.isPlaying ? '暂停' : '播放'),
+              builder: (ctx) => StatefulBuilder(
+                builder: (ctx, update) => AlertDialog(
+                  scrollable: true,
+                  content: SizedBox(
+                    width: 420,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AspectRatio(
+                          aspectRatio: controller.value.aspectRatio,
+                          child: VideoPlayer(controller),
+                        ),
+                        ValueListenableBuilder(
+                          valueListenable: controller,
+                          builder: (_, v, _) {
+                            final end = v.duration.inMicroseconds.toDouble();
+                            final position =
+                                preview ??
+                                v.position.inMicroseconds
+                                    .clamp(0, end)
+                                    .toDouble();
+                            if (v.hasError || end <= 0) {
+                              return const Text('视频无法播放，请关闭后重试');
+                            }
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Slider(
+                                  value: position,
+                                  max: end,
+                                  semanticFormatterCallback: (x) =>
+                                      clock(Duration(microseconds: x.round())),
+                                  onChanged: seeking
+                                      ? null
+                                      : (x) {
+                                          if (active()) {
+                                            update(() => preview = x);
+                                          }
+                                        },
+                                  onChangeEnd: (x) async {
+                                    if (!active() || seeking) return;
+                                    update(() => seeking = true);
+                                    try {
+                                      final resume = controller.value.isPlaying;
+                                      if (resume) await controller.pause();
+                                      if (!active()) return;
+                                      await controller.seekTo(
+                                        Duration(microseconds: x.round()),
+                                      );
+                                      if (resume && active() && x < end) {
+                                        await controller.play();
+                                      }
+                                    } catch (_) {
+                                      if (active()) stop();
+                                    } finally {
+                                      if (ctx.mounted && !invalid) {
+                                        update(() {
+                                          preview = null;
+                                          seeking = false;
+                                        });
+                                      }
+                                    }
+                                  },
+                                ),
+                                Text(
+                                  '${clock(Duration(microseconds: position.round()))} / ${clock(v.duration)}',
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('关闭'),
-                  ),
-                ],
+                  actions: [
+                    ValueListenableBuilder(
+                      valueListenable: controller,
+                      builder: (_, v, _) => TextButton(
+                        onPressed: seeking || v.hasError
+                            ? null
+                            : () async {
+                                if (!active()) return;
+                                try {
+                                  if (controller.value.isPlaying) {
+                                    await controller.pause();
+                                  } else {
+                                    await controller.play();
+                                  }
+                                } catch (_) {
+                                  if (active()) stop();
+                                }
+                              },
+                        child: Text(v.isPlaying ? '暂停' : '播放'),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                ),
               ),
             );
             dialog = route;
             await Navigator.of(context, rootNavigator: true).push(route);
+            invalid = true;
+            await controller.pause();
+            await route.completed;
           }
         } finally {
+          invalid = true;
           watch.cancel();
           lifecycle.dispose();
           await controller.dispose();

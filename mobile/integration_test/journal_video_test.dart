@@ -102,6 +102,56 @@ void main() {
     expect(frames.last, greaterThan(frames.first));
     final player = t.widget<VideoPlayer>(find.byType(VideoPlayer));
     expect(player.controller.value.position.inMilliseconds, greaterThan(300));
-    await hit(find.text('关闭'));
+    await t.tap(find.text('暂停'));
+    await t.pump(const Duration(milliseconds: 400));
+    final c1 = player.controller;
+    final paused = c1.value.position;
+    await t.pump(const Duration(milliseconds: 500));
+    expect(c1.value.position, paused);
+    final slider = find.byType(Slider);
+    final bounds = t.getRect(slider);
+    await t.dragFrom(
+      bounds.centerLeft + const Offset(26, 0),
+      Offset(bounds.width / 2 - 26, 0),
+    );
+    await t.pump(const Duration(milliseconds: 800));
+    expect(c1.value.isPlaying, isFalse);
+    expect(
+      c1.value.position.inMilliseconds,
+      closeTo(c1.value.duration.inMilliseconds / 2, 500),
+    );
+    final target = c1.value.position;
+    await t.tap(find.text('播放'));
+    await t.pump(const Duration(seconds: 1));
+    expect(c1.value.position, greaterThan(target));
+    expect(c1.value.isPlaying, isTrue);
+    expect(
+      c1.value.duration - c1.value.position,
+      greaterThan(const Duration(seconds: 1)),
+    );
+    await t.tap(find.text('关闭'));
+    await t.pumpAndSettle();
+    for (final background in [false, true]) {
+      await hit(find.text('播放本机视频'));
+      await t.tap(find.text('播放'));
+      await t.pump(const Duration(milliseconds: 600));
+      final current = t
+          .widget<VideoPlayer>(find.byType(VideoPlayer))
+          .controller;
+      expect(current.value.isPlaying, isTrue);
+      await t.dragFrom(
+        bounds.centerLeft + const Offset(26, 0),
+        Offset(bounds.width / 2 - 26, 0),
+      );
+      if (background) {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      } else {
+        await t.binding.handlePopRoute();
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(VideoPlayer), findsNothing);
+    }
+    expect(find.byType(VideoPlayer), findsNothing);
   });
 }
