@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:yangyang/api/client.g.dart';
@@ -117,6 +118,15 @@ void main() {
     }
 
     await share(0, true);
+    // v0.9.12 had no ends or grant fields.
+    await vault.write(
+      key: 'reminders.v1.$owner',
+      value: jsonEncode({
+        'rules': List.generate(3, (_) => ReminderRule()),
+        'seen': [],
+        'conditions': [0],
+      }),
+    );
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
@@ -162,12 +172,30 @@ void main() {
       expect(find.textContaining(result), findsOneWidget);
     }
 
+    await t.tap(find.text('管理自动化'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂停'));
+    await t.pumpAndSettle();
+    expect(find.text('恢复'), findsOneWidget);
+    await t.tap(find.text('恢复'));
+    await t.pumpAndSettle();
+    Navigator.pop(t.element(find.byType(Scaffold).last));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Switch).first);
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Switch).first);
+    await t.pumpAndSettle();
+    expect(find.text('待确认'), findsNothing);
+    await t.tap(find.byType(Switch).first);
+    await t.pumpAndSettle();
+    draftClock = () => now.subtract(const Duration(days: 1));
     await t.tap(find.byType(Switch).first);
     await t.pumpAndSettle();
     for (int i = 0; i < 50 && !t.any(find.text("待确认")); i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.text("待确认"), findsOneWidget);
+    draftClock = () => now;
     await check('早晨 ·', '09:00 看花');
     Future<void> family() async {
       await t.tap(find.text('早晨仅本次核对可见家庭'));
@@ -262,9 +290,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('仅本次允许读取并检查'));
     await local.arrived.future.timeout(const Duration(seconds: 8));
+    await t.tap(find.text('管理自动化'));
+    await t.pumpAndSettle();
+    expect(find.text('执行历史 · 本机'), findsOneWidget);
     await repo.signOut();
     local.delay!.complete();
     await t.pumpAndSettle();
+    expect(find.text('执行历史 · 本机'), findsNothing);
     expect(find.textContaining('低于 10%'), findsNothing);
     expect(find.textContaining('12.34'), findsNothing);
     await testAccount(repo, '137${phone.substring(3)}', '虚构苗');
