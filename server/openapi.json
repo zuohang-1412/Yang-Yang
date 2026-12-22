@@ -231,6 +231,63 @@
         "title": "AssignedTodo",
         "type": "object"
       },
+      "BackupIndex": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/BackupInfo"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "BackupIndex",
+        "type": "object"
+      },
+      "BackupInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verifiedAt": {
+            "default": 0,
+            "title": "Verifiedat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archive",
+          "scope",
+          "digest",
+          "total",
+          "created"
+        ],
+        "title": "BackupInfo",
+        "type": "object"
+      },
       "Batch": {
         "additionalProperties": false,
         "properties": {
@@ -1666,6 +1723,88 @@
           "approvals"
         ],
         "title": "ContentRow",
+        "type": "object"
+      },
+      "CopyReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "created",
+          "ready"
+        ],
+        "title": "CopyReceipt",
+        "type": "object"
+      },
+      "CopyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(put|commit|get|cancel)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "data": {
+            "maxLength": 350000,
+            "title": "Data",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "part": {
+            "exclusiveMaximum": 320.0,
+            "minimum": 0.0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "scope": {
+            "maxLength": 48,
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 320.0,
+            "minimum": 1.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archive",
+          "owner",
+          "scope",
+          "action",
+          "part",
+          "total",
+          "digest",
+          "data"
+        ],
+        "title": "CopyRequest",
         "type": "object"
       },
       "Decision": {
@@ -6949,6 +7088,140 @@
           }
         ],
         "summary": "Trash"
+      }
+    },
+    "/v1/backups": {
+      "get": {
+        "operationId": "backupIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backup Index"
+      },
+      "post": {
+        "operationId": "backupBlock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backup Block"
       }
     },
     "/v1/bindings": {

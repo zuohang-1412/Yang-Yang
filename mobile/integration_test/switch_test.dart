@@ -207,7 +207,7 @@ void main() {
     await hit(find.text('上传样例 3 · 250 字节'));
     await wait(find.text('已用 5000 / 5000 字节'));
     await wait(find.text('模拟同步进度 3/4'));
-    final stamp = t.widget<Text>(find.textContaining('本机最近备份成功')).data!;
+    final stamp = t.widget<Text>(find.textContaining('最近试存时间')).data!;
     expect(stamp, contains('-'));
     await hit(find.text('上传样例 4 · 250 字节'));
     await wait(find.text('样例 4 空间不足，未备份'));
@@ -245,7 +245,7 @@ void main() {
     await wait(find.text('照片 · 云'));
     await wait(find.text('本人已分享文字 1 条'));
     await wait(find.text('本机加密，仅含逐篇勾选的 1 篇'));
-    await wait(find.text('样例 1 · 模拟已备份'));
+    await wait(find.text('样例 1 · 模拟试存校验一致，未备份'));
     await wait(find.text('样例 4 · 未备份'));
     await hit(find.text('上传样例 1 · 4000 字节'));
     await wait(find.text('样例 1 已在模拟云端'));
@@ -336,7 +336,7 @@ void main() {
     await hit(find.byTooltip('提醒与免打扰'));
     await hit(find.byTooltip('免费额度'));
     await wait(find.text('模拟同步进度 0/4'));
-    await wait(find.textContaining('本机最近备份成功（模拟样例） · 暂无记录'));
+    await wait(find.textContaining('最近试存时间（模拟样例） · 暂无记录'));
     await hit(find.text('核对同步和备份内容'));
     await wait(find.text('照片 · 仅本机'));
     await wait(find.text('视频 · 仅本机'));

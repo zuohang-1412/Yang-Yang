@@ -1279,7 +1279,7 @@ class _DiaryState extends ConsumerState<Diary> {
         if (selected != true ||
             !here() ||
             chosen.isNotEmpty ||
-            backup ||
+            (backup && family != null) ||
             editing != null ||
             kind != '时光日记') {
           return;
@@ -1662,7 +1662,7 @@ class _DiaryState extends ConsumerState<Diary> {
                               if (kind == '时光日记' &&
                                   photo == null &&
                                   chosen.isEmpty &&
-                                  !backup)
+                                  (!backup || family == null))
                                 TextButton(
                                   onPressed: locked ? null : () => clipAction(),
                                   child: const Text('选短视频并保存到本机'),
@@ -1823,7 +1823,9 @@ class _DiaryState extends ConsumerState<Diary> {
                           CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('本篇加入个人备份'),
-                            subtitle: const Text('仅记录选择，尚未上传。卸载前请留意数据丢失风险。'),
+                            subtitle: const Text(
+                              '个人内容需到免费额度页确认密钥并创建副本。家庭时光不随个人上传。',
+                            ),
                             value: backup,
                             onChanged: editing != null || busy
                                 ? null

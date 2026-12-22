@@ -56,3 +56,17 @@ String mediaDestination(Map<String, String> prefs, String kind) {
   }
   return '仅本机';
 }
+
+bool personalEligible(String owner, Map<String, dynamic> row) =>
+    row['author'] == owner &&
+    row['backup'] == true &&
+    row['id'] is String &&
+    row['body'] is String &&
+    !row.containsKey('trashedAt') &&
+    row['draft'] != true &&
+    !row.containsKey('revoked') &&
+    row['journalFamily'] == null &&
+    row['viewOnly'] != true &&
+    !row.containsKey('expiresAt') &&
+    row['memberKey'] == null &&
+    row['recipients'] == null;

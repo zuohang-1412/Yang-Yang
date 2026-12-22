@@ -1,3 +1,5 @@
+import "dart:typed_data" show BytesBuilder;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'offline_record.dart' show decodePhoto;
@@ -257,7 +259,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
       if (clip != null) {
         if (append['kind'] != '时光日记' ||
             append['recipients'] != null ||
-            append['backup'] == true ||
+            (append['backup'] == true && append['journalFamily'] != null) ||
             append['photo'] != null) {
           throw StateError('private');
         }
@@ -1570,4 +1572,32 @@ Future<int> syncedBlockCount(String key) => _queued(
               .customSelect('SELECT count(*) AS n FROM journal_clip')
               .getSingle())
           .read<int>('n'),
+);
+
+Future<String> backupClip(String owner, Map<String, dynamic> row) => _queued(
+  owner,
+  (db) async {
+    final bytes = BytesBuilder(copy: false);
+    final expected = row['videoBytes'];
+    if (expected is! int || expected < 12 || expected > clipLimit) {
+      throw const FormatException();
+    }
+    for (int part = 0; bytes.length < expected; part++) {
+      final chunk = await db
+          .customSelect(
+            'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+            variables: [Variable.withString(row['id']), Variable.withInt(part)],
+          )
+          .getSingleOrNull();
+      final data = chunk?.read<Uint8List>('bytes');
+      if (data == null || data.isEmpty) throw const FormatException();
+      bytes.add(data);
+    }
+    final raw = bytes.takeBytes();
+    if (raw.length != expected ||
+        sha256.convert(raw).toString() != row['video']) {
+      throw const FormatException();
+    }
+    return base64Encode(raw);
+  },
 );

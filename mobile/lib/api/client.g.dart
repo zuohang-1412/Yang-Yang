@@ -170,6 +170,52 @@ final class AssignedTodo {
   };
 }
 
+final class BackupIndex {
+  const BackupIndex({required this.entries});
+  final List<BackupInfo> entries;
+  factory BackupIndex.fromJson(Map<String, dynamic> data) => BackupIndex(
+    entries: (data['entries'] as List)
+        .map((item) => BackupInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class BackupInfo {
+  const BackupInfo({
+    this.verifiedAt = 0,
+    required this.archive,
+    required this.scope,
+    required this.digest,
+    required this.total,
+    required this.created,
+  });
+  final int verifiedAt;
+  final String archive;
+  final String scope;
+  final String digest;
+  final int total;
+  final int created;
+  factory BackupInfo.fromJson(Map<String, dynamic> data) => BackupInfo(
+    verifiedAt: (data['verifiedAt'] ?? 0) as int,
+    archive: data['archive'] as String,
+    scope: data['scope'] as String,
+    digest: data['digest'] as String,
+    total: data['total'] as int,
+    created: data['created'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'verifiedAt': verifiedAt,
+    'archive': archive,
+    'scope': scope,
+    'digest': digest,
+    'total': total,
+    'created': created,
+  };
+}
+
 final class Batch {
   const Batch({required this.items, required this.key, required this.mode});
   final List<Selection> items;
@@ -1181,6 +1227,68 @@ final class ContentRow {
     'grants': grants.map((item) => item.toJson()).toList(),
     'permissions': permissions,
     'approvals': approvals,
+  };
+}
+
+final class CopyReceipt {
+  const CopyReceipt({
+    required this.data,
+    required this.created,
+    required this.ready,
+  });
+  final String data;
+  final int created;
+  final bool ready;
+  factory CopyReceipt.fromJson(Map<String, dynamic> data) => CopyReceipt(
+    data: data['data'] as String,
+    created: data['created'] as int,
+    ready: data['ready'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'data': data,
+    'created': created,
+    'ready': ready,
+  };
+}
+
+final class CopyRequest {
+  const CopyRequest({
+    required this.archive,
+    required this.owner,
+    required this.scope,
+    required this.action,
+    required this.part,
+    required this.total,
+    required this.digest,
+    required this.data,
+  });
+  final String archive;
+  final String owner;
+  final String scope;
+  final String action;
+  final int part;
+  final int total;
+  final String digest;
+  final String data;
+  factory CopyRequest.fromJson(Map<String, dynamic> data) => CopyRequest(
+    archive: data['archive'] as String,
+    owner: data['owner'] as String,
+    scope: data['scope'] as String,
+    action: data['action'] as String,
+    part: data['part'] as int,
+    total: data['total'] as int,
+    digest: data['digest'] as String,
+    data: data['data'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'owner': owner,
+    'scope': scope,
+    'action': action,
+    'part': part,
+    'total': total,
+    'digest': digest,
+    'data': data,
   };
 }
 
@@ -4924,17 +5032,6 @@ final class ApiClient {
     );
   }
 
-  Future<FaceResult> faceCode(FaceAction body, String token) async {
-    return FaceResult.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/face-code',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
   Future<LifeScope> changeLifeScope(LifeScope body, String token) async {
     return LifeScope.fromJson(
       await transport.send(
@@ -5018,6 +5115,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/life/verify',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BackupIndex> backupIndex(String token) async {
+    return BackupIndex.fromJson(
+      await transport.send('GET', '/v1/backups', token: token),
+    );
+  }
+
+  Future<CopyReceipt> backupBlock(CopyRequest body, String token) async {
+    return CopyReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<FaceResult> faceCode(FaceAction body, String token) async {
+    return FaceResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/face-code',
         body: body.toJson(),
         token: token,
       ),

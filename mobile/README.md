@@ -284,3 +284,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.7.13 删除待办复测
 
 按「按成员筛选」一节的保留安装流程，以 integration_test/assign_test.dart 为入口，API 迁移至 0037。仅本地虚构 139000087xx、标记 test.713b，重复整套须同时更换两者。用 yangyang --here 在开发盘串行构建，Android API 36 先跑，iOS 26.2 用默认设备集。每端首次从私人日记进入，完成指派、改期、完成、撤销及地点冲突，取消再确认删除东门约会，核对对方剩取件，日记和北门私密草稿不变。关闭同步保存离线买水。撤 Android 转发或停 iOS API 后终止进程，保留安装再启动，改期、完成、撤销再完成、改成南门买水，取消再确认删除。第三次离线启动展开回收站，核对两项和期限、原日记与草稿。每次检查 ASSIGN_OK 和 All tests passed，后两轮检查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等至少 15 秒再终止。
+
+### 创建备份的入口和冷启动复核
+
+隔离服务使用临时 schema 0049。先按本页本地联调步骤分别运行 `integration_test/create_backup_test.dart`。用同一安装验证冷启动时，按成员筛选章节的构建、安装和强停命令，将入口改成 `integration_test/backup_cold_test.dart`，构建额外传入 `--dart-define=BACKUP_COLD_RUN=本轮唯一编号`。每端只安装一次。第一轮联网后强停，撤销 Android 转发或停止 iOS 本地入口，保持目标数据库和隔离服务密钥。第二轮离线验证旧日记并新增，第三轮再次强停离线验证两条，第四轮重连同一目标核对先前清单编号。每轮比较新进程号和 All tests passed，依次检查 BACKUP_COLD_ONLINE_OK、BACKUP_COLD_OFFLINE_OK、BACKUP_COLD_SECOND_OK、BACKUP_COLD_RECONNECTED_OK。仅限虚构数据，冷启动夹具不保存密钥，不用作恢复验收。
