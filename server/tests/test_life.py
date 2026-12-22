@@ -221,3 +221,44 @@ def test_trusted_sessions_and_two_homes(client, engine):
     assert [row["familyId"] for row in spaces()] == [h["familyId"]]
     post(client, b, change, stale | {"enabled": True}, 409)
     assert all(s["family"] == h["familyId"] for s in board(b)["scopes"])
+
+
+def test_foreground(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 9781, combined=False)
+    url = "/v1/life"
+
+    def enable(user):
+        choice = client.get(url, headers=bearer(user)).json()["scopes"][0]
+        return post(client, user, url + "/scope", dict(choice, enabled=True))
+
+    scope = enable(a)
+    enable(b)
+    text = {
+        "author": public(a),
+        "family": scope["family"],
+        "rosterVersion": scope["revision"],
+        "record": str(uuid4()),
+        "version": 0,
+        "readers": [{"publicId": public(b)}],
+        "content": "虚构春游",
+    }
+    send = {"scope": scope, "text": text}
+    sample = {"scope": scope, "upload": {"sample": 2, "content": "fixture"}}
+    for i in range(2):
+        with ThreadPoolExecutor(2) as pool:
+            upload = pool.submit(post, client, a, url + "/foreground", send)
+            usage = pool.submit(post, client, a, url + "/sample", sample).result(timeout=10)
+            upload.result(timeout=10)
+        assert usage["usedBytes"] == 7 and usage["created"] == (i == 0)
+    assert len(client.get(url, headers=bearer(b)).json()["items"]) == 1
+    post(client, a, url + "/foreground", dict(send, text=dict(text, content="冲突")), 409)
+    post(client, a, url + "/stop", {"author": public(a), "record": text["record"]})
+    post(client, a, url + "/foreground", send, 409)
+    post(client, a, url + "/scope", dict(scope, enabled=False))
+    for endpoint, data in [("/foreground", send), ("/sample", sample)]:
+        post(client, a, url + endpoint, data, 409)
+        post(client, b, url + endpoint, data, 409)
+    enable(a)
+    post(client, a, url + "/sample", sample, 409)

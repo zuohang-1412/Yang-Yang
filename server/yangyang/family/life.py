@@ -6,7 +6,7 @@ from sqlalchemy import BigInteger, ForeignKey, Identity, delete, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
-from yangyang.identity.api import DB, Current
+from yangyang.identity.api import DB, Current, QuotaUpload, Usage, sample_usage
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model
 
@@ -332,3 +332,48 @@ def stop_life(body: StopLife, current: Current, db: DB) -> StopReceipt:
     db.execute(delete(LifeCopy).where(LifeCopy.record == record, LifeCopy.sender.in_(own)))
     db.commit()
     return StopReceipt(record=record)
+
+
+class ForegroundText(Model):
+    scope: LifeScope
+    text: LifeRequest
+
+
+class ForegroundSample(Model):
+    scope: LifeScope
+    upload: QuotaUpload
+
+
+def verify_foreground(scope, current, db):
+    denied = HTTPException(409, "scope_changed")
+    if not current[0].trusted or not db.get(Family, scope.family, with_for_update=True):
+        raise denied
+    own = {v[0] for v in roster(db, current, lock=True).values()}
+    if not scope.enabled or not any(s == scope for s, _ in scopes(current, db, own)):
+        raise denied
+
+
+@router.post("/life/foreground", operation_id="foregroundText")
+def foreground_text(body: ForegroundText, current: Current, db: DB) -> LifeBoard:
+    if body.scope.family != body.text.family:
+        raise HTTPException(409, "scope_changed")
+    lock_author(body.text, current, db)
+    verify_foreground(body.scope, current, db)
+    return sync_life(body.text, current, db)
+
+
+@router.post("/life/sample", operation_id="foregroundSample")
+def foreground_sample(body: ForegroundSample, current: Current, db: DB) -> Usage:
+    db.execute(
+        select(Account.account_id)
+        .where(Account.account_id == current[1].account_id)
+        .with_for_update()
+    )
+    verify_foreground(body.scope, current, db)
+    return sample_usage(db, current, body.upload)
+
+
+@router.post("/life/verify", operation_id="verifyForeground")
+def verify_scope(body: LifeScope, current: Current, db: DB) -> LifeScope:
+    verify_foreground(body, current, db)
+    return body

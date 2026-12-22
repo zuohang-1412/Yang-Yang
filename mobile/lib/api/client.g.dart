@@ -1468,6 +1468,35 @@ final class FamilyRename {
   };
 }
 
+final class ForegroundSample {
+  const ForegroundSample({required this.scope, required this.upload});
+  final LifeScope scope;
+  final QuotaUpload upload;
+  factory ForegroundSample.fromJson(Map<String, dynamic> data) =>
+      ForegroundSample(
+        scope: LifeScope.fromJson(data['scope'] as Map<String, dynamic>),
+        upload: QuotaUpload.fromJson(data['upload'] as Map<String, dynamic>),
+      );
+  Map<String, dynamic> toJson() => {
+    'scope': scope.toJson(),
+    'upload': upload.toJson(),
+  };
+}
+
+final class ForegroundText {
+  const ForegroundText({required this.scope, required this.text});
+  final LifeScope scope;
+  final LifeRequest text;
+  factory ForegroundText.fromJson(Map<String, dynamic> data) => ForegroundText(
+    scope: LifeScope.fromJson(data['scope'] as Map<String, dynamic>),
+    text: LifeRequest.fromJson(data['text'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'scope': scope.toJson(),
+    'text': text.toJson(),
+  };
+}
+
 final class FreeQuota {
   const FreeQuota({required this.owner, required this.freeGb});
   final String owner;
@@ -4144,6 +4173,39 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/life/stop',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LifeBoard> foregroundText(ForegroundText body, String token) async {
+    return LifeBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/foreground',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Usage> foregroundSample(ForegroundSample body, String token) async {
+    return Usage.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/sample',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LifeScope> verifyForeground(LifeScope body, String token) async {
+    return LifeScope.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/life/verify',
         body: body.toJson(),
         token: token,
       ),
