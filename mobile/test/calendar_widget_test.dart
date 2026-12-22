@@ -38,6 +38,27 @@ class CalendarTransport extends Transport {
     if (path.endsWith('/common') && body!['action'] != 'check') writes++;
     await delay?.future;
     if (offline) throw const ApiFailure('network');
+    if (path.endsWith('/invitations')) {
+      if (body!['action'] != 'read') writes++;
+      return ScheduleBox(
+        family: '小家',
+        cards: [
+          if (granted)
+            const ScheduleCard(
+              token: 'one',
+              sender: '同名 · YY1',
+              recipient: '同名 · YY2',
+              incoming: true,
+              title: '陪同',
+              place: '虚构门诊',
+              start: 1900000000000,
+              end: 1900001800000,
+              day: false,
+              state: 'pending',
+            ),
+        ],
+      ).toJson();
+    }
     if (path.endsWith('/common')) {
       return CommonResult(
         source: "test",
@@ -310,6 +331,56 @@ void main() {
     expect(edit.events.last.guests.single.ref, 'guest');
     expect(edit.windows.single.ref, 'guest');
     expect(edit.books, '家事\n工作');
+  });
+  testWidgets('邀请稍后处理、撤回与迟到回执', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    final transport = CalendarTransport();
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    var active = true;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => active),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    const check = '邀请家人参与 · 查回执';
+    await tap(check);
+    await tap('稍后处理');
+    expect(transport.writes, 0);
+    await tap(check);
+    expect(find.textContaining('虚构门诊'), findsOneWidget);
+    transport.granted = false;
+    await t.pump(const Duration(seconds: 21));
+    await t.pumpAndSettle();
+    await tap(check);
+    expect(find.textContaining('虚构门诊'), findsNothing);
+    transport.granted = true;
+    transport.delay = Completer();
+    await tap(check);
+    active = false;
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('虚构门诊'), findsNothing);
   });
   testWidgets('共同空闲迟到结果不跨家或换号', (t) async {
     FlutterSecureStorage.setMockInitialValues({

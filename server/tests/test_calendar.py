@@ -215,3 +215,119 @@ def test_common_week(client, engine):
     assert home(a)["events"][0] == current["events"][0]
     assert len(home(a)["events"]) == 2
     second.close()
+
+
+def test_schedule_invitation(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    a, b, x, *_ = seed(client, engine, 8531)
+
+    def home(user):
+        return post(client, user, "/v1/calendar/read", {"query": ""})["items"][0]
+
+    from sqlalchemy import text
+
+    refs = [home(u)["selfRef"] for u in (a, b, x)]
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE people SET nickname='同名' WHERE person_id IN (SELECT person_id FROM memberships WHERE member_ref IN (:b,:x))"
+            ),
+            {"b": refs[1], "x": refs[2]},
+        )
+    event = {
+        "key": "meet",
+        "book": "个人",
+        "title": "散步",
+        "place": "公园",
+        "start": 1900000000000,
+        "end": 1900001800000,
+        "day": False,
+        "first": 10,
+        "second": 0,
+        "guests": [],
+    }
+    edit = {"owner": refs[0], "revision": 0, "books": "个人", "events": [event], "windows": []}
+    assert client.post("/v1/calendar/save", json=edit, headers=bearer(a)).status_code == 204
+
+    def call(i, action="read", token="", status=200):
+        with TestClient(client.app) as c:
+            r = c.post(
+                "/v1/calendar/invitations",
+                headers=bearer((a, b, x)[i]),
+                json={"owner": refs[i], "action": action, "token": token},
+            )
+            assert r.status_code in ((200, 409) if status is None else (status,)), r.text
+            if status == 200:
+                return r.json()["cards"]
+
+    assert not call(1)
+    card = next(c for c in call(0) if c["recipient"] == "同名 · " + b["profile"]["yangyangId"])
+    call(0, "send", card["token"])
+    assert not call(2)
+    token = card["token"]
+    call(0, "send", token)
+    call(0, "accept", token)
+    assert len(call(1)) == 1 and not home(b)["events"]
+    call(2, "accept", token, 409)
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: call(1, "accept", token), range(2)))
+    call(0, "withdraw", token)
+    assert call(1)[0]["state"] == "accepted"
+    assert len(home(b)["events"]) == len(home(a)["events"]) == 1
+    assert not any(c["state"] == "preview" for c in call(1))
+
+    def update(title):
+        edit["revision"] += 1
+        event["title"] = title
+        assert client.post("/v1/calendar/save", json=edit, headers=bearer(a)).status_code == 204
+
+    def send():
+        key = next(
+            c["token"]
+            for c in call(0)
+            if c["recipient"] == card["recipient"] and c["state"] == "preview"
+        )
+        call(0, "send", key)
+        return key
+
+    update("散步二")
+    old = send()
+    update("散步三")
+    update("散步二")
+    assert any(c["token"] == old and c["state"] == "expired" for c in call(0))
+    call(1, "accept", old, 409)
+    refused = send()
+    call(1, "decline", refused)
+    call(1, "accept", refused)
+    assert len(home(b)["events"]) == 1
+    update("散步四")
+    withdrawn = send()
+    call(0, "withdraw", withdrawn)
+    assert withdrawn not in str(call(1))
+    update("散步五")
+    race = send()
+    with ThreadPoolExecutor(2) as pool:
+        accept = pool.submit(call, 1, "accept", race, None)
+        revoke = pool.submit(call, 0, "withdraw", race)
+        accept.result()
+        revoke.result()
+    state = next(c["state"] for c in call(0) if c["token"] == race)
+    assert state in ("accepted", "withdrawn")
+    assert len(home(b)["events"]) == 1 + (state == "accepted")
+
+    update("散步六")
+    old = send()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE families SET roster_version=roster_version+1 WHERE family_id=(SELECT family_id FROM memberships WHERE member_ref=:ref)"
+            ),
+            {"ref": refs[0]},
+        )
+    call(1, "accept", old, 409)
+    call(0, "send", old, 409)
+    assert not call(2)
+    assert old not in str(call(1))

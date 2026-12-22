@@ -82,6 +82,17 @@ class _CalendarState extends State<SharedCalendar>
       if (!open || busy || data == null || writing || checking != null) {
         return;
       }
+      if (inbox != null && home != null) {
+        final old = invitePreview;
+        await invitations(home!);
+        if (mounted &&
+            old != null &&
+            inbox?.cards.any((c) => c.token == old && c.state == 'preview') ==
+                true) {
+          setState(() => invitePreview = old);
+        }
+      }
+      if (!mounted || busy || data == null) return;
       if (candidate != null && home != null) {
         await validatePreview(home!);
         return;
@@ -89,7 +100,7 @@ class _CalendarState extends State<SharedCalendar>
       final recheck = result != null;
       final before = (ref, partner, monday);
       final expected = sequence + 1;
-      await load();
+      await load(null, null, true);
       if (!mounted ||
           !recheck ||
           sequence != expected ||
@@ -121,6 +132,8 @@ class _CalendarState extends State<SharedCalendar>
     if (state == AppLifecycleState.resumed) {
       load();
     } else {
+      inbox = null;
+      invitePreview = null;
       generation++;
       forgetWeek();
       setState(() {
@@ -130,7 +143,104 @@ class _CalendarState extends State<SharedCalendar>
     }
   }
 
+  ScheduleBox? inbox;
+  String? invitePreview;
+
+  Future<void> invitations(
+    CalendarHome h, [
+    String action = 'read',
+    String token = '',
+  ]) async {
+    if (busy || ref != h.selfRef) return;
+    final id = ++generation;
+    bool active() => mounted && generation == id && ref == h.selfRef;
+    setState(() {
+      busy = true;
+      inbox = null;
+      invitePreview = null;
+      error = '';
+    });
+    try {
+      if (!await widget.verify() || !active()) return;
+      final result = await widget.repo.authenticated(
+        (a, t) => a.scheduleInvitations(
+          ScheduleRequest(owner: h.selfRef, action: action, token: token),
+          t,
+        ),
+      );
+      if (!active() || !await widget.verify() || !active()) return;
+      setState(() {
+        inbox = result;
+      });
+      if (action == 'accept') await load();
+    } catch (_) {
+      if (active()) {
+        setState(() {
+          error = '无法确认结果，请联网查回执。来源或成员变化时请重新核对。';
+        });
+      }
+    } finally {
+      if (active()) {
+        setState(() {
+          busy = false;
+        });
+      }
+    }
+  }
+
+  List<Widget> invitationView(CalendarHome h) {
+    final box = inbox;
+    const states = {
+      'expired': '已失效',
+      'pending': '待回应',
+      'accepted': '已接受',
+      'declined': '已拒绝',
+      'withdrawn': '已撤回',
+    };
+    return [
+      button('邀请家人参与 · 查回执', () => invitations(h)),
+      if (box != null) ...[
+        Text('家庭 ${box.family} · 本人成员编号 ${h.selfRef}'),
+        if (box.cards.isEmpty) const Text('没有邀请或可邀请的个人事项'),
+        for (final c in box.cards)
+          if (c.state == 'preview' && invitePreview != c.token)
+            button(
+              '${c.title} · ${stamp(c.start)} · 核对 ${c.recipient}',
+              () => setState(() => invitePreview = c.token),
+            )
+          else ...[
+            Text(
+              '${states[c.state] ?? "发送前核对"} · ${c.sender} → ${c.recipient}',
+            ),
+            Text(
+              '双方可见 · ${c.title} · ${c.place.isEmpty ? "未填地点" : c.place}\n${stamp(c.start)} 至 ${stamp(c.end)} ${c.day ? "全天" : ""}',
+            ),
+            if (c.state == 'preview') ...[
+              button('确认发送邀请', () => invitations(h, 'send', c.token)),
+              button('取消邀请预览', () => setState(() => invitePreview = null)),
+            ],
+            if (c.state == 'pending' && c.incoming) ...[
+              button('接受并加入我的日程', () => invitations(h, 'accept', c.token)),
+              button('拒绝邀请', () => invitations(h, 'decline', c.token)),
+              button('稍后处理', () => setState(() => inbox = null)),
+            ],
+            if (c.state == 'pending' && !c.incoming)
+              button('撤回邀请', () => invitations(h, 'withdraw', c.token)),
+          ],
+        button(
+          '收起邀请',
+          () => setState(() {
+            inbox = null;
+            invitePreview = null;
+          }),
+        ),
+      ],
+    ];
+  }
+
   void reset() {
+    inbox = null;
+    invitePreview = null;
     key = '';
     book = '';
     guests.clear();
@@ -150,7 +260,15 @@ class _CalendarState extends State<SharedCalendar>
     if (h != null) selected.addAll(h.people.map((p) => p.ref));
   }
 
-  Future<void> load([CalendarEdit? edit, CalendarHome? expected]) async {
+  Future<void> load([
+    CalendarEdit? edit,
+    CalendarHome? expected,
+    bool keepInbox = false,
+  ]) async {
+    if (!keepInbox) {
+      inbox = null;
+      invitePreview = null;
+    }
     invalidateWeek();
     final id = ++generation;
     setState(() {
@@ -214,6 +332,8 @@ class _CalendarState extends State<SharedCalendar>
       if (mounted && id == generation) {
         setState(() {
           data = null;
+          inbox = null;
+          invitePreview = null;
           error = '未能确认最新权限或保存结果，请联网重试并核对日历';
         });
       }
@@ -387,6 +507,7 @@ class _CalendarState extends State<SharedCalendar>
         Colors.primaries[h.people.indexWhere((p) => p.ref == id) %
             Colors.primaries.length];
     return [
+      ...invitationView(h),
       Wrap(
         children: [
           for (final x in data!.items)
