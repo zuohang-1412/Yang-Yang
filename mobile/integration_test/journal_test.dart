@@ -67,14 +67,14 @@ void main() {
     final repo = c.read(identityProvider);
     await testAccount(
       repo,
-      Platform.isIOS ? '13900010701' : '13900010702',
+      Platform.isIOS ? '13900011201' : '13900011202',
       '虚构小禾',
     );
     final owner = (await repo.diaryOwner())!;
     final api = ApiClient(Transport());
     final partner = await testSession(
       api,
-      Platform.isIOS ? '13900010703' : '13900010704',
+      Platform.isIOS ? '13900011203' : '13900011204',
       '小禾',
     );
     if ((await api.myFamilies(partner.token)).items.isEmpty) {
@@ -204,6 +204,7 @@ void main() {
             .asUint8List(),
       );
       image.dispose();
+      if (const bool.fromEnvironment("TRASH_TEST")) pair = fixture;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       const channel = MethodChannel('yangyang/reminders');
@@ -355,6 +356,51 @@ void main() {
       expect(journalPeople(after).keys.toSet(), {keys.last});
       expect(after['photo'], pair);
       expect(after['id'], row['id']);
+      if (const bool.fromEnvironment('TRASH_TEST')) {
+        final remove = find.byKey(ValueKey('remove-${after['id']}'));
+        await hit(remove);
+        await hit(find.text('取消'));
+        expect(find.text(story), findsOneWidget);
+        await hit(remove);
+        await hit(find.text('确认删除'));
+        await settle();
+        expect(remove, findsNothing);
+        Future<void> bottom() async {
+          await t.drag(find.byType(ListView).last, const Offset(0, -1800));
+          await settle();
+        }
+
+        await bottom();
+        await hit(find.text('本机回收站'));
+        expect(find.textContaining('到期 '), findsWidgets);
+        await hit(find.text('恢复'));
+        await settle();
+        expect((await diaryRows(owner)).first['id'], after['id']);
+        await t.drag(find.byType(ListView).last, const Offset(0, 1800));
+        await settle();
+        await hit(find.text('查看原图'));
+        expect(find.text('收起原图'), findsOneWidget);
+        await hit(remove);
+        await hit(find.text('30 天'));
+        await hit(find.text('7 天'));
+        await hit(find.text('确认删除'));
+        await settle();
+        await bottom();
+        if (find.text('永久删除').evaluate().isEmpty) await hit(find.text('本机回收站'));
+        await hit(find.text('永久删除'));
+        await hit(find.text('取消'));
+        await hit(find.text('永久删除'));
+        await hit(find.text('确认永久清除'));
+        await settle();
+        expect(
+          (await diaryRows(
+            owner,
+            includeTrash: true,
+          )).any((r) => r['id'] == after['id']),
+          isFalse,
+        );
+        return;
+      }
       await t.drag(find.byType(ListView).last, const Offset(0, 900));
       await settle();
       await hit(find.byType(DropdownButton<int>).first);

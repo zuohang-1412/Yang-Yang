@@ -223,6 +223,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
           await db.customStatement('UPDATE life_out SET pending=1 WHERE id=?', [
             edit.id,
           ]);
+          payload.remove('approval');
           payload['trashedAt'] = now.toIso8601String();
           payload['expiresAt'] = now
               .add(Duration(days: trashDays))
@@ -916,6 +917,7 @@ Future<void> eraseTrash(
     final data = jsonDecode(row.read<String>('payload'));
     if (data['author'] != owner ||
         data['trashedAt'] == null ||
+        !DateTime.now().isBefore(DateTime.parse(data['expiresAt'])) ||
         diaryVersion == null ||
         data['version'] != diaryVersion) {
       throw StateError('changed');

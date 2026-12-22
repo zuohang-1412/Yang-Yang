@@ -7,8 +7,228 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:yangyang/features/delete_dialog.dart';
 import 'package:yangyang/features/diary_store.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('同日纯图共用副本，最后一个回收站引用到期才清除', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = '虚构112';
+    const image =
+        'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
+    Future<bool> ok() async => true;
+    for (var i = 0; i < 2; i++) {
+      await diaryRows(
+        owner,
+        append: {
+          'author': owner,
+          'kind': '时光日记',
+          'journalFamily': 'A',
+          'body': '',
+          'photo': image,
+          'time': '2026-01-01T10:00:00',
+        },
+      );
+    }
+    final ids = (await diaryRows(owner)).map((r) => r['id'] as String).toList();
+    final key = (await const FlutterSecureStorage().readAll()).values.single;
+    Database open() {
+      final db = sqlite3.open(dir.listSync().single.path);
+      db.execute("PRAGMA key = '$key'");
+      return db;
+    }
+
+    var db = open();
+    for (final id in ids) {
+      db.execute(
+        "INSERT INTO derivatives VALUES('diary',?,NULL,NULL,NULL,'合照')",
+        [id],
+      );
+    }
+    db.execute("INSERT INTO copies VALUES('合照',X'010203')");
+    db.close();
+    var calls = 0;
+    await expectLater(
+      diaryRows(
+        owner,
+        trash: true,
+        edit: (id: ids.first, version: 0, text: '', active: () => ++calls < 3),
+      ),
+      throwsStateError,
+    );
+    expect(await diaryRows(owner), hasLength(2));
+    for (final id in ids) {
+      await diaryRows(
+        owner,
+        trash: true,
+        trashDays: id == ids.first ? 30 : 7,
+        edit: (id: id, version: 0, text: '', active: () => true),
+      );
+    }
+    final rows = await diaryRows(owner, includeTrash: true);
+    for (final r in rows) {
+      expect(r['photo'], image);
+      expect(
+        DateTime.parse(r['expiresAt'])
+            .difference(DateTime.parse(r['trashedAt']))
+            .inDays,
+        r == rows.first ? 30 : 7,
+      );
+    }
+    await expectLater(
+      restoreDiary(
+        owner,
+        rows.last,
+        ok,
+        clock: () => DateTime.parse(rows.last['expiresAt']),
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      eraseTrash(owner, ids.first, 'permanent', ok, diaryVersion: 0),
+      throwsStateError,
+    );
+    await expectLater(
+      restoreDiary(owner, {...rows.first, 'author': '另一作者'}, ok),
+      throwsStateError,
+    );
+    var checks = 0;
+    await expectLater(
+      eraseTrash(
+        owner,
+        ids.first,
+        'permanent',
+        () async => ++checks == 1,
+        diaryVersion: 1,
+      ),
+      throwsStateError,
+    );
+    expect(await diaryRows(owner, includeTrash: true), hasLength(2));
+    await eraseTrash(owner, ids.first, 'permanent', ok, diaryVersion: 1);
+    expect((await diaryRows(owner, includeTrash: true)).single['photo'], image);
+    db = open();
+    expect(db.select('SELECT * FROM copies'), hasLength(1));
+    db.execute(
+      """UPDATE diary SET payload=json_set(payload,'\$.expiresAt','2020-01-01T00:00:00Z') WHERE id=?""",
+      [ids.last],
+    );
+    db.close();
+    expect(await diaryRows(owner, includeTrash: true), isEmpty);
+    db = open();
+    expect(db.select('SELECT * FROM copies'), isEmpty);
+    expect(db.select('SELECT * FROM derivatives'), isEmpty);
+    db.close();
+  });
+  testWidgets('同图两故事独立恢复，永久清除其中一个并保留撤销请求', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = '虚构112独立';
+    Future<bool> ok() async => true;
+    for (var i = 0; i < 2; i++) {
+      await diaryRows(
+        owner,
+        append: {
+          'author': owner,
+          'kind': '时光日记',
+          'body': '同文',
+          'photo': 'AQID',
+          'recipients': [
+            {'id': '乙'},
+          ],
+        },
+      );
+    }
+    final stories = await diaryRows(owner);
+    final id = stories.first['id'] as String;
+    await markTextPending(owner, stories.first, true, approval: '本次发送');
+    await pendingLife(owner, begin: id);
+    await diaryRows(
+      owner,
+      trash: true,
+      edit: (id: id, version: 0, text: '', active: () => true),
+    );
+    final deleted = (await diaryRows(owner, includeTrash: true)).first;
+    expect(deleted['approval'], isNull);
+    expect(deleted['textPending'], isNull);
+    expect((await diaryRows(owner)).single['id'], stories.last['id']);
+    await restoreDiary(owner, deleted, ok);
+    final recovered = (await diaryRows(owner)).first;
+    expect(recovered['photo'], stories.last['photo']);
+    expect(recovered['recipients'], isNull);
+    await diaryRows(
+      owner,
+      trash: true,
+      edit: (id: id, version: 2, text: '', active: () => true),
+    );
+    await expectLater(restoreDiary(owner, deleted, ok), throwsStateError);
+    await eraseTrash(owner, id, 'permanent', ok, diaryVersion: 3);
+    expect((await diaryRows(owner)).single['photo'], 'AQID');
+    expect(await pendingLife(owner), [id]);
+  });
+  testWidgets('失效仅关闭删除确认，永久清除在到期时关闭', (t) async {
+    final end = DateTime(2031);
+    var now = end.subtract(const Duration(seconds: 10));
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        home: Scaffold(
+          body: TrashTile(
+            title: '虚构照片',
+            subtitle: '虚构时间',
+            restore: '恢复',
+            end: end,
+            clock: () => now,
+            onAction: (_) => fail('stale'),
+            expired: () {},
+          ),
+        ),
+      ),
+    );
+    for (final permanent in [false, true]) {
+      if (permanent) {
+        await t.tap(find.text('永久删除'));
+      } else {
+        confirmRemoval(
+          t.element(find.byType(TrashTile)),
+          '虚构确认',
+          preview: const Text('私密预览'),
+        );
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('上层页面')),
+        ),
+      );
+      await t.pumpAndSettle();
+      IdentityRepository.sessionRevision.value++;
+      await t.pumpAndSettle();
+      expect(find.text('上层页面'), findsOneWidget);
+      nav.currentState!.pop();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('私密预览'), findsNothing);
+    }
+    await t.tap(find.text('永久删除'));
+    await t.pumpAndSettle();
+    now = end;
+    await t.pump(const Duration(seconds: 10));
+    await t.pumpAndSettle();
+    expect(find.text('虚构照片'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
   testWidgets('旧发送回执不可覆盖本地修改，编辑后需重新确认', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));

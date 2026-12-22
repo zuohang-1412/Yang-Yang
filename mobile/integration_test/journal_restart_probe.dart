@@ -10,10 +10,26 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const fixture =
       'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
-  const author = 'fictional-110-restart-v2';
+  const author = 'fictional-112-offline';
   const recipient = Audience('family-A', 1, 'fictional-B', '小禾');
   const occurred = '2020-05-20T08:30:00.000';
   const tags = {'member:family-A:kid1': '苗苗', 'member:family-A:kid2': '苗苗'};
+  final bin = (await diaryRows(
+    author,
+    includeTrash: true,
+  )).where((e) => e['trashedAt'] != null);
+  if (bin.isNotEmpty) {
+    final saved = bin.single;
+    if (saved['photo'] != fixture ||
+        (await pendingLife(author)).single != saved['id']) {
+      throw StateError('trash restart');
+    }
+    await restoreDiary(author, saved, () async => true);
+    if ((await diaryRows(author)).first['photo'] != fixture) {
+      throw StateError('restore');
+    }
+    await pendingLife(author, complete: saved['id']);
+  }
   final before = await diaryRows(author);
   if (before.isEmpty) {
     await diaryRows(
@@ -52,7 +68,7 @@ Future<void> main() async {
   final rows = await diaryRows(author);
   final journal = rows.first;
   if (journal['peopleRevision'] != 2 ||
-      journal['version'] != null ||
+      (journal['version'] ?? 0) != (before.isEmpty ? 0 : 2) ||
       journal['approval'] != null ||
       (await pendingLife(author)).isNotEmpty ||
       tags.keys.any(
@@ -66,7 +82,7 @@ Future<void> main() async {
       journal['body'] != '虚构回忆' ||
       journal['author'] != author ||
       journal['occurredAt'] != occurred ||
-      !scopeLabel(journal).contains('小禾') ||
+      scopeLabel(journal).contains('小禾') != before.isEmpty ||
       !inFamily(journal, null) ||
       !inFamily(journal, 'family-A') ||
       inFamily(journal, 'family-B') ||
@@ -76,7 +92,10 @@ Future<void> main() async {
     throw StateError('journal restart');
   }
   if (before.isNotEmpty) {
-    final copy = Map<String, dynamic>.of(journal)..remove('id');
+    final copy = Map<String, dynamic>.of(journal)
+      ..remove('id')
+      ..remove('version')
+      ..['recipients'] = [recipient.json];
     final sent = (await diaryRows(author, append: copy)).first;
     final id = sent['id'] as String;
     await pendingLife(author, begin: id);
@@ -101,8 +120,20 @@ Future<void> main() async {
       throw StateError('withdrawal receipt');
     }
   }
+  if (before.isEmpty) {
+    await diaryRows(
+      author,
+      trash: true,
+      edit: (
+        id: journal['id'] as String,
+        version: 0,
+        text: '',
+        active: () => true,
+      ),
+    );
+  }
   debugPrint(
-    'journal111 verified before=${before.length} after=${rows.length}',
+    'journal112 verified before=${before.length} after=${rows.length}',
   );
   runApp(const SizedBox());
 }
