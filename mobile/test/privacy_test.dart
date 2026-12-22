@@ -12,7 +12,7 @@ void main() {
   const key = 'yangyang.device.display.v1';
   const app = ProviderScope(child: YangYangApp());
   testWidgets('首次读取失败和已锁冷启动都不可见', (t) async {
-    for (final value in ['invalid', '1']) {
+    for (final value in ['invalid', '-1', '16', '1']) {
       FlutterSecureStorage.setMockInitialValues({key: value});
       await t.pumpWidget(app);
       await t.pumpAndSettle();
@@ -41,6 +41,7 @@ void main() {
       expect(find.bySemanticsLabel('应用锁与长辈模式'), findsNothing);
       expect(find.byIcon(Icons.settings), findsNothing);
       expect(find.text('隐私与显示'), findsNothing);
+      expect(find.text('应用锁'), findsNothing);
       await t.ensureVisible(find.text(next));
       await t.pumpAndSettle();
       await t.tap(find.text(next));
@@ -49,7 +50,30 @@ void main() {
     expect(find.text('手机号登录'), findsOneWidget);
   });
 
-  testWidgets('默认照用系统大字和高对比度，偏好关闭时恢复系统样式', (t) async {
+  testWidgets('旧版全部开关开启时仍需验证，解锁后仅用系统字号和对比度', (t) async {
+    FlutterSecureStorage.setMockInitialValues({key: '15'});
+    t.platformDispatcher.textScaleFactorTestValue = 1;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => true,
+    );
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+    expect(find.text('手机号登录'), findsNothing);
+    await t.tap(find.text('验证并查看'));
+    await t.pumpAndSettle();
+    final form = t.element(find.text('手机号登录'));
+    expect(MediaQuery.textScalerOf(form).scale(10), 10);
+    expect(MediaQuery.highContrastOf(form), isFalse);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('秧秧已锁定'), findsOneWidget);
+  });
+
+  testWidgets('系统调整字号和高对比度时登录页同步更新', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final platform = t.platformDispatcher;
     addTearDown(platform.clearTextScaleFactorTestValue);
@@ -67,8 +91,10 @@ void main() {
         .inputDecorationTheme
         .enabledBorder!
         .borderSide;
+    platform.textScaleFactorTestValue = 1;
     platform.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures();
     await t.pumpAndSettle();
+    expect(MediaQuery.textScalerOf(form()).scale(10), 10);
     expect(MediaQuery.highContrastOf(form()), isFalse);
     final normal = Theme.of(form())
         .inputDecorationTheme

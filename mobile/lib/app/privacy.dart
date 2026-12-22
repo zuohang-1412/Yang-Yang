@@ -37,7 +37,8 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
   static const key = 'yangyang.device.display.v1';
   static const channel = MethodChannel('yangyang/privacy');
   final auth = LocalAuthentication();
-  int flags = 0, epoch = 0;
+  int epoch = 0;
+  bool enabled = false;
   Completer<void>? resumed;
   bool ready = false,
       locked = true,
@@ -45,7 +46,6 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
       failed = false,
       inactive = false;
   bool get hidden => locked || inactive || !ready;
-  bool get enabled => flags & 1 != 0;
   @override
   void initState() {
     super.initState();
@@ -75,7 +75,8 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
       if (value < 0 || value > 15) throw const FormatException();
       if (mounted) {
         setState(() {
-          flags = value;
+          // 兼容旧版四位设置。只读最低位的应用锁，忽略已停用的显示偏好。
+          enabled = value.isOdd;
           ready = true;
           locked = enabled;
           failed = false;
@@ -121,7 +122,7 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> apply([int? bit]) async {
+  Future<void> authenticate({bool? newLockState}) async {
     if (busy) return;
     final ticket = epoch;
     setState(() {
@@ -129,30 +130,27 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
       failed = false;
     });
     try {
-      if (bit == 1 || bit == null) {
-        final ok = await auth.authenticate(localizedReason: '验证本机身份以访问秧秧');
-        // 系统验证可能在窗口重新获得焦点前完成。后台和换号仍会作废本次验证。
-        if (mounted && inactive && ok && ticket == epoch) {
-          await (resumed ??= Completer<void>()).future;
-        }
-        if (!mounted || ticket != epoch || inactive) return;
-        if (!ok) {
-          failed = true;
-          return;
-        }
+      final ok = await auth.authenticate(localizedReason: '验证本机身份以访问秧秧');
+      // 系统验证可能在窗口重新获得焦点前完成。后台和换号仍会作废本次验证。
+      if (mounted && inactive && ok && ticket == epoch) {
+        await (resumed ??= Completer<void>()).future;
       }
-      if (bit == null) {
+      if (!mounted || ticket != epoch || inactive) return;
+      if (!ok) {
+        failed = true;
+        return;
+      }
+      if (newLockState == null) {
         locked = false;
         return;
       }
-      final next = flags ^ bit;
-      await vault.write(key: key, value: '$next');
-      if (bit == 1 && enabled && (ticket != epoch || !mounted || inactive)) {
+      await vault.write(key: key, value: newLockState ? '1' : '0');
+      if (!newLockState && (ticket != epoch || !mounted || inactive)) {
         locked = true;
-        await vault.write(key: key, value: '$flags');
+        await vault.write(key: key, value: '1');
         return;
       }
-      flags = next;
+      enabled = newLockState;
       if (ticket != epoch && enabled) locked = true;
     } catch (_) {
       failed = true;
@@ -163,66 +161,56 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final contrast = media.highContrast || flags & 4 != 0;
     final theme = Theme.of(context);
     final blocked = hidden;
     widget.back.blocked = blocked;
-    return MediaQuery(
-      data: media.copyWith(
-        highContrast: contrast,
-        textScaler: flags & 2 == 0
-            ? media.textScaler
-            : media.textScaler.clamp(minScaleFactor: 1.35),
-      ),
-      child: Theme(
-        data: contrast ? _highContrast(theme) : theme,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 由页面的 SafeArea 保护内容，整页背景始终铺到窗口底边。
-            ExcludeFocus(
+    return Theme(
+      data: MediaQuery.highContrastOf(context) ? _highContrast(theme) : theme,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 由页面的 SafeArea 保护内容，整页背景始终铺到窗口底边。
+          ExcludeFocus(
+            excluding: blocked,
+            child: ExcludeSemantics(
               excluding: blocked,
-              child: ExcludeSemantics(
-                excluding: blocked,
-                child: Offstage(
-                  offstage: blocked,
-                  child: _PrivacyScope(
-                    flags: flags,
-                    busy: busy,
-                    failed: failed,
-                    toggle: apply,
-                    child: widget.child,
-                  ),
+              child: Offstage(
+                offstage: blocked,
+                child: _PrivacyScope(
+                  enabled: enabled,
+                  busy: busy,
+                  failed: failed,
+                  toggle: (value) => authenticate(newLockState: value),
+                  child: widget.child,
                 ),
               ),
             ),
-            if (blocked)
-              Scaffold(
-                body: inactive || (!ready && !failed)
-                    ? null
-                    : SafeArea(
-                        child: ListView(
-                          padding: const EdgeInsets.all(24),
-                          children: [
-                            Text(ready ? '秧秧已锁定' : '暂时无法读取隐私设置'),
-                            if (ready)
-                              FilledButton(
-                                onPressed: busy ? null : () => apply(),
-                                child: const Text('验证并查看'),
-                              )
-                            else
-                              TextButton(
-                                onPressed: load,
-                                child: const Text('重新读取设置'),
-                              ),
-                            if (ready && failed) const Text('验证未完成，请重试。'),
-                          ],
-                        ),
+          ),
+          if (blocked)
+            Scaffold(
+              body: inactive || (!ready && !failed)
+                  ? null
+                  : SafeArea(
+                      child: ListView(
+                        padding: const EdgeInsets.all(24),
+                        children: [
+                          Text(ready ? '秧秧已锁定' : '暂时无法读取隐私设置'),
+                          if (ready)
+                            FilledButton(
+                              onPressed: busy ? null : authenticate,
+                              child: const Text('验证并查看'),
+                            )
+                          else
+                            TextButton(
+                              onPressed: load,
+                              child: const Text('重新读取设置'),
+                            ),
+                          if (ready && failed) const Text('验证未完成，请重试。'),
+                        ],
                       ),
-              ),
-          ],
-        ),
+                    ),
+            ),
+        ],
       ),
     );
   }
@@ -246,105 +234,44 @@ ThemeData _highContrast(ThemeData theme) {
   );
 }
 
-// 沿用设备上的四个独立设置，升级时不重置已启用的锁或阅读偏好。
 class _PrivacyScope extends InheritedWidget {
   const _PrivacyScope({
-    required this.flags,
+    required this.enabled,
     required this.busy,
     required this.failed,
     required this.toggle,
     required super.child,
   });
 
-  final int flags;
+  final bool enabled;
   final bool busy;
   final bool failed;
-  final ValueChanged<int> toggle;
+  final ValueChanged<bool> toggle;
 
   static _PrivacyScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PrivacyScope>();
 
   @override
   bool updateShouldNotify(_PrivacyScope oldWidget) =>
-      flags != oldWidget.flags ||
+      enabled != oldWidget.enabled ||
       busy != oldWidget.busy ||
       failed != oldWidget.failed;
 }
 
-bool simpleHome(BuildContext context) =>
-    (_PrivacyScope.maybeOf(context)?.flags ?? 0) & 8 != 0;
-
-class PrivacySettingsTile extends StatelessWidget {
-  const PrivacySettingsTile({super.key});
+class AppLockTile extends StatelessWidget {
+  const AppLockTile({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (_PrivacyScope.maybeOf(context) == null) return const SizedBox.shrink();
-    return ListTile(
-      leading: const Icon(Icons.tune_rounded),
-      title: const Text('隐私与显示'),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const _PrivacySettings())),
-    );
-  }
-}
-
-class _PrivacySettings extends StatelessWidget {
-  const _PrivacySettings();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = _PrivacyScope.maybeOf(context)!;
-    Widget option(int bit, String label, String description) => SwitchListTile(
-      title: Text(label),
-      subtitle: Text(description),
-      value: state.flags & bit != 0,
-      onChanged: state.busy ? null : (_) => state.toggle(bit),
-    );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('隐私与显示')),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('仅在这台设备上生效，所有账号共用。', style: Leaf.caption),
-                  const SizedBox(height: 14),
-                  Surface(
-                    padding: 2,
-                    child: Column(
-                      children: [
-                        option(1, '应用锁', '打开或切回秧秧时，需要通过手机的身份验证。'),
-                        const Divider(height: 1),
-                        option(8, '简明首页', '保留提醒、日记、待办和个人空间，收起首页预览和助手。'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  ExpansionTile(
-                    title: const Text('阅读显示'),
-                    subtitle: Text(state.flags & 6 == 0 ? '跟随系统' : '已单独调整'),
-                    childrenPadding: EdgeInsets.zero,
-                    children: [
-                      option(2, '增大字号', '仅在秧秧内放大较小的文字，保留系统设置的更大字号。'),
-                      option(4, '高对比度', '加深文字和输入框边线，让内容更容易看清。'),
-                    ],
-                  ),
-                  if (state.failed) const Text('未能更改设置，请重试。'),
-                ],
-              ),
-            ),
-          ),
-        ),
+    final state = _PrivacyScope.maybeOf(context);
+    if (state == null) return const SizedBox.shrink();
+    return SwitchListTile(
+      title: const Text('应用锁'),
+      subtitle: Text(
+        state.failed ? '未能更改应用锁，请重试。' : '打开或切回秧秧时需要验证身份。本机所有账号共用。',
       ),
+      value: state.enabled,
+      onChanged: state.busy ? null : state.toggle,
     );
   }
 }

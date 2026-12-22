@@ -437,7 +437,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       label: const Text('写私人日记'),
     ),
     const SizedBox(height: 14),
-    const Surface(padding: 2, child: PrivacySettingsTile()),
+    const Surface(padding: 2, child: AppLockTile()),
     const Section('登录与资料'),
     ProfileEditor(
       key: ValueKey('edit-${profile.yangyangId}'),
