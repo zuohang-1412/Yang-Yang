@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
@@ -64,6 +67,16 @@ List<Map<String, dynamic>> onDay(
     .toList();
 
 enum DiaryView { write, history, todos, anniversaries }
+
+bool Function() journalPhotoGuard(
+  bool Function() here,
+  (String?, String?) Function() context,
+) {
+  final initial = context();
+  return () => here() && initial.$1 != null && context() == initial;
+}
+
+final diaryAppendProvider = Provider((ref) => diaryRows);
 
 final photoPickerProvider = Provider<Future<XFile?> Function()>(
   (ref) =>
@@ -218,10 +231,36 @@ class _DiaryState extends ConsumerState<Diary> {
     final here = captureVisit();
     setState(() => busy = true);
     try {
+      if (kind == '时光日记') {
+        final account = owner;
+        final sameVisit = journalPhotoGuard(here, () => (owner, family));
+        bool current() => sameVisit() && kind == '时光日记' && editing == null;
+        final bytes = await const MethodChannel('yangyang/reminders')
+            .invokeMethod<Uint8List>('journalPhoto');
+        if (!current() || bytes == null) return;
+        final data = await readPhoto(XFile.fromData(bytes));
+        if (current() &&
+            await ref.read(identityProvider).diaryOwner() == account &&
+            current()) {
+          setState(() {
+            photo = data;
+            status = '保存后原图仅留在本机';
+          });
+        }
+        return;
+      }
       final file = await ref.read(photoPickerProvider)();
       if (file == null || !here()) return;
       final data = await readPhoto(file);
       if (here()) setState(() => photo = data);
+    } on PlatformException catch (error) {
+      if (here()) {
+        setState(
+          () => status = error.code == 'size'
+              ? '照片超过 4 MB，请重新选择'
+              : '未能读取照片，可以继续写字',
+        );
+      }
     } catch (_) {
       if (here()) setState(() => status = '请选择不超过 4 MB 的有效 PNG 或 JPEG 图片');
     } finally {
@@ -812,6 +851,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
     final id = owner;
     if (!stillHere() || busy || id == null || row['author'] != id) return;
+    if (photoOnly(row)) return;
     final key = row['id'] as String;
     final repo = ref.read(identityProvider);
     setState(() => busy = true);
@@ -938,7 +978,8 @@ class _DiaryState extends ConsumerState<Diary> {
       setState(() => status = '正文最多 500 个字符');
       return;
     }
-    if (body.text.trim().isEmpty) {
+    if (body.text.trim().isEmpty &&
+        !(editing == null && kind == '时光日记' && photo != null)) {
       setState(() => status = '写点内容再保存');
       return;
     }
@@ -988,7 +1029,7 @@ class _DiaryState extends ConsumerState<Diary> {
         entry.addAll(offlineFields(kind, detail.text, photo));
         if (!stillHere()) return;
       }
-      final next = await diaryRows(
+      final next = await ref.read(diaryAppendProvider)(
         id,
         includeTrash: true,
         append: old == null ? entry : null,
@@ -1036,7 +1077,13 @@ class _DiaryState extends ConsumerState<Diary> {
     } on FormatException catch (e) {
       if (stillHere()) setState(() => status = e.message);
     } catch (_) {
-      if (stillHere()) setState(() => status = '保存失败，请重试');
+      if (stillHere()) {
+        setState(
+          () => status = journal && photo != null
+              ? '保存失败，请检查本机可用空间后重试'
+              : '保存失败，请重试',
+        );
+      }
     } finally {
       if (stillHere()) setState(() => busy = false);
     }
@@ -1220,18 +1267,33 @@ class _DiaryState extends ConsumerState<Diary> {
                                       kind = v!;
                                     }),
                             ),
-                            if (kind == '影像') ...[
+                            if (kind == '影像' || kind == '时光日记') ...[
                               TextButton(
                                 onPressed: busy ? null : pickPhoto,
-                                child: const Text('选择本机图片'),
+                                child: Text(
+                                  kind == '影像' ? '选择本机图片' : '从相册加入一张照片',
+                                ),
                               ),
+                              if (kind == '时光日记' && photo != null)
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() {
+                                          photo = null;
+                                          status = '';
+                                        }),
+                                  child: const Text('移除所选照片'),
+                                ),
                               if (photo != null)
                                 Image.memory(
                                   base64Decode(photo!),
                                   cacheWidth: 320,
                                   height: 80,
                                 ),
-                              const Text('图片随记录加密保存，仅同步文字说明。'),
+                              if (kind == '时光日记')
+                                const Text('PNG 或 JPEG，最多 4 MB。原图仅保存在本机。')
+                              else
+                                const Text('图片随记录加密保存，仅同步文字说明。'),
                             ],
                           ],
                           if (editing == null && prompts.containsKey(kind))
@@ -1568,7 +1630,10 @@ class _DiaryState extends ConsumerState<Diary> {
                                   height: 100,
                                 ),
                               Text(scopeLabel(row), style: Leaf.caption),
-                              if ((row['recipients'] as List?)?.isNotEmpty ==
+                              if (photoOnly(row))
+                                const Text('照片仅保存在本机，添加正文后可单独发送文字')
+                              else if ((row['recipients'] as List?)
+                                          ?.isNotEmpty ==
                                       true &&
                                   editing == null) ...[
                                 TextButton(

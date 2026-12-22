@@ -1,3 +1,6 @@
+import 'package:yangyang/features/diary.dart';
+import 'package:yangyang/features/offline_record.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
@@ -18,7 +21,44 @@ import 'accounts.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('从首页写时光日记并单独回看', (t) async {
-    final c = ProviderContainer();
+    var full = false;
+    final c = ProviderContainer(
+      overrides: [
+        diaryAppendProvider.overrideWithValue((
+          owner, {
+          append,
+          appendActive,
+          approval,
+          recordId,
+          edit,
+          trash = false,
+          trashDays = 30,
+          includeTrash = false,
+        }) {
+          var calls = 0;
+          return diaryRows(
+            owner,
+            append: append,
+            appendActive: () {
+              if (full && ++calls == 2) {
+                throw const FileSystemException(
+                  'disk full',
+                  '',
+                  OSError('No space', 28),
+                );
+              }
+              return appendActive?.call() ?? true;
+            },
+            approval: approval,
+            recordId: recordId,
+            edit: edit,
+            trash: trash,
+            trashDays: trashDays,
+            includeTrash: includeTrash,
+          );
+        }),
+      ],
+    );
     addTearDown(c.dispose);
     c.listen(identityProvider, (_, _) {});
     final repo = c.read(identityProvider);
@@ -83,6 +123,62 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('entryBody')), story);
     FocusManager.instance.primaryFocus?.unfocus();
     await t.pumpAndSettle();
+    const fixture =
+        'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
+    const picker = '从相册加入一张照片';
+    if (const bool.fromEnvironment('PHOTO_TEST')) {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('yangyang/reminders');
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => throw PlatformException(code: 'read'),
+      );
+      try {
+        await hit(find.text(picker));
+        await t.pump(const Duration(milliseconds: 500));
+        expect(find.text(story), findsOneWidget);
+        expect(find.text('移除所选照片'), findsNothing);
+        await t.enterText(find.byKey(const ValueKey('entryBody')), story);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pumpAndSettle();
+      } finally {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+      for (final cancel in [true, false]) {
+        await hit(find.text(picker));
+        debugPrint(cancel ? 'PHOTO_CANCEL' : 'PHOTO_SELECT');
+        for (var i = 0; i < 900; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+          if (find.widgetWithText(TextButton, picker).evaluate().isEmpty) {
+            continue;
+          }
+          if (t
+                  .widget<TextButton>(find.widgetWithText(TextButton, picker))
+                  .onPressed !=
+              null) {
+            break;
+          }
+        }
+        expect(find.text('移除所选照片'), cancel ? findsNothing : findsOneWidget);
+        expect((await diaryRows(owner)).first['body'], '虚构日常');
+      }
+    }
+    if (const bool.fromEnvironment('PHOTO_TEST')) {
+      final before = (await diaryRows(owner)).length;
+      full = true;
+      await hit(find.text('保存到本机'));
+      await t.pump(const Duration(seconds: 1));
+      full = false;
+      expect((await diaryRows(owner)).length, before);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('entryBody')))
+            .controller!
+            .text,
+        story,
+      );
+    }
     await hit(find.text('保存到本机'));
     for (var i = 0; i < 60 && find.text('我的时光').evaluate().isEmpty; i++) {
       await t.pump(const Duration(milliseconds: 100));
@@ -90,11 +186,16 @@ void main() {
     expect(find.text(story), findsOneWidget);
     expect(find.text('虚构日常'), findsNothing);
     final row = (await diaryRows(owner)).first;
+    if (const bool.fromEnvironment('PHOTO_TEST')) expect(row['photo'], fixture);
     expect(row['author'], owner);
     expect(row['kind'], '时光日记');
     expect(row['occurredAt'], row['time']);
     expect(row['recipients'], isNull);
     await hit(find.text('只看时光日记'));
+    if (find.text('虚构日常').evaluate().isEmpty) {
+      await t.drag(find.byType(ListView).last, const Offset(0, -320));
+      await t.pumpAndSettle();
+    }
     expect(find.text('虚构日常'), findsWidgets);
     await hit(find.text('写日记'));
     await hit(find.byType(DropdownButton<String>));
@@ -122,6 +223,26 @@ void main() {
     expect(inFamily(saved, recipient['family']), isTrue);
     expect(inFamily(saved, 'other'), isFalse);
     expect(inFamily(saved, null), isTrue);
+    for (final failure in [
+      const FileSystemException('disk full', '', OSError('No space', 28)),
+      StateError('interrupted'),
+    ]) {
+      final count = (await diaryRows(owner)).length;
+      var writes = 0;
+      await expectLater(
+        diaryRows(
+          owner,
+          append: {...row, 'photo': fixture}..remove('id'),
+          appendActive: () {
+            if (++writes == 2) throw failure;
+            return true;
+          },
+        ),
+        throwsA(same(failure)),
+      );
+      expect((await diaryRows(owner)).length, count);
+      expect((await diaryRows(owner)).first['id'], saved['id']);
+    }
     var checks = 0;
     await expectLater(
       diaryRows(
@@ -133,5 +254,13 @@ void main() {
     );
     expect((await diaryRows(owner)).first['body'], '补记$story');
     expect(await diaryRows('fictional-other-107'), isEmpty);
+    final pure = {...saved, 'body': '', 'photo': fixture}..remove('id');
+    await diaryRows(owner, append: pure);
+    final restored = (await diaryRows(owner)).first;
+    expect(restored['photo'], fixture);
+    expect(restored['body'], '');
+    expect(restored['textPending'], isNot(true));
+    expect(() => sharedText(restored), throwsStateError);
+    expect(sharedText(row), isNot(contains(fixture)));
   });
 }

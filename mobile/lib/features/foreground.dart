@@ -270,7 +270,8 @@ class _ForegroundUpdates with WidgetsBindingObserver {
         guard();
         message = '';
         for (final r in rows) {
-          if (r['textPending'] != true ||
+          if (photoOnly(r) ||
+              r['textPending'] != true ||
               r['approval'] != approval ||
               r['author'] != id ||
               r['trashedAt'] != null ||

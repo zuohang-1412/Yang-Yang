@@ -1,9 +1,41 @@
+import 'package:yangyang/features/offline_record.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/diary.dart';
 import 'package:yangyang/features/family_space.dart';
 import 'package:yangyang/features/visibility.dart';
 
 void main() {
+  test('返回照片前换号、切家或切回原家均拒绝旧回调', () async {
+    final visits = FamilyVisits();
+    final ticket = visits.ticket;
+    var context = ('a', 'home');
+    final current = journalPhotoGuard(
+      () => visits.accepts(ticket),
+      () => context,
+    );
+    expect(current(), isTrue);
+    final lateResult = Future.microtask(current);
+    context = ('b', 'home');
+    expect(await lateResult, isFalse);
+    context = ('a', 'other');
+    expect(current(), isFalse);
+    visits.advance();
+    context = ('a', 'home');
+    expect(current(), isFalse);
+  });
+  test('纯照片不发送，图文仅分享正文，文字旧记录兼容', () {
+    final row = {
+      ...offlineFields('时光日记', '', 'original'),
+      'body': '',
+      'time': '2026',
+    };
+    expect(row['photo'], 'original');
+    expect(() => sharedText(row), throwsStateError);
+    row['body'] = '故事';
+    expect(sharedText(row), contains('故事'));
+    expect(sharedText(row), isNot(contains('original')));
+    expect(offlineFields('时光日记', '', null), {'kind': '时光日记'});
+  });
   test('时光日记按家庭隔离，个人视角仍可找回作者原文', () {
     const private = {'kind': '时光日记', 'journalFamily': 'A'};
     expect(inFamily(private, 'A'), isTrue);

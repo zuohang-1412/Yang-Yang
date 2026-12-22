@@ -1,9 +1,34 @@
+import PhotosUI
 import Flutter
 import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
+  private var photoReply: FlutterResult?
+
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    guard let reply = photoReply else { return }
+    photoReply = nil
+    guard let provider = results.first?.itemProvider else { picker.dismiss(animated: true) { reply(nil) }; return }
+    provider.loadFileRepresentation(forTypeIdentifier: "public.image") { url, _ in
+      var response: Any = FlutterError(code: "read", message: nil, details: nil)
+      if let url, let file = try? FileHandle(forReadingFrom: url) {
+        defer { try? file.close() }
+        if let data = try? file.read(upToCount: 4194305) {
+          if data.count > 4194304 {
+            response = FlutterError(code: "size", message: nil, details: nil)
+          } else {
+            response = FlutterStandardTypedData(bytes: data)
+          }
+        }
+      }
+      DispatchQueue.main.async { [response] in
+        picker.dismiss(animated: true) { reply(response) }
+      }
+    }
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -25,6 +50,22 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
+        case "journalPhoto":
+          guard self.photoReply == nil,
+                let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
+                root.presentedViewController == nil else {
+            result(FlutterError(code: "busy", message: nil, details: nil))
+            return
+          }
+          var config = PHPickerConfiguration()
+          config.filter = .images
+          config.selectionLimit = 1
+          config.preferredAssetRepresentationMode = .current
+          let picker = PHPickerViewController(configuration: config)
+          picker.delegate = self
+          self.photoReply = result
+          root.present(picker, animated: true)
         case "space":
           DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
