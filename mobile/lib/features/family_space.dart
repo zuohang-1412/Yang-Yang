@@ -26,6 +26,10 @@ Future<Directory> openAttachments(
       .create(recursive: true);
 }
 
+bool canTagInFamily(Map<String, dynamic> row, String family) =>
+    row['kind'] == '时光日记' &&
+    inFamily({...row, 'journalFamily': row['journalFamily'] ?? family}, family);
+
 bool inFamily(Map<String, dynamic> row, String? family) {
   if (family == null) return true;
   if (row['kind'] == '时光日记' && row['journalFamily'] != family) return false;

@@ -5,6 +5,49 @@ import 'package:yangyang/features/family_space.dart';
 import 'package:yangyang/features/visibility.dart';
 
 void main() {
+  test('旧故事按对象与接收人共同限家，旧日记不接受标记', () {
+    const row = {'kind': '时光日记', 'memberKey': 'member:A:child'};
+    expect(canTagInFamily(row, 'A'), isTrue);
+    expect(canTagInFamily(row, 'B'), isFalse);
+    expect(
+      canTagInFamily({
+        ...row,
+        'recipients': [
+          {'family': 'B'},
+        ],
+      }, 'A'),
+      isFalse,
+    );
+    expect(canTagInFamily({'kind': '日记'}, 'A'), isFalse);
+    expect(journalPeople(row), isEmpty);
+  });
+  test('同名按完整成员引用检索，先隔离家庭和回收站，标记不提供权限', () {
+    const a = 'member:A:12345678a', b = 'member:A:12345678b';
+    final labels = journalLabels({a: '苗苗', b: '苗苗'});
+    expect(labels.values.toSet(), {'苗苗 · 12345678a', '苗苗 · 12345678b'});
+    final row = <String, dynamic>{
+      'kind': '时光日记',
+      'journalFamily': 'A',
+      'journalPeople': {...labels, 'member:B:x': '无关'},
+      'time': '2026-12-22',
+      'body': '合影',
+    };
+    final history = [
+      row,
+      {...row, 'trashedAt': 'yesterday'},
+      {...row, 'journalFamily': 'B'},
+    ].where((r) => inFamily(r, 'A')).toList();
+    for (final key in [null, a, b]) {
+      expect(onDay(history, null, key), [row]);
+    }
+    expect(onDay(history, null, 'member:B:x'), isEmpty);
+    expect(sharedText(row), isNot(contains('苗苗')));
+    expect(
+      allowed({const Audience('A', 1, '12345678a', '苗苗')}, {}, 'A'),
+      isFalse,
+    );
+  });
+
   test('返回照片前换号、切家或切回原家均拒绝旧回调', () async {
     final visits = FamilyVisits();
     final ticket = visits.ticket;

@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+import 'dart:convert';
+
 import 'package:yangyang/features/diary.dart';
 import 'package:yangyang/features/offline_record.dart';
 import 'package:flutter/services.dart';
@@ -91,7 +94,35 @@ void main() {
       );
     }
     await api.signOut(partner.token);
-    final story = '虚构领证日 ${DateTime.now().microsecondsSinceEpoch}';
+    const peopleTest = bool.fromEnvironment('PEOPLE_TEST');
+    if (peopleTest) {
+      await repo.authenticated((a, t) async {
+        final count = (await a.myRosters(t)).items.single.people
+            .where((p) => p.name == '苗苗')
+            .length;
+        for (var i = count; i < 2; i++) {
+          final h = (await a.myFamilies(t)).items.single;
+          if (i > 0) await Future<void>.delayed(const Duration(seconds: 1));
+          final consent = await a.checkChildRegistration(
+            RosterCheck(familyId: h.familyId, rosterVersion: h.rosterVersion),
+            t,
+          );
+          await a.registerChild(
+            ChildRequest(
+              familyId: h.familyId,
+              rosterVersion: h.rosterVersion,
+              requestId: const Uuid().v4(),
+              consentId: consent.consentId,
+              nickname: '苗苗',
+              parentRole: 'mother',
+            ),
+            t,
+          );
+        }
+      });
+    }
+    final story =
+        '${peopleTest ? '虚构双胞胎合影' : '虚构领证日'} ${DateTime.now().microsecondsSinceEpoch}';
     await diaryRows(
       owner,
       append: {
@@ -126,6 +157,36 @@ void main() {
     const fixture =
         'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
     const picker = '从相册加入一张照片';
+    String? pair;
+    if (peopleTest) {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder)
+        ..drawColor(const ui.Color(0xffefffff), ui.BlendMode.src);
+      final paragraph =
+          (ui.ParagraphBuilder(
+              ui.ParagraphStyle(fontSize: 48),
+            )..addText('👧👦')).build()
+            ..layout(const ui.ParagraphConstraints(width: 160));
+      canvas.drawParagraph(paragraph, const Offset(8, 8));
+      final image = await recorder.endRecording().toImage(160, 80);
+      pair = base64Encode(
+        (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+            .asUint8List(),
+      );
+      image.dispose();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('yangyang/reminders');
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => base64Decode(pair!),
+      );
+      try {
+        await hit(find.text(picker));
+      } finally {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    }
     if (const bool.fromEnvironment('PHOTO_TEST')) {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -191,6 +252,56 @@ void main() {
     expect(row['kind'], '时光日记');
     expect(row['occurredAt'], row['time']);
     expect(row['recipients'], isNull);
+    if (peopleTest) {
+      await hit(find.text('标记人物').first);
+      Future<void> settle() async {
+        await t.pump(const Duration(milliseconds: 500));
+        await t.pumpAndSettle();
+      }
+
+      await settle();
+      final kids = find.descendant(
+        of: find.byType(FilterChip),
+        matching: find.textContaining('苗苗 ·'),
+      );
+      expect(kids, findsNWidgets(2));
+      for (var i = 0; i < 2; i++) {
+        await hit(kids.at(i));
+        await settle();
+      }
+      final tagged = (await diaryRows(owner)).first;
+      expect(tagged['id'], row['id']);
+      expect(tagged['recipients'], isNull);
+      expect(tagged['photo'], pair);
+      expect(tagged['version'], row['version']);
+      expect(tagged['peopleRevision'], 2);
+      expect(tagged['textPending'], isNull);
+      expect(sharedText(tagged), sharedText(row));
+      final keys = journalPeople(tagged).keys;
+      expect(keys, hasLength(2));
+      await hit(find.text('完成标记'));
+      await hit(find.text('切换家庭'));
+      await hit(find.byType(SimpleDialogOption).first);
+      await settle();
+      await hit(find.text('时光'));
+      expect(find.textContaining('切换家庭 ·'), findsOneWidget);
+      expect(find.text(story), findsOneWidget);
+      for (final k in keys) {
+        await hit(
+          find.widgetWithText(ChoiceChip, '标记 · ${journalPeople(tagged)[k]}'),
+        );
+        expect(find.text(story), findsOneWidget);
+      }
+      await hit(find.text('全部对象'));
+      expect(find.text(story), findsOneWidget);
+      await hit(find.byTooltip('取消标记').first);
+      await settle();
+      final after = (await diaryRows(owner)).first;
+      expect(journalPeople(after).keys.toSet(), {keys.last});
+      expect(after['photo'], pair);
+      expect(after['id'], row['id']);
+      return;
+    }
     await hit(find.text('只看时光日记'));
     if (find.text('虚构日常').evaluate().isEmpty) {
       await t.drag(find.byType(ListView).last, const Offset(0, -320));
