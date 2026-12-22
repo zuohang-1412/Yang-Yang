@@ -54,6 +54,36 @@ String subjectKey(Map<String, dynamic> row) =>
 
 String memberKey(String family, String member) => 'member:$family:$member';
 
+Map<String, String> journalLabels(Map<String, String> names) {
+  String short(String key) {
+    final ref = key.split(':').last;
+    return ref.length <= 8 ? ref : ref.substring(0, 8);
+  }
+
+  final seen = <String>{}, conflicts = <String>{};
+  for (final key in names.keys) {
+    if (!seen.add(short(key))) conflicts.add(short(key));
+  }
+  return {
+    for (final e in names.entries)
+      e.key:
+          '${e.value} · ${conflicts.contains(short(e.key)) ? e.key.split(':').last : short(e.key)}',
+  };
+}
+
+Map<String, String> journalPeople(Map<String, dynamic> row) {
+  final group = row['journalFamily'];
+  final tags = row['journalPeople'];
+  if (row['kind'] != '时光日记' || group is! String || tags is! Map) return {};
+  return {
+    for (final e in tags.entries)
+      if (e.key is String &&
+          e.key.toString().startsWith('member:$group:') &&
+          e.value is String)
+        e.key as String: e.value as String,
+  };
+}
+
 List<Map<String, dynamic>> onDay(
   List<Map<String, dynamic>> rows,
   DateTime? day, [
@@ -62,7 +92,9 @@ List<Map<String, dynamic>> onDay(
     .where(
       (row) =>
           row['trashedAt'] == null &&
-          (filter == null || subjectKey(row) == filter) &&
+          (filter == null ||
+              subjectKey(row) == filter ||
+              journalPeople(row).containsKey(filter)) &&
           (day == null || DateUtils.isSameDay(recordDay(row), day)),
     )
     .toList();
@@ -310,6 +342,66 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  String? tagging;
+  final roster = <String, String>{};
+  void closeTags() {
+    tagging = null;
+    roster.clear();
+  }
+
+  Future<Map<String, String>> tagRoster(Map<String, dynamic> row) async {
+    final homes = await ref
+        .read(identityProvider)
+        .authenticated((a, t) => a.myRosters(t));
+    return journalLabels({
+      for (final h in homes.items)
+        if ((home == null ||
+                home!.familyId == h.familyId &&
+                    h.people.any((p) => p.ref == home!.member)) &&
+            canTagInFamily(row, h.familyId))
+          for (final p in h.people)
+            memberKey(h.familyId, p.ref): '${p.name} · ${h.name}',
+    });
+  }
+
+  Future<void> tags(Map<String, dynamic> row, [String? key]) async {
+    final here = captureVisit();
+    final id = owner!;
+    bool active() => here() && owner == id;
+    final people = journalPeople(row);
+    final removing = key != null && people.remove(key) != null;
+    setState(() {
+      busy = true;
+      closeTags();
+    });
+    try {
+      final names = removing ? <String, String>{} : await tagRoster(row);
+      if (!active()) return;
+      if (key != null) {
+        if (!removing) {
+          if (!names.containsKey(key)) throw StateError('membership');
+          people[key] = names[key]!;
+        }
+        final group = key.split(':')[1];
+        await setJournalPeople(id, row, group, people, active);
+        final next = await diaryRows(id, includeTrash: true);
+        if (!active()) return;
+        entries = next;
+        if (filter == key) selection = null;
+        names.removeWhere((k, _) => !k.startsWith('member:$group:'));
+      }
+      if (!removing) {
+        tagging = row['id'];
+        roster.addAll(names);
+      }
+      status = '';
+    } catch (_) {
+      if (active()) status = '无法核对标记，请重新打开日记后再试';
+    } finally {
+      if (active()) setState(() => busy = false);
+    }
+  }
+
   bool journalOnly = false;
   String kind = '日记';
   bool date = false, backup = false, busy = false;
@@ -417,6 +509,7 @@ class _DiaryState extends ConsumerState<Diary> {
       updates.epoch++;
       visit = visits.advance();
       expandedStory = null;
+      closeTags();
       verified = null;
       members.clear();
       resetScope();
@@ -504,6 +597,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
   ModalRoute<LocalFamily>? familyDialog;
   void lock() {
+    closeTags();
     final picker = familyDialog;
     if (picker != null && picker.isActive) {
       picker.navigator?.removeRoute(picker);
@@ -1121,6 +1215,9 @@ class _DiaryState extends ConsumerState<Diary> {
       if (selection != null) selection!.key: selection!.value,
     };
     for (final row in onDay(history, null)) {
+      for (final tag in journalPeople(row).entries) {
+        options.putIfAbsent(tag.key, () => '标记 · ${tag.value}');
+      }
       options.putIfAbsent(
         subjectKey(row),
         () => row['memberKey'] == null
@@ -1633,6 +1730,50 @@ class _DiaryState extends ConsumerState<Diary> {
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              if (row['kind'] == '时光日记') ...[
+                                Wrap(
+                                  children: [
+                                    for (final tag in journalPeople(
+                                      row,
+                                    ).entries)
+                                      InputChip(
+                                        label: Text('标记 · ${tag.value}'),
+                                        deleteButtonTooltipMessage: '取消标记',
+                                        onDeleted: locked
+                                            ? null
+                                            : () => tags(row, tag.key),
+                                      ),
+                                    TextButton(
+                                      onPressed: locked
+                                          ? null
+                                          : () => tagging == row['id']
+                                                ? setState(closeTags)
+                                                : tags(row),
+                                      child: Text(
+                                        tagging == row['id'] ? '完成标记' : '标记人物',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (tagging == row['id']) ...[
+                                  Text(
+                                    roster.isEmpty ? '暂无可标记成员' : '点选即保存。首次标记会将故事归入该家庭，取消标记仍保留故事。不会授权或发送。',
+                                  ),
+                                  Wrap(
+                                    children: [
+                                      for (final e in roster.entries)
+                                        FilterChip(
+                                          label: Text(e.value),
+                                          selected: journalPeople(row)
+                                              .containsKey(e.key),
+                                          onSelected: locked
+                                              ? null
+                                              : (_) => tags(row, e.key),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
                               if (row['shopping'] case final Map items)
                                 for (final item in items.keys)
                                   CheckboxListTile(

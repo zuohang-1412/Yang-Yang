@@ -1,3 +1,4 @@
+import 'family_space.dart';
 import 'birthday_rule.dart';
 
 import 'dart:convert';
@@ -1270,4 +1271,39 @@ Future<({String? info, bool paused, List<String> history})> automationStatus(
         "${DateTime.fromMillisecondsSinceEpoch(r.read<int>('at_ms')).toString().substring(0, 16)} ${r.data['result']}",
     ],
   );
+});
+
+Future<void> setJournalPeople(
+  String owner,
+  Map<String, dynamic> story,
+  String family,
+  Map<String, String> people,
+  bool Function() active,
+) => _queued(owner, (db) async {
+  final id = story['id'] as String;
+  final result = await db
+      .customSelect(
+        'SELECT payload FROM diary WHERE author=? AND id=?',
+        variables: [Variable.withString(owner), Variable.withString(id)],
+      )
+      .getSingle();
+  final row =
+      jsonDecode(result.read<String>('payload')) as Map<String, dynamic>;
+  if (!active() ||
+      row['author'] != owner ||
+      !canTagInFamily(row, family) ||
+      row.containsKey('trashedAt') ||
+      row['peopleRevision'] != story['peopleRevision'] ||
+      row['version'] != story['version'] ||
+      people.keys.any((p) => !p.startsWith('member:$family:'))) {
+    throw StateError('stale');
+  }
+  row['journalFamily'] = family;
+  row['journalPeople'] = people;
+  row['peopleRevision'] = (row['peopleRevision'] ?? 0) + 1;
+  await db.customStatement(
+    'UPDATE diary SET payload=? WHERE author=? AND id=?',
+    [jsonEncode(row), owner, id],
+  );
+  if (!active()) throw StateError('session');
 });

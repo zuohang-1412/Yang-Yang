@@ -1,3 +1,4 @@
+import 'package:yangyang/features/diary.dart';
 // Android debug fixture. Install once and launch twice without an API.
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/diary_store.dart';
@@ -9,9 +10,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const fixture =
       'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
-  const author = 'fictional-108-restart';
+  const author = 'fictional-110-restart-v2';
   const recipient = Audience('family-A', 1, 'fictional-B', '小禾');
   const occurred = '2020-05-20T08:30:00.000';
+  const tags = {'member:family-A:kid1': '苗苗', 'member:family-A:kid2': '苗苗'};
   final before = await diaryRows(author);
   if (before.isEmpty) {
     await diaryRows(
@@ -30,10 +32,33 @@ Future<void> main() async {
         'recipients': [recipient.json],
       },
     );
+    final first = (await diaryRows(author)).first;
+    await markTextPending(author, first, true, approval: 'mock');
+    final sending = (await diaryRows(author)).first;
+    await pendingLife(author, begin: first['id']);
+    await setJournalPeople(author, first, 'family-A', tags, () => true);
+    final tagged = (await diaryRows(author)).first;
+    if (tagged['approval'] != 'mock' ||
+        tagged['textPending'] != true ||
+        sharedText(tagged) != sharedText(first) ||
+        tagged['version'] != first['version']) {
+      throw StateError('pending');
+    }
+    await expectRejected(author, first, () => true);
+    await expectRejected(author, tagged, () => false);
+    await markTextPending(author, sending, false);
+    await setJournalPeople(author, tagged, 'family-A', tags, () => true);
   }
   final rows = await diaryRows(author);
   final journal = rows.first;
-  if (journal['photo'] != fixture ||
+  if (journal['peopleRevision'] != 2 ||
+      journal['version'] != null ||
+      journal['approval'] != null ||
+      (await pendingLife(author)).isNotEmpty ||
+      tags.keys.any(
+        (k) => onDay(rows, null, k).single['id'] != journal['id'],
+      ) ||
+      journal['photo'] != fixture ||
       rows.length != 2 ||
       rows.last['body'] != '虚构旧日常' ||
       journal['body'] != '虚构回忆' ||
@@ -48,8 +73,47 @@ Future<void> main() async {
       (await diaryRows('fictional-B')).isNotEmpty) {
     throw StateError('journal restart');
   }
+  if (before.isNotEmpty) {
+    final copy = Map<String, dynamic>.of(journal)..remove('id');
+    final sent = (await diaryRows(author, append: copy)).first;
+    final id = sent['id'] as String;
+    await pendingLife(author, begin: id);
+    await setJournalPeople(author, sent, 'family-A', {}, () => true);
+    final updated = (await diaryRows(author)).first;
+    if (updated['textPending'] == true ||
+        sharedText(updated) != sharedText(sent)) {
+      throw StateError('resend');
+    }
+    await diaryRows(
+      author,
+      trash: true,
+      edit: (id: id, version: 0, text: '', active: () => true),
+    );
+    await expectRejected(author, updated, () => true);
+    if ((await pendingLife(author)).single != id) {
+      throw StateError('withdrawal');
+    }
+    await pendingLife(author, complete: id);
+    if ((await pendingLife(author)).isNotEmpty ||
+        (await diaryRows(author)).length != 2) {
+      throw StateError('withdrawal receipt');
+    }
+  }
   debugPrint(
-    'journal108 verified before=${before.length} after=${rows.length}',
+    'journal110 verified before=${before.length} after=${rows.length}',
   );
   runApp(const SizedBox());
+}
+
+Future<void> expectRejected(
+  String author,
+  Map<String, dynamic> row,
+  bool Function() active,
+) async {
+  try {
+    await setJournalPeople(author, row, 'family-A', {}, active);
+  } on StateError {
+    return;
+  }
+  throw StateError('stale mutation');
 }
