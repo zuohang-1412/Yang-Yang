@@ -285,6 +285,8 @@ def test_edit_record(client, engine, monkeypatch, days, action):
             r["creator"] == pair["creator"] and r["asset"] == "spring" for r in result["items"]
         )
         offset = -1
+        remove(a, {"localOnly": False})
+        post(client, a, URL, pair | {"key": "view", "mode": "allow"}, 404)
         post(client, a, URL + "/restore", restore, 404)
         post(client, x, URL, extra | {"key": "view", "mode": "use"}, 404)
         post(client, b, URL + "/edit", edit, 404)
@@ -388,3 +390,36 @@ def test_sync_edits(client, engine, order):
     assert read(a)["recordVersion"] == 2 and read(a)["recordText"] == "更新"
     post(client, a, URL, pair | {"key": "edit", "mode": "deny"})
     assert submit(0) == 404
+
+
+def test_sync_delete_owner_devices(client, engine):
+    from .support import credentials
+
+    n = 9580
+    owner, *_ = seed(client, engine, n)
+    other = client.post("/v1/sessions", json=credentials(n) | {"device": "android"}).json()
+    target = client.get("/v1/devices", headers=bearer(other)).json()["here"]
+    row = next(
+        r
+        for r in client.get(URL, headers=bearer(owner)).json()["items"]
+        if r["outgoing"] and r["asset"] == "spring"
+    )
+    delete = {k: row[k] for k in ("familyId", "creator", "recipient", "scope", "asset")}
+    delete.update(version=0, localOnly=False, viewRevision=0)
+    post(client, other, URL + "/delete", delete, 409)
+    post(client, owner, URL + "/delete", delete)
+    marker = {k: row[k] for k in ("familyId", "creator", "asset")} | {"version": 1}
+    post(client, other, URL + "/restore", marker, 409)
+    erase = marker | {"reason": "permanent"}
+    post(client, other, URL + "/erase", erase, 409)
+    post(
+        client,
+        owner,
+        "/v1/devices",
+        {"password": credentials(n)["password"], "code": target["code"], "recover": False},
+    )
+    assert client.get(URL, headers=bearer(other)).json()["trash"][0]["version"] == 1
+    post(client, other, URL + "/erase", erase)
+    assert not client.get(URL, headers=bearer(owner)).json()["trash"]
+    post(client, owner, URL + "/restore", marker, 404)
+    post(client, other, URL + "/delete", delete, 404)
