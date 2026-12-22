@@ -1,3 +1,5 @@
+import '../../diary_store.dart' show pruneVideos;
+
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -115,10 +117,14 @@ class IdentityRepository {
     final token = await _store.read(key: sessionKey);
     if (token == null) return;
     final prefix = photoPrefix(token);
-    if (await _store.read(key: prefix) == null) return;
+    if (await _store.read(key: prefix) == null &&
+        await _store.read(key: '$prefix.video') == null) {
+      return;
+    }
     for (final k in (await _store.readAll()).keys.where(
       (k) => k.startsWith('$prefix.'),
     )) {
+      if (k.startsWith('$prefix.video.')) await pruneVideos(k, {});
       await _store.delete(key: k);
     }
     await _store.delete(key: prefix);

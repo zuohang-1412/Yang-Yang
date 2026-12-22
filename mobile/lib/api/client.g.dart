@@ -4441,6 +4441,39 @@ final class Usage {
   };
 }
 
+final class VideoRead {
+  const VideoRead({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.version,
+    required this.kind,
+    required this.part,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final int version;
+  final String kind;
+  final int part;
+  factory VideoRead.fromJson(Map<String, dynamic> data) => VideoRead(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+    kind: data['kind'] as String,
+    part: data['part'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'version': version,
+    'kind': kind,
+    'part': part,
+  };
+}
+
 final class VisibleAppointment {
   const VisibleAppointment({
     required this.key,
@@ -5259,6 +5292,17 @@ final class ApiClient {
     );
   }
 
+  Future<PhotoBoard> videoBoard(PhotoScope body, String token) async {
+    return PhotoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/videos/list',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<PhotoInfo> changePhoto(PhotoChange body, String token) async {
     return PhotoInfo.fromJson(
       await transport.send(
@@ -5275,6 +5319,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/read',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoFile> readVideoFile(VideoRead body, String token) async {
+    return PhotoFile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/videos/read',
         body: body.toJson(),
         token: token,
       ),

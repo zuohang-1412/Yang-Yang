@@ -48,7 +48,16 @@ Future<void> verifyPhotoFile(
 }
 
 class _Photos extends StatefulWidget {
-  const _Photos(this.repo, this.home, this.row, this.active);
+  final bool video;
+  final String owner;
+  const _Photos(
+    this.video,
+    this.owner,
+    this.repo,
+    this.home,
+    this.row,
+    this.active,
+  );
   final IdentityRepository repo;
   final LocalFamily? home;
   final Map<String, dynamic>? row;
@@ -58,6 +67,7 @@ class _Photos extends StatefulWidget {
 }
 
 class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
+  bool get video => widget.video;
   Timer? expiry, refresh;
   bool foreground = true;
   int epoch = 0;
@@ -111,6 +121,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
   }
 
   void lock() {
+    epoch++;
     if (mounted) {
       setState(() {
         files.clear();
@@ -128,7 +139,8 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> purge() async {
+  Future<void> purge({bool reset = true}) async {
+    if (video && reset && cacheKey != null) await pruneVideos(cacheKey!, {});
     files.clear();
     originals.clear();
     board = null;
@@ -164,10 +176,15 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     for (final item in last.items.where(
       (i) => i.target == last.here && i.recipient == scope!.member,
     )) {
+      if (video &&
+          item.access == 'original' &&
+          data['originals'].contains(item.asset)) {
+        originals.add(item.asset);
+      }
       final json = data['files'][item.asset];
       if (json == null) continue;
       final file = PhotoFile.fromJson(json);
-      final original = data['originals'].contains(item.asset);
+      final original = !video && data['originals'].contains(item.asset);
       await verifyPhotoFile(file, item, original);
       files[item.asset] = file;
       if (original) originals.add(item.asset);
@@ -193,7 +210,8 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     bool checked = false;
     try {
       await widget.repo.authenticated((api, token) async {
-        final prefix = IdentityRepository.photoPrefix(token);
+        final prefix =
+            IdentityRepository.photoPrefix(token) + (video ? '.video' : '');
         final home = widget.home;
         if (home != null) {
           scope = PhotoScope(family: home.familyId, member: home.member);
@@ -213,11 +231,13 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
           return;
         }
         if (!valid) return;
-        final fresh = await api.photoBoard(s, token);
+        final fresh = await (video
+            ? api.videoBoard(s, token)
+            : api.photoBoard(s, token));
         checked = true;
         if (!valid) return;
         final old = await vault.read(key: cacheKey!);
-        await purge();
+        await purge(reset: false);
         board = fresh;
         if (!valid) return;
         await vault.write(key: prefix, value: jsonEncode(s.toJson()));
@@ -233,10 +253,15 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
               )) {
                 continue;
               }
+              if (video &&
+                  i.access == 'original' &&
+                  data['originals'].contains(i.asset)) {
+                originals.add(i.asset);
+              }
               final json = data['files'][i.asset];
               if (json == null) continue;
               final file = PhotoFile.fromJson(json);
-              final full = data['originals'].contains(i.asset);
+              final full = !video && data['originals'].contains(i.asset);
               await verifyPhotoFile(file, i, full);
               files[i.asset] = file;
               if (full) originals.add(i.asset);
@@ -245,11 +270,27 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
             message = '本机副本损坏，请重新下载';
           }
         }
+        if (video) await pruneVideos(cacheKey!, originals);
         await save();
         if (!valid) return;
         if (change != null) {
-          await api.changePhoto(change, token);
-          board = await api.photoBoard(s, token);
+          if (video) {
+            if (change.version == 0) {
+              await readClip(
+                widget.owner,
+                widget.row!['id'],
+                () => valid,
+                (url) => uploadVideo(token, change.toJson(), url),
+              );
+            } else {
+              await uploadVideo(token, change.toJson(), null);
+            }
+          } else {
+            await api.changePhoto(change, token);
+          }
+          board = await (video
+              ? api.videoBoard(s, token)
+              : api.photoBoard(s, token));
           await purgeChanged();
           await save();
         }
@@ -263,20 +304,74 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
           )) {
             throw const ApiFailure('stale_photo');
           }
-          final file = await api.readPhotoFile(
-            PhotoRead(
-              family: s.family,
-              member: s.member,
-              asset: read.asset,
-              version: read.version,
-              kind: original ? 'original' : 'preview',
-            ),
-            token,
-          );
-          await verifyPhotoFile(file, read, original);
-          if (!valid) return;
-          files[read.asset] = file;
-          if (original) originals.add(read.asset);
+          if (video) {
+            Future<Uint8List> part(int n) async {
+              final f = await api.readVideoFile(
+                VideoRead(
+                  family: s.family,
+                  member: s.member,
+                  asset: read.asset,
+                  version: read.version,
+                  kind: original ? 'original' : 'preview',
+                  part: n,
+                ),
+                token,
+              );
+              final bytes = base64Decode(f.data);
+              if (photoDigest(bytes) != f.digest || bytes.length != f.size) {
+                throw const FormatException();
+              }
+              if (!original) {
+                await verifyPhotoFile(f, read, false);
+                files[read.asset] = f;
+              }
+              return bytes;
+            }
+
+            if (original) {
+              await receiveVideo(
+                cacheKey!,
+                read.asset,
+                read.size,
+                read.digest,
+                () => valid,
+                part,
+                () async {
+                  final latest = await api.videoBoard(s, token);
+                  if (!latest.items.any(
+                    (i) =>
+                        i.asset == read.asset &&
+                        i.version == read.version &&
+                        i.access == 'original' &&
+                        i.target == latest.here &&
+                        i.recipient == s.member,
+                  )) {
+                    throw const ApiFailure('stale_photo');
+                  }
+                },
+                (url) => probe(url, true),
+              );
+              files.remove(read.asset);
+              originals.add(read.asset);
+            } else {
+              await part(0);
+            }
+          } else {
+            final file = await api.readPhotoFile(
+              PhotoRead(
+                family: s.family,
+                member: s.member,
+                asset: read.asset,
+                version: read.version,
+                kind: original ? 'original' : 'preview',
+              ),
+              token,
+            );
+            await verifyPhotoFile(file, read, original);
+            if (!valid) return;
+            files[read.asset] = file;
+            if (original) originals.add(read.asset);
+          }
           await save();
         }
         online = true;
@@ -328,7 +423,39 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
             (!originals.contains(id) || i.access == 'original'),
       ),
     );
-    originals.removeWhere((id) => !files.containsKey(id));
+    if (video) {
+      originals.removeWhere(
+        (id) =>
+            !board!.items.any((i) => i.asset == id && i.access == 'original'),
+      );
+      await pruneVideos(cacheKey!, originals);
+    } else {
+      originals.removeWhere((id) => !files.containsKey(id));
+    }
+  }
+
+  Future<void> probe(Uri url, bool test) =>
+      _videoViewer(context, url, () => valid, test, () async => valid);
+  Future<void> play(PhotoInfo item) async {
+    setState(() => busy = true);
+    try {
+      await playSynced(
+        cacheKey!,
+        item.asset,
+        item.size,
+        item.digest,
+        () => valid,
+        (url) => probe(url, false),
+      );
+    } catch (_) {
+      originals.remove(item.asset);
+      message = '无法播放，请联网重新下载';
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        if (!valid && foreground) unawaited(run());
+      }
+    }
   }
 
   final operations = <String, String>{};
@@ -337,19 +464,25 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('确认同步照片'),
+        title: Text(video ? '确认同步视频' : '确认同步照片'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StoryPhoto(
-                photo: row['photo'],
-                digest: row['photoHash'],
-                active: widget.active,
-              ),
-              Text(
-                '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
-              ),
+              if (video)
+                Text(
+                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。删除故事不会撤回授权，已另存文件无法收回。',
+                )
+              else ...[
+                StoryPhoto(
+                  photo: row['photo'],
+                  digest: row['photoHash'],
+                  active: widget.active,
+                ),
+                Text(
+                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
+                ),
+              ],
             ],
           ),
         ),
@@ -367,6 +500,25 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     );
     if (ok != true || !active) return;
     try {
+      if (video) {
+        await run(
+          change: PhotoChange(
+            family: scope!.family,
+            member: scope!.member,
+            target: device.target,
+            recipient: device.member,
+            asset: operations.putIfAbsent(
+              device.target,
+              () => const Uuid().v4(),
+            ),
+            version: 0,
+            access: 'original',
+            data: '',
+            digest: row['video'],
+          ),
+        );
+        return;
+      }
       final data = row['photo'] as String;
       if (row['photoHash'] != null &&
           sha256.convert(utf8.encode(data)).toString() != row['photoHash']) {
@@ -408,14 +560,14 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('同步照片')),
+    appBar: AppBar(title: Text(video ? '同步视频' : '同步照片')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (widget.active() && foreground) ...[
             Text(message),
-            const Text('预览不算异机备份。默认仅本机。'),
+            Text(video ? '同步和封面均不算备份。默认仅本机。' : '预览不算异机备份。默认仅本机。'),
             if (!busy) ...[
               TextButton(
                 onPressed: () => run(),
@@ -434,13 +586,14 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                     Text('${d.name} · ${d.device} ${d.target.substring(0, 8)}'),
                     Wrap(
                       children: [
-                        TextButton(
-                          onPressed: () => send(d, false),
-                          child: const Text('仅发预览'),
-                        ),
+                        if (!video)
+                          TextButton(
+                            onPressed: () => send(d, false),
+                            child: const Text('仅发预览'),
+                          ),
                         TextButton(
                           onPressed: () => send(d, true),
-                          child: const Text('允许原图'),
+                          child: Text(video ? '允许原片' : '允许原图'),
                         ),
                       ],
                     ),
@@ -448,7 +601,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                 for (final i in board!.items) ...[
                   const Divider(),
                   Text(
-                    '${i.asset.substring(0, 8)} → ${i.target.substring(0, 8)} · ${i.access == "original" ? "允许原图" : "仅预览"}',
+                    '${i.asset.substring(0, 8)} → ${i.target.substring(0, 8)} · ${i.access == "original" ? (video ? "允许原片" : "允许原图") : "仅预览"}',
                   ),
                   if (i.sender == scope!.member && online)
                     Wrap(
@@ -460,13 +613,18 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                           ),
                         TextButton(
                           onPressed: () => restrict(i, 'revoked'),
-                          child: const Text('撤回照片'),
+                          child: Text(video ? '撤回视频' : '撤回照片'),
                         ),
                       ],
                     ),
                   if (i.target == board!.here &&
                       i.recipient == scope!.member) ...[
-                    if (files.containsKey(i.asset)) ...[
+                    if (video && originals.contains(i.asset))
+                      TextButton(
+                        onPressed: () => play(i),
+                        child: const Text('播放同步原片'),
+                      )
+                    else if (files.containsKey(i.asset)) ...[
                       StoryPhoto(
                         key: ObjectKey(files[i.asset]),
                         photo: files[i.asset]!.data,
@@ -476,7 +634,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                       ),
                       Text(originals.contains(i.asset) ? '原图已同步' : '仅缓存预览'),
                     ],
-                    if (online && !originals.contains(i.asset))
+                    if ((online || video) && !originals.contains(i.asset))
                       Wrap(
                         children: [
                           TextButton(
@@ -486,7 +644,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                           if (i.access == 'original')
                             TextButton(
                               onPressed: () => run(read: i, original: true),
-                              child: const Text('下载原图'),
+                              child: Text(video ? '下载原片 / 重试' : '下载原图'),
                             ),
                         ],
                       ),

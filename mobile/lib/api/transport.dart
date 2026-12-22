@@ -83,3 +83,37 @@ class Transport {
     }
   }
 }
+
+Future<void> uploadVideo(
+  String token,
+  Map<String, dynamic> grant,
+  Uri? clip,
+) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final request = await client.postUrl(
+      Transport.endpoint(Transport.origin, '/v1/photos/videos/change'),
+    );
+    request.followRedirects = false;
+    request.headers.set('Authorization', 'Bearer $token');
+    request.headers.set('X-Grant', jsonEncode(grant));
+    if (clip != null) {
+      if (clip.host != '127.0.0.1') throw const FormatException();
+      final source = await client.getUrl(clip);
+      source.followRedirects = false;
+      final response = await source.close();
+      if (response.statusCode != 200) throw const ApiFailure('network');
+      request.contentLength = response.contentLength;
+      await request.addStream(response.timeout(const Duration(seconds: 15)));
+    }
+    final result = await request.close().timeout(const Duration(seconds: 30));
+    await result.drain<void>();
+    if (result.statusCode != 200) throw const ApiFailure('video_upload');
+  } on IOException {
+    throw const ApiFailure('network');
+  } on TimeoutException {
+    throw const ApiFailure('network');
+  } finally {
+    client.close(force: true);
+  }
+}
