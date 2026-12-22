@@ -2464,6 +2464,56 @@ final class ManagerSummary {
   };
 }
 
+final class MealGuest {
+  const MealGuest({required this.ref, required this.owner});
+  final String ref;
+  final String owner;
+  factory MealGuest.fromJson(Map<String, dynamic> data) =>
+      MealGuest(ref: data['ref'] as String, owner: data['owner'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'owner': owner};
+}
+
+final class MealSelection {
+  const MealSelection({
+    required this.start,
+    required this.end,
+    required this.guests,
+  });
+  final int start;
+  final int end;
+  final List<MealGuest> guests;
+  factory MealSelection.fromJson(Map<String, dynamic> data) => MealSelection(
+    start: data['start'] as int,
+    end: data['end'] as int,
+    guests: (data['guests'] as List)
+        .map((item) => MealGuest.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'start': start,
+    'end': end,
+    'guests': guests.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MealTimes {
+  const MealTimes({required this.allowed, required this.available});
+  final List<Slot> allowed;
+  final List<Slot> available;
+  factory MealTimes.fromJson(Map<String, dynamic> data) => MealTimes(
+    allowed: (data['allowed'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    available: (data['available'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'allowed': allowed.map((item) => item.toJson()).toList(),
+    'available': available.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class MemberGrant {
   const MemberGrant({
     required this.family,
@@ -4970,6 +5020,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/delete',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MealTimes> mealTimes(MealSelection body, String token) async {
+    return MealTimes.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/meal',
         body: body.toJson(),
         token: token,
       ),

@@ -9,6 +9,7 @@ import 'identity/data/identity_repository.dart';
 part "text_todo.dart";
 part 'today_sources.dart';
 part 'common_week.dart';
+part 'meal.dart';
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
   final start = DateTime(d.year, d.month, switch (mode) {
@@ -60,7 +61,7 @@ class SharedCalendar extends StatefulWidget {
 }
 
 class _CalendarState extends State<SharedCalendar>
-    with WidgetsBindingObserver, _Common {
+    with WidgetsBindingObserver, _Common, _Meal {
   Calendars? data;
   bool personal = false, reading = false, needsChoice = false;
 
@@ -396,7 +397,49 @@ class _CalendarState extends State<SharedCalendar>
     }
   }
 
+  Future<void> compareMeal() async {
+    final id = ++generation;
+    setState(() {
+      busy = reading = true;
+      times = null;
+      error = '';
+    });
+    try {
+      final selection = MealSelection(
+        start: mealStart.millisecondsSinceEpoch,
+        end: mealStart.add(const Duration(hours: 2)).millisecondsSinceEpoch,
+        guests: [
+          for (final e in mealGuests.entries)
+            MealGuest(owner: e.value, ref: e.key),
+        ],
+      );
+      if (!await widget.verify() || !mounted || id != generation) {
+        throw StateError('session');
+      }
+      final answer = await widget.repo.authenticated(
+        (a, t) => a.mealTimes(selection, t),
+      );
+      if (!await widget.verify()) throw StateError('session');
+      if (mounted && id == generation) setState(() => times = answer);
+    } catch (_) {
+      if (mounted && id == generation) {
+        setState(() {
+          clearMeal();
+          data = null;
+          error = '无法核对忙闲，请联网刷新后重新选择';
+        });
+      }
+    } finally {
+      if (mounted && id == generation) {
+        setState(() {
+          busy = reading = false;
+        });
+      }
+    }
+  }
+
   void choose(CalendarHome? h) {
+    clearMeal();
     forgetWeek();
     retryInvite = null;
     inviteResult = '';
@@ -412,6 +455,8 @@ class _CalendarState extends State<SharedCalendar>
     CalendarHome? expected,
     bool keepInbox = false,
   ]) async {
+    final compare = planning && times != null;
+    times = null;
     if (!keepInbox) {
       inbox = null;
       invitePreview = null;
@@ -462,6 +507,10 @@ class _CalendarState extends State<SharedCalendar>
       };
       if (!mounted || id != generation) return;
       setState(() {
+        if (planning &&
+            data?.items.map(roster).join() != result.items.map(roster).join()) {
+          clearMeal();
+        }
         data = result;
         final live = home;
         if (live != null && snapshot != (live.selfRef, live.revision)) {
@@ -485,6 +534,7 @@ class _CalendarState extends State<SharedCalendar>
         }
         if (edit != null) reset();
       });
+      if (compare && planning) await compareMeal();
     } catch (_) {
       if (mounted && id == generation) {
         setState(() {
@@ -801,7 +851,10 @@ class _CalendarState extends State<SharedCalendar>
                 ),
             ],
           ),
-        if (personal && data != null) ...overview(data!),
+        if (personal && data != null) ...[
+          ...mealPanel(data!, busy, compareMeal),
+          ...overview(data!),
+        ],
         if (home case final h?) ...[
           ...view(h),
           commonPanel(h, busy, () => load()),

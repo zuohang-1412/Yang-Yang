@@ -343,27 +343,28 @@ def test_schedule_invitation(client, engine):
     assert old not in str(call(1))
 
 
-def two_homes(client, engine, n):
+def two_homes(client, engine, n, meal=False):
     from .support import credentials
     from .test_admin import draft, respond, send_elder, setup
 
+    selected = []
     d = client.post("/v1/registrations", json=credentials(n) | {"nickname": "豆豆"}).json()
 
     def read(u, q=""):
         return post(client, u, "/v1/calendar/read", {"query": q})["items"]
 
-    def write(u, h, title, guests):
+    def write(u, h, title, guests, windows=None):
         body = {
             "owner": h["selfRef"],
             "revision": h["revision"],
             "books": "个人",
-            "windows": [],
+            "windows": windows or [],
             "events": [
                 {
                     "key": "one",
                     "book": "个人",
                     "title": title,
-                    "place": "",
+                    "place": "私密小院" if title == "未授权聚餐" else "",
                     "start": 1800000000000,
                     "end": 1800003600000,
                     "day": False,
@@ -381,7 +382,17 @@ def two_homes(client, engine, n):
         h = read(a)[0]
         ref = next(x["selfRef"] for x in read(d) if x["selfRef"] in {p["ref"] for p in h["people"]})
         write(a, h, title, [{"ref": ref}])
-        write(b, read(b)[0], "未授权聚餐", [])
+        other = read(b)[0]
+        selected.append({"owner": ref, "ref": other["selfRef"]})
+        write(
+            b,
+            other,
+            "未授权聚餐",
+            [],
+            [{"ref": ref, "start": 1799996400000, "end": 1800007200000}] if meal and i == 1 else [],
+        )
+    if meal:
+        return d, b, selected, lambda: write(b, read(b)[0], "未授权聚餐", [])
     write(d, read(d)[0], "本人跑步", [])
 
     def titles(q=""):
@@ -396,3 +407,35 @@ def test_personal_calendars(client, engine):
     revoke, titles = two_homes(client, engine, 9830)
     revoke()
     assert titles() == {"本人跑步", "父家散步"}
+
+
+def test_meal(client, engine):
+    d, b, guests, revoke = two_homes(client, engine, 9850, True)
+
+    def check(u=d, status=200):
+        return post(
+            client,
+            u,
+            "/v1/calendar/meal",
+            {"guests": guests, "start": 1799998200000, "end": 1800005400000},
+            status,
+        )
+
+    target = guests[1]["ref"]
+
+    def slot(a, b):
+        return {"ref": target, "start": a, "end": b}
+
+    assert check() == {
+        "allowed": [slot(1799998200000, 1800005400000)],
+        "available": [slot(1799998200000, 1800000000000), slot(1800003600000, 1800005400000)],
+    }
+    for reply in [check(), post(client, d, "/v1/calendar/read", {"query": ""})]:
+        assert "未授权聚餐" not in str(reply) and "私密小院" not in str(reply)
+    check(b, 404)
+    guests.reverse()
+    guests[0]["ref"], guests[1]["ref"] = guests[1]["ref"], guests[0]["ref"]
+    check(d, 404)
+    guests[0]["ref"], guests[1]["ref"] = guests[1]["ref"], guests[0]["ref"]
+    revoke()
+    assert check() == {"allowed": [], "available": []}
