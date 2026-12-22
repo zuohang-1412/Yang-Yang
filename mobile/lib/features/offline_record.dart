@@ -128,7 +128,9 @@ String details(Map<String, dynamic> row) => switch (row['kind']) {
 
 bool photoOnly(Map<String, dynamic> row) =>
     row['kind'] == '时光日记' &&
-    (row['photo'] != null || row['photoHash'] != null) &&
+    (row['video'] != null ||
+        row['photo'] != null ||
+        row['photoHash'] != null) &&
     (row['body'] as String).trim().isEmpty;
 
 String sharedText(Map<String, dynamic> row) {

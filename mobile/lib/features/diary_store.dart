@@ -246,11 +246,52 @@ Future<List<Map<String, dynamic>>> diaryRows(
           append['author'] != owner) {
         throw StateError('author');
       }
+      final story = const Uuid().v4();
+      final clip = append.remove('_clip') as ClipViewer?;
+      if (clip != null) {
+        if (append['kind'] != '时光日记' ||
+            append['recipients'] != null ||
+            append['backup'] == true ||
+            append['photo'] != null) {
+          throw StateError('private');
+        }
+        var size = 0, part = 0;
+        var container = false;
+        Stream<Uint8List> chunks() async* {
+          while (true) {
+            if (appendActive?.call() != true) throw StateError('session');
+            final chunk = (await clipChannel.invokeMethod<Uint8List>(
+              'readVideo',
+            ))!;
+            if (chunk.isEmpty) break;
+            if (size == 0) {
+              container =
+                  chunk.length >= 12 &&
+                  String.fromCharCodes(chunk, 4, 8) == 'ftyp';
+            }
+            size += chunk.length;
+            if (size > clipLimit) throw PlatformException(code: 'size');
+            await db.customStatement('INSERT INTO journal_clip VALUES(?,?,?)', [
+              story,
+              part++,
+              chunk,
+            ]);
+            yield chunk;
+          }
+        }
+
+        append['video'] = (await sha256.bind(chunks()).single).toString();
+        append['videoBytes'] = size;
+        if (!container) throw StateError('format');
+      }
       await db.customStatement('INSERT INTO diary VALUES (?, ?, ?)', [
-        const Uuid().v4(),
+        story,
         owner,
         jsonEncode(append),
       ]);
+      if (clip != null) {
+        await _serveClip(db, story, append['videoBytes'], appendActive!, clip);
+      }
     }
     final rows = await db
         .customSelect(
@@ -615,6 +656,12 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   );
   try {
     return await db.transaction(() async {
+      await db.customStatement(
+        'CREATE TABLE IF NOT EXISTS journal_clip(story TEXT,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(story,part)) WITHOUT ROWID',
+      );
+      await db.customStatement(
+        'CREATE TRIGGER IF NOT EXISTS drop_clip AFTER DELETE ON diary BEGIN DELETE FROM journal_clip WHERE story=old.id; END',
+      );
       // Keep only opaque identities outside the replaceable account database.
       // Verify the action before publishing new barriers. A failed commit after
       // publication is completed on the next open, never by restoring content.
@@ -1309,3 +1356,111 @@ Future<void> setJournalPeople(
   );
   if (!active()) throw StateError('session');
 });
+
+const clipChannel = MethodChannel('yangyang/reminders');
+const clipLimit = 50 * 1024 * 1024;
+typedef ClipViewer = Future<void> Function(Uri url);
+Future<void> readClip(
+  String owner,
+  String story,
+  bool Function() active,
+  ClipViewer view,
+) async {
+  final size = await _queued(owner, (db) async {
+    final row = await db
+        .customSelect(
+          "SELECT payload FROM diary WHERE id=? AND author=?",
+          variables: [Variable.withString(story), Variable.withString(owner)],
+        )
+        .getSingle();
+    final data = jsonDecode(row.read<String>('payload'));
+    if (data['trashedAt'] != null || data['video'] == null) {
+      throw StateError('unavailable');
+    }
+    return data['videoBytes'] as int;
+  });
+  await _serveClip(null, story, size, active, view, owner: owner);
+}
+
+// Only the current controller receives the single-session random URL.
+Future<void> _serveClip(
+  _Database? source,
+  String story,
+  int size,
+  bool Function() active,
+  ClipViewer view, {
+  String? owner,
+}) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final path = '/${const Uuid().v4()}.mp4';
+  var open = true;
+  server.listen((request) async {
+    final response = request.response;
+    try {
+      if (!open ||
+          !active() ||
+          request.uri.path != path ||
+          !['GET', 'HEAD'].contains(request.method)) {
+        response.statusCode = 404;
+        return;
+      }
+      final range = request.headers.value('range');
+      final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(range ?? '');
+      final start = int.tryParse(match?[1] ?? '') ?? 0;
+      final end = min(size - 1, int.tryParse(match?[2] ?? '') ?? size - 1);
+      if (start > end) {
+        response.statusCode = 416;
+        return;
+      }
+      response.headers.set('Accept-Ranges', 'bytes');
+      response.headers.set('Cache-Control', 'no-store');
+      response.headers.contentType = ContentType('video', 'mp4');
+      if (match != null) {
+        response.statusCode = 206;
+        response.headers.set('Content-Range', 'bytes $start-$end/$size');
+      }
+      response.contentLength = end - start + 1;
+      if (request.method == 'HEAD') return;
+      for (var offset = start; offset <= end && open && active();) {
+        Future<List<QueryRow>> fetch(_Database db) => db
+            .customSelect(
+              "SELECT part,bytes FROM journal_clip JOIN diary ON diary.id=story WHERE story=? AND part BETWEEN ? AND ? AND json_extract(payload, '\$.trashedAt') IS NULL ORDER BY part",
+              variables: [
+                Variable.withString(story),
+                Variable.withInt(offset ~/ 131072),
+                Variable.withInt(min(end ~/ 131072, offset ~/ 131072 + 15)),
+              ],
+            )
+            .get();
+        final batch = source != null
+            ? await fetch(source)
+            : await _queued(owner!, fetch);
+        if (batch.isEmpty) break;
+        for (final part in batch) {
+          if (part.read<int>('part') != offset ~/ 131072) {
+            throw StateError('missing');
+          }
+          final bytes = part.read<Uint8List>('bytes');
+          final from = offset % 131072;
+          final n = min(bytes.length - from, end - offset + 1);
+          if (!open || !active() || n <= 0) return;
+          response.add(Uint8List.sublistView(bytes, from, from + n));
+          await response.flush();
+          offset += n;
+        }
+      }
+    } catch (_) {
+      /* Player seeks cancel outstanding range requests. */
+    } finally {
+      try {
+        await response.close();
+      } catch (_) {}
+    }
+  });
+  try {
+    await view(Uri.http('127.0.0.1:${server.port}', path));
+  } finally {
+    open = false;
+    await server.close(force: true);
+  }
+}

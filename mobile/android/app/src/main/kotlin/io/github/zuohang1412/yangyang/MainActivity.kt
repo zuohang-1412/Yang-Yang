@@ -12,6 +12,8 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    @Volatile private var stream: java.io.InputStream? = null
+    private var video = false
     private var photoReply: MethodChannel.Result? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -24,6 +26,17 @@ class MainActivity : FlutterFragmentActivity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return reply.success(null)
         if (uri.scheme != "content") return reply.error("read", null, null)
+        if (video) {
+            Thread {
+                try {
+                    stream = requireNotNull(contentResolver.openInputStream(uri))
+                    runOnUiThread { reply.success(true) }
+                } catch (_: Exception) {
+                    runOnUiThread { reply.error("read", null, null) }
+                }
+            }.start()
+            return
+        }
         Thread {
             val bytes = runCatching {
                 requireNotNull(contentResolver.openInputStream(uri)).use { input ->
@@ -69,15 +82,36 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "journalPhoto" -> {
+                    "closeVideo" -> {
+                        runCatching { stream?.close() }
+                        stream = null
+                        result.success(null)
+                    }
+                    "readVideo" -> Thread {
+                        try {
+                            val input = requireNotNull(stream)
+                            val data = ByteArray(131072)
+                            var length = 0
+                            while (length < data.size) {
+                                val n = input.read(data, length, data.size - length)
+                                if (n < 0) break
+                                length += n
+                            }
+                            runOnUiThread { result.success(data.copyOf(length)) }
+                        } catch (_: Exception) {
+                            runOnUiThread { result.error("read", null, null) }
+                        }
+                    }.start()
+                    "journalPhoto", "journalVideo" -> {
                         if (photoReply != null) result.error("busy", null, null)
                         else {
+                            video = call.method == "journalVideo"
                             photoReply = result
                             try {
                                 val action = if (Build.VERSION.SDK_INT >= 33)
                                     android.provider.MediaStore.ACTION_PICK_IMAGES
                                 else android.content.Intent.ACTION_OPEN_DOCUMENT
-                                startActivityForResult(android.content.Intent(action).setType("image/*"), 108)
+                                startActivityForResult(android.content.Intent(action).setType(if (video) "video/*" else "image/*"), 108)
                             } catch (_: Exception) {
                                 photoReply = null
                                 result.error("read", null, null)
