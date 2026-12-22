@@ -341,3 +341,58 @@ def test_schedule_invitation(client, engine):
     call(0, "send", old, 409)
     assert not call(2)
     assert old not in str(call(1))
+
+
+def two_homes(client, engine, n):
+    from .support import credentials
+    from .test_admin import draft, respond, send_elder, setup
+
+    d = client.post("/v1/registrations", json=credentials(n) | {"nickname": "豆豆"}).json()
+
+    def read(u, q=""):
+        return post(client, u, "/v1/calendar/read", {"query": q})["items"]
+
+    def write(u, h, title, guests):
+        body = {
+            "owner": h["selfRef"],
+            "revision": h["revision"],
+            "books": "个人",
+            "windows": [],
+            "events": [
+                {
+                    "key": "one",
+                    "book": "个人",
+                    "title": title,
+                    "place": "",
+                    "start": 1800000000000,
+                    "end": 1800003600000,
+                    "day": False,
+                    "first": 0,
+                    "second": 0,
+                    "guests": guests,
+                }
+            ],
+        }
+        assert client.post("/v1/calendar/save", json=body, headers=bearer(u)).status_code == 204
+
+    for i, title in enumerate(["父家散步", "母家读书"]):
+        a, b, _ = setup(client, engine, n + 1 + i * 2, combined=False)
+        respond(client, d, send_elder(client, a, draft(client, a, d)))
+        h = read(a)[0]
+        ref = next(x["selfRef"] for x in read(d) if x["selfRef"] in {p["ref"] for p in h["people"]})
+        write(a, h, title, [{"ref": ref}])
+        write(b, read(b)[0], "未授权聚餐", [])
+    write(d, read(d)[0], "本人跑步", [])
+
+    def titles(q=""):
+        return {e["title"] for x in read(d, q) for e in x["events"]}
+
+    assert titles() == {"本人跑步", "父家散步", "母家读书"}
+    assert not titles("聚餐")
+    return lambda: write(a, read(a)[0], title, []), titles
+
+
+def test_personal_calendars(client, engine):
+    revoke, titles = two_homes(client, engine, 9830)
+    revoke()
+    assert titles() == {"本人跑步", "父家散步"}

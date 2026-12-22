@@ -46,7 +46,13 @@ String roster(CalendarHome h) => jsonEncode([
 ]);
 
 class SharedCalendar extends StatefulWidget {
-  const SharedCalendar({super.key, required this.repo, required this.verify});
+  const SharedCalendar({
+    super.key,
+    required this.repo,
+    required this.verify,
+    this.onOpen,
+  });
+  final VoidCallback? onOpen;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -56,6 +62,60 @@ class SharedCalendar extends StatefulWidget {
 class _CalendarState extends State<SharedCalendar>
     with WidgetsBindingObserver, _Common {
   Calendars? data;
+  bool personal = false, reading = false, needsChoice = false;
+
+  void switchScope(CalendarHome? target) {
+    choose(target);
+    needsChoice = false;
+    personal = target == null;
+    search.clear();
+    query = '';
+    data = null;
+    load();
+  }
+
+  List<Widget> overview(Calendars calendars) {
+    final mine = <Widget>[], shared = <Widget>[];
+    for (final h in calendars.items) {
+      final rows = [...h.events]..sort((a, b) => a.start.compareTo(b.start));
+      final source = '${h.name} · ${h.selfRef.substring(0, 5)}';
+      final guests = rows.where((e) => e.owner != h.selfRef);
+      if (guests.isNotEmpty) shared.add(Text('$source · ${guests.length} 项'));
+      for (final e in rows) {
+        final own = e.owner == h.selfRef;
+        (own ? mine : shared).add(
+          ListTile(
+            title: Text(e.title),
+            subtitle: Text(
+              '${own ? "$source · ${e.book}" : who(h, e.owner)} · ${stamp(e.start)} 至 ${stamp(e.end)}',
+            ),
+          ),
+        );
+      }
+    }
+    return [
+      field(search, '在个人视图查标题'),
+      button('搜索', () {
+        query = search.text.trim();
+        load();
+      }),
+      button('清除搜索', () {
+        search.clear();
+        query = '';
+        load();
+      }),
+      if (busy)
+        const Text('正在核对权限')
+      else ...[
+        Text('我的日程 · ${mine.length} 项'),
+        ...mine,
+        const Text('家人共享'),
+        ...shared,
+        if (shared.isEmpty) const Text('暂无获准查看的共享日程'),
+      ],
+    ];
+  }
+
   String? ref;
   (String, int)? snapshot;
   bool open = false, busy = false, day = false;
@@ -77,6 +137,7 @@ class _CalendarState extends State<SharedCalendar>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    IdentityRepository.sessionRevision.addListener(closeSession);
 
     timer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!open || busy || data == null || writing || checking != null) {
@@ -120,8 +181,18 @@ class _CalendarState extends State<SharedCalendar>
     });
   }
 
+  void closeSession() => setState(() {
+    generation++;
+    busy = reading = personal = open = false;
+    data = null;
+    choose(null);
+    query = error = '';
+    search.clear();
+  });
+
   @override
   void dispose() {
+    IdentityRepository.sessionRevision.removeListener(closeSession);
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     for (final c in [name, title, place, start, end, search]) {
@@ -349,21 +420,19 @@ class _CalendarState extends State<SharedCalendar>
     final id = ++generation;
     setState(() {
       busy = true;
+      reading = edit == null;
       error = '';
     });
     try {
-      if (!await widget.verify() || !mounted || id != generation) return;
+      if (!await widget.verify()) throw StateError('session');
+      if (!mounted || id != generation) return;
       if (expected != null) {
         final latest = await widget.repo.authenticated(
           (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
         );
-        if (!mounted ||
-            id != generation ||
-            !await widget.verify() ||
-            !mounted ||
-            id != generation) {
-          return;
-        }
+        if (!mounted || id != generation) return;
+        if (!await widget.verify()) throw StateError('session');
+        if (!mounted || id != generation) return;
         if (!latest.items.any((x) => roster(x) == roster(expected))) {
           setState(() {
             data = null;
@@ -380,13 +449,9 @@ class _CalendarState extends State<SharedCalendar>
       final result = await widget.repo.authenticated(
         (a, t) => a.readCalendar(CalendarSearch(query: query), t),
       );
-      if (!mounted ||
-          id != generation ||
-          !await widget.verify() ||
-          !mounted ||
-          id != generation) {
-        return;
-      }
+      if (!mounted || id != generation) return;
+      if (!await widget.verify()) throw StateError('session');
+      if (!mounted || id != generation) return;
       final markers = {
         for (final item in result.items)
           item.selfRef: await widget.repo.pendingOperation(item.selfRef),
@@ -404,7 +469,16 @@ class _CalendarState extends State<SharedCalendar>
           snapshot = (live.selfRef, live.revision);
           if (edit == null) error = "日历已更新，已清空旧表单，请重新核对";
         }
-        if (home == null) choose(result.items.firstOrNull);
+        if (!personal && home == null) {
+          if (ref != null) {
+            needsChoice = true;
+            choose(null);
+            query = '';
+            search.clear();
+          } else if (!needsChoice) {
+            choose(result.items.firstOrNull);
+          }
+        }
         pendingPlan = markers[ref];
         if (pendingInvites[ref] != null && inbox == null) {
           inviteResult = '邀请待核对，请查回执';
@@ -421,7 +495,11 @@ class _CalendarState extends State<SharedCalendar>
         });
       }
     } finally {
-      if (mounted && id == generation) setState(() => busy = false);
+      if (mounted && id == generation) {
+        setState(() {
+          busy = reading = false;
+        });
+      }
     }
   }
 
@@ -593,26 +671,6 @@ class _CalendarState extends State<SharedCalendar>
       ...invitationView(h),
       Wrap(
         children: [
-          for (final x in data!.items)
-            ChoiceChip(
-              label: Text('${x.name} · ${x.selfRef.substring(0, 5)}'),
-              selected: ref == x.selfRef,
-              onSelected: busy
-                  ? null
-                  : (_) {
-                      setState(() {
-                        choose(x);
-                        search.clear();
-                        query = '';
-                        data = null;
-                      });
-                      load();
-                    },
-            ),
-        ],
-      ),
-      Wrap(
-        children: [
           for (final p in h.people)
             FilterChip(
               avatar: Icon(Icons.circle, color: color(p.ref)),
@@ -705,7 +763,11 @@ class _CalendarState extends State<SharedCalendar>
   Widget build(BuildContext context) => Column(
     children: [
       button(open ? '收起共享日历' : '共享日历', () {
+        if (!open) widget.onOpen?.call();
         setState(() {
+          generation++;
+          busy = reading = personal = false;
+          needsChoice = false;
           open = !open;
           data = null;
           choose(null);
@@ -715,9 +777,31 @@ class _CalendarState extends State<SharedCalendar>
         if (open) load();
       }),
       if (open) ...[
+        if (needsChoice) const Text('家庭权限已变化，请重新选择范围'),
         if (error.isNotEmpty) Text(error),
         button('联网刷新或重试', () => load()),
         if (data?.items.isEmpty == true) const Text('暂无可用家庭'),
+        if (data case final calendars?)
+          Wrap(
+            children: [
+              ChoiceChip(
+                label: const Text('个人视图'),
+                selected: personal,
+                onSelected: writing || (busy && !reading)
+                    ? null
+                    : (_) => switchScope(null),
+              ),
+              for (final x in calendars.items)
+                ChoiceChip(
+                  label: Text('${x.name} · ${x.selfRef.substring(0, 5)}'),
+                  selected: ref == x.selfRef,
+                  onSelected: writing || (busy && !reading)
+                      ? null
+                      : (_) => switchScope(x),
+                ),
+            ],
+          ),
+        if (personal && data != null) ...overview(data!),
         if (home case final h?) ...[
           ...view(h),
           commonPanel(h, busy, () => load()),

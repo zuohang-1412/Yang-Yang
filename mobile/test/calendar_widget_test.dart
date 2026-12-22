@@ -17,6 +17,8 @@ class CalendarTransport extends Transport {
   CalendarEdit? saved;
   String guestName = '远';
   bool offline = false;
+  bool families = false, removed = false, revoked = false;
+  final searches = <String>[];
   String query = '';
   @override
   Future<Map<String, dynamic>> send(
@@ -25,6 +27,7 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/read')) searches.add(body!['query'] as String);
     if (path.endsWith('/personal')) {
       writes++;
       await delay?.future;
@@ -81,7 +84,7 @@ class CalendarTransport extends Transport {
     query = body!['query'];
     return Calendars(
       items: [
-        for (final ref in ['first', 'other'])
+        for (final ref in [if (!removed) 'first', 'other'])
           CalendarHome(
             grants: const [],
             selfRef: ref,
@@ -95,19 +98,28 @@ class CalendarTransport extends Transport {
             events:
                 today ??
                 [
-                  if (query.isEmpty)
+                  if (families
+                      ? (!(revoked && ref == 'first') &&
+                            (ref == 'first' ? '父家散步' : '母家读书').contains(query))
+                      : query.isEmpty)
                     VisibleAppointment(
                       key: 'hidden',
                       book: '工作',
-                      title: '会议',
+                      title: families
+                          ? (ref == 'first' ? '父家散步' : '母家读书')
+                          : '会议',
                       place: '',
-                      start: 1800000000000,
-                      end: 1800003600000,
+                      start: families
+                          ? DateTime.now().millisecondsSinceEpoch
+                          : 1800000000000,
+                      end: families
+                          ? DateTime.now().millisecondsSinceEpoch + 1000
+                          : 1800003600000,
                       day: false,
                       first: 0,
                       second: 0,
                       guests: [],
-                      owner: ref,
+                      owner: families ? 'guest' : ref,
                       changed: 0,
                     ),
                 ],
@@ -200,7 +212,7 @@ void main() {
     await tap('今天');
     expect(find.byType(CheckboxListTile), findsNothing);
     expect(find.text('查看冲突建议'), findsNothing);
-    for (final offline in [false, true]) {
+    for (final offline in [null, false, true]) {
       transport.today = rows;
       await tap('重新核对来源');
       for (final i in [0, 1]) {
@@ -218,6 +230,15 @@ void main() {
       await tap('回查来源 2');
       expect(find.textContaining('湖边'), findsOneWidget);
       expect(find.textContaining('山边'), findsNothing);
+      if (offline == null) {
+        transport.today = [];
+        await tap('家 · other');
+        expect(find.textContaining('两项安排'), findsNothing);
+        expect(find.textContaining('湖边'), findsNothing);
+        expect(find.text('回查来源 1'), findsNothing);
+        await tap('家 · first');
+        continue;
+      }
       transport.offline = offline;
       transport.today = rows.skip(1).toList();
       await tap('回查来源 1');
@@ -262,6 +283,96 @@ void main() {
     expect(find.text('今天'), findsOneWidget);
   });
 
+  testWidgets('F05 切家丢弃迟到搜索，断网和换号清空', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    bool verified = true;
+    final transport = CalendarTransport()..families = true;
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => verified),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    await tap('个人视图');
+    expect(find.text('父家散步'), findsOneWidget);
+    transport.revoked = true;
+    await tap('联网刷新或重试');
+    expect(find.text('父家散步'), findsNothing);
+    expect(find.text('家 · first'), findsOneWidget);
+    expect(find.text('家 · first · 1 项'), findsNothing);
+    expect(find.text('家 · other · 1 项'), findsOneWidget);
+    transport.revoked = false;
+    await tap('家 · first');
+    await t.enterText(find.byType(TextField).first, '父家');
+    final pending = Completer<void>();
+    transport.delay = pending;
+    await tap('搜索');
+    expect(transport.searches.last, '父家');
+    transport.delay = null;
+    await tap('家 · other');
+    expect(transport.searches.last, isEmpty);
+    expect(
+      t.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    pending.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('家 · first · 1 项'), findsNothing);
+    expect(find.textContaining('我的日程 ·'), findsNothing);
+    expect(find.textContaining('两项安排'), findsNothing);
+    expect(find.textContaining('父家散步'), findsNothing);
+    expect(find.textContaining('母家读书'), findsOneWidget);
+    await tap('个人视图');
+    await tap('家 · first');
+    await t.enterText(find.byType(TextField).first, '父家');
+    await tap('搜索');
+    transport.removed = true;
+    await tap('联网刷新或重试');
+    await tap('联网刷新或重试');
+    expect(find.text('家庭权限已变化，请重新选择范围'), findsOneWidget);
+    expect(find.textContaining('母家读书'), findsNothing);
+    await tap('个人视图');
+    expect(find.text('父家散步'), findsNothing);
+    verified = false;
+    await tap('联网刷新或重试');
+    expect(find.text('母家读书'), findsNothing);
+    verified = true;
+    transport.removed = false;
+    transport.offline = true;
+    await tap('联网刷新或重试');
+    expect(find.textContaining('母家读书'), findsNothing);
+    transport.offline = false;
+    await tap('联网刷新或重试');
+    expect(find.text('父家散步'), findsOneWidget);
+    transport.delay = Completer<void>();
+    await tap('联网刷新或重试');
+    IdentityRepository.sessionRevision.value++;
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('个人视图'), findsNothing);
+    expect(find.textContaining('父家散步'), findsNothing);
+  });
   testWidgets('文字待办缺项、重名、修正、取消和成员变化', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'test',
