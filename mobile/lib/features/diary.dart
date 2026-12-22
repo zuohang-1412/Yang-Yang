@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -227,6 +228,22 @@ class _DiaryState extends ConsumerState<Diary> {
     kind = '日记';
   }
 
+  String? expandedStory;
+  Widget storyImage(Map<String, dynamic> row, bool Function() active) {
+    final id = row['id'] as String;
+    final expanded = expandedStory == id;
+    return StoryPhoto(
+      key: ValueKey((row, expanded)),
+      photo: row['photo'],
+      digest: row['photoHash'],
+      active: active,
+      original: expanded,
+      toggle: () {
+        if (active()) setState(() => expandedStory = expanded ? null : id);
+      },
+    );
+  }
+
   Future<void> pickPhoto() async {
     final here = captureVisit();
     setState(() => busy = true);
@@ -253,6 +270,8 @@ class _DiaryState extends ConsumerState<Diary> {
       if (file == null || !here()) return;
       final data = await readPhoto(file);
       if (here()) setState(() => photo = data);
+    } on FormatException catch (error) {
+      if (here()) setState(() => status = error.message);
     } on PlatformException catch (error) {
       if (here()) {
         setState(
@@ -397,6 +416,7 @@ class _DiaryState extends ConsumerState<Diary> {
       readingBoard = false;
       updates.epoch++;
       visit = visits.advance();
+      expandedStory = null;
       verified = null;
       members.clear();
       resetScope();
@@ -1285,10 +1305,11 @@ class _DiaryState extends ConsumerState<Diary> {
                                   child: const Text('移除所选照片'),
                                 ),
                               if (photo != null)
-                                Image.memory(
-                                  base64Decode(photo!),
-                                  cacheWidth: 320,
-                                  height: 80,
+                                StoryPhoto(
+                                  key: ObjectKey(photo),
+                                  photo: photo,
+                                  digest: null,
+                                  active: stillHere,
                                 ),
                               if (kind == '时光日记')
                                 const Text('PNG 或 JPEG，最多 4 MB。原图仅保存在本机。')
@@ -1623,12 +1644,9 @@ class _DiaryState extends ConsumerState<Diary> {
                                   )
                               else if (details(row).isNotEmpty)
                                 Text(details(row)),
-                              if (row['photo'] case final String photo)
-                                Image.memory(
-                                  base64Decode(photo),
-                                  cacheWidth: 320,
-                                  height: 100,
-                                ),
+                              if (row.containsKey('photo') ||
+                                  row.containsKey('photoHash'))
+                                storyImage(row, stillHere),
                               Text(scopeLabel(row), style: Leaf.caption),
                               if (photoOnly(row))
                                 const Text('照片仅保存在本机，添加正文后可单独发送文字')
@@ -1762,4 +1780,142 @@ class _DiaryState extends ConsumerState<Diary> {
       ),
     );
   }
+}
+
+// Keep the viewer inside its story so removing the row also removes the image.
+class StoryPhoto extends StatefulWidget {
+  const StoryPhoto({
+    super.key,
+    required this.photo,
+    required this.digest,
+    this.original = false,
+    this.toggle,
+    required this.active,
+  });
+  final Object? photo, digest;
+  final bool original;
+  final VoidCallback? toggle;
+  final bool Function() active;
+  @override
+  State<StoryPhoto> createState() => _StoryPhotoState();
+}
+
+class _StoryPhotoState extends State<StoryPhoto> {
+  ui.Image? image;
+  bool failed = false, loading = true;
+  bool get original => widget.original;
+  final viewerKey = GlobalKey();
+  final transform = TransformationController();
+  @override
+  void initState() {
+    super.initState();
+    load(original);
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    transform.dispose();
+    super.dispose();
+  }
+
+  Future<void> load(bool full) async {
+    ui.Image? next;
+    try {
+      final data = widget.photo as String;
+      if (data.length > 5592408 ||
+          widget.digest != null &&
+              sha256.convert(utf8.encode(data)).toString() != widget.digest) {
+        throw const FormatException();
+      }
+      next = await decodePhoto(
+        base64Decode(data),
+        preview: !full,
+        legacy: widget.digest == null,
+      );
+    } catch (_) {
+      next = null;
+    }
+    if (!mounted || !widget.active()) {
+      next?.dispose();
+      return;
+    }
+    setState(() {
+      image?.dispose();
+      image = next;
+      failed = image == null;
+
+      loading = false;
+      transform.value = Matrix4.identity();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: IdentityRepository.sessionRevision,
+    builder: (context, _, child) {
+      if (!widget.active()) return const SizedBox.shrink();
+      if (failed) {
+        return Column(
+          children: [
+            const Text('原图缺失、损坏或尺寸过大，故事仍保留'),
+            if (original)
+              TextButton(onPressed: widget.toggle, child: const Text('收起原图')),
+          ],
+        );
+      }
+      if (loading) return const Text('正在读取照片…');
+      return Column(
+        children: [
+          if (original)
+            SizedBox(
+              height: 320,
+              width: double.infinity,
+              child: InteractiveViewer(
+                key: viewerKey,
+                transformationController: transform,
+                maxScale: 32,
+                child: RawImage(
+                  image: image,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.none,
+                ),
+              ),
+            )
+          else
+            RawImage(image: image, height: 100, fit: BoxFit.contain),
+          Wrap(
+            children: [
+              if (widget.toggle != null)
+                TextButton(
+                  onPressed: widget.toggle,
+                  child: Text(original ? '收起原图' : '查看原图'),
+                ),
+              if (original)
+                TextButton(
+                  onPressed: () {
+                    final scale = transform.value.getMaxScaleOnAxis();
+                    final center = viewerKey.currentContext!.size!.center(
+                      Offset.zero,
+                    );
+                    final factor = (32 / scale).clamp(1.0, 2.0);
+                    transform.value = Matrix4.identity()
+                      ..translateByDouble(center.dx, center.dy, 0, 1)
+                      ..scaleByDouble(factor, factor, 1, 1)
+                      ..translateByDouble(-center.dx, -center.dy, 0, 1)
+                      ..multiply(transform.value);
+                  },
+                  child: const Text('放大'),
+                ),
+              if (original)
+                TextButton(
+                  onPressed: () => transform.value = Matrix4.identity(),
+                  child: const Text('还原'),
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
 }
