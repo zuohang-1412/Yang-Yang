@@ -1,10 +1,11 @@
-import "../api/client.g.dart";
-
-import "package:uuid/uuid.dart";
-
-import "dart:typed_data";
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:uuid/uuid.dart';
+
+import '../api/client.g.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
@@ -82,6 +83,118 @@ class _Result implements Sink<Digest> {
   void close() {}
 }
 
+class MissingOriginals implements Exception {
+  const MissingOriginals(this.reasons);
+  final List<String> reasons;
+}
+
+const _wireSize = 256 * 1024;
+int _plainSize(String scope) => scope == '个人' ? _wireSize - 28 : _wireSize;
+int _maxParts(String scope) => scope == '个人' ? 320 : 8;
+
+class ArchiveTooLarge implements Exception {
+  final String scope;
+  final int bytes;
+  const ArchiveTooLarge(this.scope, this.bytes);
+  String get message => capacityHint(scope, bytes);
+}
+
+String capacityHint(String scope, [int? bytes]) {
+  final personal = scope == '个人';
+  final limit = _maxParts(scope) * _plainSize(scope);
+  final selected = bytes == null ? '' : '已选内容至少 $bytes 字节，';
+  return '${personal ? "个人" : "家庭"}副本超限 · $selected上限 $limit 字节（${_maxParts(scope)} 块，含清单与编码）。${personal ? "请减少勾选的记录或视频，分批创建。" : "当前家庭清单需要完整保存，暂不支持拆分。请保留本机内容，勿删除记录或撤回分享。"}原件和已有副本保留。';
+}
+
+int archiveParts(String scope, int length) {
+  if (length <= 0) throw const FormatException();
+  final size = _plainSize(scope);
+  final count = (length + size - 1) ~/ size;
+  if (count > _maxParts(scope)) throw ArchiveTooLarge(scope, length);
+  return count;
+}
+
+typedef EmitBytes = Future<void> Function(List<int>);
+typedef WriteClip = Future<void> Function(Map<String, dynamic>, EmitBytes);
+
+// Keep JSON framing identical to the recovery client. Only metadata and photo
+// references are retained here. A video is opened only after the whole plan fits.
+class BackupPlan {
+  final List<Future<void> Function(EmitBytes)> _writers = [];
+  int _length = 0;
+  int get length => _length;
+  late final Digest stamp;
+  Future<void> write(EmitBytes emit) async {
+    for (final writer in _writers) {
+      await writer(emit);
+    }
+  }
+
+  BackupPlan(
+    String owner,
+    String scope,
+    List<Map<String, dynamic>> items,
+    WriteClip streamClip,
+  ) {
+    final result = _Result();
+    final fingerprint = sha256.startChunkedConversion(result);
+    void literal(String text) {
+      final bytes = utf8.encode(text);
+      _length += bytes.length;
+      fingerprint.add(bytes);
+      _writers.add((send) => send(bytes));
+    }
+
+    literal(
+      '{"owner":${jsonEncode(owner)},"scope":${jsonEncode(scope)},"items":[',
+    );
+    for (final (index, row) in items.indexed) {
+      final meta = Map<String, dynamic>.of(row);
+      final photo = meta.remove('photo') as String?;
+      final json = jsonEncode(meta);
+      literal('${index == 0 ? "" : ","}${json.substring(0, json.length - 1)}');
+      if (photo != null) {
+        // The snapshot has checked the Base64 and bound its hash into the metadata.
+        if (meta['photoHash'] == null) throw const FormatException();
+        literal(',"photo":"');
+        _length += photo.length;
+        _writers.add((send) async {
+          for (int start = 0; start < photo.length; start += 65536) {
+            await send(
+              ascii.encode(
+                photo.substring(start, min(start + 65536, photo.length)),
+              ),
+            );
+          }
+        });
+        literal('"');
+      }
+      if (meta['video'] != null || meta['videoBytes'] != null) {
+        final size = meta['videoBytes'];
+        if (size is! int || size < 12 || meta['video'] is! String) {
+          throw MissingOriginals(['第${index + 1}篇 · 视频大小或摘要缺失']);
+        }
+        literal(',"clip":"');
+        _length += 4 * ((size + 2) ~/ 3);
+        _writers.add((send) async {
+          try {
+            await streamClip(meta, send);
+          } on FormatException {
+            throw MissingOriginals(['第${index + 1}篇 · 视频缺块或摘要不符']);
+          }
+        });
+        literal('"');
+      }
+      literal('}');
+      archiveParts(scope, length);
+    }
+    literal(']}');
+    archiveParts(scope, length);
+    fingerprint.close();
+    stamp = result.value;
+  }
+}
+
 Future<void> createArchive(
   String owner,
   String scope,
@@ -89,52 +202,126 @@ Future<void> createArchive(
   Uint8List data,
   SendBlock send,
   Future<bool> Function() current,
-) async {
-  const size = 256 * 1024 - 28;
-  if (data.isEmpty || data.length > 320 * size) throw const FormatException();
-  final blocks = <List<int>>[];
-  for (int offset = 0; offset < data.length; offset += size) {
-    final chunk = Uint8List.sublistView(
-      data,
-      offset,
-      min(offset + size, data.length),
-    );
-    blocks.add(scope == '个人' ? await sealCopy(chunk, code) : chunk);
-  }
-  final digest = await sha256.bind(Stream.fromIterable(blocks)).single;
-  final info = BackupInfo(
-    archive: const Uuid().v4(),
-    scope: scope,
-    total: blocks.length,
-    digest: digest.toString(),
-    created: 0,
-  );
-  try {
-    for (int i = 0; i < blocks.length; i++) {
-      await send(_request(info, owner, 'put', i, base64Encode(blocks[i])));
-    }
-    blocks.clear();
-    if (!await current()) throw StateError('scope');
-    final commit = _request(info, owner, 'commit', 0);
-    try {
-      await send(commit);
-    } catch (_) {
-      if (!await current()) rethrow;
-      await send(commit);
-    }
-    if (await verifyArchive(info, owner, code, send) != sha256.convert(data) ||
-        !await current()) {
-      throw StateError('stale');
-    }
-  } catch (_) {
-    try {
-      await send(_request(info, owner, 'cancel', 0));
-    } catch (_) {}
-    rethrow;
-  }
-}
+) => transferArchive(
+  owner,
+  scope,
+  code,
+  data.length,
+  (emit) => emit(data),
+  send,
+  current,
+);
 
-class MissingOriginals implements Exception {
-  const MissingOriginals(this.reasons);
-  final List<String> reasons;
+Future<void> transferArchive(
+  String owner,
+  String scope,
+  String code,
+  int length,
+  Future<void> Function(EmitBytes) write,
+  SendBlock send,
+  Future<bool> Function() current, {
+  bool Function()? active,
+}) async {
+  final total = archiveParts(scope, length);
+  final size = _plainSize(scope);
+  final clearResult = _Result(), wireResult = _Result();
+  final clear = sha256.startChunkedConversion(clearResult);
+  final wire = sha256.startChunkedConversion(wireResult);
+  final pending = Uint8List(size);
+  final family = <Uint8List>[];
+  int used = 0, received = 0;
+  File? spool;
+  RandomAccessFile? file;
+  void check() {
+    if (active?.call() == false) throw StateError('cancelled');
+  }
+
+  Future<void> flush() async {
+    check();
+    final part = Uint8List.sublistView(pending, 0, used);
+    clear.add(part);
+    if (file != null) {
+      final sealed = await sealCopy(part, code);
+      wire.add(sealed);
+      await file!.writeFrom(sealed);
+    } else {
+      wire.add(part);
+      family.add(Uint8List.fromList(part));
+    }
+    used = 0;
+  }
+
+  Future<void> emit(List<int> bytes) async {
+    check();
+    received += bytes.length;
+    if (received > length) throw const FormatException();
+    for (int pos = 0; pos < bytes.length;) {
+      final n = min(bytes.length - pos, size - used);
+      pending.setRange(used, used + n, bytes, pos);
+      used += n;
+      pos += n;
+      if (used == size) await flush();
+    }
+  }
+
+  final id = const Uuid().v4();
+  try {
+    if (scope == '个人') {
+      spool = File('${Directory.systemTemp.path}/yy-sealed-$id');
+      await spool.create(exclusive: true);
+      file = await spool.open(mode: FileMode.write);
+      // Both mobile platforms keep an unlinked descriptor alive until close,
+      // including when the OS kills the app during packaging.
+      if (Platform.isAndroid || Platform.isIOS) await spool.delete();
+    }
+    await write(emit);
+    if (received != length) throw const FormatException();
+    if (used != 0) await flush();
+    clear.close();
+    wire.close();
+    await file?.setPosition(0);
+    final info = BackupInfo(
+      archive: id,
+      scope: scope,
+      total: total,
+      digest: wireResult.value.toString(),
+      created: 0,
+    );
+    check();
+    try {
+      for (int i = 0; i < total; i++) {
+        check();
+        final bytes = file == null
+            ? family[i]
+            : await file.read(min(size, length - i * size) + 28);
+        if (file != null && bytes.length != min(size, length - i * size) + 28) {
+          throw const FormatException();
+        }
+        await send(_request(info, owner, 'put', i, base64Encode(bytes)));
+      }
+      if (!await current()) throw StateError('scope');
+      final commit = _request(info, owner, 'commit', 0);
+      try {
+        await send(commit);
+      } catch (_) {
+        if (!await current()) rethrow;
+        await send(commit);
+      }
+      if (await verifyArchive(info, owner, code, send) != clearResult.value ||
+          !await current()) {
+        throw StateError('stale');
+      }
+    } catch (_) {
+      try {
+        await send(_request(info, owner, 'cancel', 0));
+      } catch (_) {}
+      rethrow;
+    }
+  } finally {
+    try {
+      await file?.close();
+    } finally {
+      if (spool != null && await spool.exists()) await spool.delete();
+    }
+  }
 }

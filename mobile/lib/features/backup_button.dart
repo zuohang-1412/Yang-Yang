@@ -1,8 +1,9 @@
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'backup_copy.dart';
+import '../api/transport.dart' show ApiFailure;
 
 class BackupButton extends StatefulWidget {
   const BackupButton({
@@ -15,7 +16,7 @@ class BackupButton extends StatefulWidget {
   });
   final String scope, owner;
   final SendBlock send;
-  final Future<String> Function() snapshot;
+  final Future<BackupPlan> Function() snapshot;
   final bool personal;
   @override
   State<BackupButton> createState() => _BackupButtonState();
@@ -54,7 +55,7 @@ class _BackupButtonState extends State<BackupButton>
     }
   }
 
-  Future<void> run(String key) async {
+  Future<void> run([String? key]) async {
     final epoch = ++generation;
     final snapshot = widget.snapshot;
     bool valid() => mounted && epoch == generation;
@@ -68,18 +69,42 @@ class _BackupButtonState extends State<BackupButton>
     try {
       final data = await snapshot();
       if (!valid()) return;
-      await createArchive(widget.owner, widget.scope, key, utf8.encode(data), (
-        request,
-      ) {
-        if (!valid() && request.action != "cancel") {
-          throw StateError("cancelled");
-        }
-        return widget.send(request);
-      }, () async => valid() && await snapshot() == data && valid());
+      if (widget.personal && key == null) {
+        code = recoveryCode();
+        result =
+            '预计 ${data.length} 字节 · ${archiveParts(widget.scope, data.length)} 块';
+        return;
+      }
+      await transferArchive(
+        widget.owner,
+        widget.scope,
+        key ?? '',
+        data.length,
+        data.write,
+        (request) {
+          if (!valid() && request.action != "cancel") {
+            throw StateError("cancelled");
+          }
+          return widget.send(request);
+        },
+        () async =>
+            valid() && (await snapshot()).stamp == data.stamp && valid(),
+        active: valid,
+      );
       if (valid()) {
         result =
             '${DateTime.now().toLocal().toString().substring(0, 16)} · 缺件 0 · 加密副本读回一致，异机待核验。未备份';
       }
+    } on ArchiveTooLarge catch (e) {
+      if (valid()) result = e.message;
+    } on ApiFailure catch (e) {
+      if (valid()) {
+        result = e.code == 'backup_capacity'
+            ? capacityHint(widget.scope)
+            : '服务暂不可用或权限已变，请联网重新核对。原件和已有副本保留。';
+      }
+    } on FileSystemException {
+      if (valid()) result = '无法暂存加密分块，请检查本机可用空间后重试。原件和已有副本保留。';
     } on MissingOriginals catch (e) {
       if (valid()) {
         result = "未备份 · 缺件 ${e.reasons.length}\n${e.reasons.join("\n")}";
@@ -99,18 +124,7 @@ class _BackupButtonState extends State<BackupButton>
       Text('${widget.scope} · AES-256-GCM · 隔离服务 · 异机待核验'),
       if (code == null)
         OutlinedButton(
-          onPressed: busy
-              ? null
-              : () {
-                  if (widget.personal) {
-                    setState(() {
-                      code = recoveryCode();
-                      result = '';
-                    });
-                  } else {
-                    run(recoveryCode());
-                  }
-                },
+          onPressed: busy ? null : () => run(),
           child: const Text('创建秧秧备份'),
         )
       else if (!hidden) ...[

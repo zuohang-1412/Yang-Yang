@@ -1,4 +1,4 @@
-import "dart:typed_data" show BytesBuilder;
+import 'backup_copy.dart' show EmitBytes;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -1574,15 +1574,18 @@ Future<int> syncedBlockCount(String key) => _queued(
           .read<int>('n'),
 );
 
-Future<String> backupClip(String owner, Map<String, dynamic> row) => _queued(
-  owner,
-  (db) async {
-    final bytes = BytesBuilder(copy: false);
-    final expected = row['videoBytes'];
-    if (expected is! int || expected < 12 || expected > clipLimit) {
-      throw const FormatException();
-    }
-    for (int part = 0; bytes.length < expected; part++) {
+Future<void> backupClip(
+  String owner,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) => _queued(owner, (db) async {
+  final expected = row['videoBytes'];
+  if (expected is! int || expected < 12 || expected > clipLimit) {
+    throw const FormatException();
+  }
+  int size = 0;
+  Stream<List<int>> chunks() async* {
+    for (int part = 0; size < expected; part++) {
       final chunk = await db
           .customSelect(
             'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
@@ -1590,14 +1593,33 @@ Future<String> backupClip(String owner, Map<String, dynamic> row) => _queued(
           )
           .getSingleOrNull();
       final data = chunk?.read<Uint8List>('bytes');
-      if (data == null || data.isEmpty) throw const FormatException();
-      bytes.add(data);
+      if (data == null || data.isEmpty || size + data.length > expected) {
+        throw const FormatException();
+      }
+      size += data.length;
+      yield data;
     }
-    final raw = bytes.takeBytes();
-    if (raw.length != expected ||
-        sha256.convert(raw).toString() != row['video']) {
-      throw const FormatException();
-    }
-    return base64Encode(raw);
-  },
-);
+  }
+
+  // Split at multiples of three so only the final fragment has padding.
+  var tail = Uint8List(0);
+  final digest = await sha256
+      .bind(
+        chunks().asyncMap((data) async {
+          final joined = Uint8List(tail.length + data.length)
+            ..setAll(0, tail)
+            ..setAll(tail.length, data);
+          final end = joined.length - joined.length % 3;
+          if (end > 0) {
+            await emit(
+              ascii.encode(base64Encode(Uint8List.sublistView(joined, 0, end))),
+            );
+          }
+          tail = joined.sublist(end);
+          return data;
+        }),
+      )
+      .single;
+  if (digest.toString() != row['video']) throw const FormatException();
+  if (tail.isNotEmpty) await emit(ascii.encode(base64Encode(tail)));
+});

@@ -38,6 +38,12 @@ def test_persistence(client, engine):
     def call(action, status=200, **changes):
         return post(client, a, URL, dict(req, action=action, **changes), status)
 
+    post(client, a, URL, dict(req, total=321), 422)
+    large = dict(manifest(a, b"z" * 262144), total=320)
+    post(client, a, URL, large)
+    post(client, a, URL, dict(large, part=319))
+    post(client, a, URL, dict(large, action="cancel", data=""))
+    assert post(client, a, URL, manifest(a, b"z" * 262145), 413)["code"] == "backup_capacity"
     call("put", data=base64.b64encode(b"b" * 100).decode())
     call("commit", 409)
     call("get", 409)
@@ -70,6 +76,11 @@ def test_family(client, engine):
         post(client, a, "/v1/life/scope", dict(grant, enabled=enabled))
 
     access(True)
+    limit = dict(manifest(a, b"z" * 262144, scope), total=8)
+    post(client, a, URL, limit)
+    post(client, a, URL, dict(limit, part=7))
+    post(client, a, URL, dict(limit, action="cancel", data=""))
+    assert post(client, a, URL, dict(limit, total=9), 413)["code"] == "backup_capacity"
     item = {"id": str(uuid4()), "body": "虚构故事", "version": 0}
     post(
         client,

@@ -160,6 +160,13 @@ void main() {
     await hit(find.text('个人备份 · 私人日记'));
     Future<String> submit() async {
       await hit(find.text('创建秧秧备份'));
+      for (
+        int i = 0;
+        i < 80 && !t.any(find.byKey(const ValueKey("recovery-code")));
+        i++
+      ) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
       final code = t
           .widget<Text>(find.byKey(const ValueKey('recovery-code')))
           .data!;
@@ -180,7 +187,7 @@ void main() {
       return code;
     }
 
-    await submit();
+    await hit(find.text("创建秧秧备份"));
     for (int i = 0; i < 60 && !t.any(find.textContaining('缺件 2')); i++) {
       await t.pump(const Duration(milliseconds: 150));
     }

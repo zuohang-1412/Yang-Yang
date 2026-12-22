@@ -1,5 +1,5 @@
 import 'backup_button.dart';
-import 'backup_copy.dart' show MissingOriginals;
+import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
 import 'diary.dart'
@@ -1181,12 +1181,6 @@ class _QuotaPageState extends State<_QuotaPage> {
             if (r['video'] != null || r['videoBytes'] != null) {
               if (mediaDestination(choices, '视频') != '云') {
                 missing.add('第${items.length + 1}篇 · 视频未选择模拟云，未上传');
-              } else {
-                try {
-                  item['clip'] = await backupClip(owner, r);
-                } on FormatException {
-                  missing.add('第${items.length + 1}篇 · 视频缺块或摘要不符');
-                }
               }
             }
             items.add(item);
@@ -1199,7 +1193,12 @@ class _QuotaPageState extends State<_QuotaPage> {
             await widget.repo.diaryOwner() != owner) {
           throw StateError('scope');
         }
-        return jsonEncode({'owner': owner, 'scope': label, 'items': items});
+        return BackupPlan(
+          owner,
+          label,
+          items,
+          (row, emit) => backupClip(owner, row, emit),
+        );
       },
     );
   }

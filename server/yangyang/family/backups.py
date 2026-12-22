@@ -54,13 +54,18 @@ class Event(Base):
     at: Mapped[int]
 
 
+BLOCK_BYTES = 256 * 1024
+PERSONAL_BLOCKS = 320
+FAMILY_BLOCKS = 8
+
+
 class CopyRequest(Model):
     archive: UUID
     owner: str
     scope: str = Field(max_length=48)
     action: str = Field(pattern="^(put|commit|get|cancel)$")
-    part: int = Field(ge=0, lt=320)
-    total: int = Field(ge=1, le=320)
+    part: int = Field(ge=0, lt=PERSONAL_BLOCKS)
+    total: int = Field(ge=1, le=PERSONAL_BLOCKS)
     digest: str = Field(pattern="^[0-9a-f]{64}$")
     data: str = Field(max_length=350000)
 
@@ -239,8 +244,8 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
         # Serialize reads with stop_life, which removes all copies for this author.
         db.get(Account, account.account_id, with_for_update=True)
         db.get(Family, family, with_for_update=True)
-        if body.total > 8:
-            raise HTTPException(409)
+        if body.total > FAMILY_BLOCKS:
+            raise HTTPException(413, "backup_capacity")
         board = life_board(current, db)
         if not any(s.enabled and s.family == family for s in board.scopes):
             raise HTTPException(403)
@@ -265,7 +270,9 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
             raw = base64.b64decode(body.data, validate=True)
         except ValueError:
             raise HTTPException(422) from None
-        if not raw or len(raw) > 262144 or row.ready:
+        if len(raw) > BLOCK_BYTES:
+            raise HTTPException(413, "backup_capacity")
+        if not raw or row.ready:
             raise HTTPException(409)
         nonce = os.urandom(12)
         db.merge(
@@ -285,7 +292,7 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
             chunk = read(i)
             digest.update(chunk)
             if personal:
-                if len(chunk) < 28:
+                if len(chunk) <= 28:
                     raise HTTPException(409)
             else:
                 content.extend(chunk)
