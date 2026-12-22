@@ -253,7 +253,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         for (final r in board.items) 'task:${r.requestId}:${r.revision}',
         for (final c in growth.items)
           for (final e in c.entries)
-            '${c.family}:${c.child}:${e.activity}:${e.createdAt}',
+            if (!e.incoming && e.fact.isEmpty)
+              '${c.family}:${c.child}:${e.activity}:${e.createdAt}',
       ];
     }
     final care = await widget.repo.authenticated((api, t) => api.careGrants(t));

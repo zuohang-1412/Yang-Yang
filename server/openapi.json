@@ -2178,6 +2178,10 @@
             "title": "Family",
             "type": "string"
           },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
           "shared": {
             "title": "Shared",
             "type": "boolean"
@@ -2192,6 +2196,7 @@
           }
         },
         "required": [
+          "home",
           "family",
           "child",
           "viewers",
@@ -2202,20 +2207,56 @@
         "title": "GrowthCard",
         "type": "object"
       },
+      "GrowthDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "share",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "action"
+        ],
+        "title": "GrowthDecision",
+        "type": "object"
+      },
       "GrowthInput": {
         "additionalProperties": false,
         "properties": {
           "activity": {
             "enum": [
               "walk",
-              "read"
+              "read",
+              "height",
+              "weight",
+              "vaccine"
             ],
             "title": "Activity",
             "type": "string"
           },
+          "amount": {
+            "default": 0,
+            "title": "Amount",
+            "type": "integer"
+          },
           "ticket": {
             "title": "Ticket",
             "type": "string"
+          },
+          "vaccine": {
+            "default": 0,
+            "title": "Vaccine",
+            "type": "integer"
           }
         },
         "required": [
@@ -2248,7 +2289,10 @@
           "activity": {
             "enum": [
               "walk",
-              "read"
+              "read",
+              "height",
+              "weight",
+              "vaccine"
             ],
             "title": "Activity",
             "type": "string"
@@ -2256,11 +2300,29 @@
           "createdAt": {
             "title": "Createdat",
             "type": "string"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "incoming": {
+            "title": "Incoming",
+            "type": "boolean"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthTarget"
+            },
+            "title": "Targets",
+            "type": "array"
           }
         },
         "required": [
+          "fact",
           "activity",
-          "createdAt"
+          "createdAt",
+          "targets",
+          "incoming"
         ],
         "title": "GrowthRecord",
         "type": "object"
@@ -2277,6 +2339,35 @@
           "saved"
         ],
         "title": "GrowthResult",
+        "type": "object"
+      },
+      "GrowthTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "viewer": {
+            "title": "Viewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "viewer",
+          "ticket",
+          "active"
+        ],
+        "title": "GrowthTarget",
         "type": "object"
       },
       "GuardianProgress": {
@@ -9243,6 +9334,59 @@
           }
         ],
         "summary": "Add Growth"
+      }
+    },
+    "/v1/growth/share": {
+      "post": {
+        "operationId": "shareGrowth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
       }
     },
     "/v1/guardian-reviews": {
