@@ -3450,6 +3450,81 @@
         "title": "ManagerSummary",
         "type": "object"
       },
+      "MealGuest": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "owner"
+        ],
+        "title": "MealGuest",
+        "type": "object"
+      },
+      "MealSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/MealGuest"
+            },
+            "maxItems": 50,
+            "minItems": 2,
+            "title": "Guests",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "guests"
+        ],
+        "title": "MealSelection",
+        "type": "object"
+      },
+      "MealTimes": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Allowed",
+            "type": "array"
+          },
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Available",
+            "type": "array"
+          }
+        },
+        "required": [
+          "allowed",
+          "available"
+        ],
+        "title": "MealTimes",
+        "type": "object"
+      },
       "MemberGrant": {
         "additionalProperties": false,
         "properties": {
@@ -7196,6 +7271,79 @@
           }
         ],
         "summary": "Invitations"
+      }
+    },
+    "/v1/calendar/meal": {
+      "post": {
+        "operationId": "mealTimes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealTimes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Meal"
       }
     },
     "/v1/calendar/personal": {

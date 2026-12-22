@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import defer
 
 from yangyang.identity.api import DB, Current, digest
@@ -94,52 +94,127 @@ def free(ref, w, events):
         yield Slot(ref=ref, start=left, end=w.end)
 
 
+def participants(db, fid):
+    rows = db.scalars(
+        select(M)
+        .options(defer(M.calendar, raiseload=True))
+        .where(M.family_id == fid)
+        .order_by(M.joined_at, M.member_ref)
+    )
+    return {m.member_ref: m for m in rows if adult(db, m)}
+
+
+def availability(db, people, viewer, target, start=0, end=4200000000000):
+    # PostgreSQL projects only time bounds. Clip occupied intervals before returning them.
+    rows = db.execute(
+        text("""
+        WITH allowed AS (
+          SELECT greatest(:start,(w->>'start')::bigint) AS lo, least(:end,(w->>'end')::bigint) AS hi
+          FROM memberships m, json_array_elements(m.calendar->'edit'->'windows') w
+          WHERE m.member_ref=:target AND w->>'ref'=:viewer
+        ), occupied AS (
+          SELECT (e->>'start')::bigint AS a, (e->>'end')::bigint AS b
+          FROM memberships m, json_array_elements(m.calendar->'edit'->'events') e
+          WHERE m.member_ref=ANY(:refs) AND (m.member_ref=:target OR EXISTS (
+            SELECT FROM json_array_elements(e->'guests') g WHERE g->>'ref'=:guest))
+        )
+        SELECT lo,hi,greatest(lo,a),least(hi,b),a IS NOT NULL
+        FROM allowed LEFT JOIN occupied ON a<hi AND b>lo WHERE lo<hi
+    """),
+        {
+            "start": start,
+            "end": end,
+            "target": target,
+            "viewer": str(viewer),
+            "refs": list(people),
+            "guest": str(target),
+        },
+    )
+    windows = {}
+    for lo, hi, a, b, occupied in rows:
+        events = windows.setdefault((lo, hi), [])
+        if occupied:
+            events.append(Slot(ref=target, start=a, end=b))
+    for (lo, hi), events in windows.items():
+        window = Slot(ref=target, start=lo, end=hi)
+        yield window, list(free(target, window, events))
+
+
+class MealGuest(CalendarRef):
+    owner: UUID
+
+
+class MealSelection(Model):
+    start: int
+    end: int
+    guests: list[MealGuest] = Field(min_length=2, max_length=50)
+
+
+class MealTimes(Model):
+    allowed: list[Slot]
+    available: list[Slot]
+
+
+@router.post("/meal", operation_id="mealTimes")
+def meal(body: MealSelection, current: Current, db: DB) -> MealTimes:
+    if not 0 < body.start < body.end < 4200000000000:
+        raise HTTPException(422, "range")
+    owners = {g.owner for g in body.guests}
+    if len(owners) < 2 or len({g.ref for g in body.guests}) != len(body.guests):
+        raise HTTPException(422, "selection")
+    homes = {
+        m.member_ref: participants(db, m.family_id)
+        for m in db.scalars(
+            select(M)
+            .options(defer(M.calendar))
+            .where(M.person_id == current[2].person_id, M.member_ref.in_(owners))
+        )
+    }
+    result = MealTimes(allowed=[], available=[])
+    for guest in body.guests:
+        people = homes.get(guest.owner, {})
+        if guest.owner not in people or guest.ref not in people or guest.ref == guest.owner:
+            raise HTTPException(404, "member")
+        for w, slots in availability(db, people, guest.owner, guest.ref, body.start, body.end):
+            result.allowed.append(w)
+            result.available.extend(slots)
+    return result
+
+
 @router.post("/read", operation_id="readCalendar")
 def read(body: CalendarSearch, current: Current, db: DB) -> Calendars:
     homes = []
-    for me in db.scalars(select(M).where(M.person_id == current[2].person_id)):
-        people = eligible(db, me.family_id)
+    for me in db.scalars(
+        select(M).where(M.person_id == current[2].person_id).order_by(M.joined_at, M.member_ref)
+    ):
+        people = participants(db, me.family_id)
         if me.member_ref not in people:
             continue
         events = []
         slots = []
-        windows = []
-        data = {
-            r: CalendarEdit.model_validate(m.calendar["edit"])
-            for r, m in people.items()
-            if m.calendar
-        }
-        for ref, d in data.items():
-            mine = ref == me.member_ref
-            for e in d.events:
-                if not mine and not any(g.ref == me.member_ref for g in e.guests):
-                    continue
-                if body.query.strip().casefold() not in e.title.casefold():
-                    continue
-                row = e.model_copy(
-                    update={
-                        "book": e.book if mine else "",
-                        "guests": [g for g in e.guests if mine and g.ref in people],
-                    }
-                )
-                events.append(
-                    VisibleAppointment(
-                        **row.model_dump(),
-                        owner=ref,
-                        changed=people[ref].calendar["changes"].get(e.key, 0),
-                    )
-                )
-            for w in d.windows:
-                if mine and w.ref in people:
-                    windows.append(w)
-                if w.ref == me.member_ref and not body.query.strip():
-                    busy = [
-                        e
-                        for owner, other in data.items()
-                        for e in other.events
-                        if owner == ref or any(g.ref == ref for g in e.guests)
-                    ]
-                    slots.extend(free(ref, w, busy))
+        own = me.calendar.get("edit", {})
+        windows = [Slot(**w) for w in own.get("windows", []) if UUID(w["ref"]) in people]
+        for ref in people:
+            if ref != me.member_ref and not body.query.strip():
+                for _, gaps in availability(db, people, me.member_ref, ref):
+                    slots.extend(gaps)
+        visible = db.execute(
+            text("""
+            SELECT m.member_ref,e,m.calendar->'changes'->>(e->>'key')
+            FROM memberships m, json_array_elements(m.calendar->'edit'->'events') e
+            WHERE m.member_ref=ANY(:refs) AND (m.member_ref=:me OR EXISTS (
+                SELECT FROM json_array_elements(e->'guests') g WHERE g->>'ref'=:viewer))
+        """),
+            {"refs": list(people), "me": me.member_ref, "viewer": str(me.member_ref)},
+        )
+        for ref, raw, changed in visible:
+            if body.query.strip().casefold() not in raw["title"].casefold():
+                continue
+            if ref != me.member_ref:
+                raw.update(book="", guests=[])
+            else:
+                raw["guests"] = [g for g in raw["guests"] if UUID(g["ref"]) in people]
+            events.append(VisibleAppointment(**raw, owner=ref, changed=int(changed or 0)))
         homes.append(
             CalendarHome(
                 grants=[
@@ -156,7 +231,7 @@ def read(body: CalendarSearch, current: Current, db: DB) -> Calendars:
                     for r, m in people.items()
                 ],
                 revision=me.calendar.get("revision", 0),
-                books=data[me.member_ref].books if me.calendar else "",
+                books=own.get("books", ""),
                 events=events,
                 slots=slots,
                 windows=windows,

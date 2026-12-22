@@ -16,7 +16,8 @@ class CalendarTransport extends Transport {
   int revision = 0;
   CalendarEdit? saved;
   String guestName = '远';
-  bool offline = false;
+  bool offline = false, mealMode = false;
+  Completer<void>? mealDelay;
   bool families = false, removed = false, revoked = false;
   final searches = <String>[];
   String query = '';
@@ -27,6 +28,20 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/meal')) {
+      expect((body!['guests'] as List).map((g) => g['ref']), [
+        'first-guest',
+        'other-guest',
+      ]);
+      await mealDelay?.future;
+      if (offline) throw const ApiFailure('network');
+      final ranges = [
+        if (!revoked)
+          for (final id in ['first', 'other'])
+            Slot(ref: '$id-guest', start: 1, end: 4200000000000),
+      ];
+      return MealTimes(allowed: ranges, available: ranges).toJson();
+    }
     if (path.endsWith('/read')) searches.add(body!['query'] as String);
     if (path.endsWith('/personal')) {
       writes++;
@@ -91,7 +106,10 @@ class CalendarTransport extends Transport {
             name: '家',
             people: [
               CalendarMember(ref: ref, name: '禾'),
-              CalendarMember(ref: 'guest', name: guestName),
+              CalendarMember(
+                ref: mealMode ? '$ref-guest' : 'guest',
+                name: guestName,
+              ),
             ],
             revision: revision,
             books: '家事\n工作',
@@ -132,11 +150,12 @@ class CalendarTransport extends Transport {
                 ),
             ],
             windows: [
-              const Slot(
-                ref: 'guest',
-                start: 1800000000000,
-                end: 1800003600000,
-              ),
+              if (!mealMode)
+                const Slot(
+                  ref: 'guest',
+                  start: 1800000000000,
+                  end: 1800003600000,
+                ),
             ],
           ),
       ],
@@ -281,6 +300,99 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('家 · first'), findsNothing);
     expect(find.text('今天'), findsOneWidget);
+  });
+
+  test('F07 半开区间、重叠与部分授权', () {
+    Slot slot(int a, int b) => Slot(ref: 'p', start: a, end: b);
+    final rows = mealRows(
+      MealTimes(
+        allowed: [slot(1, 4), slot(3, 5)],
+        available: [slot(1, 2), slot(4, 5)],
+      ),
+      {'p': '奶奶'},
+      0,
+      6,
+    );
+    expect(rows.map((r) => r.split(' · ').last), [
+      '未知',
+      '空闲',
+      '忙',
+      '忙',
+      '空闲',
+      '未知',
+    ]);
+  });
+  testWidgets('F07 同名选择、切回、迟到、断网和换号', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    const verified = true;
+    final transport = CalendarTransport()
+      ..mealMode = true
+      ..guestName = "奶奶";
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => verified),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    await tap('个人视图');
+
+    Future<void> select() async {
+      await tap('为跨家聚餐挑时间');
+      for (final id in ['first', 'other']) {
+        await tap('参加 · 家 · $id');
+        await tap('奶奶 · $id-guest');
+      }
+      await tap('比对忙闲');
+    }
+
+    await select();
+    expect(find.textContaining('均空闲\n'), findsOneWidget);
+    transport.revoked = true;
+    await t.pump(const Duration(seconds: 21));
+    await t.pumpAndSettle();
+    expect(find.textContaining('均空闲\n'), findsNothing);
+    expect(find.textContaining('待核对\n'), findsOneWidget);
+    transport.mealDelay = Completer();
+    await tap('比对忙闲');
+    await tap('家 · first');
+    await tap('个人视图');
+    transport.mealDelay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核对\n'), findsNothing);
+    transport.offline = true;
+    await select();
+    expect(find.textContaining('无法核对忙闲'), findsOneWidget);
+    transport.offline = false;
+    await tap('联网刷新或重试');
+    transport.mealDelay = Completer();
+    await select();
+    IdentityRepository.sessionRevision.value++;
+    transport.mealDelay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核对\n'), findsNothing);
+    expect(find.text('个人视图'), findsNothing);
+    expect(transport.writes, 0);
   });
 
   testWidgets('F05 切家丢弃迟到搜索，断网和换号清空', (t) async {
