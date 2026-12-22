@@ -1,3 +1,5 @@
+import 'package:yangyang/features/anniversary.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -72,7 +74,10 @@ void main() {
       const FlutterSecureStorage(),
     );
     Future<void> choose(String name) async {
+      final prefix = 'anniversary.${sha256.convert(utf8.encode(name))}';
       FlutterSecureStorage.setMockInitialValues({
+        '$prefix.相识': '2020-01-01',
+        '$prefix.lead.相识': '3',
         IdentityRepository.sessionKey: name,
         IdentityRepository.bindingKey:
             '${sha256.convert(utf8.encode(name))}:$name',
@@ -114,6 +119,15 @@ void main() {
     await t.tap(find.text('联网核对同步文字'));
     await t.pumpAndSettle();
     expect(transport.requested, isTrue);
+    Future<void> checkPersonal() async {
+      final owner = await repo.diaryOwner();
+      expect(owner, '新家');
+      expect(await dueAnniversaries(owner!, DateTime(2026, 12, 30)), {
+        'anniversary:相识:2027-01-01',
+      });
+    }
+
+    await checkPersonal();
     transport.next = true;
     await t.tap(find.textContaining('切换家庭'));
     await t.pumpAndSettle();
@@ -121,6 +135,7 @@ void main() {
     await t.pumpAndSettle();
     await waitForDirectory('当前家庭 · 乙');
     expect(find.textContaining('当前家庭 · 乙'), findsOneWidget);
+    await checkPersonal();
     transport.board.complete({'items': [], 'scopes': []});
     await t.pumpAndSettle();
     expect(find.text('生活内容同步'), findsNothing);

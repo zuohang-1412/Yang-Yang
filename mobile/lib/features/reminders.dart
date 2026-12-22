@@ -1,3 +1,5 @@
+import 'anniversary.dart';
+
 import 'dart:io';
 
 import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
@@ -290,6 +292,38 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     ];
   }
 
+  Future<void> checkAnniversaries() async {
+    final rule = rules[1];
+    bool allowed() {
+      final now = DateTime.now();
+      return active && !failed && rule.allows(now.hour * 60 + now.minute);
+    }
+
+    if (!allowed()) return;
+    Future<Set<String>> tokens() async => (await dueAnniversaries(
+      widget.owner,
+      DateTime.now(),
+    )).map(fingerprint).toSet();
+    final fresh = (await tokens()).difference(seen);
+    if (fresh.isEmpty ||
+        !allowed() ||
+        await alerts.invokeMethod<bool>('authorized') != true) {
+      return;
+    }
+    await deliverReminder(
+      seen: seen,
+      fresh: fresh,
+      save: save,
+      verify: () async =>
+          allowed() &&
+          await widget.repo.diaryOwner() == widget.owner &&
+          await alerts.invokeMethod<bool>('authorized') == true &&
+          (await tokens()).containsAll(fresh),
+      allowed: allowed,
+      show: () async => await alerts.invokeMethod<bool>('show') == true,
+    );
+  }
+
   Future<void> refresh() async {
     if (!active || !ready || busy) return;
     busy = true;
@@ -297,6 +331,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       if (await widget.repo.diaryOwner() != widget.owner) {
         if (valid) clear();
         return;
+      }
+      try {
+        await checkAnniversaries();
+      } catch (_) {
+        // Retry independently of shared reminders on the next foreground check.
       }
       for (final i in [1, 0, 2]) {
         if (!active) return;
@@ -517,7 +556,7 @@ class _SettingsState extends State<_Settings> {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                '本机前台每分钟检查共享待办变更与成长活动、逾期待办、照护与代管交接。静默结束后再次核对。起止相同表示不静默。',
+                '本机前台每分钟检查共享待办变更与成长活动、纪念日（到期）、逾期待办、照护与代管交接。静默结束后再次核对。起止相同表示不静默。',
               ),
               TextButton(
                 onPressed: () async {
