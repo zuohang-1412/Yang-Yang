@@ -15,6 +15,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'diary_store.dart';
+import 'calendar.dart';
+import '../api/client.g.dart' show CalendarSearch;
 import 'identity/data/identity_repository.dart';
 
 const categories = ['活动变更', '到期', '交接'];
@@ -191,6 +193,17 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     }
   }
 
+  Future<List<String>> schedules(int i) async {
+    try {
+      final data = await widget.repo.authenticated(
+        (api, t) => api.readCalendar(const CalendarSearch(query: ''), t),
+      );
+      return calendarSignals(data, DateTime.now().millisecondsSinceEpoch, i);
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<List<String>> events(int i) async {
     if (i == 1) {
       titles.clear();
@@ -240,7 +253,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       } catch (_) {
         // Offline checks only cover personal tasks.
       }
-      return [...shared, for (final r in due) '${r.id}:${r.due}'];
+      return [
+        ...await schedules(i),
+        ...shared,
+        for (final r in due) '${r.id}:${r.due}',
+      ];
     }
     if (i == 0) {
       final board = await widget.repo.authenticated(
@@ -250,6 +267,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         (api, t) => api.myGrowth(t),
       );
       return [
+        ...await schedules(i),
         for (final r in board.items) 'task:${r.requestId}:${r.revision}',
         for (final c in growth.items)
           for (final e in c.entries)

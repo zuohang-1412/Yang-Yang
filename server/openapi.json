@@ -67,6 +67,77 @@
         "title": "AcceptTodo",
         "type": "object"
       },
+      "Appointment": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "title": "Book",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "boolean"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "first": {
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "First",
+            "type": "integer"
+          },
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarRef"
+            },
+            "title": "Guests",
+            "type": "array"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "place": {
+            "maxLength": 120,
+            "title": "Place",
+            "type": "string"
+          },
+          "second": {
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "Second",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "book",
+          "title",
+          "place",
+          "start",
+          "end",
+          "day",
+          "first",
+          "second",
+          "guests"
+        ],
+        "title": "Appointment",
+        "type": "object"
+      },
       "Archive": {
         "additionalProperties": false,
         "properties": {
@@ -287,6 +358,178 @@
           "approve"
         ],
         "title": "BindingVote",
+        "type": "object"
+      },
+      "CalendarEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "maxLength": 1000,
+            "title": "Books",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/Appointment"
+            },
+            "maxItems": 500,
+            "title": "Events",
+            "type": "array"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "maxItems": 100,
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "revision",
+          "books",
+          "events",
+          "windows"
+        ],
+        "title": "CalendarEdit",
+        "type": "object"
+      },
+      "CalendarHome": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "title": "Books",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/VisibleAppointment"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarMember"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "selfRef": {
+            "format": "uuid",
+            "title": "Selfref",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "selfRef",
+          "name",
+          "people",
+          "revision",
+          "books",
+          "events",
+          "slots",
+          "windows"
+        ],
+        "title": "CalendarHome",
+        "type": "object"
+      },
+      "CalendarMember": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "CalendarMember",
+        "type": "object"
+      },
+      "CalendarRef": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "CalendarRef",
+        "type": "object"
+      },
+      "CalendarSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "CalendarSearch",
+        "type": "object"
+      },
+      "Calendars": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarHome"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Calendars",
         "type": "object"
       },
       "Candidate": {
@@ -4943,6 +5186,31 @@
         "title": "SignIn",
         "type": "object"
       },
+      "Slot": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "start",
+          "end"
+        ],
+        "title": "Slot",
+        "type": "object"
+      },
       "SoloChildRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5366,6 +5634,88 @@
           "accepted"
         ],
         "title": "Usage",
+        "type": "object"
+      },
+      "VisibleAppointment": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "title": "Book",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "boolean"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "first": {
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "First",
+            "type": "integer"
+          },
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarRef"
+            },
+            "title": "Guests",
+            "type": "array"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "place": {
+            "maxLength": 120,
+            "title": "Place",
+            "type": "string"
+          },
+          "second": {
+            "maximum": 10080.0,
+            "minimum": 0.0,
+            "title": "Second",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "book",
+          "title",
+          "place",
+          "start",
+          "end",
+          "day",
+          "first",
+          "second",
+          "guests",
+          "owner",
+          "changed"
+        ],
+        "title": "VisibleAppointment",
         "type": "object"
       },
       "WithParentRequest": {
@@ -6468,6 +6818,145 @@
           }
         ],
         "summary": "Review"
+      }
+    },
+    "/v1/calendar/read": {
+      "post": {
+        "operationId": "readCalendar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendars"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read"
+      }
+    },
+    "/v1/calendar/save": {
+      "post": {
+        "operationId": "saveCalendar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save"
       }
     },
     "/v1/care-grants": {
