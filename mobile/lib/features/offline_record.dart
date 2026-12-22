@@ -38,6 +38,8 @@ Map<String, dynamic> offlineFields(String kind, String detail, String? photo) {
   final result = <String, dynamic>{'kind': kind};
   switch (kind) {
     case '时光日记':
+      if (photo != null) result['photo'] = photo;
+      break;
     case '日记':
       break;
     case '影像':
@@ -89,7 +91,13 @@ String details(Map<String, dynamic> row) => switch (row['kind']) {
   _ => '',
 };
 
+bool photoOnly(Map<String, dynamic> row) =>
+    row['kind'] == '时光日记' &&
+    row['photo'] != null &&
+    (row['body'] as String).trim().isEmpty;
+
 String sharedText(Map<String, dynamic> row) {
+  if (photoOnly(row)) throw StateError('local photo');
   if (row['kind'] == null) return row['body'] as String;
   return [
     "${row['kind']} · ${row['occurredAt'] ?? row['time']}",

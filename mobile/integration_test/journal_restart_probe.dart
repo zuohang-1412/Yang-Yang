@@ -7,7 +7,9 @@ import 'package:yangyang/features/visibility.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const author = 'fictional-107-restart';
+  const fixture =
+      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
+  const author = 'fictional-108-restart';
   const recipient = Audience('family-A', 1, 'fictional-B', '小禾');
   const occurred = '2020-05-20T08:30:00.000';
   final before = await diaryRows(author);
@@ -19,7 +21,7 @@ Future<void> main() async {
     await diaryRows(
       author,
       append: {
-        ...offlineFields('时光日记', '', null),
+        ...offlineFields('时光日记', '', fixture),
         'author': author,
         'body': '虚构回忆',
         'occurredAt': occurred,
@@ -31,7 +33,8 @@ Future<void> main() async {
   }
   final rows = await diaryRows(author);
   final journal = rows.first;
-  if (rows.length != 2 ||
+  if (journal['photo'] != fixture ||
+      rows.length != 2 ||
       rows.last['body'] != '虚构旧日常' ||
       journal['body'] != '虚构回忆' ||
       journal['author'] != author ||
@@ -46,7 +49,7 @@ Future<void> main() async {
     throw StateError('journal restart');
   }
   debugPrint(
-    'journal107 verified before=${before.length} after=${rows.length}',
+    'journal108 verified before=${before.length} after=${rows.length}',
   );
   runApp(const SizedBox());
 }

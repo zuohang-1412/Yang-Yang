@@ -12,6 +12,41 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    private var photoReply: MethodChannel.Result? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode != 108) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val reply = photoReply ?: return
+        photoReply = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return reply.success(null)
+        if (uri.scheme != "content") return reply.error("read", null, null)
+        Thread {
+            val bytes = runCatching {
+                requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(32768)
+                    while (output.size() <= 4194304) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                    }
+                    output.toByteArray()
+                }
+            }.getOrNull()
+            runOnUiThread {
+                when {
+                    bytes == null -> reply.error("read", null, null)
+                    bytes.size > 4194304 -> reply.error("size", null, null)
+                    else -> reply.success(bytes)
+                }
+            }
+        }.start()
+    }
+
     private var permissionReply: MethodChannel.Result? = null
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
@@ -34,6 +69,21 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "journalPhoto" -> {
+                        if (photoReply != null) result.error("busy", null, null)
+                        else {
+                            photoReply = result
+                            try {
+                                val action = if (Build.VERSION.SDK_INT >= 33)
+                                    android.provider.MediaStore.ACTION_PICK_IMAGES
+                                else android.content.Intent.ACTION_OPEN_DOCUMENT
+                                startActivityForResult(android.content.Intent(action).setType("image/*"), 108)
+                            } catch (_: Exception) {
+                                photoReply = null
+                                result.error("read", null, null)
+                            }
+                        }
+                    }
                     "space" -> {
                         val root = File(applicationInfo.dataDir)
                         Thread {
