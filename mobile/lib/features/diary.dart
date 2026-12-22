@@ -1,3 +1,6 @@
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
+import 'package:video_player/video_player.dart';
+
 import 'dart:ui' as ui;
 import 'dart:async';
 import 'dart:typed_data';
@@ -57,7 +60,11 @@ String memberKey(String family, String member) => 'member:$family:$member';
 String storyLabel(Map<String, dynamic> row) {
   final day = recordDay(row);
   final time = day == null ? '日期未知' : minuteLabel(day);
-  final kind = row['photo'] == null ? '时光日记' : '时光照片';
+  final kind = row['video'] != null
+      ? '时光视频'
+      : row['photo'] == null
+      ? '时光日记'
+      : '时光照片';
   final number = (row['id'] as String).split('-').first;
   final text = (row['body'] as String).trim().characters;
   return [
@@ -273,9 +280,11 @@ class _DiaryState extends ConsumerState<Diary> {
 
   String status = '正在打开…';
   final detail = TextEditingController();
+  String videoStatus = '';
   String? photo;
   void clearDetails() {
     detail.clear();
+    videoStatus = '';
     photo = null;
     kind = '日记';
   }
@@ -1146,7 +1155,139 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  Future<void> save() async {
+  Future<void> clipAction([Map<String, dynamic>? row]) async {
+    final account = owner;
+    if (account == null || busy) return;
+    final here = journalPhotoGuard(captureVisit(), () => (owner, family));
+    AppLifecycleListener? importing;
+    var interrupted = false;
+    videoStatus = '';
+    setState(() => busy = true);
+    try {
+      Future<void> view(Uri url) async {
+        final controller = VideoPlayerController.networkUrl(url);
+        Route<void>? dialog;
+        bool invalid = false;
+        void stop() {
+          invalid = true;
+          unawaited(controller.pause());
+          final route = dialog;
+          if (route != null && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
+        }
+
+        final lifecycle = AppLifecycleListener(onInactive: stop);
+        final watch = Timer.periodic(const Duration(milliseconds: 100), (_) {
+          if (!here() && !invalid) stop();
+        });
+        try {
+          await controller.initialize().timeout(const Duration(seconds: 15));
+          if (controller.value.size.isEmpty ||
+              controller.value.duration <= Duration.zero) {
+            throw StateError('format');
+          }
+          if (!here() ||
+              await ref.read(identityProvider).diaryOwner() != account ||
+              !here() ||
+              !mounted ||
+              invalid) {
+            throw StateError('session');
+          }
+          if (row == null) {
+            await controller.setVolume(0);
+            await controller.play();
+            for (var i = 0; i < 50; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+              if (invalid || !here() || controller.value.hasError) {
+                throw StateError('video');
+              }
+              if (controller.value.position > Duration.zero) return;
+            }
+            throw StateError('decode');
+          } else {
+            final route = DialogRoute<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                content: AspectRatio(
+                  aspectRatio: controller.value.aspectRatio,
+                  child: VideoPlayer(controller),
+                ),
+                actions: [
+                  ValueListenableBuilder(
+                    valueListenable: controller,
+                    builder: (_, v, _) => TextButton(
+                      onPressed: v.isPlaying
+                          ? controller.pause
+                          : controller.play,
+                      child: Text(v.isPlaying ? '暂停' : '播放'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            );
+            dialog = route;
+            await Navigator.of(context, rootNavigator: true).push(route);
+          }
+        } finally {
+          watch.cancel();
+          lifecycle.dispose();
+          await controller.dispose();
+        }
+      }
+
+      if (row == null) {
+        final selected = await clipChannel.invokeMethod<bool>('journalVideo');
+        if (selected != true && here()) {
+          setState(() => videoStatus = '已取消选择视频');
+        }
+        if (selected != true ||
+            !here() ||
+            chosen.isNotEmpty ||
+            backup ||
+            editing != null ||
+            kind != '时光日记') {
+          return;
+        }
+        setState(() => busy = false);
+        importing = AppLifecycleListener(
+          onInactive: () {
+            interrupted = true;
+          },
+        );
+        await save(clip: view, clipActive: () => !interrupted && here());
+      } else {
+        await readClip(account, row['id'], here, view);
+      }
+    } catch (e) {
+      if (here() && row != null && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('无法播放本机视频，请检查文件和设备支持的编码')));
+      } else if (here()) {
+        setState(
+          () => videoStatus = e is PlatformException && e.code == 'size'
+              ? '视频超过 50 MiB，请重新选择'
+              : (e is SqliteException && e.resultCode == 13) ||
+                    (e is PlatformException && e.code == 'space')
+              ? '本机空间不足，请腾出空间后重试'
+              : e is StateError && e.message == 'format'
+              ? '视频格式不支持，请选择可播放的 MP4 或 MOV'
+              : '视频损坏、无法读取或本机不支持此编码，请重新选择',
+        );
+      }
+    } finally {
+      importing?.dispose();
+      if (row == null) await clipChannel.invokeMethod<void>('closeVideo');
+      if (here()) setState(() => busy = false);
+    }
+  }
+
+  Future<void> save({ClipViewer? clip, bool Function()? clipActive}) async {
     final stillHere = captureVisit();
 
     final id = owner;
@@ -1156,7 +1297,9 @@ class _DiaryState extends ConsumerState<Diary> {
       return;
     }
     if (body.text.trim().isEmpty &&
-        !(editing == null && kind == '时光日记' && photo != null)) {
+        !(editing == null &&
+            kind == '时光日记' &&
+            (photo != null || clip != null))) {
       setState(() => status = '写点内容再保存');
       return;
     }
@@ -1166,6 +1309,7 @@ class _DiaryState extends ConsumerState<Diary> {
         family ?? (chosen.isEmpty ? null : chosen.first.family);
     final entry = <String, dynamic>{
       'author': id,
+      '_clip': ?clip,
       if (chosen.isNotEmpty) 'recipients': [for (final a in chosen) a.json],
       if (selected != null) 'memberKey': selected,
       'subject': subject.text.trim().isEmpty ? '自己' : subject.text.trim(),
@@ -1210,7 +1354,9 @@ class _DiaryState extends ConsumerState<Diary> {
         id,
         includeTrash: true,
         append: old == null ? entry : null,
-        appendActive: old == null ? () => stillHere() && owner == id : null,
+        appendActive: old == null
+            ? () => stillHere() && owner == id && (clipActive?.call() ?? true)
+            : null,
         edit: old == null
             ? null
             : (
@@ -1253,10 +1399,11 @@ class _DiaryState extends ConsumerState<Diary> {
       }
     } on FormatException catch (e) {
       if (stillHere()) setState(() => status = e.message);
-    } catch (_) {
+    } catch (error) {
+      if (clip != null) rethrow;
       if (stillHere()) {
         setState(
-          () => status = journal && photo != null
+          () => status = journal && (photo != null || clip != null)
               ? '保存失败，请检查本机可用空间后重试'
               : '保存失败，请重试',
         );
@@ -1469,6 +1616,19 @@ class _DiaryState extends ConsumerState<Diary> {
                                   kind == '影像' ? '选择本机图片' : '从相册加入一张照片',
                                 ),
                               ),
+                              if (kind == '时光日记' &&
+                                  photo == null &&
+                                  chosen.isEmpty &&
+                                  !backup)
+                                TextButton(
+                                  onPressed: locked ? null : () => clipAction(),
+                                  child: const Text('选短视频并保存到本机'),
+                                ),
+                              if (kind == '时光日记' && videoStatus.isNotEmpty)
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Text(videoStatus),
+                                ),
                               if (kind == '时光日记' && photo != null)
                                 TextButton(
                                   onPressed: busy
@@ -1487,7 +1647,9 @@ class _DiaryState extends ConsumerState<Diary> {
                                   active: stillHere,
                                 ),
                               if (kind == '时光日记')
-                                const Text('PNG 或 JPEG，最多 4 MB。原图仅保存在本机。')
+                                const Text(
+                                  'PNG 或 JPEG，最多 4 MB。原图仅保存在本机。MP4 或 MOV 视频最多 50 MiB，选中即加密保存，仅自己可见。',
+                                )
                               else
                                 const Text('图片随记录加密保存，仅同步文字说明。'),
                             ],
@@ -1920,9 +2082,20 @@ class _DiaryState extends ConsumerState<Diary> {
                               if (row.containsKey('photo') ||
                                   row.containsKey('photoHash'))
                                 storyImage(row, stillHere),
+                              if (row['video'] != null)
+                                TextButton(
+                                  onPressed: locked
+                                      ? null
+                                      : () => clipAction(row),
+                                  child: const Text('播放本机视频'),
+                                ),
                               Text(scopeLabel(row), style: Leaf.caption),
                               if (photoOnly(row))
-                                const Text('照片仅保存在本机，添加正文后可单独发送文字')
+                                Text(
+                                  row['video'] != null
+                                      ? '视频仅保存在本机'
+                                      : '照片仅保存在本机，添加正文后可单独发送文字',
+                                )
                               else if ((row['recipients'] as List?)
                                           ?.isNotEmpty ==
                                       true &&

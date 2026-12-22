@@ -5,12 +5,27 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
+  private var stream: FileHandle?
+  private var video = false
   private var photoReply: FlutterResult?
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     guard let reply = photoReply else { return }
     photoReply = nil
     guard let provider = results.first?.itemProvider else { picker.dismiss(animated: true) { reply(nil) }; return }
+    if video {
+      provider.loadFileRepresentation(forTypeIdentifier: "public.movie") { url, _ in
+        let file = url.flatMap { try? FileHandle(forReadingFrom: $0) }
+        DispatchQueue.main.async {
+          self.stream = file
+          picker.dismiss(animated: true) {
+            if file != nil { reply(true) }
+            else { reply(FlutterError(code: "read", message: nil, details: nil)) }
+          }
+        }
+      }
+      return
+    }
     provider.loadFileRepresentation(forTypeIdentifier: "public.image") { url, _ in
       var response: Any = FlutterError(code: "read", message: nil, details: nil)
       if let url, let file = try? FileHandle(forReadingFrom: url) {
@@ -50,7 +65,26 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
-        case "journalPhoto":
+        case "closeVideo":
+          try? self.stream?.close()
+          self.stream = nil
+          result(nil)
+        case "readVideo":
+          guard let file = self.stream else { result(FlutterError(code: "read", message: nil, details: nil)); return }
+          DispatchQueue.global(qos: .userInitiated).async {
+            do {
+              var buffer = Data()
+              while buffer.count < 131072 {
+                guard let part = try file.read(upToCount: 131072 - buffer.count), !part.isEmpty else { break }
+                buffer.append(part)
+              }
+              let data = buffer
+              DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: data)) }
+            } catch {
+              DispatchQueue.main.async { result(FlutterError(code: "read", message: nil, details: nil)) }
+            }
+          }
+        case "journalPhoto", "journalVideo":
           guard self.photoReply == nil,
                 let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                   .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
@@ -59,7 +93,8 @@ import UserNotifications
             return
           }
           var config = PHPickerConfiguration()
-          config.filter = .images
+          self.video = call.method == "journalVideo"
+          config.filter = self.video ? .videos : .images
           config.selectionLimit = 1
           config.preferredAssetRepresentationMode = .current
           let picker = PHPickerViewController(configuration: config)
