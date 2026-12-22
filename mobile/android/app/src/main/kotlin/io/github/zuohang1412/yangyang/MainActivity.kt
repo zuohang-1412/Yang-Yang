@@ -2,6 +2,7 @@ package io.github.zuohang1412.yangyang
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 
+import android.provider.DocumentsContract
 import android.util.AtomicFile
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,7 +17,18 @@ class MainActivity : FlutterFragmentActivity() {
     private var video = false
     private var photoReply: MethodChannel.Result? = null
 
+    private var storyStream: java.io.OutputStream? = null
+    private var destination: android.net.Uri? = null
+    private var folder: android.net.Uri? = null
+    private var choose: MethodChannel.Result? = null
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode == 109) {
+            destination = data?.data?.takeIf { resultCode == RESULT_OK && it.authority == "com.android.externalstorage.documents" }
+            choose?.success(destination != null)
+            choose = null
+            return
+        }
         if (requestCode != 108) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -82,6 +94,38 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "pickStories" -> {
+                        choose = result
+                        startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
+                            .putExtra(android.content.Intent.EXTRA_LOCAL_ONLY, true), 109)
+                    }
+                    "writeStory" -> try {
+                        val tree = requireNotNull(destination)
+                        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                        val dir = folder ?: requireNotNull(DocumentsContract.createDocument(contentResolver, parent,
+                            DocumentsContract.Document.MIME_TYPE_DIR, "Stories-" + java.util.UUID.randomUUID())).also { folder = it }
+                        val name = requireNotNull(call.argument<String>("name"))
+                        val append = call.argument<Boolean>("append") == true
+                        if (!append) {
+                            storyStream?.close()
+                            val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, "application/octet-stream", name))
+                            storyStream = requireNotNull(contentResolver.openOutputStream(file))
+                        }
+                        requireNotNull(storyStream).write(requireNotNull(call.argument<ByteArray>("bytes")))
+                        result.success(null)
+                    } catch (_: Exception) { result.error("save", null, null) }
+                    "finishStories" -> {
+                        val dir = folder
+                        val closed = runCatching { storyStream?.close() }
+                        storyStream = null
+                        folder = null
+                        destination = null
+                        try {
+                            if ((closed.isFailure || call.arguments != true) && dir != null) check(DocumentsContract.deleteDocument(contentResolver, dir))
+                            closed.getOrThrow()
+                            result.success(null)
+                        } catch (_: Exception) { result.error("cleanup", null, null) }
+                    }
                     "closeVideo" -> {
                         runCatching { stream?.close() }
                         stream = null

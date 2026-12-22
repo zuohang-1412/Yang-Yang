@@ -550,6 +550,7 @@ class _DiaryState extends ConsumerState<Diary> {
       readingBoard = false;
       updates.epoch++;
       visit = visits.advance();
+      clearExport();
       expandedStory = null;
       closeTags();
       verified = null;
@@ -639,6 +640,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
   ModalRoute<LocalFamily>? familyDialog;
   void lock() {
+    clearExport();
     closeTags();
     final picker = familyDialog;
     if (picker != null && picker.isActive) {
@@ -684,6 +686,68 @@ class _DiaryState extends ConsumerState<Diary> {
     body.dispose();
     subject.dispose();
     super.dispose();
+  }
+
+  final exportIds = <String>{};
+  StoryPlan? preview;
+  int generation = 0;
+  void clearExport() {
+    generation++;
+    exportIds.clear();
+    preview = null;
+  }
+
+  Future<void> prepareExport(StoryPlan? confirmed) async {
+    final id = owner!;
+    final here = captureVisit();
+    final ticket = ++generation;
+    final scope = home;
+    bool valid() =>
+        here() && owner == id && ticket == generation && home == scope;
+    Future<bool> verify() async {
+      if (!valid() ||
+          await ref.read(identityProvider).diaryOwner() != id ||
+          !valid()) {
+        return false;
+      }
+      await verifyHome();
+      return valid();
+    }
+
+    setState(() => busy = true);
+    try {
+      if (confirmed != null) {
+        final picked = await clipChannel.invokeMethod<bool>('pickStories');
+        if (picked != true) return;
+        if (!valid()) {
+          await clipChannel.invokeMethod('finishStories', false);
+          return;
+        }
+      }
+      final result = await exportStories(
+        id,
+        scope?.familyId,
+        scope?.member,
+        exportIds,
+        verify,
+        valid,
+        confirm: confirmed,
+      );
+      if (!valid()) return;
+      if (confirmed == null) {
+        preview = result;
+      } else {
+        clearExport();
+        status = '已导出到所选文件夹 · ${result.count} 篇';
+      }
+    } catch (_) {
+      if (here() && owner == id && home == scope) {
+        clearExport();
+        status = '导出未完成，请检查所选文件夹有无残留，再核对权限和空间';
+      }
+    } finally {
+      if (here()) setState(() => busy = false);
+    }
   }
 
   bool Function() captureVisit() {
@@ -1932,11 +1996,32 @@ class _DiaryState extends ConsumerState<Diary> {
                       onSelected: locked
                           ? null
                           : (value) => setState(() {
+                              clearExport();
                               journalOnly = value;
                               selection = null;
                               day = null;
                             }),
                     ),
+                    if (journalOnly && exportIds.isNotEmpty) ...[
+                      if (preview case final plan?) ...[
+                        Text(plan.summary),
+                        const Text('请选择本机文件夹。撤销分享无法收回已另存的副本。'),
+                        FilledButton(
+                          onPressed: locked || plan.count == 0
+                              ? null
+                              : () => prepareExport(plan),
+                          child: const Text('确认导出'),
+                        ),
+                      ] else
+                        TextButton(
+                          onPressed: locked ? null : () => prepareExport(null),
+                          child: Text('预览导出（${exportIds.length}）'),
+                        ),
+                      TextButton(
+                        onPressed: () => setState(clearExport),
+                        child: const Text('取消导出'),
+                      ),
+                    ],
                     if (years.isNotEmpty || month != null)
                       Wrap(
                         key: ValueKey((owner, visit)),
@@ -2115,6 +2200,22 @@ class _DiaryState extends ConsumerState<Diary> {
                               ),
                               const SizedBox(height: 10),
                               if (row['kind'] == '时光日记') ...[
+                                if (journalOnly)
+                                  CheckboxListTile(
+                                    key: ValueKey('export-${row['id']}'),
+                                    title: const Text('选入导出'),
+                                    value: exportIds.contains(row['id']),
+                                    onChanged: locked
+                                        ? null
+                                        : (value) => setState(() {
+                                            preview = null;
+                                            if (value == true) {
+                                              exportIds.add(row['id']);
+                                            } else {
+                                              exportIds.remove(row['id']);
+                                            }
+                                          }),
+                                  ),
                                 Wrap(
                                   children: [
                                     for (final tag in journalPeople(
