@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 part 'foreground.dart';
+part 'future_letter.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
     DateTime.tryParse((row['occurredAt'] ?? row['time']).toString())?.toLocal();
@@ -1989,6 +1990,12 @@ class _DiaryState extends ConsumerState<Diary> {
                             ? null
                             : () => switchHome(personal: true),
                         child: const Text('回到个人时光（停止本机前台重试）'),
+                      ),
+                    if (owner != null && home == null && stillHere())
+                      FutureLetters(
+                        key: ValueKey((owner, visit)),
+                        owner: owner!,
+                        current: stillHere,
                       ),
                     FilterChip(
                       label: const Text('只看时光日记'),
