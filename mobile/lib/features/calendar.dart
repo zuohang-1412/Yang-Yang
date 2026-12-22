@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
+part "text_todo.dart";
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
   final start = DateTime(d.year, d.month, switch (mode) {
@@ -33,6 +35,13 @@ List<String> calendarSignals(Calendars data, int now, int category) => [
 
 String stamp(int ms) =>
     DateTime.fromMillisecondsSinceEpoch(ms).toString().substring(0, 16);
+
+String roster(CalendarHome h) => jsonEncode([
+  h.selfRef,
+  h.name,
+  h.revision,
+  for (final p in h.people) [p.ref, p.name],
+]);
 
 class SharedCalendar extends StatefulWidget {
   const SharedCalendar({super.key, required this.repo, required this.verify});
@@ -113,7 +122,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
     if (h != null) selected.addAll(h.people.map((p) => p.ref));
   }
 
-  Future<void> load([CalendarEdit? edit]) async {
+  Future<void> load([CalendarEdit? edit, CalendarHome? expected]) async {
     final id = ++generation;
     setState(() {
       busy = true;
@@ -121,6 +130,26 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
     });
     try {
       if (!await widget.verify() || !mounted || id != generation) return;
+      if (expected != null) {
+        final latest = await widget.repo.authenticated(
+          (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
+        );
+        if (!mounted ||
+            id != generation ||
+            !await widget.verify() ||
+            !mounted ||
+            id != generation) {
+          return;
+        }
+        if (!latest.items.any((x) => roster(x) == roster(expected))) {
+          setState(() {
+            data = null;
+            reset();
+            error = '成员或日历已变化，请刷新后重新核对';
+          });
+          return;
+        }
+      }
       if (edit != null) {
         await widget.repo.authenticated((a, t) => a.saveCalendar(edit, t));
       }
@@ -164,6 +193,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
     List<Slot>? windows,
     Appointment? event,
     String? remove,
+    bool checkRoster = false,
   }) {
     if (busy ||
         query.isNotEmpty ||
@@ -184,6 +214,7 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
           ?event,
         ],
       ),
+      checkRoster ? h : null,
     );
   }
 
@@ -416,6 +447,13 @@ class _CalendarState extends State<SharedCalendar> with WidgetsBindingObserver {
                       ..addAll(e.guests.map((g) => g.ref));
                   }),
           ),
+      if (query.isEmpty)
+        TextTodo(
+          key: ValueKey(roster(h)),
+          home: h,
+          busy: busy,
+          onSave: (event) => save(h, event: event, checkRoster: true),
+        ),
       if (query.isEmpty)
         ExpansionTile(
           title: Text(key.isEmpty ? '管理日历与事项' : '编辑事项与参与人'),

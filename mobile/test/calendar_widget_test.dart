@@ -9,6 +9,7 @@ import 'package:yangyang/features/calendar.dart';
 class CalendarTransport extends Transport {
   int revision = 0;
   CalendarEdit? saved;
+  String guestName = '远';
   bool offline = false;
   String query = '';
   @override
@@ -33,7 +34,7 @@ class CalendarTransport extends Transport {
             name: '家',
             people: [
               CalendarMember(ref: ref, name: '禾'),
-              const CalendarMember(ref: 'guest', name: '远'),
+              CalendarMember(ref: 'guest', name: guestName),
             ],
             revision: revision,
             books: '家事\n工作',
@@ -69,6 +70,76 @@ class CalendarTransport extends Transport {
 }
 
 void main() {
+  testWidgets('文字待办缺项、重名、修正、取消和成员变化', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+    final transport = CalendarTransport()..guestName = '禾';
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => true),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    Future<void> draft() async {
+      await tap('文字转待办');
+      await t.enterText(find.byKey(const ValueKey('一句话，例如明早送孩子')), '明早送孩子');
+      await tap('解析文字');
+      await tap('预览待办');
+      expect(find.textContaining('请核对成员编号'), findsOneWidget);
+      await tap('由 禾 · guest 负责');
+      await tap('写入 家事');
+      final target = find.byKey(const ValueKey('对象称呼（同名请加区分）'));
+      await t.enterText(target, '孩子');
+      await tap('预览待办');
+      expect(find.textContaining('多孩或同名'), findsOneWidget);
+      await t.enterText(target, '小禾姐姐');
+      await tap('预览待办');
+      await tap('修正');
+      await t.enterText(target, '小禾妹妹');
+      await tap('预览待办');
+      expect(find.textContaining('小禾妹妹'), findsOneWidget);
+      expect(transport.saved, isNull);
+    }
+
+    await draft();
+    await tap('取消待办');
+    await draft();
+    transport.guestName = '改名';
+    await tap('确认写入日历');
+    expect(transport.saved, isNull);
+    expect(find.textContaining('成员或日历已变化'), findsOneWidget);
+    await tap('联网刷新或重试');
+    expect(find.textContaining('小禾妹妹'), findsNothing);
+    transport.guestName = '禾';
+    await tap('联网刷新或重试');
+    await draft();
+    await tap('确认写入日历');
+    final edit = transport.saved!;
+    expect(edit.events.first.key, 'hidden');
+    expect(edit.events.last.guests.single.ref, 'guest');
+    expect(edit.windows.single.ref, 'guest');
+    expect(edit.books, '家事\n工作');
+  });
   testWidgets('断线恢复核对编辑版本，切家清搜索', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'test',
@@ -90,6 +161,7 @@ void main() {
     );
     Future<void> tap(String label) async {
       final f = find.text(label).first;
+      await t.pumpAndSettle();
       await t.ensureVisible(f);
       await t.pumpAndSettle();
       await t.tap(f);
@@ -127,6 +199,7 @@ void main() {
       find.text('提前10分').last,
       find.text('远 · guest').last,
     ]) {
+      await t.pumpAndSettle();
       await t.ensureVisible(f);
       await t.pumpAndSettle();
       await t.tap(f);
