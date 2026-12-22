@@ -99,6 +99,14 @@ List<Map<String, dynamic>> onDay(
     )
     .toList();
 
+List<Map<String, dynamic>> inMonth(
+  List<Map<String, dynamic>> rows,
+  DateTime month,
+) => rows.where((row) {
+  final date = recordDay(row);
+  return date?.year == month.year && date?.month == month.month;
+}).toList();
+
 enum DiaryView { write, history, todos, anniversaries }
 
 bool Function() journalPhotoGuard(
@@ -417,7 +425,20 @@ class _DiaryState extends ConsumerState<Diary> {
     load();
   }
 
-  DateTime? day;
+  DateTime? _day;
+  DateTime? albumMonth;
+  DateTime? get day => _day;
+  set day(DateTime? value) {
+    _day = value;
+    albumMonth = null;
+  }
+
+  void chooseMonth(int year, int month) => setState(() {
+    day = null;
+    albumMonth = DateTime.utc(year, month);
+    expandedStory = null;
+    closeTags();
+  });
   DateTime? event;
   ModalRoute<DateTime>? eventDialog;
   Future<void> pickEvent() async {
@@ -1210,11 +1231,26 @@ class _DiaryState extends ConsumerState<Diary> {
     final history = journalOnly
         ? entries.where((r) => r['kind'] == '时光日记').toList()
         : entries;
-    final visible = onDay(history, day, filter);
+    final active = onDay(history, null);
+    final month = albumMonth;
+    final years = journalOnly
+        ? active
+              .map(recordDay)
+              .whereType<DateTime>()
+              .map((d) => d.year)
+              .toSet()
+              .toList()
+        : <int>[];
+    years.sort((a, b) => b.compareTo(a));
+    final visible = onDay(
+      month == null ? active : inMonth(active, month),
+      day,
+      filter,
+    );
     final options = <String, String>{
       if (selection != null) selection!.key: selection!.value,
     };
-    for (final row in onDay(history, null)) {
+    for (final row in active) {
       for (final tag in journalPeople(row).entries) {
         options.putIfAbsent(tag.key, () => '标记 · ${tag.value}');
       }
@@ -1607,7 +1643,61 @@ class _DiaryState extends ConsumerState<Diary> {
                               day = null;
                             }),
                     ),
+                    if (years.isNotEmpty || month != null)
+                      Wrap(
+                        key: ValueKey((owner, visit)),
+                        spacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          DropdownButton<int>(
+                            hint: const Text('选择年份'),
+                            value: years.contains(month?.year)
+                                ? month?.year
+                                : null,
+                            items: [
+                              for (final y in years)
+                                DropdownMenuItem(value: y, child: Text('$y年')),
+                            ],
+                            onChanged: locked
+                                ? null
+                                : (y) => chooseMonth(
+                                    y!,
+                                    month?.month ??
+                                        day?.month ??
+                                        DateTime.now().month,
+                                  ),
+                          ),
+                          DropdownButton<int>(
+                            hint: const Text('选择月份'),
+                            value: month?.month,
+                            items: [
+                              for (var m = 1; m <= 12; m++)
+                                DropdownMenuItem(value: m, child: Text('$m月')),
+                            ],
+                            onChanged: locked
+                                ? null
+                                : (m) => chooseMonth(
+                                    month?.year ?? years.first,
+                                    m!,
+                                  ),
+                          ),
+                          if (month != null)
+                            TextButton(
+                              onPressed: locked
+                                  ? null
+                                  : () => setState(() => day = null),
+                              child: const Text('清除年月'),
+                            ),
+                        ],
+                      ),
+                    if (month != null)
+                      Text(
+                        '${month.year}年${month.month}月 · ${visible.length} 篇',
+                      ),
+                    if (month != null && visible.isEmpty && filter == null)
+                      const Text('这个月还没有时光日记'),
                     if (journalOnly &&
+                        month == null &&
                         visible.isEmpty &&
                         day == null &&
                         filter == null)
