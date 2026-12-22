@@ -1,3 +1,4 @@
+import 'birthday_rule.dart';
 import 'anniversary.dart';
 
 import 'dart:io';
@@ -324,6 +325,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     );
   }
 
+  Future<bool> verifyBirthday() async =>
+      active && await widget.repo.diaryOwner() == widget.owner && active;
   Future<void> refresh() async {
     if (!active || !ready || busy) return;
     busy = true;
@@ -331,6 +334,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       if (await widget.repo.diaryOwner() != widget.owner) {
         if (valid) clear();
         return;
+      }
+      try {
+        await checkBirthday(widget.owner, verifyBirthday);
+      } catch (_) {
+        // Retry next foreground check without blocking other reminders.
       }
       try {
         await checkAnniversaries();
@@ -528,6 +536,16 @@ class _SettingsState extends State<_Settings> {
       ),
       title: const Text('提醒与免打扰'),
       actions: [
+        IconButton(
+          tooltip: '生日规则',
+          icon: const Icon(Icons.cake_outlined),
+          onPressed: !b.valid
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => _BirthdayPage(b)),
+                ),
+        ),
         IconButton(
           tooltip: '免费额度',
           icon: const Icon(Icons.cloud_outlined),
@@ -991,4 +1009,147 @@ const sizes = {1: 4000, 2: 750, 3: 250, 4: 250};
 String sampleText(String owner, int id) {
   final prefix = '虚构春游 · $owner · $id';
   return prefix + '.' * (sizes[id]! - utf8.encode(prefix).length);
+}
+
+class _BirthdayPage extends StatefulWidget {
+  const _BirthdayPage(this.b);
+  final _BellState b;
+  @override
+  State<_BirthdayPage> createState() => _BirthdayState();
+}
+
+class _BirthdayState extends State<_BirthdayPage> {
+  final phrase = TextEditingController(),
+      md = TextEditingController(),
+      lead = TextEditingController(),
+      hour = TextEditingController(text: '9'),
+      end = TextEditingController();
+  String message = '';
+  bool busy = false, auto = false;
+  _BellState get b => widget.b;
+  @override
+  void dispose() {
+    for (final c in [phrase, md, lead, hour, end]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> preview() async {
+    if (phrase.text.trim().isNotEmpty && lead.text.trim().isNotEmpty) {
+      setState(() => message = '描述和手动天数请只填一项');
+      return;
+    }
+    final days = phrase.text.trim().isEmpty
+        ? int.tryParse(lead.text)
+        : parseLead(phrase.text);
+    final h = int.tryParse(hour.text);
+    final expiry = DateTime.tryParse(end.text);
+    final now = DateTime.now();
+    late DateTime due;
+    try {
+      if (days == null ||
+          days < 1 ||
+          days > 365 ||
+          h == null ||
+          h < 0 ||
+          h > 23 ||
+          expiry == null ||
+          dayCode(expiry) != end.text ||
+          !RegExp(r'^[0-9]{4}$').hasMatch(md.text)) {
+        throw const FormatException();
+      }
+      due = nextBirthdayAlert(now, md.text, days, h);
+      if (!inTerm(due, end.text)) throw const FormatException();
+    } on FormatException {
+      setState(() => message = '请核对描述、生日、提前 1–365 天、0–23 时和期限，期限须包含下次提醒');
+      return;
+    }
+    final rule = (md: md.text, days: days, hour: h, end: end.text);
+    final continuous = auto;
+    setState(() => busy = true);
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => ValueListenableBuilder(
+          valueListenable: IdentityRepository.sessionRevision,
+          builder: (context, _, child) => !b.valid
+              ? const AlertDialog(title: Text('请重新登录'))
+              : AlertDialog(
+                  scrollable: true,
+                  title: const Text('核对生日规则'),
+                  content: Text(
+                    '每年 ${rule.md}${rule.md == "0229" ? "（平年按 2 月 28 日）" : ""} 生日提前 $days 天\n下次 ${dayCode(due)} 本地 $h 时\n创建到期待办 · 仅本人 · 本机个人空间\n至 ${rule.end}（含）\n${continuous ? "替换原持续授权，提醒当天前台检查时自动创建" : "逐次确认，仅创建本次，不改变已有授权"}\n不会通知家人',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('取消'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(continuous ? '确认持续授权' : '确认创建'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+      if (ok != true || !mounted || !b.valid) return;
+      if (dayCode(now) != dayCode(DateTime.now())) {
+        message = '日期已变，请重新预览';
+        return;
+      }
+      message = await checkBirthday(
+        b.widget.owner,
+        b.verifyBirthday,
+        confirm: rule,
+        expectedDue: due,
+        automatic: continuous,
+      );
+      auto = false;
+    } catch (_) {
+      message = '保存失败，请核对账号后重试';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: IdentityRepository.sessionRevision,
+    builder: (context, _, child) => Scaffold(
+      appBar: AppBar(title: const Text('生日规则')),
+      body: !b.valid
+          ? const Text('请重新登录')
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final field in [
+                  (phrase, '描述（如生日提前 30 天提醒我）'),
+                  (lead, '或手动填提前天数（留空描述）'),
+                  (md, '生日 MMDD'),
+                  (hour, '本地整点 0–23'),
+                  (end, '截止日期 YYYYMMDD'),
+                ])
+                  TextField(
+                    controller: field.$1,
+                    decoration: InputDecoration(labelText: field.$2),
+                    keyboardType: field.$1 == phrase
+                        ? TextInputType.text
+                        : TextInputType.number,
+                  ),
+                SwitchListTile(
+                  title: const Text('持续授权自动创建'),
+                  value: auto,
+                  onChanged: (v) => setState(() => auto = v),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : preview,
+                  child: const Text('预览规则'),
+                ),
+                Text(message),
+              ],
+            ),
+    ),
+  );
 }
