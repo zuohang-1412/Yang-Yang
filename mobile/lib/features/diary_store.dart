@@ -1,3 +1,5 @@
+import 'birthday_rule.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -1090,4 +1092,77 @@ Future<Map<String, String>> statusQueue(
     for (final r in await db.customSelect('SELECT * FROM todo_status').get())
       r.read<String>('id'): r.read<String>('payload'),
   };
+});
+
+// Authorization and occurrence receipts share the encrypted todo transaction.
+Future<String> checkBirthday(
+  String owner,
+  Future<bool> Function() verify, {
+  BirthdayRule? confirm,
+  bool automatic = false,
+  DateTime? clock,
+  DateTime? expectedDue,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS birthday_rules(owner TEXT PRIMARY KEY, md TEXT, lead INTEGER, hour INTEGER, expiry TEXT)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS birthday_receipts(event TEXT PRIMARY KEY)',
+  );
+  final row = await db
+      .customSelect(
+        'SELECT * FROM birthday_rules WHERE owner=?',
+        variables: [Variable.withString(owner)],
+      )
+      .getSingleOrNull();
+  if (confirm == null && row == null) return '尚无持续授权';
+  final rule =
+      confirm ??
+      (
+        md: row!.read<String>('md'),
+        days: row.read<int>('lead'),
+        hour: row.read<int>('hour'),
+        end: row.read<String>('expiry'),
+      );
+  if (!await verify()) throw StateError('session');
+  final now = clock ?? DateTime.now();
+  final due = nextBirthdayAlert(now, rule.md, rule.days, rule.hour);
+  if (expectedDue != null &&
+      due.millisecondsSinceEpoch != expectedDue.millisecondsSinceEpoch) {
+    throw StateError('stale preview');
+  }
+  if (!inTerm(now, rule.end) || !inTerm(due, rule.end)) return '期限内无可执行提醒';
+  final info =
+      '每年 ${rule.md} 生日提前 ${rule.days} 天 · ${rule.hour} 时 · 至 ${rule.end}';
+  if (automatic && confirm != null) {
+    await db.customStatement(
+      'INSERT OR REPLACE INTO birthday_rules VALUES(?,?,?,?,?)',
+      [owner, rule.md, rule.days, rule.hour, rule.end],
+    );
+  }
+  if ((automatic || confirm == null) && dayCode(now) != dayCode(due)) {
+    return '持续授权中 · $info';
+  }
+  final event = birthdayReceipt(owner, rule, due);
+  if (await db
+          .customSelect(
+            'SELECT event FROM birthday_receipts WHERE event=?',
+            variables: [Variable.withString(event)],
+          )
+          .getSingleOrNull() !=
+      null) {
+    return '本次已创建 · $info';
+  }
+  await db.customStatement('INSERT INTO birthday_receipts VALUES(?)', [event]);
+  await db.customStatement(
+    'INSERT INTO todos(id,author,title,due_ms) VALUES(?,?,?,?)',
+    [
+      const Uuid().v4(),
+      owner,
+      '${rule.md} 生日提前 ${rule.days} 天提醒',
+      due.millisecondsSinceEpoch,
+    ],
+  );
+  return '已创建个人提醒 · $info';
 });
