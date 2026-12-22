@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'delete_dialog.dart';
+import 'calendar.dart';
 import '../app/design.dart';
 
 import 'dart:async';
@@ -852,6 +853,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SharedCalendar(repo: widget.repo, verify: widget.verify),
             const Row(
               children: [
                 Mark(Icons.task_alt_rounded),

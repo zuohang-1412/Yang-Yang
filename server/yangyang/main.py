@@ -29,6 +29,7 @@ from .family import (
 from .family.admin import router as admin_router
 from .family.api import router as family_router
 from .family.assign import router as assign_router
+from .family.calendar import router as calendar_router
 from .family.content import router as content_router
 from .family.elders import router as elder_router
 from .family.relations import router as relations_router
@@ -59,6 +60,7 @@ def create_app(*, engine=None):
     app.include_router(elder_router)
     app.include_router(admin_router)
     app.include_router(content_router)
+    app.include_router(calendar_router)
     app.include_router(relations_router)
     app.include_router(child_router)
     app.include_router(joins_router)

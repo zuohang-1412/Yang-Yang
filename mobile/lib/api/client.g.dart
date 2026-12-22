@@ -48,6 +48,57 @@ final class AcceptTodo {
   };
 }
 
+final class Appointment {
+  const Appointment({
+    required this.key,
+    required this.book,
+    required this.title,
+    required this.place,
+    required this.start,
+    required this.end,
+    required this.day,
+    required this.first,
+    required this.second,
+    required this.guests,
+  });
+  final String key;
+  final String book;
+  final String title;
+  final String place;
+  final int start;
+  final int end;
+  final bool day;
+  final int first;
+  final int second;
+  final List<CalendarRef> guests;
+  factory Appointment.fromJson(Map<String, dynamic> data) => Appointment(
+    key: data['key'] as String,
+    book: data['book'] as String,
+    title: data['title'] as String,
+    place: data['place'] as String,
+    start: data['start'] as int,
+    end: data['end'] as int,
+    day: data['day'] as bool,
+    first: data['first'] as int,
+    second: data['second'] as int,
+    guests: (data['guests'] as List)
+        .map((item) => CalendarRef.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'book': book,
+    'title': title,
+    'place': place,
+    'start': start,
+    'end': end,
+    'day': day,
+    'first': first,
+    'second': second,
+    'guests': guests.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class Archive {
   const Archive({required this.data});
   final String data;
@@ -207,6 +258,128 @@ final class BindingVote {
     'ref': ref,
     'target': target,
     'approve': approve,
+  };
+}
+
+final class CalendarEdit {
+  const CalendarEdit({
+    required this.owner,
+    required this.revision,
+    required this.books,
+    required this.events,
+    required this.windows,
+  });
+  final String owner;
+  final int revision;
+  final String books;
+  final List<Appointment> events;
+  final List<Slot> windows;
+  factory CalendarEdit.fromJson(Map<String, dynamic> data) => CalendarEdit(
+    owner: data['owner'] as String,
+    revision: data['revision'] as int,
+    books: data['books'] as String,
+    events: (data['events'] as List)
+        .map((item) => Appointment.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    windows: (data['windows'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'revision': revision,
+    'books': books,
+    'events': events.map((item) => item.toJson()).toList(),
+    'windows': windows.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CalendarHome {
+  const CalendarHome({
+    required this.selfRef,
+    required this.name,
+    required this.people,
+    required this.revision,
+    required this.books,
+    required this.events,
+    required this.slots,
+    required this.windows,
+  });
+  final String selfRef;
+  final String name;
+  final List<CalendarMember> people;
+  final int revision;
+  final String books;
+  final List<VisibleAppointment> events;
+  final List<Slot> slots;
+  final List<Slot> windows;
+  factory CalendarHome.fromJson(Map<String, dynamic> data) => CalendarHome(
+    selfRef: data['selfRef'] as String,
+    name: data['name'] as String,
+    people: (data['people'] as List)
+        .map((item) => CalendarMember.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    revision: data['revision'] as int,
+    books: data['books'] as String,
+    events: (data['events'] as List)
+        .map(
+          (item) => VisibleAppointment.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+    slots: (data['slots'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    windows: (data['windows'] as List)
+        .map((item) => Slot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'selfRef': selfRef,
+    'name': name,
+    'people': people.map((item) => item.toJson()).toList(),
+    'revision': revision,
+    'books': books,
+    'events': events.map((item) => item.toJson()).toList(),
+    'slots': slots.map((item) => item.toJson()).toList(),
+    'windows': windows.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CalendarMember {
+  const CalendarMember({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory CalendarMember.fromJson(Map<String, dynamic> data) =>
+      CalendarMember(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
+}
+
+final class CalendarRef {
+  const CalendarRef({required this.ref});
+  final String ref;
+  factory CalendarRef.fromJson(Map<String, dynamic> data) =>
+      CalendarRef(ref: data['ref'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref};
+}
+
+final class CalendarSearch {
+  const CalendarSearch({required this.query});
+  final String query;
+  factory CalendarSearch.fromJson(Map<String, dynamic> data) =>
+      CalendarSearch(query: data['query'] as String);
+  Map<String, dynamic> toJson() => {'query': query};
+}
+
+final class Calendars {
+  const Calendars({required this.items});
+  final List<CalendarHome> items;
+  factory Calendars.fromJson(Map<String, dynamic> data) => Calendars(
+    items: (data['items'] as List)
+        .map((item) => CalendarHome.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -3474,6 +3647,19 @@ final class SignIn {
   };
 }
 
+final class Slot {
+  const Slot({required this.ref, required this.start, required this.end});
+  final String ref;
+  final int start;
+  final int end;
+  factory Slot.fromJson(Map<String, dynamic> data) => Slot(
+    ref: data['ref'] as String,
+    start: data['start'] as int,
+    end: data['end'] as int,
+  );
+  Map<String, dynamic> toJson() => {'ref': ref, 'start': start, 'end': end};
+}
+
 final class SoloChildRequest {
   const SoloChildRequest({
     required this.consentId,
@@ -3790,6 +3976,66 @@ final class Usage {
     'checkSpace': checkSpace,
     'migrateFiles': migrateFiles,
     'accepted': accepted,
+  };
+}
+
+final class VisibleAppointment {
+  const VisibleAppointment({
+    required this.key,
+    required this.book,
+    required this.title,
+    required this.place,
+    required this.start,
+    required this.end,
+    required this.day,
+    required this.first,
+    required this.second,
+    required this.guests,
+    required this.owner,
+    required this.changed,
+  });
+  final String key;
+  final String book;
+  final String title;
+  final String place;
+  final int start;
+  final int end;
+  final bool day;
+  final int first;
+  final int second;
+  final List<CalendarRef> guests;
+  final String owner;
+  final int changed;
+  factory VisibleAppointment.fromJson(Map<String, dynamic> data) =>
+      VisibleAppointment(
+        key: data['key'] as String,
+        book: data['book'] as String,
+        title: data['title'] as String,
+        place: data['place'] as String,
+        start: data['start'] as int,
+        end: data['end'] as int,
+        day: data['day'] as bool,
+        first: data['first'] as int,
+        second: data['second'] as int,
+        guests: (data['guests'] as List)
+            .map((item) => CalendarRef.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        owner: data['owner'] as String,
+        changed: data['changed'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'book': book,
+    'title': title,
+    'place': place,
+    'start': start,
+    'end': end,
+    'day': day,
+    'first': first,
+    'second': second,
+    'guests': guests.map((item) => item.toJson()).toList(),
+    'owner': owner,
+    'changed': changed,
   };
 }
 
@@ -4537,6 +4783,26 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<Calendars> readCalendar(CalendarSearch body, String token) async {
+    return Calendars.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/read',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<void> saveCalendar(CalendarEdit body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/calendar/save',
+      body: body.toJson(),
+      token: token,
     );
   }
 

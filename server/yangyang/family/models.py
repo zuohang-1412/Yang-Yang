@@ -63,6 +63,7 @@ class Membership(Base):
     member_ref: Mapped[UUID] = mapped_column(server_default=func.gen_random_uuid())
     manages_roster: Mapped[bool] = mapped_column(default=False)
     grants_name: Mapped[bool] = mapped_column(server_default="false")
+    calendar: Mapped[dict] = mapped_column(JSON, server_default="{}")
     sample: Mapped[dict] = mapped_column(JSON, server_default="{}")
     delegate_ref: Mapped[UUID | None] = mapped_column(
         ForeignKey("memberships.member_ref", name="fk_delegate")
