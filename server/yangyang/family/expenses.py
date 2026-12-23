@@ -239,6 +239,8 @@ def recipients(p):
 
 @router.post("/share", operation_id="shareExpense")
 def share_expense(body: ShareExpense, current: Current, db: DB) -> ShareExpense:
+    # Match receipt lock order: membership before partnership.
+    db.scalar(select(Membership).where(Membership.member_ref == body.member).with_for_update())
     me, p = lock_relation(body, current, db)
     row = db.get(Expense, (me, body.operation))
     if (
@@ -548,6 +550,8 @@ def review(body: ReviewInput, current: Current, db: DB) -> ReviewInput:
             raise HTTPException(409, "expense_changed")
     if (refunded(db, [mine]), refunded(db, [other])) != (body.mine_refunded, body.peer_refunded):
         raise HTTPException(409, "expense_changed")
+    if body.same and all(db.get(PurchaseReceipt, k) for k in (mine, other)):
+        raise HTTPException(409, "already_received")
     if body.same and body.mine_refunded + body.peer_refunded > a.payload["cents"]:
         raise HTTPException(409, "refund_exceeded")
     db.add(
@@ -927,3 +931,19 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
         plans=list(plans.values()),
         undated=undated,
     )
+
+
+class PurchaseReceipt(Base):
+    __tablename__ = "purchase_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["author", "operation"], ["expenses.author", "expenses.operation"]),
+        UniqueConstraint("request_id", "side"),
+    )
+    author: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    request_id: Mapped[UUID]
+    receiver: Mapped[UUID]
+    intent: Mapped[UUID] = mapped_column(unique=True)
+    side: Mapped[str]
+    split: Mapped[bool]
+    applied: Mapped[bool]

@@ -4,6 +4,7 @@ from uuid import UUID, uuid4, uuid5
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import JSON, BigInteger, ForeignKey, UniqueConstraint, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -12,6 +13,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult
+from .expenses import Expense, ExpenseShare, PurchaseReceipt, Review
 from .models import Family, Partnership
 from .models import Membership as M
 
@@ -359,6 +361,8 @@ def update_content(body, current, db):
             raise HTTPException(404, "unavailable")
         if row.deleted_ms:
             return board(current, db)
+        if receipts(db, row):
+            raise HTTPException(409, "received")
         # Recovery uses the encrypted local original. Keep only replay checks here.
         row.title = ""
         row.due_ms = 0
@@ -420,6 +424,12 @@ def transition(body, current, db, undo):
         ):
             return board(current, db)
         raise HTTPException(404, "unavailable")
+    if (
+        row.purchase
+        and (undo or not (row.sender_ms if sender else row.recipient_ms))
+        and receipts(db, row)
+    ):
+        raise HTTPException(409, "received")
     if row.purchase and not undo:
         if not body.operated_ms or not body.count:
             raise HTTPException(422, "purchase")
@@ -480,3 +490,197 @@ def transition(body, current, db, undo):
         row.recipient_ms = row.recipient_ms or now
     db.commit()
     return board(current, db)
+
+
+class BillChoice(Model):
+    bill: UUID
+    reference: UUID
+    label: str
+    cents: int
+    blocked: bool
+
+
+class ReceiptOptions(Model):
+    choices: list[BillChoice]
+    linked: list[BillChoice]
+    status: str
+    taken: str
+
+
+class ReceivePurchase(AcceptTodo):
+    sender_ms: int
+    recipient_ms: int
+    bill: UUID
+    intent: UUID
+    side: str = Field(pattern="^(sender|recipient)$")
+    split: bool = Field(strict=True)
+    applied: bool = Field(strict=True)
+
+
+def receipts(db, row):
+    return db.scalars(
+        select(PurchaseReceipt).where(PurchaseReceipt.request_id == row.request_id)
+    ).all()
+
+
+def purchase_access(body, current, db):
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
+    pairs = roster(db, current, True)
+    row = db.get(Assignment, body.request_id, with_for_update=True)
+    if (
+        not row
+        or row.deleted_ms
+        or not row.accepted
+        or not row.purchase
+        or row.revision != body.revision
+        or not (row.sender_ms or row.recipient_ms)
+    ):
+        raise HTTPException(404, "unavailable")
+    for peer, own in [(row.sender, row.recipient), (row.recipient, row.sender)]:
+        if peer in pairs and pairs[peer][0] == own:
+            return row, db.scalar(select(M).where(M.member_ref == own))
+    raise HTTPException(404, "unavailable")
+
+
+def visible_bills(db, member):
+    # Serialize with sharing, duplicate decisions and other receipt entrances.
+    result = {}
+    for p in db.scalars(
+        select(Partnership)
+        .where(
+            Partnership.family_id == member.family_id,
+            Partnership.ended_at.is_(None),
+            Partnership.first_stopped.is_(None),
+            Partnership.second_stopped.is_(None),
+        )
+        .order_by(Partnership.invitation_id)
+        .with_for_update()
+    ):
+        rows = db.scalars(select(Expense).where(Expense.relation == p.invitation_id)).all()
+        reviews = db.scalars(select(Review).where(Review.relation == p.invitation_id)).all()
+        linked = {key: d.keys() for d in reviews if d.payload["same"] for key in list(d.keys())}
+        checked = [d.keys() for d in reviews]
+        for e in rows:
+            key = e.author, e.operation
+            full = member.person_id in (e.author, e.peer)
+            share = None if full else db.get(ExpenseShare, (*key, member.member_ref))
+            if not full and not (share and share.version % 2):
+                continue
+            bill = uuid5(member.member_ref, f"{e.author}:{e.operation}")
+            label = e.author_name + (" · " + e.payload["label"] if full else " · 代购")
+            blocked = any(
+                o.author != e.author
+                and o.payload["cents"] == e.payload["cents"]
+                and o.payload["label"].strip() == e.payload["label"].strip()
+                and {key, (o.author, o.operation)} not in checked
+                and key not in linked
+                and (o.author, o.operation) not in linked
+                for o in rows
+            )
+            # Never project a private comparison or its reason to a guest.
+            if blocked and not full:
+                continue
+            result[bill] = (
+                key,
+                linked.get(key, {key}),
+                BillChoice(
+                    bill=bill,
+                    reference=e.operation if full else bill,
+                    label=label,
+                    cents=e.payload["cents"],
+                    blocked=blocked,
+                ),
+            )
+    return result
+
+
+@router.post("/purchase/options", operation_id="receiptOptions")
+def options(body: AcceptTodo, current: Current, db: DB) -> ReceiptOptions:
+    row, member = purchase_access(body, current, db)
+    visible = visible_bills(db, member)
+    choices = [
+        choice
+        for _, keys, choice in visible.values()
+        if not any(db.get(PurchaseReceipt, k) for k in keys)
+    ]
+    taken = receipts(db, row)
+    status = "待收货"
+    if taken:
+        status = (
+            "采购完成"
+            if all(r.applied for r in taken) and len(taken) == 1 + int(taken[0].split)
+            else "收货处理中"
+        )
+    linked = [
+        choice
+        for key, _, choice in visible.values()
+        if any((r.author, r.operation) == key for r in taken)
+    ]
+    sides = {r.side for r in taken}
+    if taken and not taken[0].split:
+        sides = {"sender", "recipient"}
+    return ReceiptOptions(
+        choices=choices, linked=linked, status=status, taken=",".join(sorted(sides))
+    )
+
+
+@router.post("/purchase/receive", operation_id="receivePurchase")
+def receive(body: ReceivePurchase, current: Current, db: DB) -> ReceivePurchase:
+    row, member = purchase_access(body, current, db)
+    entry = visible_bills(db, member).get(body.bill)
+    if not entry:
+        # Distinguish an uncommitted stale selection from a reserved, now
+        # revoked one. Never release a reservation after a lost acknowledgement.
+        if not any(
+            r.intent == body.intent and r.receiver == member.person_id for r in receipts(db, row)
+        ):
+            raise HTTPException(409, "check_receipt")
+        raise HTTPException(404, "unavailable")
+    key, keys, choice = entry
+    mark = row.purchase.get(body.side + "_paid", 0)
+    if (
+        (row.sender_ms, row.recipient_ms) != (body.sender_ms, body.recipient_ms)
+        or not getattr(row, body.side + "_ms")
+        or (body.split and not (row.sender_ms and row.recipient_ms))
+        or (mark and mark != choice.cents + 1)
+    ):
+        raise HTTPException(409, "check_marks")
+    old = db.get(PurchaseReceipt, key)
+    if old:
+        if (old.request_id, old.intent, old.receiver, old.side, old.split) != (
+            row.request_id,
+            body.intent,
+            member.person_id,
+            body.side,
+            body.split,
+        ):
+            raise HTTPException(409, "received")
+        if body.applied:
+            old.applied = True
+    else:
+        if (
+            body.applied
+            or choice.blocked
+            or any(db.get(PurchaseReceipt, k) for k in keys)
+            or any(not body.split or not r.split or r.side == body.side for r in receipts(db, row))
+        ):
+            raise HTTPException(409, "check_receipt")
+        db.add(
+            PurchaseReceipt(
+                author=key[0],
+                operation=key[1],
+                request_id=row.request_id,
+                intent=body.intent,
+                receiver=member.person_id,
+                side=body.side,
+                split=body.split,
+                applied=False,
+            )
+        )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "check_receipt") from exc
+    return body

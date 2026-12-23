@@ -1895,7 +1895,10 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
           r['videoBytes'] == row['videoBytes'],
     );
 
-Future<void> _consume(_Database db, StockUse use) async {
+Future<void> _consume(_Database db, StockUse use, bool returning) async {
+  if (returning && (use.discard || use.batch == null)) {
+    throw ArgumentError('return batch');
+  }
   if (use.id.trim().isEmpty || use.quantity < 1 || use.quantity > 99999999) {
     throw ArgumentError('use');
   }
@@ -1906,7 +1909,14 @@ Future<void> _consume(_Database db, StockUse use) async {
       )
       .getSingleOrNull();
   if (old != null) {
-    if (old.data['discarded'] != (use.discard ? 1 : 0) ||
+    final returned = await db
+        .customSelect(
+          'SELECT id FROM stock_returns WHERE id=?',
+          variables: [Variable.withString(use.id)],
+        )
+        .getSingleOrNull();
+    if (returning != (returned != null) ||
+        old.data['discarded'] != (use.discard ? 1 : 0) ||
         old.data['item'] != use.item ||
         old.data['batch'] != use.batch ||
         old.data['quantity'] != use.quantity) {
@@ -1946,6 +1956,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String? renew,
   ({String item, int floor})? reminder,
   StockUse? use,
+  bool returning = false,
   StockBatch? batch,
   bool? mask,
   Map<String, dynamic>? add,
@@ -1954,11 +1965,20 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   if (add != null && (add['quantity'] as int) < 1) {
     throw ArgumentError('quantity');
   }
+  await db.customStatement(
+    "CREATE TABLE IF NOT EXISTS stock_returns(id TEXT PRIMARY KEY)",
+  );
   if (use != null) {
     if (batch != null || add != null || mask != null) {
       throw ArgumentError('mixed action');
     }
-    await _consume(db, use);
+    await _consume(db, use, returning);
+    if (returning) {
+      await db.customStatement(
+        'INSERT OR IGNORE INTO stock_returns VALUES(?)',
+        [use.id],
+      );
+    }
   }
   if (mask != null) {
     await db.customStatement(
@@ -2073,13 +2093,16 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   final uses = <String, List<Map<String, dynamic>>>{};
   for (final row
       in await db
-          .customSelect('SELECT * FROM inventory_uses ORDER BY rowid DESC')
+          .customSelect(
+            'SELECT *,id IN (SELECT id FROM stock_returns) AS returned FROM inventory_uses ORDER BY rowid DESC',
+          )
           .get()) {
     (uses[row.read<String>('item')] ??= []).add(row.data);
   }
+  await _receiptSources(db);
   final groups = <String, List<Map<String, dynamic>>>{};
   for (final row in await db.customSelect(
-    '''SELECT b.*,b.quantity - COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=b.item AND batch=b.id),0) AS remaining FROM inventory_batches b ORDER BY b.bought,b.rowid''',
+    '''SELECT b.*,(SELECT reference FROM receipt_sources WHERE batch=b.id) AS original,b.quantity - COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=b.item AND batch=b.id),0) AS remaining FROM inventory_batches b ORDER BY b.bought,b.rowid''',
   ).get()) {
     (groups[row.read<String>('item')] ??= []).add(row.data);
   }
@@ -2097,4 +2120,88 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
         )
         .toList(),
   );
+});
+
+Future<void> _receiptSources(_Database db) => db.customStatement(
+  'CREATE TABLE IF NOT EXISTS receipt_sources(batch TEXT PRIMARY KEY, reference TEXT NOT NULL)',
+);
+
+// One durable local intent per purchase. The server only sees its random id.
+Future<Map<String, dynamic>?> stockReceipt(
+  String owner,
+  Future<bool> Function() verify,
+  String request, {
+  Map<String, dynamic>? prepare,
+  String? apply,
+  String? finish,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS stock_receipts(request TEXT PRIMARY KEY, payload TEXT NOT NULL, applied INTEGER NOT NULL)',
+  );
+  final vars = [Variable.withString(request)];
+  final row = await db
+      .customSelect(
+        'SELECT * FROM stock_receipts WHERE request=?',
+        variables: vars,
+      )
+      .getSingleOrNull();
+  if (prepare != null) {
+    if (row != null) throw StateError('pending');
+    await db.customStatement('INSERT INTO stock_receipts VALUES(?,?,0)', [
+      request,
+      jsonEncode(prepare),
+    ]);
+    if (!await verify()) throw StateError('session');
+    return prepare;
+  }
+  if (row == null) return null;
+  final data = jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+  final applied = row.read<int>('applied') == 1;
+  if (finish != null || apply != null) {
+    if (data['intent'] != (finish ?? apply)) throw StateError('changed');
+    if (finish != null) {
+      await db.customStatement('DELETE FROM stock_receipts WHERE request=?', [
+        request,
+      ]);
+    } else if (!applied) {
+      final count = data['count'] as int, cost = data['cost'] as int;
+      if (count <= 0 ||
+          cost <= 0 ||
+          !validPurchase(data['bought'], data['expires'], DateTime.now())) {
+        throw ArgumentError('batch');
+      }
+      final changed = await db.customUpdate(
+        'UPDATE inventory SET quantity=quantity+? WHERE id=? AND quantity+?<=99999999',
+        variables: [
+          Variable.withInt(count),
+          Variable.withString(data['item']),
+          Variable.withInt(count),
+        ],
+      );
+      if (changed != 1) throw StateError('inventory');
+      // Preserve the exact total when the unit price is a fraction of a cent.
+      await _receiptSources(db);
+      final extra = cost % count;
+      for (final (id, n, price) in [
+        (apply, count - extra, cost ~/ count),
+        if (extra > 0) ('$apply-extra', extra, cost ~/ count + 1),
+      ]) {
+        await db.customStatement(
+          'INSERT INTO inventory_batches(id,item,quantity,bought,cents,expires) VALUES(?,?,?,?,?,?)',
+          [id, data['item'], n, data['bought'], price, data['expires']],
+        );
+        await db.customStatement('INSERT INTO receipt_sources VALUES(?,?)', [
+          id,
+          data['reference'] ?? data['bill'],
+        ]);
+      }
+      await db.customStatement(
+        'UPDATE stock_receipts SET applied=1 WHERE request=?',
+        [request],
+      );
+    }
+  }
+  if (!await verify()) throw StateError('session');
+  return data;
 });

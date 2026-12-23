@@ -354,3 +354,9 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 从待办的物品详情设置下限，开启本次指派同步后可预览并邀请家人。仅在同一邀请内合并，关闭提醒不取消采购。新旧客户端与 0065 服务端需配套升级。
 
 隔离测试使用 integration_test/purchase_test.dart，保留安装依次启动 Android 发送、iOS 接受并离线勾选、Android 离线勾选、Android 冷启补交、iOS 冷启补交。虚构家人由 Android 建立，iOS 登录为第二设备，补交前须在测试环境预置其受信状态。离线由测试传输层模拟。
+
+## v0.11.15 收货关联付款
+
+使用全新临时 0066 schema、本地模拟服务、只读 Android 和默认设备集临时 iPhone。为 Android 反向转发 18742。串行运行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 integration_test/receipt_test.dart`。保留安装，每轮结束终止进程。顺序为 Android 记账、Android 邀请、iOS 接受并登记一瓶、Android 标记已购、iOS 确认并丢预留回执、iOS 继续并丢完成回执、iOS 复核、Android 复核。第三轮后仅在隔离测试库预置第二设备受信。虚构账号、建家、输入和回执中断由测试驱动。最终核对原单、预算、双方各自的库存和换号隔离。
+
+附加走查在同一测试入口加入 `--dart-define=RECEIPT_CASE=1`，每次新样本换一个正整数。仅在隔离模拟器执行，会退出当前测试账号。两端各自建立新的虚构家庭，接口预置重连后的两侧勾选、同操作号的两张原单和本机一瓶库存。Android 在账本确认同一笔后选择发起人的两瓶记录。iOS 选择两次购买，分别确认两瓶和三瓶的记录。此分支不模拟离线传输。
