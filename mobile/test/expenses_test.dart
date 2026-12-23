@@ -45,6 +45,7 @@ void main() {
       peer: '乙',
       active: false,
       entries: [ticket('a'), ticket('b')],
+      reviews: [],
       refunds: [
         for (final id in ['1', '2', '3'])
           RefundReceipt(
@@ -60,7 +61,71 @@ void main() {
     );
     expect(net(book, book.entries.first), 20000);
     expect(net(book, book.entries.last), 30000);
+    expect(totalNet(book), 50000);
+    expect(candidates(book).length, 1);
+    book.reviews.add(
+      const ReviewInput(
+        author: 'b',
+        relation: 'r',
+        operation: 'op',
+        mine: 'shared',
+        peer: 'shared',
+        same: true,
+        mineRefunded: 0,
+        peerRefunded: 10000,
+      ),
+    );
+    expect(candidates(book), isEmpty);
+    expect(totalNet(book), 20000);
+    expect(net(book, book.entries.last), 20000);
     expect(detail(book, book.entries.first), contains('甲 付款 300.00'));
+  });
+  test('同名同额按单号核对，两端一致，第三笔独立', () {
+    ExpenseInput row(String author, String op) => ExpenseInput(
+      label: '车票',
+      author: author,
+      operation: op,
+      relation: 'r',
+      cents: 16800,
+      ownPaid: 16800,
+      peerPaid: 0,
+      beneficiary: 'both',
+      uses: const [ExpenseUse(label: '旅行', cents: 16800)],
+    );
+    for (final owner in ['a', 'b']) {
+      for (final same in [false, true]) {
+        final b = ExpenseBook(
+          relation: 'r',
+          owner: owner,
+          name: '甲',
+          peer: '乙',
+          active: true,
+          entries: [row('a', '1'), row('b', '2')],
+          reviews: [],
+          refunds: [],
+        );
+        expect(totalNet(b), 33600);
+        expect(candidates(b).single.$1.author, owner);
+        b.reviews.add(
+          ReviewInput(
+            author: 'b',
+            operation: 'd',
+            relation: 'r',
+            mine: '2',
+            peer: '1',
+            same: same,
+            mineRefunded: 0,
+            peerRefunded: 0,
+          ),
+        );
+        expect(candidates(b), isEmpty);
+        expect(totalNet(b), same ? 16800 : 33600);
+        b.entries.add(row('b', '3'));
+        expect(totalNet(b), same ? 33600 : 50400);
+        expect(candidates(b).length, same ? 0 : 1);
+        expect(net(b, b.entries.last), 16800);
+      }
+    }
   });
   test('分与字符边界', () {
     expect(expenseCents('0.01'), 1);
@@ -133,5 +198,27 @@ void main() {
     await expectLater(repo.saveRefund('a', refund), failure);
     expect(await repo.pendingRefund('a'), isNull);
     expect(server.sent.last, '3');
+    const review = ReviewInput(
+      author: 'a',
+      relation: 'r',
+      operation: '5',
+      mine: '1',
+      peer: '2',
+      same: false,
+      mineRefunded: 0,
+      peerRefunded: 0,
+    );
+    server.error = 'network';
+    await expectLater(repo.saveReview('a', review), failure);
+    await bind('b');
+    expect(await repo.pendingReview('b'), isNull);
+    await expectLater(repo.saveReview('a', review), failure);
+    await bind('a');
+    expect((await repo.pendingReview('a'))!.toJson(), review.toJson());
+    await expectLater(repo.saveRefund('a', refund), failure);
+    await expectLater(repo.saveExpense('a', row('6')), failure);
+    server.error = 'expense_changed';
+    await expectLater(repo.saveReview('a', review), failure);
+    expect(await repo.pendingReview('a'), isNull);
   });
 }

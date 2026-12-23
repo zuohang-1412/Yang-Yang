@@ -2709,6 +2709,13 @@
             "format": "uuid",
             "title": "Relation",
             "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewInput"
+            },
+            "title": "Reviews",
+            "type": "array"
           }
         },
         "required": [
@@ -2718,6 +2725,7 @@
           "peer",
           "active",
           "entries",
+          "reviews",
           "refunds"
         ],
         "title": "ExpenseBook",
@@ -6052,6 +6060,64 @@
           "action"
         ],
         "title": "ReviewAction",
+        "type": "object"
+      },
+      "ReviewInput": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "mine": {
+            "format": "uuid",
+            "title": "Mine",
+            "type": "string"
+          },
+          "mineRefunded": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Minerefunded",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "peer": {
+            "format": "uuid",
+            "title": "Peer",
+            "type": "string"
+          },
+          "peerRefunded": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Peerrefunded",
+            "type": "integer"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "same": {
+            "title": "Same",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "author",
+          "operation",
+          "relation",
+          "mine",
+          "peer",
+          "same",
+          "mineRefunded",
+          "peerRefunded"
+        ],
+        "title": "ReviewInput",
         "type": "object"
       },
       "ReviewMoment": {
@@ -12206,6 +12272,79 @@
           }
         ],
         "summary": "Refund"
+      }
+    },
+    "/v1/expenses/reviews": {
+      "post": {
+        "operationId": "recordReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review"
       }
     },
     "/v1/face-code": {
