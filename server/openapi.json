@@ -197,6 +197,59 @@
         "title": "Archive",
         "type": "object"
       },
+      "ArchiveChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "story": {
+            "format": "uuid",
+            "title": "Story",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMaximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "story",
+          "archived",
+          "version",
+          "owner"
+        ],
+        "title": "ArchiveChange",
+        "type": "object"
+      },
+      "ArchivePair": {
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "relation"
+        ],
+        "title": "ArchivePair",
+        "type": "object"
+      },
       "AssignedTodo": {
         "additionalProperties": false,
         "properties": {
@@ -4454,6 +4507,76 @@
           "invitationId"
         ],
         "title": "PendingElderInvitation",
+        "type": "object"
+      },
+      "PersonalArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePair"
+            },
+            "title": "Active",
+            "type": "array"
+          },
+          "ended": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePair"
+            },
+            "title": "Ended",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalMark"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "owner",
+          "trusted",
+          "ended",
+          "active",
+          "items"
+        ],
+        "title": "PersonalArchive",
+        "type": "object"
+      },
+      "PersonalMark": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "story": {
+            "format": "uuid",
+            "title": "Story",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMaximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "story",
+          "archived",
+          "version"
+        ],
+        "title": "PersonalMark",
         "type": "object"
       },
       "PersonalPlan": {
@@ -14047,6 +14170,140 @@
           }
         ],
         "summary": "Manage Partnership"
+      }
+    },
+    "/v1/personal-archive": {
+      "get": {
+        "operationId": "personalArchive",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalArchive"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Personal Archive"
+      },
+      "post": {
+        "operationId": "markPersonal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalMark"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Personal"
       }
     },
     "/v1/photos/change": {

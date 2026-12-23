@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
+import '../../anniversary.dart';
 import '../../identity/data/identity_repository.dart';
 
 class PartnershipPanel extends ConsumerStatefulWidget {
@@ -36,7 +37,16 @@ class _Panel extends ConsumerState<PartnershipPanel> {
           );
       if (!mounted) return;
       setState(() => state = result);
-      if (action != 'preview') await widget.refresh();
+      if (result.outgoing == 'ended') {
+        final repo = ref.read(identityProvider);
+        try {
+          final owner = await repo.diaryOwner();
+          if (owner != null) await checkArchive(repo, owner);
+        } catch (_) {
+          if (mounted) setState(() => error = '解除已生效，请联网打开纪念日核对本机回忆');
+        }
+      }
+      if (mounted && action != 'preview') await widget.refresh();
     } catch (_) {
       if (mounted) {
         setState(() {

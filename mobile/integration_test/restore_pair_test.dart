@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/features/diary.dart' show videoCover;
 import 'package:yangyang/features/originals.dart';
+import 'package:yangyang/features/archive_marks.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -40,7 +41,10 @@ class _DropReply extends Transport {
     if (body?['action'] == 'request') {
       expected = result['code'];
     }
-    if (body?['action'] == 'consume' && result['ready'] == true && !lost) {
+    if (!const bool.fromEnvironment('ARCHIVE_DURING_RESTORE') &&
+        body?['action'] == 'consume' &&
+        result['ready'] == true &&
+        !lost) {
       lost = true;
       throw const ApiFailure('network');
     }
@@ -81,6 +85,9 @@ void main() {
         throwsA(isA<ApiFailure>()),
       );
       await verifyBytes(owner);
+      final marks = ArchiveMarks(owner);
+      await marks.load();
+      expect(marks.contains((await diaryRows(owner)).single['id']), isTrue);
       expect((await diaryRows(owner)).single['body'], '虚构跨端');
       debugPrint('RESTORE_COLD_OFFLINE_OK');
       return;
@@ -261,6 +268,8 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
       }
       expect(ticket, hasLength(16));
+      final original = (await diaryRows(owner)).single;
+      await ArchiveMarks(owner).sync(repo, row: original['id']);
 
       final pairing = find.byKey(const ValueKey('transfer-code'));
       await t.ensureVisible(pairing);
@@ -284,13 +293,18 @@ void main() {
       request.write(RegExp('[a-f0-9]{16}').firstMatch(text)![0]);
       await (await request.close()).drain<void>();
       http.close();
-      await wait('未写入');
-      expect(transport.lost, isTrue);
-      expect(await diaryRows(owner), isEmpty);
-      await preview();
-      await tap('确认恢复原件');
+      if (!const bool.fromEnvironment('ARCHIVE_DURING_RESTORE')) {
+        await wait('未写入');
+        expect(transport.lost, isTrue);
+        expect(await diaryRows(owner), isEmpty);
+        await preview();
+        await tap('确认恢复原件');
+      }
       await wait('恢复完成');
       await verifyBytes(owner);
+      final marks = ArchiveMarks(owner);
+      await marks.load();
+      expect(marks.contains((await diaryRows(owner)).single['id']), isTrue);
       await checkMissing(0);
       expect((await diaryRows(owner)).single['body'], '虚构跨端');
       await vault.write(key: marker, value: 'cold');

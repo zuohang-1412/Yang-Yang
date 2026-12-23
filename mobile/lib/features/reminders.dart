@@ -368,7 +368,16 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     ];
   }
 
+  Future<bool> verifyDates(
+    Set<String> fresh,
+    Future<Set<String>> Function() tokens,
+  ) async {
+    await checkArchive(widget.repo, widget.owner);
+    return await verifyOwner() && (await tokens()).containsAll(fresh);
+  }
+
   Future<void> checkAnniversaries() async {
+    await checkArchive(widget.repo, widget.owner);
     final rule = rules[1];
     bool allowed() {
       final now = DateTime.now();
@@ -394,9 +403,9 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
           allowed() &&
           await widget.repo.diaryOwner() == widget.owner &&
           await alerts.invokeMethod<bool>('authorized') == true &&
-          (await tokens()).containsAll(fresh),
+          await verifyDates(fresh, tokens),
       allowed: allowed,
-      show: () async => await alerts.invokeMethod<bool>('show') == true,
+      show: () async => await alerts.invokeMethod<bool>('showDate') == true,
     );
   }
 

@@ -7,6 +7,13 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter/services.dart' show MethodChannel;
+
+import '../api/client.g.dart' show PersonalArchive;
+import 'identity/data/identity_repository.dart';
+
+part 'personal_archive.dart';
+
 // Treat calendar fields as UTC to avoid 23/25-hour local days.
 int? daysSince(String input, DateTime now) {
   final day = DateTime.tryParse('${input}T00:00:00Z');
@@ -26,15 +33,13 @@ const _vault = FlutterSecureStorage(
 );
 String _key(String owner, String kind) =>
     'anniversary.${sha256.convert(utf8.encode(owner))}.$kind';
-Future<String?> anniversary(String owner, String kind) =>
-    _vault.read(key: _key(owner, kind));
+Future<String?> anniversary(String owner, String kind) async =>
+    (await _dates(owner))[kind];
 
 const leads = [1, 3, 7, 30];
 
 Future<int?> anniversaryLead(String owner, String kind) async {
-  final n = int.tryParse(
-    await _vault.read(key: _key(owner, 'lead.$kind')) ?? '',
-  );
+  final n = int.tryParse((await _dates(owner))['lead.$kind'] ?? '');
   return leads.contains(n) ? n : null;
 }
 
@@ -64,55 +69,139 @@ String? anniversaryWindow(String date, int lead, DateTime now) {
 
 Future<Set<String>> dueAnniversaries(String owner, DateTime now) async {
   final result = <String>{};
+  final snapshot = await _dates(owner);
   for (final kind in ['相识', '领证']) {
-    final lead = await anniversaryLead(owner, kind);
-    if (lead == null) continue;
-    final date = await anniversary(owner, kind);
+    final lead = int.tryParse(snapshot['lead.$kind'] ?? '');
+    if (lead == null || !leads.contains(lead)) continue;
+    final date = snapshot[kind];
     if (date == null) continue;
     final window = anniversaryWindow(date, lead, now);
-    if (window != null) result.add('anniversary:$kind:$window');
+    final relation = snapshot['relation.$kind'];
+    if (window != null) {
+      result.add(
+        'anniversary:$kind:$window${relation == null ? '' : ':$relation'}',
+      );
+    }
   }
   return result;
 }
 
 class Anniversaries extends StatefulWidget {
-  const Anniversaries({super.key, required this.owner, required this.verify});
+  const Anniversaries({
+    super.key,
+    required this.repo,
+    this.family,
+    required this.owner,
+    required this.verify,
+  });
+  final String? family;
+  final IdentityRepository repo;
   final String owner;
   final Future<bool> Function() verify;
   @override
   State<Anniversaries> createState() => _AnniversariesState();
 }
 
-class _AnniversariesState extends State<Anniversaries> {
+class _AnniversariesState extends State<Anniversaries>
+    with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && reveal) {
+      setState(() => reveal = false);
+    }
+    if (state == AppLifecycleState.resumed) unawaited(checkOnline());
+  }
+
   final reminders = <String, int?>{};
+  final pending = <String, String?>{};
   final dates = <String, String?>{};
   final input = TextEditingController();
   String kind = '相识', message = '';
   bool busy = true;
   late final Timer timer;
+  Map<String, dynamic> past = {};
+  bool reveal = false;
+  void changed() {
+    if (mounted) load(check: false);
+  }
+
+  Future<bool> checkOnline() async {
+    try {
+      await checkArchive(widget.repo, widget.owner);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> change(String key, bool? hidden) async {
+    if (hidden == null &&
+        await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('删除这条个人回忆？'),
+                content: const Text('只删除本机的这条纪念日，无法恢复，不影响对方。'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, false),
+                    child: const Text('取消'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('确认删除'),
+                  ),
+                ],
+              ),
+            ) !=
+            true) {
+      return;
+    }
+    if (!mounted || !await widget.verify() || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await editMemory(widget.owner, key, hidden);
+      await load(check: false);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          message = '操作失败，请重试';
+        });
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _dateChanges.addListener(changed);
     load();
     timer = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _dateChanges.removeListener(changed);
     timer.cancel();
     input.dispose();
     super.dispose();
   }
 
-  Future<void> load() async {
+  Future<void> load({bool check = true}) async {
     try {
+      if (check && !await checkOnline()) message = '离线或尚未核对关系，暂停纪念日通知';
+      final snapshot = await _dates(widget.owner);
+      past = snapshot['past'];
       for (final name in ['相识', '领证']) {
+        pending[name] = snapshot['pending.$name'];
         reminders[name] = await anniversaryLead(widget.owner, name);
         dates[name] = await anniversary(widget.owner, name);
       }
       if (mounted) {
         setState(() {
-          input.text = dates[kind] ?? '';
+          input.text = pending[kind] ?? dates[kind] ?? '';
           busy = false;
         });
       }
@@ -128,12 +217,13 @@ class _AnniversariesState extends State<Anniversaries> {
     });
     try {
       if (!await widget.verify() || !mounted) return;
-      final key = _key(widget.owner, 'lead.$kind');
-      if (lead == null) {
-        await _vault.delete(key: key);
-      } else {
-        await _vault.write(key: key, value: '$lead');
+      final old = dates[kind];
+      if ((lead != null && !await checkOnline()) ||
+          old == null ||
+          await anniversary(widget.owner, kind) != old) {
+        throw StateError('changed');
       }
+      await saveDateField(widget.owner, 'lead.$kind', lead?.toString());
       if (mounted) {
         setState(() {
           reminders[kind] = lead;
@@ -199,15 +289,55 @@ class _AnniversariesState extends State<Anniversaries> {
     });
     try {
       if (!await widget.verify() || !mounted) return;
-      await _vault.write(key: _key(widget.owner, kind), value: value);
+      final revision = _dateChanges.value;
+      PersonalArchive? snapshot;
+      try {
+        snapshot = await checkArchive(widget.repo, widget.owner);
+      } catch (_) {}
+      final online = snapshot != null;
+      final pairs = snapshot?.active ?? [];
+      final pair =
+          pairs.where((p) => p.family == widget.family).firstOrNull ??
+          (widget.family == null && pairs.length == 1 ? pairs.single : null);
+      if (online && pairs.isNotEmpty && pair == null) {
+        if (mounted) setState(() => message = '请先切换到对应的伴侣家庭再保存');
+        return;
+      }
+      if (revision != _dateChanges.value ||
+          !mounted ||
+          input.text.trim() != value) {
+        throw StateError('changed');
+      }
+      await _update(widget.owner, (data) {
+        if (online) {
+          data.remove('pending.$kind');
+          if (data['relation.$kind'] != pair?.relation) {
+            data.remove('lead.$kind');
+          }
+          data['relation.$kind'] = pair?.relation;
+          data[kind] = value;
+        } else {
+          data['pending.$kind'] = value;
+          data.remove('lead.$kind');
+        }
+        return true;
+      });
+      final lead = await anniversaryLead(widget.owner, kind);
       if (mounted) {
         setState(() {
-          dates[kind] = value;
-          message = '已保存到本机';
+          reminders[kind] = lead;
+          if (online) {
+            dates[kind] = value;
+            pending[kind] = null;
+          } else {
+            pending[kind] = value;
+            reminders[kind] = null;
+          }
+          message = online ? '已保存到本机' : '已离线暂存，联网后请核对并保存';
         });
       }
     } catch (_) {
-      if (mounted) setState(() => message = '保存失败，请重试');
+      if (mounted) setState(() => message = '请联网核对关系后重新保存');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -250,7 +380,7 @@ class _AnniversariesState extends State<Anniversaries> {
             ? null
             : (s) => setState(() {
                 kind = s.single;
-                input.text = dates[kind] ?? '';
+                input.text = pending[kind] ?? dates[kind] ?? '';
                 message = '';
               }),
       ),
@@ -263,8 +393,40 @@ class _AnniversariesState extends State<Anniversaries> {
       ),
       const SizedBox(height: 14),
       FilledButton(onPressed: busy ? null : save, child: const Text('保存纪念日')),
+      if (pending[kind] != null) Text('待核对 · ${pending[kind]} · 不参与提醒'),
       if (message.isNotEmpty) Text(message),
       if (dates[kind] case final String date) options(date),
+      const Section('个人回忆 · 往事归档'),
+      const Text('仅自己在本机查看。关系解除后，旧日期不再提醒，也不会分享给新伴侣。'),
+      if (past.isEmpty) const Text('还没有归档的纪念日'),
+      if (past.values.any((v) => v['hidden'] == true))
+        TextButton(
+          onPressed: () => setState(() => reveal = !reveal),
+          child: Text(reveal ? '收起已隐藏' : '查看已隐藏'),
+        ),
+      for (final e in past.entries)
+        if (reveal || e.value['hidden'] != true)
+          Surface(
+            child: Column(
+              children: [
+                Text('${e.value["kind"]}日 · ${e.value["date"]}'),
+                Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => change(e.key, !e.value['hidden']),
+                      child: Text(e.value['hidden'] ? '取消隐藏' : '隐藏'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => change(e.key, null),
+                      child: const Text('删除回忆'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
     ],
   );
 }

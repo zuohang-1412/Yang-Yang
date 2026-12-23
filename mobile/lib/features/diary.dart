@@ -23,6 +23,7 @@ import '../api/transport.dart';
 import '../app/design.dart';
 import 'todo.dart';
 import 'anniversary.dart';
+import 'archive_marks.dart';
 import 'visibility.dart';
 import 'delete_dialog.dart';
 import 'diary_store.dart';
@@ -34,6 +35,7 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 part 'foreground.dart';
+part 'archive_view.dart';
 part 'photo_sync.dart';
 part 'couple.dart';
 part 'future_letter.dart';
@@ -434,6 +436,50 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  ArchiveMarks? marks;
+  void archiveRedraw(VoidCallback update) => setState(update);
+  bool showArchive = false;
+  bool refreshingArchive = false;
+  void closeArchive() {
+    if (!active || !showArchive) return;
+    setState(() {
+      showArchive = false;
+      selection = null;
+      day = null;
+      expandedStory = null;
+      clearExport();
+      closeTags();
+    });
+  }
+
+  Future<void> refreshArchive() async {
+    final data = marks;
+    if (!active || busy || refreshingArchive || data == null) return;
+    final here = captureVisit();
+    refreshingArchive = true;
+    try {
+      final before = data.remote;
+      await data.sync(ref.read(identityProvider));
+      if (here() &&
+          data == marks &&
+          (before.length != data.remote.length ||
+              !before.containsAll(data.remote))) {
+        setState(() {
+          clearExport();
+          selection = null;
+          day = null;
+          expandedStory = null;
+          closeTags();
+        });
+        await refreshDerivatives(data.owner);
+      }
+    } catch (_) {
+      // Explicit browsing keeps the local snapshot. No suggestions offline.
+    } finally {
+      refreshingArchive = false;
+    }
+  }
+
   bool journalOnly = false;
   String kind = '日记';
   bool date = false, backup = false, busy = false;
@@ -553,6 +599,7 @@ class _DiaryState extends ConsumerState<Diary> {
       readingBoard = false;
       updates.epoch++;
       visit = visits.advance();
+      showArchive = false;
       clearExport();
       expandedStory = null;
       closeTags();
@@ -674,6 +721,8 @@ class _DiaryState extends ConsumerState<Diary> {
     event = null;
     setState(() {
       owner = null;
+      showArchive = false;
+      marks = null;
       editing = null;
       entries = [];
       status = '账号已变化，请重新打开';
@@ -695,6 +744,7 @@ class _DiaryState extends ConsumerState<Diary> {
   List<Map<String, dynamic>> activePhotos() => onDay(entries, null)
       .where(
         (r) =>
+            (marks?.contains(r['id']) ?? false) == showArchive &&
             selectedPhotos.contains(r['id']) &&
             eligiblePhoto(r, owner!, home!.familyId),
       )
@@ -815,11 +865,14 @@ class _DiaryState extends ConsumerState<Diary> {
         if (stillHere()) setState(() => status = '请先联网登录或进入账号核验身份');
         return;
       }
+      final archive = ArchiveMarks(id);
+      await archive.load();
       final rows = await diaryRows(id, includeTrash: true);
       await flushStops(id);
       if (stillHere()) {
         setState(() {
           owner = id;
+          marks = archive;
           final last = current;
           if (last != null && last.revision == revision && last.owner == id) {
             home = last.family;
@@ -827,6 +880,7 @@ class _DiaryState extends ConsumerState<Diary> {
           entries = rows;
           status = '';
         });
+        unawaited(refreshArchive());
         if (!reloading && widget.pickFamily) await switchHome();
         if (active) await updates.restore();
       }
@@ -1505,9 +1559,13 @@ class _DiaryState extends ConsumerState<Diary> {
   Widget build(BuildContext context) {
     final stillHere = captureVisit();
     final locked = busy || editing != null;
-    final history = journalOnly
-        ? entries.where((r) => r['kind'] == '时光日记').toList()
-        : entries;
+    final history = entries
+        .where(
+          (r) =>
+              (marks?.contains(r['id']) ?? false) == showArchive &&
+              (!journalOnly || r['kind'] == '时光日记'),
+        )
+        .toList();
     final active = onDay(history, null);
     final month = albumMonth;
     final years = journalOnly
@@ -1614,7 +1672,9 @@ class _DiaryState extends ConsumerState<Diary> {
                                   : () {
                                       FocusScope.of(context).unfocus();
                                       scroll.jumpTo(0);
+                                      closeArchive();
                                       setState(() => view = item.$1);
+                                      unawaited(refreshArchive());
                                     },
                               child: Text(item.$2, textAlign: TextAlign.center),
                             ),
@@ -1668,7 +1728,9 @@ class _DiaryState extends ConsumerState<Diary> {
                       ),
                     if (view == DiaryView.anniversaries)
                       Anniversaries(
-                        key: ValueKey(owner),
+                        family: home?.familyId,
+                        repo: ref.read(identityProvider),
+                        key: ValueKey((owner, visit)),
                         owner: owner!,
                         verify: () async {
                           final id = await ref
@@ -1950,6 +2012,33 @@ class _DiaryState extends ConsumerState<Diary> {
                         owner: owner!,
                         current: stillHere,
                       ),
+                    if (marks != null)
+                      Wrap(
+                        children: [
+                          FilterChip(
+                            label: const Text('往事归档'),
+                            selected: showArchive,
+                            onSelected: locked
+                                ? null
+                                : (v) => setState(() {
+                                    clearExport();
+                                    selection = null;
+                                    day = null;
+                                    journalOnly = false;
+                                    showArchive = v;
+                                  }),
+                          ),
+                          if (showArchive)
+                            TextButton(
+                              onPressed: locked ? null : () => archiveAction(),
+                              child: const Text('联网核对归档'),
+                            ),
+                        ],
+                      ),
+                    if (showArchive)
+                      const Text(
+                        '仅显示当前空间本人保留的记录。独立分享仍按原授权处理。纪念日请到「纪念日」查看个人回忆。',
+                      ),
                     FilterChip(
                       label: const Text('只看时光日记'),
                       selected: journalOnly,
@@ -2159,6 +2248,22 @@ class _DiaryState extends ConsumerState<Diary> {
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              if (marks != null &&
+                                  row['author'] == owner &&
+                                  [
+                                    null,
+                                    '日记',
+                                    '时光日记',
+                                    '影像',
+                                  ].contains(row['kind']))
+                                TextButton(
+                                  onPressed: locked
+                                      ? null
+                                      : () => archiveAction(row),
+                                  child: Text(
+                                    showArchive ? '移出往事归档' : '收入往事归档',
+                                  ),
+                                ),
                               if (row['kind'] == '时光日记') ...[
                                 if (journalOnly)
                                   CheckboxListTile(

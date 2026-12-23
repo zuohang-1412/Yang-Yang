@@ -14,7 +14,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
 from .elder_models import ElderLink
-from .models import CoupleGrant, Family, Invitation, Membership, Partnership
+from .models import ArchiveMark, CoupleGrant, Family, Invitation, Membership, Partnership
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
 
@@ -489,5 +489,71 @@ def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> Par
     result = PartnershipState(
         outgoing=status(first), incoming=status(not first), roster_version=home.roster_version
     )
+    db.commit()
+    return result
+
+
+class PersonalMark(Model):
+    story: UUID
+    archived: bool
+    version: int = Field(ge=0, lt=2147483647)
+
+
+class ArchiveChange(PersonalMark):
+    owner: str
+
+
+class ArchivePair(Model):
+    family: UUID
+    relation: UUID
+
+
+class PersonalArchive(Model):
+    owner: str
+    trusted: bool
+    ended: list[ArchivePair]
+    active: list[ArchivePair]
+    items: list[PersonalMark]
+
+
+@router.get("/personal-archive", operation_id="personalArchive")
+def personal_archive(current: Current, db: DB) -> PersonalArchive:
+    _, account, person = current
+    me = person.person_id
+    pairs = db.execute(
+        select(Partnership.family_id, Partnership.invitation_id, Partnership.ended_at)
+        .where((Partnership.first_id == me) | (Partnership.second_id == me))
+        .order_by(Partnership.invitation_id)
+    ).all()
+    return PersonalArchive(
+        owner=account.public_id,
+        trusted=current[0].trusted,
+        ended=[ArchivePair(family=f, relation=r) for f, r, end in pairs if end is not None],
+        active=[ArchivePair(family=f, relation=r) for f, r, end in pairs if end is None],
+        items=[
+            PersonalMark(story=r.story, archived=r.archived, version=r.version)
+            for r in db.scalars(select(ArchiveMark).where(ArchiveMark.owner == me))
+        ]
+        if current[0].trusted
+        else [],
+    )
+
+
+@router.post("/personal-archive", operation_id="markPersonal")
+def mark_personal(body: ArchiveChange, current: Current, db: DB) -> PersonalMark:
+    if not current[0].trusted or body.owner != current[1].public_id:
+        raise HTTPException(409, "trusted_device_required")
+    # Lock the owner even for the first insert. A marker never grants access to a story.
+    me = current[2].person_id
+    db.scalar(select(Person.person_id).where(Person.person_id == me).with_for_update())
+    row = db.get(ArchiveMark, (me, body.story))
+    if (row.version if row else 0) != body.version:
+        raise HTTPException(409, "archive_changed")
+    if not row:
+        row = ArchiveMark(owner=me, story=body.story)
+        db.add(row)
+    row.archived = body.archived
+    row.version = body.version + 1
+    result = PersonalMark(story=row.story, archived=row.archived, version=row.version)
     db.commit()
     return result
