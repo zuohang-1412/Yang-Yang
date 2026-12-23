@@ -128,3 +128,50 @@ def timeline(request: Request, current: Current, db: DB) -> TimelineBoard:
             )
         )
     return TimelineBoard(owner=account.public_id, items=items)
+
+
+class ArchiveText(Model):
+    copy_id: str
+    title: str
+    byline: str
+    missing: bool
+
+
+class ArchiveBoard(Model):
+    owner: str
+    texts: list[ArchiveText]
+
+
+@router.get("/v1/archive/texts", operation_id="archiveTexts")
+def archive_texts(current: Current, db: DB) -> ArchiveBoard:
+    device, account, person = current
+    if not device.trusted:
+        raise HTTPException(403, "trusted_device_required")
+    texts = []
+    for copy in db.scalars(
+        select(GiftCopy).where(
+            GiftCopy.owner == person.person_id,
+            GiftCopy.accepted_at <= func.now(),
+            GiftCopy.removed_at.is_(None),
+        )
+    ):
+        # Only server-maintained, copy-specific export approvals count.
+        if not copy.byline or not copy.byline.strip() or not copy.title.strip():
+            continue
+        if not all(
+            isinstance(group, list)
+            and group
+            and all(isinstance(ref, str) and ref.strip() for ref in group)
+            for group in (copy.subjects, copy.exporters)
+        ):
+            continue
+        if set(copy.subjects) <= set(copy.exporters):
+            texts.append(
+                ArchiveText(
+                    copy_id=str(copy.id),
+                    title=copy.title,
+                    byline=copy.byline,
+                    missing=not (copy.body or "").strip(),
+                )
+            )
+    return ArchiveBoard(owner=account.public_id, texts=texts)

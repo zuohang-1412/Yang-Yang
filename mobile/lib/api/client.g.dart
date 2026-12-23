@@ -144,6 +144,22 @@ final class Archive {
   Map<String, dynamic> toJson() => {'data': data};
 }
 
+final class ArchiveBoard {
+  const ArchiveBoard({required this.owner, required this.texts});
+  final String owner;
+  final List<ArchiveText> texts;
+  factory ArchiveBoard.fromJson(Map<String, dynamic> data) => ArchiveBoard(
+    owner: data['owner'] as String,
+    texts: (data['texts'] as List)
+        .map((item) => ArchiveText.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'texts': texts.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ArchiveChange {
   const ArchiveChange({
     required this.story,
@@ -178,6 +194,31 @@ final class ArchivePair {
     relation: data['relation'] as String,
   );
   Map<String, dynamic> toJson() => {'family': family, 'relation': relation};
+}
+
+final class ArchiveText {
+  const ArchiveText({
+    required this.copyId,
+    required this.title,
+    required this.byline,
+    required this.missing,
+  });
+  final String copyId;
+  final String title;
+  final String byline;
+  final bool missing;
+  factory ArchiveText.fromJson(Map<String, dynamic> data) => ArchiveText(
+    copyId: data['copyId'] as String,
+    title: data['title'] as String,
+    byline: data['byline'] as String,
+    missing: data['missing'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'copyId': copyId,
+    'title': title,
+    'byline': byline,
+    'missing': missing,
+  };
 }
 
 final class AssignedTodo {
@@ -5177,6 +5218,12 @@ final class ApiClient {
   Future<TimelineBoard> timelineBoard(String token) async {
     return TimelineBoard.fromJson(
       await transport.send('GET', '/v1/timeline', token: token),
+    );
+  }
+
+  Future<ArchiveBoard> archiveTexts(String token) async {
+    return ArchiveBoard.fromJson(
+      await transport.send('GET', '/v1/archive/texts', token: token),
     );
   }
 
