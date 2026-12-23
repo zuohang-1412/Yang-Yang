@@ -37,6 +37,7 @@ from .family.photos import router as photos_router
 from .family.relations import router as relations_router
 from .identity.api import router
 from .identity.closure import router as closure_router
+from .timeline import router as timeline_router
 
 
 def create_app(*, engine=None):
@@ -53,6 +54,7 @@ def create_app(*, engine=None):
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
+    app.include_router(timeline_router)
     app.include_router(closure_router)
     app.include_router(binding_router)
     app.include_router(independent_router)

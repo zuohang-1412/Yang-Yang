@@ -179,12 +179,14 @@ def test_photos(client, engine, video, ended):
     )
     call(other, "read", read, 403)
     assert not call(other, "list", dst)["items"]
+    assert not client.get("/v1/timeline", headers=bearer(other)).json()["items"]
     with engine.begin() as conn:
         conn.execute(
             text("update device_sessions set trusted=false where scope_id=:id"),
             {"id": upload["target"]},
         )
     call(b, "read", read, 403)
+    assert client.get("/v1/timeline", headers=bearer(b)).status_code == 403
     with engine.begin() as conn:
         conn.execute(
             text("update device_sessions set trusted=true where scope_id=:id"),
@@ -198,8 +200,14 @@ def test_photos(client, engine, video, ended):
             )
             == raw
         )
+
+    def timeline():
+        return client.get("/v1/timeline", headers=bearer(b)).json()["items"]
+
+    assert timeline()[0]["download"]
     down = upload | {"version": 1, "data": "", "access": "preview"}
     call(a, "change", down)
+    assert not timeline()[0]["download"]
     call(b, "read", read, 403)
     read["version"] = 2
     call(b, "read", read, 403)
@@ -209,6 +217,7 @@ def test_photos(client, engine, video, ended):
     assert small != raw and b"location-secret" not in small
     call(a, "change", down | {"version": 2, "access": "revoked"})
     call(b, "read", read, 403)
+    assert not timeline()
     assert not call(b, "list", dst)["items"]
     call(a, "change", upload, 409)
 

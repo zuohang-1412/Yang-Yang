@@ -4660,6 +4660,59 @@ final class StoredSample {
   Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
 }
 
+final class TimelineBoard {
+  const TimelineBoard({required this.owner, required this.items});
+  final String owner;
+  final List<TimelineItem> items;
+  factory TimelineBoard.fromJson(Map<String, dynamic> data) => TimelineBoard(
+    owner: data['owner'] as String,
+    items: (data['items'] as List)
+        .map((item) => TimelineItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class TimelineItem {
+  const TimelineItem({
+    required this.family,
+    required this.member,
+    required this.label,
+    required this.kind,
+    required this.title,
+    required this.date,
+    required this.download,
+  });
+  final String family;
+  final String member;
+  final String label;
+  final String kind;
+  final String title;
+  final String date;
+  final bool download;
+  factory TimelineItem.fromJson(Map<String, dynamic> data) => TimelineItem(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    label: data['label'] as String,
+    kind: data['kind'] as String,
+    title: data['title'] as String,
+    date: data['date'] as String,
+    download: data['download'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'label': label,
+    'kind': kind,
+    'title': title,
+    'date': date,
+    'download': download,
+  };
+}
+
 final class TodoBoard {
   const TodoBoard({
     required this.deleted,
@@ -5118,6 +5171,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<TimelineBoard> timelineBoard(String token) async {
+    return TimelineBoard.fromJson(
+      await transport.send('GET', '/v1/timeline', token: token),
     );
   }
 

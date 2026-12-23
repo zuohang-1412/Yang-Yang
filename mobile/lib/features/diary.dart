@@ -160,10 +160,13 @@ class Diary extends ConsumerStatefulWidget {
   const Diary({
     this.pickFamily = false,
     this.initialView = DiaryView.write,
+    this.archive = false,
+    this.trash = false,
     super.key,
   });
   final bool pickFamily;
   final DiaryView initialView;
+  final bool archive, trash;
   @override
   ConsumerState<Diary> createState() => _DiaryState();
 }
@@ -438,7 +441,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
   ArchiveMarks? marks;
   void archiveRedraw(VoidCallback update) => setState(update);
-  bool showArchive = false;
+  late bool showArchive = widget.archive;
   bool refreshingArchive = false;
   void closeArchive() {
     if (!active || !showArchive) return;
@@ -1690,6 +1693,38 @@ class _DiaryState extends ConsumerState<Diary> {
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (widget.trash &&
+                      owner != null &&
+                      !entries.any((r) => r['trashedAt'] != null))
+                    const Text('本机回收站为空'),
+                  if ((view == DiaryView.write || view == DiaryView.history) &&
+                      entries.any((r) => r['trashedAt'] != null))
+                    ExpansionTile(
+                      initiallyExpanded: widget.trash,
+                      title: const Text('本机回收站'),
+                      children: [
+                        for (final r in entries.where(
+                          (r) => r['trashedAt'] != null,
+                        ))
+                          TrashTile(
+                            key: ValueKey(r['id']),
+                            end: DateTime.parse(r['expiresAt']),
+                            title: r['kind'] == '时光日记'
+                                ? storyLabel(r)
+                                : r['body'],
+                            preview: previewOf(r, stillHere),
+                            subtitle: trashTiming(
+                              r['trashedAt'],
+                              r['expiresAt'],
+                            ),
+                            restore: '恢复',
+                            expired: () => load(reloading: true),
+                            onAction: busy
+                                ? null
+                                : (reason) => recover(r, reason),
+                          ),
+                      ],
+                    ),
                   if (owner != null) ...[
                     if (view == DiaryView.write ||
                         view == DiaryView.history) ...[
@@ -2510,33 +2545,6 @@ class _DiaryState extends ConsumerState<Diary> {
                           ),
                         ),
                       ),
-                  if ((view == DiaryView.write || view == DiaryView.history) &&
-                      entries.any((r) => r['trashedAt'] != null))
-                    ExpansionTile(
-                      title: const Text('本机回收站'),
-                      children: [
-                        for (final r in entries.where(
-                          (r) => r['trashedAt'] != null,
-                        ))
-                          TrashTile(
-                            key: ValueKey(r['id']),
-                            end: DateTime.parse(r['expiresAt']),
-                            title: r['kind'] == '时光日记'
-                                ? storyLabel(r)
-                                : r['body'],
-                            preview: previewOf(r, stillHere),
-                            subtitle: trashTiming(
-                              r['trashedAt'],
-                              r['expiresAt'],
-                            ),
-                            restore: '恢复',
-                            expired: () => load(reloading: true),
-                            onAction: busy
-                                ? null
-                                : (reason) => recover(r, reason),
-                          ),
-                      ],
-                    ),
                 ],
               ),
             ),

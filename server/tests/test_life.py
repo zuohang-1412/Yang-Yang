@@ -64,11 +64,17 @@ def test_life(client, engine):
     post(client, a, url, dict(body, content="同版本的其他文字"), 409)
     assert [item["content"] for item in board(b)] == ["虚构风筝"]
     assert board(x) == [] and home(client, a) == h
+
+    def memories():
+        return client.get("/v1/timeline", headers=bearer(b)).json()["items"]
+
+    assert [m["title"] for m in memories()] == ["虚构风筝"]
     stop = {"author": public(a), "record": body["record"]}
     post(client, x, url + "/stop", stop, 409)
     for _ in range(2):
         post(client, a, url + "/stop", stop)
     assert board(b) == [] and board(a) == []
+    assert not memories()
     post(client, a, url + "/check", dict(check, record=body["record"]), 409)
     post(client, a, url, body, 409)
     post(client, a, url, dict(body, version=10), 409)

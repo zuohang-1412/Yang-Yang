@@ -157,7 +157,21 @@ def life_board(current: Current, db: DB) -> LifeBoard:
     pairs = roster(db, current)
     own = {v[0] for v in pairs.values()}
     choices = list(scopes(current, db, own))
-    items = []
+    items = [
+        LifeItem(
+            family=family,
+            record=row.record,
+            version=row.version,
+            content=row.content,
+            incoming=incoming,
+            peer=pairs[peer][1],
+        )
+        for row, family, incoming, peer in visible_copies(current, db, pairs, own)
+    ]
+    return LifeBoard(items=items, scopes=[s for s, _ in choices])
+
+
+def visible_copies(current, db, pairs, own):
     # Recheck the live grant and roster in the same statement that reads the text.
     visible = (
         select(LifeCopy, Membership.family_id)
@@ -190,17 +204,7 @@ def life_board(current: Current, db: DB) -> LifeBoard:
         incoming = row.recipient in own
         peer, me = (row.sender, row.recipient) if incoming else (row.recipient, row.sender)
         if peer in pairs and pairs[peer][0] == me:
-            items.append(
-                LifeItem(
-                    family=family_id,
-                    record=row.record,
-                    version=row.version,
-                    content=row.content,
-                    incoming=incoming,
-                    peer=pairs[peer][1],
-                )
-            )
-    return LifeBoard(items=items, scopes=[s for s, _ in choices])
+            yield row, family_id, incoming, peer
 
 
 class MemberGrant(Model):
