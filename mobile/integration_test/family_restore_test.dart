@@ -245,9 +245,9 @@ void main() {
     Navigator.of(t.element(find.textContaining('家庭引用已恢复')))
         .popUntil((route) => route.isFirst);
     await t.pumpAndSettle();
-    await hit(find.text('私人日记'));
-    await hit(find.widgetWithText(TextButton, '时光'));
+    await hit(find.text('时光'));
     Future<void> view() async {
+      await hit(find.byTooltip('更多时光选项'));
       await hit(find.text('联网核对同步文字'));
       await t.pump(const Duration(seconds: 1));
       expect(find.text('生活内容同步'), findsOneWidget);
@@ -274,6 +274,7 @@ void main() {
     await t.pump(const Duration(seconds: 4));
     await t.pumpAndSettle();
     expect(find.text('保留'), findsNothing);
+    await hit(find.byTooltip('更多时光选项'));
     await hit(find.text('联网核对同步文字'));
     await t.pump(const Duration(seconds: 1));
     expect(find.text('暂无可查看的同步文字'), findsOneWidget);

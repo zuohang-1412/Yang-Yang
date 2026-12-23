@@ -48,3 +48,8 @@ class FamilyVisits {
   int advance() => ++_generation;
   bool accepts(int value) => value == _generation;
 }
+
+// Sharing a personal story must not retag or relocate the original. Existing
+// household tags, explicit recipients and member restrictions still apply.
+bool canShareIn(Map<String, dynamic> row, String family) =>
+    row['kind'] == '时光日记' ? canTagInFamily(row, family) : inFamily(row, family);

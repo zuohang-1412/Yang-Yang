@@ -57,11 +57,11 @@ Future<void> verifyPhotoFile(
   (await decodePhoto(bytes, preview: !original)).dispose();
 }
 
-bool eligiblePhoto(Map<String, dynamic> r, String owner, String family) =>
+bool eligiblePhoto(Map<String, dynamic> r, String owner, String? family) =>
     r['kind'] == '时光日记' &&
     r['author'] == owner &&
     r['trashedAt'] == null &&
-    inFamily(r, family) &&
+    (family == null || canShareIn(r, family)) &&
     r['photo'] is String &&
     (recordDay(r)?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false);
 
@@ -242,7 +242,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
         } else {
           final saved = await vault.read(key: prefix);
           if (saved == null) {
-            message = '请先切换家庭';
+            message = '还没有可离线查看的内容，请联网选择家庭。';
             return;
           }
           scope = PhotoScope.fromJson(jsonDecode(saved));

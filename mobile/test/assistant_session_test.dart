@@ -8,7 +8,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -45,8 +45,11 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [identityProvider.overrideWithValue(repo)],
-        child: const MaterialApp(
-          home: Scaffold(body: AssistantButton(fromFamily: true)),
+        child: MaterialApp(
+          home: AssistantControls(
+            true,
+            IdentityRepository.sessionRevision.value,
+          ),
         ),
       ),
     );
@@ -58,7 +61,10 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('我的助手');
+    await t.pumpAndSettle();
+    await t.pumpAndSettle();
+    await tap('操作演示');
+    await tap('Home · 1');
     await tap('按操作确认（模拟）');
     await t.enterText(find.byType(TextField).first, 'T01');
     await t.enterText(find.byType(TextField).at(1), '散步');
@@ -74,17 +80,11 @@ void main() {
     testWidgets('切换后旧查询与恢复请求迟到，旧会话失效=$expired', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       final pending = Completer<http.Response>();
-      final sent = Completer<http.Response>();
-      var requested = false;
       var waiting = false;
       var count = 0;
       final requests = <String>[];
       final client = MockClient((r) async {
         requests.add('${r.method} ${r.url.path}');
-        if (r.url.path == '/v1/partner-invitations/sent') {
-          requested = true;
-          return sent.future;
-        }
         if (r.url.path != '/v1/me') return http.Response('{"items":[]}', 200);
         if (r.headers['Authorization'] == 'Bearer YY0000000003') {
           return http.Response(
@@ -120,40 +120,37 @@ void main() {
       await t.pumpWidget(
         ProviderScope(
           overrides: [identityProvider.overrideWithValue(repo)],
-          child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+          child: MaterialApp(
+            home: AssistantControls(
+              false,
+              IdentityRepository.sessionRevision.value,
+            ),
+          ),
         ),
       );
       Future<void> tap(String s) async {
+        await t.ensureVisible(find.text(s));
+        await t.pumpAndSettle();
         await t.tap(find.text(s));
         await t.pumpAndSettle();
       }
 
-      await tap('我的助手');
+      await t.pumpAndSettle();
       requests.clear();
       const storage = FlutterSecureStorage();
       final before = await storage.readAll();
-      await tap('起草本次摘要');
-      await tap('查询当前对象');
+      await tap('生成简短摘要');
+      await tap('查看我的秧秧 ID');
       expect(requests, ['GET /v1/me', 'GET /v1/me']);
       expect(await storage.readAll(), before);
       await tap('选为待办对象');
       expect(find.textContaining('待办对象：Old'), findsOneWidget);
-      await t.enterText(find.byType(TextField), 'YY0000000001');
-      await t.ensureVisible(find.text('核对邀请'));
-      await tap('核对邀请');
-      expect(requested, isTrue);
-      await t.ensureVisible(find.text('查询当前对象'));
+      await t.ensureVisible(find.text('查看我的秧秧 ID'));
       waiting = true;
       final restore = repo.restore();
-      await tap('查询当前对象');
+      await tap('查看我的秧秧 ID');
       expect(count, 2);
       await login('YY0000000003');
-      sent.complete(
-        http.Response(
-          '{"items":[{"partner":{"yangyangId":"YY0000000001","nickname":"Old"},"invitationId":"1","direction":"sent","status":"pending","intent":"new_family","expiresAt":"2099-01-01T00:00:00Z"}]}',
-          200,
-        ),
-      );
       pending.complete(
         expired
             ? http.Response('{"code":"sign_in_required"}', 401)
@@ -170,10 +167,21 @@ void main() {
       expect(find.textContaining('Old'), findsNothing);
       expect(find.textContaining('待办对象：'), findsNothing);
       expect((await repo.restore())?.yangyangId, 'YY0000000003');
-      await t.pageBack();
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [identityProvider.overrideWithValue(repo)],
+          child: MaterialApp(
+            home: AssistantControls(
+              false,
+              IdentityRepository.sessionRevision.value,
+              key: UniqueKey(),
+            ),
+          ),
+        ),
+      );
       await t.pumpAndSettle();
-      await tap('我的助手');
-      expect(find.textContaining('登录人：New'), findsOneWidget);
+      await tap('查看我的秧秧 ID');
+      expect(find.textContaining('查询结果：New'), findsOneWidget);
     });
   }
 }

@@ -3114,6 +3114,20 @@ final class PartnershipState {
   };
 }
 
+final class PasswordChange {
+  const PasswordChange({required this.password, required this.newPassword});
+  final String password;
+  final String newPassword;
+  factory PasswordChange.fromJson(Map<String, dynamic> data) => PasswordChange(
+    password: data['password'] as String,
+    newPassword: data['newPassword'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'newPassword': newPassword,
+  };
+}
+
 final class PasswordLogin {
   const PasswordLogin({
     required this.password,
@@ -5112,6 +5126,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/phone',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Profile> changePassword(PasswordChange body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/password',
         body: body.toJson(),
         token: token,
       ),

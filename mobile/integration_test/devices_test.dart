@@ -74,6 +74,7 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await tap(find.text('退出此设备'));
+    await tap(find.text('确认退出'));
     await t.enterText(find.byType(TextField).first, phone);
     await t.enterText(find.byType(TextField).at(1), testPassword);
     await tap(find.text('登录'));

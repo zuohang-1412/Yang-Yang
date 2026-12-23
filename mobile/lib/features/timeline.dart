@@ -157,9 +157,8 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
             ),
           );
         }
-        for (final kind in ['相识', '领证']) {
-          final date = await anniversary(owner, kind);
-          if (date != null) next.add(Moment('self', '自己', date, '重要事件', kind));
+        for (final event in await specialDays(owner)) {
+          next.add(Moment('self', '自己', event.date, '重要事件', event.title));
         }
       } catch (_) {
         next.clear();

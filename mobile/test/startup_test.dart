@@ -154,8 +154,10 @@ void main() {
     for (final name in ['隐私与显示', '简明首页', '阅读显示', '增大字号', '高对比度']) {
       expect(find.text(name), findsNothing);
     }
-    await tap(find.byType(BackButton));
-    await tap(find.text('私人日记'));
+    await tap(find.byTooltip('返回首页'));
+    expect(find.text('私人日记'), findsNothing);
+    await tap(find.text('时光'));
+    await tap(find.byTooltip('写日记'));
     expectNoCover();
     expect(find.text('保存到本机'), findsOneWidget);
   });
@@ -228,9 +230,11 @@ void main() {
     final lock = find.widgetWithText(SwitchListTile, '应用锁');
     expect(t.widget<SwitchListTile>(lock).value, isFalse);
     await tap(find.text('应用锁'));
+    await tap(find.text('验证并开启'));
     expect(t.widget<SwitchListTile>(lock).value, isFalse);
     verified = true;
     await tap(find.text('应用锁'));
+    await tap(find.text('验证并开启'));
     expect(t.widget<SwitchListTile>(lock).value, isTrue);
     await tap(find.text('应用锁'));
     expect(t.widget<SwitchListTile>(lock).value, isFalse);
@@ -268,6 +272,7 @@ void main() {
     expect(find.text('今日待办'), findsOneWidget);
     await tap(find.byTooltip('个人空间'));
     await tap(find.text('应用锁'));
+    await tap(find.text('验证并开启'));
     await restart();
     expect(find.text('秧秧已锁定'), findsOneWidget);
     expect(find.text('今日待办'), findsNothing);
@@ -304,14 +309,19 @@ void main() {
     expect(find.text('最近时光'), findsOneWidget);
     expect(find.text('我的助手'), findsOneWidget);
     expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
-    await t.ensureVisible(find.text('私人日记'));
+    await t.tap(find.text('时光'));
     await t.pumpAndSettle();
-    await t.tap(find.text('私人日记'));
+    await t.tap(find.byTooltip('写日记'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     for (final name in ['待办', '纪念日']) {
       await t.tap(find.text(name));
       await t.pumpAndSettle();
-      expect(find.text(name == '待办' ? '待办清单' : '纪念日历'), findsOneWidget);
+      expect(
+        name == '待办' ? find.byTooltip('新建待办') : find.text('纪念日历'),
+        findsOneWidget,
+      );
     }
   });
   testWidgets('恢复会话只请求一次，进入当天首页', (t) async {
@@ -319,6 +329,9 @@ void main() {
     await start(
       t,
       onRequest: (request) async {
+        if (request.url.path == '/v1/partner-invitations') {
+          return Response('{"items":[],"history":[]}', 200);
+        }
         expect(request.url.path, '/v1/me');
         count++;
         return Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200);
@@ -330,7 +343,7 @@ void main() {
     await t.pumpAndSettle();
     expect(count, 1);
     expect(find.text('今天还没有到期的待办'), findsOneWidget);
-    expect(find.text('欢迎回来，A'), findsOneWidget);
+    expect(find.textContaining('，A'), findsOneWidget);
     expect(find.text('今日待办'), findsOneWidget);
     expect(find.text('我的助手'), findsOneWidget);
     expect(find.text('最近时光'), findsOneWidget);
@@ -504,6 +517,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('退出此设备'));
     await t.pumpAndSettle();
+    await t.tap(find.text('确认退出'));
+    await t.pumpAndSettle();
     expect(find.text('手机号登录'), findsOneWidget);
     expect(find.text('今日待办'), findsNothing);
     expect(find.byType(StartupScreen), findsNothing);
@@ -567,5 +582,263 @@ void main() {
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('登录'));
     expect(t.takeException(), isNull);
+  });
+
+  Future<void> dailyStart(WidgetTester t) async {
+    await start(
+      t,
+      onRequest: (r) async {
+        expect(r.method, 'GET');
+        if (r.url.path == '/v1/me') {
+          return Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200);
+        }
+        return Response('{"items":[],"history":[]}', 200);
+      },
+    );
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('时光只展示记录，日记跨栏前选择继续或放弃', (t) async {
+    await dailyStart(t);
+    await t.tap(find.text('时光'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('搜索时光'), findsOneWidget);
+    expect(find.text('纪念日'), findsNothing);
+    expect(find.byTooltip('新建待办'), findsNothing);
+    await t.tap(find.byTooltip('写日记'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('entryBody')), '未保存的内容');
+    await t.tap(find.text('待办'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('继续编辑'));
+    await t.pumpAndSettle();
+    expect(find.text('未保存的内容'), findsOneWidget);
+    await t.tap(find.text('待办'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('放弃修改'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('新建待办'), findsOneWidget);
+    expect(find.byTooltip('搜索时光'), findsNothing);
+    expect(find.byTooltip('写日记'), findsNothing);
+    expect(find.text('未保存的内容'), findsNothing);
+  });
+  testWidgets('待办指定日期、首页整理清单、完成后同步回待办', (t) async {
+    await dailyStart(t);
+    Future<void> touch(Finder finder) async {
+      await t.ensureVisible(finder);
+      await t.pumpAndSettle();
+      await t.tap(finder);
+      await t.pumpAndSettle();
+    }
+
+    await touch(find.text('待办'));
+    await touch(find.byTooltip('新建待办'));
+    await t.enterText(find.byType(TextFormField), '给花浇水');
+    await touch(find.text('保存待办'));
+    expect(find.text('给花浇水'), findsOneWidget);
+    await touch(find.byTooltip('下一周'));
+    expect(find.text('给花浇水'), findsNothing);
+    await touch(find.byTooltip('上一周'));
+    expect(find.text('给花浇水'), findsOneWidget);
+    await touch(find.text('首页'));
+    await touch(find.text('整理今天的 1 项待办'));
+    await touch(find.text('预览清单'));
+    expect(find.textContaining('□ 18:00'), findsOneWidget);
+    await touch(find.byTooltip('关闭'));
+    await touch(find.byTooltip('完成 · 给花浇水'));
+    expect(find.text('给花浇水'), findsNothing);
+    await touch(find.text('待办'));
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.textContaining('给花浇水'), findsWidgets);
+  });
+
+  testWidgets('助手起草与改期在本机完成，取消确认不写入，保存一次后回首页', (t) async {
+    await dailyStart(t);
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.text('我的助手'));
+    expect(find.text('助手权限中心'), findsNothing);
+    expect(find.text('按操作确认（模拟）'), findsNothing);
+    await t.enterText(find.byType(TextField), '明天 11:00 去公园');
+    expect(find.text('自由对话'), findsNothing);
+    expect(find.byTooltip('助手设置'), findsNothing);
+    expect(find.text('明天 11:00 去公园'), findsOneWidget);
+    await tap(find.byTooltip('发送'));
+    expect(find.text('去公园'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '改到下午三点半');
+    await tap(find.byTooltip('发送'));
+    expect(find.textContaining('15:30'), findsOneWidget);
+    await tap(find.text('核对并保存'));
+    await tap(find.byTooltip('关闭'));
+    expect(await todoRows('YY0000000001'), isEmpty);
+    await tap(find.text('核对并保存'));
+    await tap(find.text('保存待办'));
+    final rows = await todoRows('YY0000000001');
+    expect(rows.single.title, '去公园');
+    expect(DateTime.fromMillisecondsSinceEpoch(rows.single.due).hour, 15);
+    expect(find.text('已加入个人待办'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('今日待办'), findsOneWidget);
+  });
+
+  testWidgets('小屏大字下输入保留，切换账号移除助手内容', (t) async {
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 568);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    await dailyStart(t);
+    await t.ensureVisible(find.text('我的助手'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('我的助手'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '明早买菜');
+    await t.pumpAndSettle();
+    expect(find.text('明早买菜'), findsOneWidget);
+    expect(find.text('快捷建议'), findsNothing);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('明早买菜'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('助手仅发送当次对话至设备，普通聊天不转成任务，换号丢弃迟到结果', (t) async {
+    const channel = MethodChannel('yangyang/conversation');
+    final prompts = <String>[];
+    final delayed = Completer<String>();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      c,
+    ) async {
+      if (c.method == 'available') return true;
+      expect(c.method, 'reply');
+      prompts.add(c.arguments as String);
+      return prompts.length == 1 ? '你想聊聊今天的事吗？' : delayed.future;
+    });
+    await dailyStart(t);
+    await t.ensureVisible(find.text('我的助手'));
+    await t.tap(find.text('我的助手'));
+    await t.pumpAndSettle();
+    for (final label in [
+      '快捷建议',
+      '自由对话',
+      '整理今日清单',
+      '查邀请进度',
+      '个人空间',
+      '我和家人的信息',
+      '助手设置',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+    for (final msg in ['我今天很开心', '和好朋友见面了']) {
+      await t.enterText(find.byType(TextField), msg);
+      await t.tap(find.byTooltip('发送'));
+      await t.pumpAndSettle();
+      expect(find.text('个人待办草稿'), findsNothing);
+    }
+    expect(prompts.first, '我说：我今天很开心');
+    expect(prompts.last, contains('你想聊聊今天的事吗'));
+    expect(prompts.last, isNot(contains('YY0000000001')));
+    IdentityRepository.sessionRevision.value++;
+    delayed.complete('上个账号的内容');
+    await t.pumpAndSettle();
+    expect(find.text('上个账号的内容'), findsNothing);
+    expect(find.text('我今天很开心'), findsNothing);
+    expect(await todoRows('YY0000000001'), isEmpty);
+  });
+
+  testWidgets('私人记录另行分享，取消与名单变化不写入，确认仅发预览的文字给同一家人', (t) async {
+    const owner = 'YY0000000001';
+    var version = 1;
+    final sent = <Map>[];
+    await start(
+      t,
+      onRequest: (r) async {
+        Response ok(Object body) =>
+            Response.bytes(utf8.encode(jsonEncode(body)), 200);
+        if (r.url.path == '/v1/me') {
+          return ok({'nickname': '小禾', 'yangyangId': owner});
+        }
+        if (r.url.path == '/v1/families') {
+          return ok({
+            'items': [
+              for (final n in [2, 3])
+                {
+                  'familyId': 'family-0$n',
+                  'name': '家庭$n',
+                  'rosterVersion': version,
+                  'children': [],
+                  'members': [
+                    {
+                      'relation': 'me',
+                      'profile': {'nickname': '小禾', 'yangyangId': owner},
+                    },
+                    {
+                      'relation': 'parent',
+                      'profile': {
+                        'nickname': '家人$n',
+                        'yangyangId': 'YY000000000$n',
+                      },
+                    },
+                  ],
+                },
+            ],
+          });
+        }
+        if (r.url.path == '/v1/life/check') return ok(jsonDecode(r.body));
+        if (r.url.path == '/v1/life' && r.method == 'POST') {
+          sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
+          return ok({'items': [], 'scopes': []});
+        }
+        return ok({'items': [], 'history': []});
+      },
+    );
+    await t.pumpAndSettle();
+    Future<void> hit(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await hit(find.text('时光'));
+    await hit(find.byTooltip('写日记'));
+    expect(find.text('切换家庭'), findsNothing);
+    await t.enterText(find.byKey(const ValueKey('entryBody')), '独立保存的测试记录');
+    await hit(find.text('保存到本机'));
+    expect((await diaryRows(owner)).single['recipients'], isNull);
+    for (var i = 0; i < 3; i++) {
+      await hit(find.text('分享给家人'));
+      await hit(find.text('家人2'));
+      expect(
+        t
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, '家人3'),
+            )
+            .onChanged,
+        isNull,
+      );
+      await hit(find.text('预览分享'));
+      if (i == 1) version++;
+      await hit(find.text(i == 0 ? '取消' : '确认分享'));
+      if (i < 2) {
+        expect(sent, isEmpty);
+        expect((await diaryRows(owner)).single['recipients'], isNull);
+      }
+    }
+    expect(sent.single['content'], contains('独立保存的测试记录'));
+    expect(sent.single['family'], 'family-02');
+    expect(sent.single['readers'], [
+      {'publicId': 'YY0000000002'},
+    ]);
+    final row = (await diaryRows(owner)).single;
+    expect(row['author'], owner);
+    expect(row['journalFamily'], isNull);
+    expect(row['textPending'], isNull);
   });
 }

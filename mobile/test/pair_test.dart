@@ -30,6 +30,7 @@ void main() {
           return ok({'items': [], 'history': []});
       }
     });
+    await tapText(t, '扫码或输入邀请码');
     for (final input in ['123', 'abcdef2345']) {
       await tapText(t, '输入配对码');
       await t.enterText(find.byType(TextField).last, input);

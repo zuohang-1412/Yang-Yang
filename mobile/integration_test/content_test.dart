@@ -7,7 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/family/presentation/roster_screen.dart';
+import 'package:yangyang/features/family/presentation/content_screen.dart';
 
 Future<void> submitAlbum(WidgetTester t, String label) async {
   final button = find.textContaining('$label（');
@@ -40,7 +40,7 @@ void main() {
       await t.pumpWidget(
         ProviderScope(
           key: UniqueKey(),
-          child: const MaterialApp(home: RosterScreen()),
+          child: const MaterialApp(home: ContentScreen()),
         ),
       );
       await waitFor(label);
@@ -54,27 +54,21 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    Future<void> showAs(String token, String label) async {
-      await open(token, '内容权限');
-      await press('内容权限');
-      await waitFor(label);
-    }
-
-    await showAs(owner, '允许查看');
+    await open(owner, '允许查看');
     await press('允许查看');
     await waitFor('撤销查看');
-    await showAs(admin, '使用查看');
+    await open(admin, '使用查看');
     for (final label in ['下载', '导出', '转交', '分享', '互动', '代记', '编辑']) {
       expect(find.text('使用$label'), findsNothing);
     }
     await press('使用查看');
     await waitFor('预览 · 春游');
-    await showAs(owner, '撤销查看');
+    await open(owner, '撤销查看');
     await press('撤销查看');
     await waitFor('已撤销');
-    await showAs(admin, '允许查看');
+    await open(admin, '允许查看');
     expect(find.text('使用查看'), findsNothing);
-    await showAs(owner, '允许查看');
+    await open(owner, '允许查看');
     await t.tap(find.textContaining('批量核对').first);
     await t.pumpAndSettle();
     await press('家庭全选');
@@ -88,11 +82,11 @@ void main() {
     expect(count() * 3, total * 2);
     await submitAlbum(t, '允许查看');
     await waitFor('已授权');
-    await showAs(admin, '使用查看');
+    await open(admin, '使用查看');
     expect(find.text('使用查看'), findsNWidgets(2));
     expect(find.text('甲乙合影'), findsOneWidget);
     expect(find.text('居家阅读'), findsNothing);
-    await showAs(owner, '撤销查看');
+    await open(owner, '撤销查看');
     await t.tap(find.textContaining('批量核对').first);
     await t.pumpAndSettle();
     await press('出游相册');
@@ -123,7 +117,7 @@ void main() {
 
     await submitSelection('允许');
     await waitFor('已授权');
-    await showAs(admin, '使用分享');
+    await open(admin, '使用分享');
     expect(find.text('使用分享'), findsOneWidget);
     expect(find.text('甲乙合影'), findsNothing);
     await press('暂存分享');
@@ -155,7 +149,7 @@ void main() {
     expect(find.text('核权并发送（1）'), findsNothing);
     await change('allow');
     client.close();
-    await showAs(owner, '撤销分享');
+    await open(owner, '撤销分享');
     await t.tap(find.textContaining('批量核对').first);
     await t.pumpAndSettle();
     await press('单条 · 春游');

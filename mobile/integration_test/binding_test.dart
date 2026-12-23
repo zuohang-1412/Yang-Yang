@@ -34,6 +34,7 @@ void main() {
     Future<void> logout() async {
       await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
+      await tap(find.text('确认退出'));
       expect(find.text('手机号登录'), findsOneWidget);
     }
 
@@ -66,7 +67,7 @@ void main() {
     await login('1390000$fixture', 'fictional-wrong');
     expect(find.text('手机号或密码不正确'), findsOneWidget);
     await login('1390000$fixture', 'fictional-test-$fixture');
-    expect(find.text('欢迎回来，小禾'), findsOneWidget);
+    expect(find.textContaining('，小禾'), findsOneWidget);
     await tap(find.text('孩子的档案'));
     await checkGrowth();
     await tap(find.text('为原档案绑定本人账号'));
@@ -102,21 +103,23 @@ void main() {
     await tap(find.byType(BackButton));
     await logout();
     await login(phone, testPassword);
-    expect(find.text('欢迎回来，豆豆'), findsOneWidget);
+    expect(find.textContaining('，豆豆'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
     app.main();
     await settle();
-    expect(find.text('欢迎回来，豆豆'), findsOneWidget);
+    expect(find.textContaining('，豆豆'), findsOneWidget);
     await tap(find.byTooltip('个人空间'));
     expect(find.text(target), findsOneWidget);
     await tap(find.text('退出此设备'));
+    await tap(find.text('确认退出'));
     expect(find.text('手机号登录'), findsOneWidget);
     if (other.isNotEmpty) {
       await login('1390001$other', testPassword);
-      expect(find.text('欢迎回来，豆豆'), findsOneWidget);
+      expect(find.textContaining('，豆豆'), findsOneWidget);
       await tap(find.byTooltip('个人空间'));
       expect(find.text(target), findsNothing);
       await tap(find.text('退出此设备'));
+      await tap(find.text('确认退出'));
       expect(find.text('手机号登录'), findsOneWidget);
     }
   });

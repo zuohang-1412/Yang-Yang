@@ -36,24 +36,35 @@ void main() {
     }
 
     Future<void> tap(String label) async {
-      await t.tap(await wait(label));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      final button = find.text(label);
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
       await t.pumpAndSettle();
     }
 
-    await wait('欢迎回来');
+    await wait('，禾');
     await t.tap(find.byTooltip('个人空间'));
     await t.pumpAndSettle();
-    await tap('本人资料与换绑');
+    await tap('编辑资料');
     await t.enterText(find.byType(TextField).first, '新禾');
-    await tap('保存昵称');
-    await wait('昵称已更新');
-    await t.enterText(find.byType(TextField).at(1), '1390000${prefix}83');
-    await t.enterText(find.byType(TextField).at(2), 'invalid-password');
-    await tap('确认换绑');
+    await tap('保存');
+    await wait('新禾');
+    await tap('账号与安全');
+    await tap('换绑手机号');
+    Future<void> change(String password, String phone) async {
+      await t.enterText(find.byType(TextField).first, password);
+      await tap('下一步');
+      await t.enterText(find.byType(TextField).first, phone);
+      await tap('下一步');
+      await tap('确认换绑');
+    }
+
+    await change('invalid-password', '1390000${prefix}83');
     await wait('当前密码有误');
-    await t.enterText(find.byType(TextField).at(1), '1390000${prefix}82');
-    await t.enterText(find.byType(TextField).at(2), testPassword);
-    await tap('确认换绑');
+    await change(testPassword, '1390000${prefix}82');
     await wait('已换绑');
     final after = await repo.restore();
     expect(after!.yangyangId, initial.profile.yangyangId);

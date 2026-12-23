@@ -52,6 +52,7 @@ void main() {
             return ok(entry());
         }
       });
+      await tapText(tester, '查看邀请');
       expect(find.text(received ? '撤回邀请' : '拒绝邀请'), findsNothing);
       expect(find.textContaining('有效至'), findsOneWidget);
       await tapText(tester, button);
@@ -61,10 +62,18 @@ void main() {
       await tapText(tester, confirm);
       expect(calls, 1);
       expect(find.text(button), findsNothing);
-      expect(find.text(label), findsOneWidget);
-      await tester.tap(find.byTooltip('刷新邀请'));
+      await tester.tap(find.byTooltip('邀请记录'));
       await tester.pumpAndSettle();
       expect(find.text(label), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('刷新邀请'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('邀请记录'));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.text('接受并建家'), findsNothing);
     });
   }
@@ -108,7 +117,12 @@ void main() {
     });
     await tapText(tester, '查看邀请');
     await tapText(tester, '接受并建家');
+    expect(submissions, 0);
+    await tapText(tester, '确认接受并建家');
     expect(submissions, 1);
+    expect(find.textContaining('邀请已过期'), findsOneWidget);
+    await tester.tap(find.byTooltip('邀请记录'));
+    await tester.pumpAndSettle();
     expect(find.text('已过期'), findsOneWidget);
     expect(find.text('查看邀请'), findsNothing);
     expect(find.text('拒绝邀请'), findsNothing);

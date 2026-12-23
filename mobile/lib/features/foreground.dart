@@ -113,14 +113,9 @@ class _ForegroundUpdates with WidgetsBindingObserver {
     if (generation != epoch || scope != null) return;
     final raw = await vault.read(key: key(id));
     if (generation != epoch || raw == null) return;
-    final home = attached?.home ?? _DiaryState.current?.family;
     final data = jsonDecode(raw);
     final saved = LifeScope.fromJson(data['scope']);
-    if (saved.account != id ||
-        home != null &&
-            (home.familyId != saved.family || home.member != saved.member)) {
-      return;
-    }
+    if (saved.account != id) return;
     scope = saved;
     approval = data['approval'] as String;
     hasWork = true;
@@ -155,19 +150,33 @@ class _ForegroundUpdates with WidgetsBindingObserver {
       } else {
         final board = await repo.authenticated((a, t) => a.lifeBoard(t));
         if (!valid()) return;
-        final targets = board.scopes.where(
-          (s) =>
-              s.account == id &&
-              s.enabled &&
-              (page.home == null ||
-                  s.family == page.home!.familyId &&
-                      s.member == page.home!.member),
-        );
-        if (targets.length != 1 || !page.mounted) {
-          message = '请先选定一个家庭并确认本机接收';
+        final targets = board.scopes
+            .where((s) => s.account == id && s.enabled)
+            .toList();
+        if (targets.isEmpty || !page.mounted) {
+          message = '请先确认本机要接收的家庭分享';
           return;
         }
-        final target = targets.single;
+        final target = targets.length == 1
+            ? targets.single
+            : await showDialog<LifeScope>(
+                context: page.context,
+                builder: (c) => SimpleDialog(
+                  title: const Text('自动更新哪一家的分享？'),
+                  children: [
+                    for (final t in targets)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(c, t),
+                        child: Text('${t.name} · ${t.family.substring(0, 8)}'),
+                      ),
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              );
+        if (target == null || !page.mounted || !valid()) return;
         if (await showDialog<bool>(
                   context: page.context,
                   builder: (c) => AlertDialog(
@@ -215,7 +224,11 @@ class _ForegroundUpdates with WidgetsBindingObserver {
     final s = scope;
     final count =
         page.entries
-            .where((r) => r['textPending'] == true && inFamily(r, s?.family))
+            .where(
+              (r) =>
+                  r['textPending'] == true &&
+                  (s == null || canShareIn(r, s.family)),
+            )
             .length +
         samples.length;
     return [
@@ -283,7 +296,7 @@ class _ForegroundUpdates with WidgetsBindingObserver {
               r['approval'] != approval ||
               r['author'] != id ||
               r['trashedAt'] != null ||
-              !inFamily(r, s.family)) {
+              !canShareIn(r, s.family)) {
             continue;
           }
           if (r['draft'] != null) {
@@ -335,7 +348,7 @@ class _ForegroundUpdates with WidgetsBindingObserver {
           await markTextPending(id, r, false);
           guard();
           for (final item
-              in (attached?.allEntries ?? <Map<String, dynamic>>[]).where(
+              in (attached?.entries ?? <Map<String, dynamic>>[]).where(
                 (x) =>
                     x['id'] == check.record &&
                     x['approval'] == approval &&

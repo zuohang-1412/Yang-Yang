@@ -3,10 +3,8 @@ import 'package:yangyang/app/design.dart';
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
-import 'package:uuid/uuid.dart';
+import 'legacy_preferences.dart';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PreferenceBox extends StatefulWidget {
@@ -32,35 +30,19 @@ class PreferenceBox extends StatefulWidget {
 }
 
 class _PreferenceState extends State<PreferenceBox> {
-  static const storage = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.unlocked_this_device,
-    ),
-  );
-  static const categories = ['个人偏好', '生活习惯', '阶段目标', '家庭习惯', '临时记忆'];
+  static const storage = LegacyPreferences.storage;
+  static const categories = LegacyPreferences.categories;
+  LegacyPreferences get legacy => LegacyPreferences(widget.owner, widget.space);
   int category = 0;
   bool editing = false, viewOnly = false, draftView = false;
   final pending = <int, String>{};
   final due = <int>[];
   String get slot => keyFor(category);
-  String keyFor(int index) =>
-      'yangyang.development.preference.${widget.owner}.${widget.space}${index == 0 ? '' : '.c$index'}';
+  String keyFor(int index) => legacy.keyFor(index);
   bool forgetting = false, legacyRemoved = false;
-  Future<String?> epoch({String? key, bool renew = false}) async {
-    final token = renew ? const Uuid().v4() : null;
-    final value = await const MethodChannel('yangyang/epoch')
-        .invokeMethod<String>('epoch', {
-          'id': const Uuid().v5(Namespace.url.value, key ?? slot),
-          'token': ?token,
-        });
-    if (renew && value != token) throw const FormatException();
-    return value;
-  }
-
-  Future<void> invalidate([String? key]) async {
-    await epoch(key: key, renew: true);
-    await storage.delete(key: key ?? slot);
-  }
+  Future<String?> epoch({String? key, bool renew = false}) =>
+      legacy.epoch(key: key ?? slot, renew: renew);
+  Future<void> invalidate([String? key]) => legacy.invalidate(key ?? slot);
 
   Future<String?> active(int index) async {
     final slot = keyFor(index);

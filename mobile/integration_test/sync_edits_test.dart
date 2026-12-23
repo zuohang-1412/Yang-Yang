@@ -4,7 +4,6 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
-import 'package:yangyang/features/family/presentation/roster_screen.dart';
 
 import 'dart:convert';
 
@@ -224,11 +223,10 @@ void runSync({bool deletion = false}) {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: RosterScreen()),
+        child: const MaterialApp(home: ContentScreen()),
       ),
     );
     await t.pumpAndSettle();
-    await tap('内容权限');
     Future<void> waitFor(String label) async {
       for (int i = 0; i < 100 && find.text(label).evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));

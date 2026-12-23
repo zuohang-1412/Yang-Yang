@@ -43,6 +43,7 @@ void main() {
     if (find.byTooltip('个人空间').evaluate().isNotEmpty) {
       await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
+      await tap(find.text('确认退出'));
     }
     expect(find.text('手机号登录'), findsOneWidget);
     await capture('PHONE');
@@ -55,7 +56,7 @@ void main() {
     }
     await tap(find.text(returning ? '登录' : '注册并登录'));
     expect(
-      find.text(returning ? '欢迎回来，$nickname' : '你好，$nickname'),
+      find.textContaining(returning ? '，$nickname' : '你好，$nickname'),
       findsOneWidget,
     );
     await tap(find.byTooltip('个人空间'));
@@ -63,7 +64,7 @@ void main() {
     expect(id, matches(r'^YY[0-9]{10}$'));
     debugPrint('YY_TEST_PROFILE=$id');
     await capture('PROFILE');
-    await tap(find.byType(BackButton));
+    await tap(find.byTooltip('返回首页'));
     const joinMode = String.fromEnvironment('YY_HOME_JOIN');
     if (joinMode.isNotEmpty) {
       await tap(find.text('孩子的档案'));
@@ -112,6 +113,7 @@ void main() {
       await tap(find.byType(BackButton));
       await tap(find.byTooltip('个人空间'));
       await tap(find.text('退出此设备'));
+      await tap(find.text('确认退出'));
       return;
     }
     const inviteParent = bool.fromEnvironment('YY_INVITE_PARENT');
@@ -767,10 +769,11 @@ void main() {
     }
 
     await reopen();
-    expect(find.text('欢迎回来，$nickname'), findsOneWidget);
+    expect(find.textContaining('，$nickname'), findsOneWidget);
     await tap(find.byTooltip('个人空间'));
     expect(find.text(id), findsOneWidget);
     await tap(find.text('退出此设备'));
+    await tap(find.text('确认退出'));
     expect(find.text('手机号登录'), findsOneWidget);
     await reopen();
     expect(find.text('手机号登录'), findsOneWidget);

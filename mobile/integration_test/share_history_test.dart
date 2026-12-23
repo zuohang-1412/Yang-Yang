@@ -142,10 +142,7 @@ void main() {
         UncontrolledProviderScope(container: c, child: const YangYangApp()),
       );
       await t.pumpAndSettle();
-      await hit('私人日记');
 
-      await hit('切换家庭');
-      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       await hit('时光');
       for (final row in (await diaryRows(
         id,
@@ -162,6 +159,7 @@ void main() {
         await t.pumpAndSettle();
       }
       await hit('主动分享旧记录（3 张）');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       if (switchUser) {
         await hit('允许原图');
         await hit('下一张');

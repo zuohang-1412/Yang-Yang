@@ -3,7 +3,10 @@ import '../../reminders.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
+
+import 'profile_avatar.dart';
+import '../../family/presentation/invitations_screen.dart';
+import '../../today_checklist.dart';
 
 import '../../../app/design.dart';
 import '../../../api/client.g.dart';
@@ -85,6 +88,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _request++;
     setState(() {
       _summary = null;
+      _inbox = [];
       _failed = true;
     });
   }
@@ -102,6 +106,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         _summary = null;
         _failed = false;
         _verified = false;
+        _inbox = [];
       });
     }
     final id = widget.profile.yangyangId;
@@ -131,7 +136,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (current()) _lock();
         return;
       }
-      if (!polling) await publish(false);
+      if (!polling) {
+        if (_tab == 0) unawaited(_invitations(request, id));
+        await publish(false);
+      }
       if (!current()) return;
       var verified = false;
       try {
@@ -159,7 +167,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         void schedule() {
           _poll = Timer(const Duration(seconds: 5), () {
             if (!current()) return;
-            if (ModalRoute.of(context)?.isCurrent == false) {
+            if (_tab != 0 ||
+                _changing ||
+                ModalRoute.of(context)?.isCurrent == false) {
               schedule();
               return;
             }
@@ -172,287 +182,417 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _open(DiaryView view) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => Diary(initialView: view)),
-    );
-    if (mounted) {
+  int _tab = 0;
+  final _guard = DiaryLeaveGuard();
+  List<PartnerInvitation> _inbox = const [];
+  bool _changing = false;
+  bool _current(int request) =>
+      mounted &&
+      request == _request &&
+      IdentityRepository.sessionRevision.value == _revision;
+
+  Future<void> _invitations(int request, String id) async {
+    try {
+      final result = await widget.repository.authenticated(
+        (a, t) => a.myInvitations(t),
+      );
+      if (!_current(request) ||
+          await widget.repository.diaryOwner() != id ||
+          !_current(request) ||
+          _tab != 0) {
+        return;
+      }
+      setState(
+        () => _inbox = result.items
+            .where((i) => i.status == 'pending' && i.direction == 'received')
+            .toList(),
+      );
+    } catch (_) {
+      // 首页的邀请提示是可选的，离线时不阻断本机日记与日程。
+      if (_current(request)) setState(() => _inbox = []);
+    }
+  }
+
+  Future<void> _switch(int next) async {
+    if (next == _tab) {
+      if (next == 0 && _scroll.hasClients) {
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
+    final check = _guard.check;
+    if (check != null && !await check()) return;
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _tab = next;
+      if (next == 3) _inbox = [];
+    });
+    if (next == 0) {
       letterChanges.value++;
       _refresh();
     }
   }
 
+  Future<void> _complete(String id, String past) async {
+    if (_changing) return;
+    final owner = widget.profile.yangyangId, request = _request;
+    setState(() => _changing = true);
+    try {
+      await markTodo(
+        owner,
+        id,
+        DateTime.now().millisecondsSinceEpoch,
+        () async =>
+            await widget.repository.diaryOwner() == owner && _current(request),
+        expectedPast: past,
+      );
+      if (_current(request)) await _refresh();
+    } catch (_) {
+      if (mounted && _current(request)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('没有更新待办，请刷新后重试。')));
+      }
+    } finally {
+      if (mounted) setState(() => _changing = false);
+    }
+  }
+
+  Future<void> _listToday() => openTodayChecklist(
+    context,
+    widget.repository,
+    widget.profile.yangyangId,
+    _revision,
+  );
+
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
-    final date =
-        '${_now.month} 月 ${_now.day} 日   星期${"一二三四五六日"[_now.weekday - 1]}';
-    final name = widget.created
-        ? '你好，${profile.nickname}'
-        : '欢迎回来，${profile.nickname}';
-    final summary = _summary;
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        toolbarHeight: 56,
-        title: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Row(
-              children: [
-                Image.asset(
-                  'assets/sprout.png',
-                  width: 37,
-                  height: 37,
-                  excludeFromSemantics: true,
-                ),
-                const SizedBox(width: 4),
-                const Expanded(
-                  child: Text(
-                    '秧秧',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 23,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ),
-                ReminderBell(
-                  profile.yangyangId,
-                  widget.repository,
-                  key: ValueKey(profile.yangyangId),
-                ),
-                IconButton(
-                  tooltip: '个人空间',
-                  onPressed: widget.openAccount,
-                  icon: CircleAvatar(
-                    radius: 19,
-                    backgroundColor: Leaf.cream,
-                    child: Text(
-                      profile.nickname.characters.firstOrNull ?? '我',
-                      style: Leaf.title.copyWith(
-                        color: Leaf.ochre,
-                        fontSize: 16,
-                      ),
-                      maxLines: 1,
-                    ),
-                  ),
-                ),
-              ],
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _tab != 0) _switch(0);
+      },
+      child: Scaffold(
+        bottomNavigationBar: _HomeBar(
+          tab: _tab,
+          onTap: _switch,
+          pending: _inbox.isNotEmpty,
+        ),
+        body: Stack(
+          children: [
+            Offstage(
+              offstage: _tab != 0,
+              child: TickerMode(enabled: _tab == 0, child: _overview(profile)),
             ),
-          ),
+            if (_tab == 1)
+              Diary(
+                guard: _guard,
+                key: const ValueKey('time'),
+                initialView: DiaryView.history,
+                embedded: true,
+              ),
+            if (_tab == 2)
+              Diary(
+                guard: _guard,
+                key: const ValueKey('todo'),
+                initialView: DiaryView.todos,
+                embedded: true,
+              ),
+            if (_tab == 3) const InvitationsScreen(embedded: true),
+          ],
         ),
       ),
-      bottomNavigationBar: _HomeBar(
-        open: _open,
-        top: () => _scroll.animateTo(
-          0,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
+    );
+  }
+
+  Widget _overview(Profile profile) {
+    final date =
+        '${_now.month} 月 ${_now.day} 日　星期${"一二三四五六日"[_now.weekday - 1]}';
+    final greeting = widget.created
+        ? '你好'
+        : _now.hour < 6
+        ? '夜深了'
+        : _now.hour < 12
+        ? '早安'
+        : _now.hour < 18
+        ? '下午好'
+        : '晚上好';
+    final summary = _summary;
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: _refresh,
         child: SingleChildScrollView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 30),
+          physics: const AlwaysScrollableScrollPhysics(),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 10),
-                  Landscape(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          date,
-                          style: Leaf.caption.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                  Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset(
+                          'assets/fields.png',
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(0, -.26),
+                          excludeFromSemantics: true,
                         ),
-                        const SizedBox(height: 6),
-                        FractionallySizedBox(
-                          widthFactor: .76,
-                          child: Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Leaf.title.copyWith(fontSize: 24),
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        FilledButton.icon(
-                          onPressed: () => _open(DiaryView.write),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('私人日记'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 44),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
+                      ),
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: Alignment.topLeft,
+                              radius: 1.05,
+                              colors: [
+                                Color(0xfffffbef),
+                                Color(0xfafffbef),
+                                Color(0x00fffbef),
+                              ],
+                              stops: [0, .38, 1],
                             ),
-                            shape: const StadiumBorder(),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Leaf.canvas,
+                                Color(0x00f6f8f3),
+                                Color(0x00f6f8f3),
+                                Leaf.canvas,
+                              ],
+                              stops: [0, .18, .80, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        constraints: const BoxConstraints(minHeight: 224),
+                        padding: const EdgeInsets.fromLTRB(21, 14, 12, 52),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    date,
+                                    style: Leaf.caption.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    '$greeting，${profile.nickname}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Leaf.title.copyWith(
+                                      fontSize: 28,
+                                      letterSpacing: 0,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  AssistantButton(
+                                    onSaved: () {
+                                      if (mounted && _tab == 0) _refresh();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            ReminderBell(
+                              profile.yangyangId,
+                              widget.repository,
+                              key: ValueKey(profile.yangyangId),
+                            ),
+                            IconButton(
+                              tooltip: '个人空间',
+                              onPressed: widget.openAccount,
+                              icon: Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white,
+                                ),
+                                child: ProfileAvatar(
+                                  owner: profile.yangyangId,
+                                  size: 44,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  Surface(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Heading('今日待办', '全部待办', () => _open(DiaryView.todos)),
-                        if (summary != null)
-                          Text(
-                            !_verified
-                                ? '记录待核对 · 待办 ${summary.todayTodos} 项'
-                                : '今天记录 ${summary.todayRecords} 条 · 待办 ${summary.todayTodos} 项',
-                            style: Leaf.caption,
-                          ),
-                        if (summary == null)
-                          _status()
-                        else if (summary.todos.isEmpty)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Mark(Icons.add_rounded),
-                            title: const Text(
-                              '今天还没有到期的待办',
-                              style: Leaf.caption,
-                            ),
-                            onTap: () => _open(DiaryView.todos),
-                          )
-                        else
-                          for (final item in summary.todos)
-                            ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                Icons.schedule_rounded,
-                                color: Leaf.green,
-                                size: 22,
-                              ),
-                              title: Text(
-                                item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 16),
-                              ),
-                              trailing: Text(
-                                minuteLabel(
-                                  DateTime.fromMillisecondsSinceEpoch(item.due),
-                                ).substring(11),
-                                style: Leaf.caption,
-                              ),
-                              onTap: () => _open(DiaryView.todos),
-                            ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const AssistantButton(),
-                  const SizedBox(height: 14),
-                  Surface(
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(19, 0, 19, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _Heading(
-                          '最近时光',
-                          '全部时光',
-                          () => _open(DiaryView.history),
-                        ),
-                        if (summary == null)
-                          _status()
-                        else if (!_verified)
-                          const Text('联网核对本人归档后显示最近记录')
-                        else if (summary.recent.isEmpty)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Mark(
-                              Icons.book_outlined,
-                              tint: Leaf.cream,
-                              tone: Leaf.ochre,
+                        const SizedBox(height: 9),
+                        _Heading('今日待办', '全部待办', () => _switch(2)),
+                        if (summary != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              !_verified
+                                  ? '记录待核对 · 待办 ${summary.todayTodos} 项'
+                                  : '今天记录 ${summary.todayRecords} 条 · 待办 ${summary.todayTodos} 项',
+                              style: Leaf.caption,
                             ),
-                            title: const Text('写下第一篇日记', style: Leaf.caption),
-                            onTap: () => _open(DiaryView.write),
-                          )
-                        else
-                          for (final entry in summary.recent)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: ClipRRect(
-                                borderRadius: BorderRadius.circular(11),
-                                child: Image.asset(
-                                  entry.date
-                                      ? 'assets/sea.png'
-                                      : 'assets/painting.png',
-                                  width: 62,
-                                  height: 48,
-                                  fit: BoxFit.cover,
-                                  excludeFromSemantics: true,
+                          ),
+                        Surface(
+                          padding: 0,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (summary == null)
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: _status(),
+                                )
+                              else if (summary.todos.isEmpty)
+                                const ListTile(
+                                  leading: Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    color: Leaf.green,
+                                  ),
+                                  title: Text(
+                                    '今天还没有到期的待办',
+                                    style: Leaf.caption,
+                                  ),
+                                )
+                              else
+                                for (final item in summary.todos)
+                                  ListTile(
+                                    horizontalTitleGap: 6,
+                                    contentPadding: const EdgeInsets.only(
+                                      left: 4,
+                                      right: 16,
+                                    ),
+                                    leading: IconButton(
+                                      onPressed: _changing
+                                          ? null
+                                          : () => _complete(item.id, item.past),
+                                      tooltip: '完成 · ${item.title}',
+                                      icon: const Icon(
+                                        Icons.circle_outlined,
+                                        color: Color(0xff719c88),
+                                      ),
+                                    ),
+                                    title: Text(
+                                      item.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    trailing: Text(
+                                      minuteLabel(
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                          item.due,
+                                        ),
+                                      ).substring(11),
+                                      style: Leaf.caption,
+                                    ),
+                                    onTap: () => _switch(2),
+                                  ),
+                              if ((summary?.todayTodos ?? 0) > 0)
+                                TextButton.icon(
+                                  icon: const Icon(
+                                    Icons.checklist_rounded,
+                                    size: 19,
+                                  ),
+                                  onPressed: _listToday,
+                                  label: Text(
+                                    '整理今天的 ${summary!.todayTodos} 项待办',
+                                  ),
                                 ),
-                              ),
-                              title: Text(
-                                '${entry.date ? "约会" : "记事"} · ${entry.subject}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(entry.day, style: Leaf.caption),
-                              onTap: () => _open(DiaryView.history),
-                            ),
-                      ],
-                    ),
-                  ),
-                  const Section('家庭空间'),
-                  Surface(
-                    padding: 4,
-                    child: Column(
-                      children: [
-                        for (final link in const [
-                          (
-                            '小家与邀请',
-                            '/invitations',
-                            Icons.home_outlined,
-                            Leaf.mint,
-                            Leaf.green,
+                            ],
                           ),
-                          (
-                            '家长与孩子',
-                            '/parents',
-                            Icons.family_restroom_rounded,
-                            Leaf.cream,
-                            Leaf.ochre,
+                        ),
+                        const SizedBox(height: 10),
+                        _Heading('最近时光', '全部时光', () => _switch(1)),
+                        Surface(
+                          padding: 3,
+                          child: Column(
+                            children: [
+                              if (summary == null)
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: _status(),
+                                )
+                              else if (!_verified)
+                                const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Text(
+                                    '联网核对本人归档后显示最近记录',
+                                    style: Leaf.caption,
+                                  ),
+                                )
+                              else if (summary.recent.isEmpty)
+                                ListTile(
+                                  leading: Image.asset(
+                                    'assets/journal.png',
+                                    width: 66,
+                                    excludeFromSemantics: true,
+                                  ),
+                                  title: const Text('还没有日记'),
+                                  subtitle: const Text(
+                                    '在「时光」里写下第一篇日记',
+                                    style: Leaf.caption,
+                                  ),
+                                )
+                              else
+                                for (final entry in summary.recent.take(1))
+                                  ListTile(
+                                    leading: ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.asset(
+                                        entry.date
+                                            ? 'assets/sea.png'
+                                            : 'assets/painting.png',
+                                        width: 74,
+                                        height: 55,
+                                        fit: BoxFit.cover,
+                                        excludeFromSemantics: true,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      '${entry.date ? "约会" : "记事"} · ${entry.subject}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      entry.day,
+                                      style: Leaf.caption,
+                                    ),
+                                    trailing: const Icon(
+                                      Icons.chevron_right_rounded,
+                                    ),
+                                    onTap: () => _switch(1),
+                                  ),
+                            ],
                           ),
-                          (
-                            '孩子的档案',
-                            '/children',
-                            Icons.auto_stories_outlined,
-                            Leaf.sky,
-                            Leaf.lake,
-                          ),
-                          (
-                            '照护权限',
-                            '/care',
-                            Icons.volunteer_activism_outlined,
-                            Leaf.blush,
-                            Leaf.clay,
-                          ),
-                        ])
-                          ListTile(
-                            leading: Mark(
-                              link.$3,
-                              tint: link.$4,
-                              tone: link.$5,
-                            ),
-                            title: Text(link.$1),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => context.push(link.$2),
-                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -498,63 +638,57 @@ class _Heading extends StatelessWidget {
 }
 
 class _HomeBar extends StatelessWidget {
-  const _HomeBar({required this.open, required this.top});
-  final VoidCallback top;
-  final ValueChanged<DiaryView> open;
+  const _HomeBar({
+    required this.tab,
+    required this.onTap,
+    required this.pending,
+  });
+  final int tab;
+  final bool pending;
+  final ValueChanged<int> onTap;
+  static const sections = [
+    ('首页', Icons.home_outlined, Icons.home_rounded),
+    ('时光', Icons.photo_library_outlined, Icons.photo_library_rounded),
+    ('待办', Icons.checklist_rounded, Icons.fact_check_rounded),
+    ('家人', Icons.people_outline_rounded, Icons.people_rounded),
+  ];
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      border: Border(top: BorderSide(color: Leaf.line)),
-    ),
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
     child: SafeArea(
       top: false,
       child: Row(
         children: [
-          for (final tab in [
-            ('首页', Icons.home_rounded, top),
-            ('时光', Icons.history_rounded, () => open(DiaryView.history)),
-            ('记一笔', Icons.add_rounded, () => open(DiaryView.write)),
-            ('待办', Icons.check_box_outlined, () => open(DiaryView.todos)),
-            (
-              '家人',
-              Icons.people_outline_rounded,
-              () => context.push('/invitations'),
-            ),
-          ])
+          for (final (i, item) in sections.indexed)
             Expanded(
               child: Semantics(
-                selected: tab.$1 == '首页',
+                selected: i == tab,
                 button: true,
                 child: InkWell(
-                  onTap: tab.$3,
+                  onTap: () => onTap(i),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
-                          height: 38,
-                          child: tab.$1 == '记一笔'
-                              ? CircleAvatar(
-                                  radius: 19,
-                                  backgroundColor: Leaf.green,
-                                  child: Icon(tab.$2, color: Colors.white),
-                                )
-                              : Icon(
-                                  tab.$2,
-                                  color: tab.$1 == '首页'
-                                      ? Leaf.green
-                                      : Leaf.soft,
-                                ),
+                        Badge(
+                          isLabelVisible: pending && i == 3,
+                          backgroundColor: const Color(0xffdc784c),
+                          child: Icon(
+                            i == tab ? item.$3 : item.$2,
+                            color: i == tab ? Leaf.green : Leaf.soft,
+                            size: 25,
+                          ),
                         ),
                         Text(
-                          tab.$1,
-                          textAlign: TextAlign.center,
+                          item.$1,
                           style: TextStyle(
+                            height: 1.55,
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: tab.$1 == '首页' ? Leaf.green : Leaf.soft,
+                            fontWeight: i == tab
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: i == tab ? Leaf.green : Leaf.soft,
                           ),
                         ),
                       ],

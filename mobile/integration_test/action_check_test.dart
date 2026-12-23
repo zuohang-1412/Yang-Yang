@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 import 'package:yangyang/features/action_check.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
@@ -36,7 +36,12 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        child: MaterialApp(
+          home: AssistantControls(
+            true,
+            IdentityRepository.sessionRevision.value,
+          ),
+        ),
       ),
     );
     Future<Finder> wait(String label) async {
@@ -57,7 +62,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('我的助手');
+    await tap('操作演示');
     await tap('按操作确认（模拟）');
     await tap('发消息');
     final fields = find.descendant(
