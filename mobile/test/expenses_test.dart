@@ -1,0 +1,81 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/features/expenses.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+class _Server extends Fake implements Transport {
+  String error = 'network';
+  final sent = <String>[];
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    sent.add(body!['operation'] as String);
+    if (error.isNotEmpty) throw ApiFailure(error);
+    return body;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('分与字符边界', () {
+    expect(expenseCents('0.01'), 1);
+    expect(expenseCents('99999999.99'), 9999999999);
+    for (final raw in ['.1', '1.001', '1e2', '-1', '100000000']) {
+      expect(expenseCents(raw), isNull);
+    }
+    expect(money(-1), '-0.01');
+    expect(validExpenseLabel('👍🏽' * 24), isTrue);
+    expect(validExpenseLabel('👍🏽' * 30), isFalse);
+    expect(validExpenseLabel('a\u0000'), isFalse);
+  });
+  test('换号隔离，网络失败保留，明确拒绝解除阻塞', () async {
+    const vault = FlutterSecureStorage();
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = _Server();
+    final repo = IdentityRepository(ApiClient(server), vault);
+    Future<void> bind(String name) async {
+      await vault.write(key: IdentityRepository.sessionKey, value: name);
+      await vault.write(
+        key: IdentityRepository.bindingKey,
+        value: '${sha256.convert(utf8.encode(name))}:$name',
+      );
+      IdentityRepository.sessionRevision.value++;
+    }
+
+    ExpenseInput row(String op) => ExpenseInput(
+      label: '车票',
+      cents: 1,
+      relation: 'r',
+      operation: op,
+      author: 'a',
+      ownPaid: 1,
+      peerPaid: 0,
+      beneficiary: 'peer',
+      uses: const [ExpenseUse(label: '旅行', cents: 1)],
+    );
+    await bind('a');
+    final failure = throwsA(isA<ApiFailure>());
+    await expectLater(repo.saveExpense('a', row('1')), failure);
+    expect((await repo.pendingExpense('a'))!.operation, '1');
+    await bind('b');
+    expect(await repo.pendingExpense('b'), isNull);
+    await expectLater(repo.saveExpense('a', row('1')), failure);
+    await bind('a');
+    await expectLater(repo.saveExpense('a', row('2')), failure);
+    server.error = 'invalid_input';
+    await expectLater(repo.saveExpense('a', row('1')), failure);
+    expect(await repo.pendingExpense('a'), isNull);
+    server.error = '';
+    await repo.saveExpense('a', row('2'));
+    expect(server.sent, ['1', '1', '2']);
+  });
+}

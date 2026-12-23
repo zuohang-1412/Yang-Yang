@@ -2671,6 +2671,163 @@
         "title": "EraseRecord",
         "type": "object"
       },
+      "ExpenseBook": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseInput"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "peer": {
+            "title": "Peer",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "owner",
+          "name",
+          "peer",
+          "active",
+          "entries"
+        ],
+        "title": "ExpenseBook",
+        "type": "object"
+      },
+      "ExpenseBooks": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseBook"
+            },
+            "title": "Books",
+            "type": "array"
+          }
+        },
+        "required": [
+          "books"
+        ],
+        "title": "ExpenseBooks",
+        "type": "object"
+      },
+      "ExpenseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "beneficiary": {
+            "pattern": "^(self|peer|both)$",
+            "title": "Beneficiary",
+            "type": "string"
+          },
+          "cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 48,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$",
+            "title": "Label",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "ownPaid": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Ownpaid",
+            "type": "integer"
+          },
+          "peerPaid": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Peerpaid",
+            "type": "integer"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseUse"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "cents",
+          "relation",
+          "operation",
+          "author",
+          "ownPaid",
+          "peerPaid",
+          "beneficiary",
+          "uses"
+        ],
+        "title": "ExpenseInput",
+        "type": "object"
+      },
+      "ExpenseUse": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 48,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cents"
+        ],
+        "title": "ExpenseUse",
+        "type": "object"
+      },
       "ExportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11737,6 +11894,140 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/expenses": {
+      "get": {
+        "operationId": "expenseBooks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseBooks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Books"
+      },
+      "post": {
+        "operationId": "recordExpense",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record"
       }
     },
     "/v1/face-code": {

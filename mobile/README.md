@@ -298,3 +298,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.11.1 轮流分担家务
 
 使用 0057 独立空测试 schema 和本机回环服务。按保留安装的双端调试步骤，入口换成 integration_test/chores_test.dart。先构建并启动 Android，取本次虚构 HE_ID，构建 iOS 时传入 --dart-define=HE_ID=该编号。两端 YY_API_ORIGIN 与 adb reverse 端口一致。iOS 启动后建立测试邀请。此后不卸载，交替终止并启动 Android、iOS 各三次，依次核对 send、accept、finish、rotate、reverse、check 和 All tests passed。每次冷启都在传输层注入离线，再点重新连接。两端比较首轮编号、完成时间和总项数，最后应有两轮。每组使用新设备数据和空 schema，不在日常账号上运行。
+
+### v0.11.2 登记家庭消费
+
+在全新隔离服务与测试设备运行 integration_test/expenses_test.dart。Android 小禾创建虚构家庭并登记车票，保留安装强停重开核对丢回执。再由 iOS 阿远登记双人拆单，保留安装强停重开补交。两端均从「待办」进入，网络故障由测试传输层注入。详见[验收](../docs/review.md#v0112-登记家庭消费)。

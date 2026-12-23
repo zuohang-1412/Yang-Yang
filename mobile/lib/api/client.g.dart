@@ -1911,6 +1911,110 @@ final class EraseRecord {
   };
 }
 
+final class ExpenseBook {
+  const ExpenseBook({
+    required this.relation,
+    required this.owner,
+    required this.name,
+    required this.peer,
+    required this.active,
+    required this.entries,
+  });
+  final String relation;
+  final String owner;
+  final String name;
+  final String peer;
+  final bool active;
+  final List<ExpenseInput> entries;
+  factory ExpenseBook.fromJson(Map<String, dynamic> data) => ExpenseBook(
+    relation: data['relation'] as String,
+    owner: data['owner'] as String,
+    name: data['name'] as String,
+    peer: data['peer'] as String,
+    active: data['active'] as bool,
+    entries: (data['entries'] as List)
+        .map((item) => ExpenseInput.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'owner': owner,
+    'name': name,
+    'peer': peer,
+    'active': active,
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ExpenseBooks {
+  const ExpenseBooks({required this.books});
+  final List<ExpenseBook> books;
+  factory ExpenseBooks.fromJson(Map<String, dynamic> data) => ExpenseBooks(
+    books: (data['books'] as List)
+        .map((item) => ExpenseBook.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'books': books.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ExpenseInput {
+  const ExpenseInput({
+    required this.label,
+    required this.cents,
+    required this.relation,
+    required this.operation,
+    required this.author,
+    required this.ownPaid,
+    required this.peerPaid,
+    required this.beneficiary,
+    required this.uses,
+  });
+  final String label;
+  final int cents;
+  final String relation;
+  final String operation;
+  final String author;
+  final int ownPaid;
+  final int peerPaid;
+  final String beneficiary;
+  final List<ExpenseUse> uses;
+  factory ExpenseInput.fromJson(Map<String, dynamic> data) => ExpenseInput(
+    label: data['label'] as String,
+    cents: data['cents'] as int,
+    relation: data['relation'] as String,
+    operation: data['operation'] as String,
+    author: data['author'] as String,
+    ownPaid: data['ownPaid'] as int,
+    peerPaid: data['peerPaid'] as int,
+    beneficiary: data['beneficiary'] as String,
+    uses: (data['uses'] as List)
+        .map((item) => ExpenseUse.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'label': label,
+    'cents': cents,
+    'relation': relation,
+    'operation': operation,
+    'author': author,
+    'ownPaid': ownPaid,
+    'peerPaid': peerPaid,
+    'beneficiary': beneficiary,
+    'uses': uses.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ExpenseUse {
+  const ExpenseUse({required this.label, required this.cents});
+  final String label;
+  final int cents;
+  factory ExpenseUse.fromJson(Map<String, dynamic> data) =>
+      ExpenseUse(label: data['label'] as String, cents: data['cents'] as int);
+  Map<String, dynamic> toJson() => {'label': label, 'cents': cents};
+}
+
 final class ExportRequest {
   const ExportRequest({required this.ticket});
   final String ticket;
@@ -5820,6 +5924,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/reopen',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExpenseBooks> expenseBooks(String token) async {
+    return ExpenseBooks.fromJson(
+      await transport.send('GET', '/v1/expenses', token: token),
+    );
+  }
+
+  Future<ExpenseInput> recordExpense(ExpenseInput body, String token) async {
+    return ExpenseInput.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses',
         body: body.toJson(),
         token: token,
       ),

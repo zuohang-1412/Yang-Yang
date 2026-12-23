@@ -10,6 +10,7 @@ from yangyang.family import (
     assign,  # noqa: F401
     backups,  # noqa: F401
     elder_models,  # noqa: F401
+    expenses,  # noqa: F401
     life,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401
