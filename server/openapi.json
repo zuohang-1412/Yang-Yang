@@ -997,6 +997,102 @@
         "title": "Candidate",
         "type": "object"
       },
+      "CapacityRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "extra": {
+            "title": "Extra",
+            "type": "integer"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "number": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "receipt": {
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Receipt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "receipt",
+          "number",
+          "extra",
+          "months",
+          "cents"
+        ],
+        "title": "CapacityRequest",
+        "type": "object"
+      },
+      "CapacityState": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "expires": {
+            "title": "Expires",
+            "type": "string"
+          },
+          "extra": {
+            "title": "Extra",
+            "type": "integer"
+          },
+          "graceEnd": {
+            "title": "Graceend",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "receipt": {
+            "title": "Receipt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "receipt",
+          "number",
+          "extra",
+          "months",
+          "cents",
+          "expires",
+          "graceEnd",
+          "active"
+        ],
+        "title": "CapacityState",
+        "type": "object"
+      },
       "CareDecision": {
         "additionalProperties": false,
         "properties": {
@@ -15680,6 +15776,140 @@
           }
         ],
         "summary": "Free Quota"
+      }
+    },
+    "/v1/me/quota/capacity": {
+      "get": {
+        "operationId": "capacityStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Capacity Status"
+      },
+      "post": {
+        "operationId": "confirmCapacity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapacityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Capacity"
       }
     },
     "/v1/me/quota/export": {

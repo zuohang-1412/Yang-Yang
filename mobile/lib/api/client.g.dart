@@ -735,6 +735,85 @@ final class Candidate {
   Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
 }
 
+final class CapacityRequest {
+  const CapacityRequest({
+    required this.owner,
+    required this.receipt,
+    required this.number,
+    required this.extra,
+    required this.months,
+    required this.cents,
+  });
+  final String owner;
+  final String receipt;
+  final int number;
+  final int extra;
+  final int months;
+  final int cents;
+  factory CapacityRequest.fromJson(Map<String, dynamic> data) =>
+      CapacityRequest(
+        owner: data['owner'] as String,
+        receipt: data['receipt'] as String,
+        number: data['number'] as int,
+        extra: data['extra'] as int,
+        months: data['months'] as int,
+        cents: data['cents'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'receipt': receipt,
+    'number': number,
+    'extra': extra,
+    'months': months,
+    'cents': cents,
+  };
+}
+
+final class CapacityState {
+  const CapacityState({
+    required this.owner,
+    required this.receipt,
+    required this.number,
+    required this.extra,
+    required this.months,
+    required this.cents,
+    required this.expires,
+    required this.graceEnd,
+    required this.active,
+  });
+  final String owner;
+  final String receipt;
+  final int number;
+  final int extra;
+  final int months;
+  final int cents;
+  final String expires;
+  final String graceEnd;
+  final bool active;
+  factory CapacityState.fromJson(Map<String, dynamic> data) => CapacityState(
+    owner: data['owner'] as String,
+    receipt: data['receipt'] as String,
+    number: data['number'] as int,
+    extra: data['extra'] as int,
+    months: data['months'] as int,
+    cents: data['cents'] as int,
+    expires: data['expires'] as String,
+    graceEnd: data['graceEnd'] as String,
+    active: data['active'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'receipt': receipt,
+    'number': number,
+    'extra': extra,
+    'months': months,
+    'cents': cents,
+    'expires': expires,
+    'graceEnd': graceEnd,
+    'active': active,
+  };
+}
+
 final class CareDecision {
   const CareDecision({required this.grantId, required this.decision});
   final String grantId;
@@ -6183,6 +6262,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/quota/export',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CapacityState> capacityStatus(String token) async {
+    return CapacityState.fromJson(
+      await transport.send('GET', '/v1/me/quota/capacity', token: token),
+    );
+  }
+
+  Future<CapacityState> confirmCapacity(
+    CapacityRequest body,
+    String token,
+  ) async {
+    return CapacityState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/quota/capacity',
         body: body.toJson(),
         token: token,
       ),

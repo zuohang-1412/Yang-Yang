@@ -61,3 +61,18 @@ class CloudSample(Base):
     sample: Mapped[int] = mapped_column(primary_key=True)
     size_bytes: Mapped[int]
     content: Mapped[str]
+
+
+class CapacityOrder(Base):
+    __tablename__ = "capacity_orders"
+
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(primary_key=True)
+    receipt: Mapped[str] = mapped_column(String(36), unique=True)
+    extra: Mapped[int]
+    months: Mapped[int]
+    cents: Mapped[int]
+    started: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
