@@ -1,3 +1,4 @@
+import 'inventory.dart';
 import 'expenses.dart';
 import 'task_week.dart';
 
@@ -1125,6 +1126,11 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 child: Center(child: Text('这一天没有安排', style: Leaf.caption)),
               ),
             const SizedBox(height: 22),
+            Inventory(
+              key: ValueKey(('inventory', widget.owner)),
+              repo: widget.repo,
+              owner: widget.owner,
+            ),
             Expenses(
               key: ValueKey(widget.owner),
               repo: widget.repo,

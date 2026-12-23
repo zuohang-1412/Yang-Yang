@@ -41,7 +41,16 @@ part 'restore_store.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
+  Future<void> createInventory() async {
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS inventory(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,location TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),unit TEXT NOT NULL,photo BLOB)',
+    );
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS inventory_mask(id INTEGER PRIMARY KEY CHECK(id=1),hidden INTEGER NOT NULL)',
+    );
+  }
+
   Future<void> createRetention() async {
     await customStatement(
       "CREATE TABLE IF NOT EXISTS policy_log(event TEXT NOT NULL, at_ms INTEGER NOT NULL)",
@@ -137,6 +146,7 @@ class _Database extends GeneratedDatabase {
       if (from < 7) await addPast();
       if (from < 8) await addTrash();
       await createRetention();
+      if (from < 14) await createInventory();
     },
     onCreate: (_) async {
       await customStatement(
@@ -150,6 +160,7 @@ class _Database extends GeneratedDatabase {
       await addPast();
       await addTrash();
       await createRetention();
+      await createInventory();
     },
   );
 }
@@ -1836,3 +1847,45 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
           r['video'] == row['video'] &&
           r['videoBytes'] == row['videoBytes'],
     );
+
+Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
+  String owner,
+  Future<bool> Function() verify, {
+  bool? mask,
+  Map<String, dynamic>? add,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  if (mask != null) {
+    await db.customStatement(
+      'INSERT OR REPLACE INTO inventory_mask VALUES(1,?)',
+      [mask ? 1 : 0],
+    );
+  }
+  if (add != null) {
+    await db.customStatement(
+      'INSERT INTO inventory(id,name,location,quantity,unit,photo) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',
+      [
+        add['id'],
+        add['name'],
+        add['location'],
+        add['quantity'],
+        add['unit'],
+        add['photo'],
+      ],
+    );
+  }
+  final hidden =
+      (await db
+              .customSelect('SELECT hidden FROM inventory_mask')
+              .getSingleOrNull())
+          ?.read<int>('hidden') ==
+      1;
+  final columns = hidden
+      ? 'id,name,location,quantity,unit'
+      : 'id,name,location,quantity,unit,photo';
+  final rows = await db
+      .customSelect('SELECT $columns FROM inventory ORDER BY rowid DESC')
+      .get();
+  if (!await verify()) throw StateError('session');
+  return (hidden: hidden, items: rows.map((row) => row.data).toList());
+});
