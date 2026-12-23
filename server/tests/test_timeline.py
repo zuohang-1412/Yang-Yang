@@ -27,3 +27,31 @@ def test_gift_copy_is_independent(client, engine):
     with engine.begin() as conn:
         conn.execute(text("delete from gift_copies where accepted_at is null"))
     assert [i["title"] for i in gifts(b)] == ["本人副本"]
+
+    def preview(who):
+        return client.get("/v1/archive/texts", headers=bearer(who)).json()["texts"]
+
+    assert preview(b) == []
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+            update gift_copies set byline='虚构作者', subjects='["a","b"]', exporters='["a"]'
+            where title in ('本人副本','已删除')
+        """)
+        )
+    assert preview(b) == []
+    with engine.begin() as conn:
+        conn.execute(
+            text("""update gift_copies set exporters='["a","b"]'
+                             where title in ('本人副本','已删除')""")
+        )
+    assert not preview(a)
+    assert preview(b)[0]["missing"]
+    with engine.begin() as conn:
+        conn.execute(text("update gift_copies set body='虚构正文' where title='本人副本'"))
+    assert not preview(b)[0]["missing"]
+    assert [v["title"] for v in preview(b)] == ["本人副本"]
+    with engine.begin() as conn:
+        conn.execute(text("update gift_copies set exporters=null where title='本人副本'"))
+    assert not preview(b)
+    assert gifts(b)

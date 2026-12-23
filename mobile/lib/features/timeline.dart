@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'anniversary.dart';
 import 'archive_marks.dart';
+import 'archive_formats.dart';
 import 'diary.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
@@ -187,7 +188,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> open(Diary page) async {
+  Future<void> open(Widget page) async {
     away = true;
     clear();
     await Navigator.push(
@@ -221,6 +222,12 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('人生档案库'),
         actions: [
+          TextButton(
+            onPressed: valid
+                ? () => open(ArchiveFormats(widget.owner, widget.repo))
+                : null,
+            child: const Text('导出预览'),
+          ),
           IconButton(
             tooltip: '重新核对',
             onPressed: () => refresh(),

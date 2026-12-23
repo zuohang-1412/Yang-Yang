@@ -25,6 +25,18 @@ class _Link extends Transport {
   }) async {
     if (offline) throw const ApiFailure('network');
     final response = await super.send(method, path, body: body, token: token);
+    if (inject && path == '/v1/archive/texts') {
+      for (final missing in [false, true]) {
+        (response['texts'] as List).add(
+          ArchiveText(
+            copyId: 'gift-$missing',
+            title: missing ? '虚构缺文' : '虚构已授权',
+            byline: '虚构长辈',
+            missing: missing,
+          ).toJson(),
+        );
+      }
+    }
     if (inject && path == '/v1/timeline') {
       for (final home in ['一', '二']) {
         (response['items'] as List).add(
@@ -45,7 +57,19 @@ class _Link extends Transport {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isIOS) {
+    // Let iOS deliver initial accessibility state before testWidgets records
+    // the baseline number of semantics handles. Keep leak checks enabled.
+    setUpAll(() async {
+      final previous = binding.framePolicy;
+      binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+      runApp(const SizedBox.shrink());
+      await binding.waitUntilFirstFrameRasterized;
+      await binding.endOfFrame;
+      binding.framePolicy = previous;
+    });
+  }
   testWidgets('人生档案真实入口、跨年与离线重启', (t) async {
     const vault = FlutterSecureStorage(
       iOptions: IOSOptions(
@@ -77,7 +101,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    const marker = 'timeline.cold.128';
+    const marker = 'timeline.cold.129';
     final cold = await vault.read(key: marker) != null;
     final base = DateTime.now().millisecondsSinceEpoch % 1000000;
     String phone(int i) =>
@@ -127,19 +151,36 @@ void main() {
 
     if (cold) {
       expect(find.textContaining('尚未联网核对'), findsOneWidget);
+      await hit('导出预览');
+      await wait('未能联网核对，请重连后刷新');
       link.offline = false;
-      await refresh();
-      await wait('共享内容仅供查看。下载原件需回来源核验，导出和转交须分别授权。');
+      await t.tap(find.byTooltip('刷新资格'));
+      await wait('已选实有 3 件 · 缺件 0 件');
+      await hit('结构化数据');
+      await wait('已选实有 4 件 · 缺件 1 件');
+      expect(find.text('2025-01-01 · 虚构新年'), findsOneWidget);
+      expect(find.text('已选实有 4 件 · 缺件 1 件'), findsOneWidget);
       await repo.signOut();
       await t.pumpAndSettle();
       await testAccount(repo, phone(2), '虚构雨滴');
       await t.pumpAndSettle();
-      expect(find.text('虚构新年'), findsNothing);
+      expect(find.textContaining('虚构新年', skipOffstage: false), findsNothing);
+      expect(find.textContaining('已选实有', skipOffstage: false), findsNothing);
       expect(await timelineRows((await repo.diaryOwner())!), isEmpty);
       await vault.delete(key: marker);
-      debugPrint('COLD128 OK');
+      debugPrint('COLD129 OK');
       return;
     }
+    Future<void> checkPreview(int count) async {
+      await hit('导出预览');
+      await wait('已选实有 $count 件 · 缺件 0 件');
+      expect(find.textContaining('虚构旧信'), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await wait('2025');
+    }
+
+    await checkPreview(2);
     await hit('2024');
     await wait('虚构雪夜');
     expect(find.text('虚构新年'), findsNothing);
@@ -197,13 +238,69 @@ void main() {
     await t.pumpAndSettle();
     await wait('2025');
     expect(find.text('虚构旧信'), findsNothing);
+    await checkPreview(2);
     await hit('回收站');
     await hit('恢复');
     await checkTrash(false);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await wait('虚构旧信');
+    for (final fields in <Map<String, dynamic>>[
+      {
+        'photo': 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==',
+      },
+      {'photoHash': '缺件'},
+      {
+        'photo': 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==',
+        'viewOnly': true,
+      },
+      {
+        'photoHash': '不可见',
+        'permissions': ['download'],
+      },
+      for (final family in ['a', 'b'])
+        {
+          'photo': 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==',
+          'journalPeople': {'member:$family:other': '同名'},
+        },
+    ]) {
+      await diaryRows(
+        owner,
+        appendActive: () => true,
+        append: {
+          'author': owner,
+          'kind': '影像',
+          'time': '2025-01-01',
+          'body': '',
+          'subject': '自己',
+          ...fields,
+        },
+      );
+    }
+    link.inject = true;
+    await hit('导出预览');
+    await wait('已选实有 3 件 · 缺件 0 件');
+    await hit('原始影像');
+    await wait('已选实有 1 件 · 缺件 1 件');
+    await hit('PDF 回忆录');
+    await wait('已选实有 5 件 · 缺件 2 件');
+    expect(find.text('用作封面'), findsOneWidget);
+    await hit('用作封面');
+    await wait('已选照片封面');
+    await t.tap(find.byType(CheckboxListTile).first);
+    await t.pumpAndSettle();
+    await wait('纯文字封面');
+    await wait('已选实有 4 件 · 缺件 2 件');
+    await t.tap(find.byType(CheckboxListTile).first);
+    await t.pumpAndSettle();
+    await hit('结构化数据');
+    await wait('虚构已授权 · 虚构长辈');
+    link.inject = false;
+    await t.tap(find.byTooltip('刷新资格'));
+    await wait('已选实有 4 件 · 缺件 1 件');
+    expect(find.textContaining('虚构已授权'), findsNothing);
+    expect(find.textContaining('虚构缺文'), findsNothing);
     await vault.write(key: marker, value: 'yes');
-    debugPrint('WARM128 OK');
+    debugPrint('WARM129 OK');
   });
 }

@@ -197,6 +197,28 @@
         "title": "Archive",
         "type": "object"
       },
+      "ArchiveBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveText"
+            },
+            "title": "Texts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "texts"
+        ],
+        "title": "ArchiveBoard",
+        "type": "object"
+      },
       "ArchiveChange": {
         "additionalProperties": false,
         "properties": {
@@ -248,6 +270,35 @@
           "relation"
         ],
         "title": "ArchivePair",
+        "type": "object"
+      },
+      "ArchiveText": {
+        "additionalProperties": false,
+        "properties": {
+          "byline": {
+            "title": "Byline",
+            "type": "string"
+          },
+          "copyId": {
+            "title": "Copyid",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "copyId",
+          "title",
+          "byline",
+          "missing"
+        ],
+        "title": "ArchiveText",
         "type": "object"
       },
       "AssignedTodo": {
@@ -7106,6 +7157,29 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/archive/texts": {
+      "get": {
+        "operationId": "archiveTexts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Texts"
+      }
+    },
     "/v1/assignments": {
       "get": {
         "operationId": "todoBoard",

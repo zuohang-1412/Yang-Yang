@@ -182,3 +182,8 @@ class GiftCopy(Base):
     title: Mapped[str] = mapped_column(String(100))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The sealed text copy lists the creator and every protected subject.
+    body: Mapped[str | None] = mapped_column(Text)
+    byline: Mapped[str | None] = mapped_column(String(100))
+    subjects: Mapped[list | None] = mapped_column(JSON)
+    exporters: Mapped[list | None] = mapped_column(JSON)

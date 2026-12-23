@@ -24,6 +24,7 @@ import 'backup_manifest.dart';
 import 'archive_marks.dart';
 
 part 'story_export.dart';
+part 'archive_source.dart';
 part 'restore_store.dart';
 
 class _Database extends GeneratedDatabase {
