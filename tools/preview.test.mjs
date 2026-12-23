@@ -182,7 +182,7 @@ test('every feature has one delivery slot and all dependencies precede their use
   assert.equal(new Set(order).size, order.length);
   const ids = batches.map(b => b.id);
   assert.ok(ids.indexOf('M16') >= 0 && ids.indexOf('M16') < ids.indexOf('X01') && ids.indexOf('X01') < ids.indexOf('X04'));
-  assert.equal(order.length, 374);
+  assert.equal(order.length, 376);
   const spec = JSON.parse(await source('docs/batches.json'));
   assert.equal(spec.batches.reduce((days, b) => days + (b.days || 0), 0), 866);
   const progress = await source('docs/PROGRESS.md');
