@@ -159,3 +159,168 @@ def test_refunds(client):
         }
         assert send_refund(attempt, user) == 404
     assert book(x)["refunds"] == [] and len(book(b)["refunds"]) == 5
+
+
+def test_duplicates(client):
+    a, b, h = pair(client, 9894)
+    x = register(client, 9896)
+    path = URL + "/reviews"
+
+    def book(user):
+        return client.get(URL, headers=bearer(user)).json()["books"][-1]
+
+    left, right = book(a)["owner"], book(b)["owner"]
+    rel, op = book(a)["relation"], str(uuid4())
+    ticket = {
+        "relation": rel,
+        "operation": op,
+        "label": "车票",
+        "cents": 16800,
+        "ownPaid": 16800,
+        "peerPaid": 0,
+        "beneficiary": "both",
+        "uses": [{"label": "旅行", "cents": 16800}],
+    }
+    for user, author in [(a, left), (b, right)]:
+        post(client, user, URL, ticket | {"author": author})
+    review = {
+        "relation": rel,
+        "author": left,
+        "operation": str(uuid4()),
+        "mine": op,
+        "peer": op,
+        "same": True,
+        "mineRefunded": 0,
+        "peerRefunded": 0,
+    }
+    post(client, x, path, review, 404)
+    refund = {
+        "relation": rel,
+        "author": left,
+        "operation": str(uuid4()),
+        "originalAuthor": right,
+        "originalOperation": op,
+        "cents": 6800,
+    }
+    post(client, a, URL + "/refunds", refund)
+    post(client, a, path, review, 409)
+    review["peerRefunded"] = 6800
+    post(client, a, path, review)
+    post(client, a, path, review)
+    post(client, a, path, review | {"same": False}, 409)
+    post(client, b, path, review | {"author": right, "same": False}, 409)
+    post(client, a, URL + "/refunds", refund)
+
+    def race(user):
+        return client.post(
+            URL + "/refunds",
+            headers=bearer(user),
+            json=refund
+            | {
+                "author": left if user == a else right,
+                "originalAuthor": left if user == a else right,
+                "operation": str(uuid4()),
+                "cents": 10000,
+            },
+        ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(race, [a, b])) == [200, 409]
+    assert len(book(b)["entries"]) == 2
+    assert len(book(a)["refunds"]) == 2
+    assert book(b)["reviews"] == [review]
+    post(
+        client,
+        b,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    post(client, a, path, review)
+    post(client, a, path, review | {"operation": str(uuid4())}, 404)
+    post(client, x, ACCEPT, send(client, a, x))
+    assert book(x)["reviews"] == []
+
+
+def test_review_race_and_separate_balances(client):
+    a, b, _ = pair(client, 9897)
+    path = URL + "/reviews"
+
+    def book(u):
+        return client.get(URL, headers=bearer(u)).json()["books"][0]
+
+    rel = book(a)["relation"]
+    authors = [book(u)["owner"] for u in [a, b]]
+
+    def buy(i):
+        op = str(uuid4())
+        post(
+            client,
+            [a, b][i],
+            URL,
+            {
+                "author": authors[i],
+                "operation": op,
+                "relation": rel,
+                "label": "车票",
+                "cents": 16800,
+                "ownPaid": 16800,
+                "peerPaid": 0,
+                "beneficiary": "both",
+                "uses": [{"label": "旅行", "cents": 16800}],
+            },
+        )
+        return op
+
+    def choice(i, ops, same):
+        return {
+            "author": authors[i],
+            "operation": str(uuid4()),
+            "relation": rel,
+            "mine": ops[i],
+            "peer": ops[1 - i],
+            "same": same,
+            "mineRefunded": 0,
+            "peerRefunded": 0,
+        }
+
+    ops = [buy(0), buy(1)]
+    choices = [choice(i, ops, i == 0) for i in range(2)]
+
+    def decide(i):
+        return client.post(path, json=choices[i], headers=bearer([a, b][i])).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(decide, [0, 1]))
+    assert sorted(codes) == [200, 409]
+    assert book(a)["reviews"] == book(b)["reviews"] == [choices[codes.index(200)]]
+
+    def full(i, op, status=200):
+        post(
+            client,
+            a,
+            URL + "/refunds",
+            {
+                "author": authors[0],
+                "relation": rel,
+                "operation": str(uuid4()),
+                "originalAuthor": authors[i],
+                "originalOperation": op,
+                "cents": 16800,
+            },
+            status,
+        )
+
+    for same in [True, False]:
+        pair_ops = [buy(0), buy(1)]
+        third = buy(1)
+        post(client, a, path, choice(0, pair_ops, same))
+        if same:
+            post(client, a, path, choice(0, [pair_ops[0], third], True), 409)
+        full(0, pair_ops[0])
+        full(1, pair_ops[1], 409 if same else 200)
+        full(1, third)
+        if not same:
+            conflict = choice(0, [pair_ops[0], third], True)
+            conflict.update(mineRefunded=16800, peerRefunded=16800)
+            post(client, a, path, conflict, 409)
+    assert len(book(b)["reviews"]) == 3

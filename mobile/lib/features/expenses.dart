@@ -29,8 +29,43 @@ Iterable<RefundReceipt> refundsFor(ExpenseBook b, ExpenseInput row) =>
           r.originalOperation == row.operation,
     );
 
-int net(ExpenseBook b, ExpenseInput row) =>
-    refundsFor(b, row).fold(row.cents, (n, r) => n - r.cents);
+int refunded(ExpenseBook b, ExpenseInput row) =>
+    refundsFor(b, row).fold(0, (n, r) => n + r.cents);
+
+bool involves(ReviewInput d, ExpenseInput r) =>
+    d.relation == r.relation &&
+    (r.author == d.author ? d.mine : d.peer) == r.operation;
+
+ReviewInput? linkFor(ExpenseBook b, ExpenseInput r) =>
+    b.reviews.where((d) => d.same && involves(d, r)).firstOrNull;
+
+int net(ExpenseBook b, ExpenseInput row) {
+  final link = linkFor(b, row);
+  if (link == null) return row.cents - refunded(b, row);
+  return b.entries
+      .where((r) => involves(link, r))
+      .fold<int>(row.cents, (n, r) => n - refunded(b, r));
+}
+
+int totalNet(ExpenseBook b) => b.entries
+    .where((r) => linkFor(b, r) == null || r.author == b.owner)
+    .fold<int>(0, (n, r) => n + net(b, r));
+
+Iterable<(ExpenseInput, ExpenseInput)> candidates(ExpenseBook b) sync* {
+  for (final a in b.entries) {
+    if (a.author != b.owner || linkFor(b, a) != null) continue;
+    for (final other in b.entries) {
+      if (other.author == a.author ||
+          other.cents != a.cents ||
+          other.label.trim() != a.label.trim() ||
+          linkFor(b, other) != null ||
+          b.reviews.any((d) => involves(d, a) && involves(d, other))) {
+        continue;
+      }
+      yield (a, other);
+    }
+  }
+}
 
 String detail(ExpenseBook book, ExpenseInput row) {
   final mine = row.author == book.owner;
@@ -49,7 +84,9 @@ String detail(ExpenseBook book, ExpenseInput row) {
     for (final u in row.uses) '${u.label} ${money(u.cents)}',
     for (final r in refundsFor(book, row))
       '退款 ${money(r.cents)} 元 · ${r.author == book.owner ? book.name : book.peer} · ${DateTime.parse(r.recorded).toLocal()}\n退款编号 ${r.operation}',
-    '净支出 ${money(net(book, row))} 元',
+    for (final d in book.reviews.where((d) => involves(d, row)))
+      '${d.same ? "同一笔已关联" : "两次购买已分别保留"} · 对方原单 ${row.author == d.author ? d.peer : d.mine}',
+    '${linkFor(book, row) == null ? "" : "两单共计，"}净支出 ${money(net(book, row))} 元',
   ].join('\n');
 }
 
@@ -67,12 +104,17 @@ class _ExpensesState extends State<Expenses> {
   String status = '', query = '';
   ExpenseInput? pending;
   RefundInput? retry;
-  bool get canAdd => pending == null && retry == null;
+  ReviewInput? decision;
+  bool get canAdd => decision == null && pending == null && retry == null;
   final revision = IdentityRepository.sessionRevision.value;
   bool get current =>
       mounted && revision == IdentityRepository.sessionRevision.value;
 
-  Future<void> load([ExpenseInput? row, RefundInput? refund]) async {
+  Future<void> load([
+    ExpenseInput? row,
+    RefundInput? refund,
+    ReviewInput? review,
+  ]) async {
     if (busy || !current) return;
     setState(() {
       busy = true;
@@ -84,6 +126,8 @@ class _ExpensesState extends State<Expenses> {
       final repo = widget.repo;
       if (row != null) await repo.saveExpense(widget.owner, row);
       if (refund != null) await repo.saveRefund(widget.owner, refund);
+      if (review != null) await repo.saveReview(widget.owner, review);
+      decision = await repo.pendingReview(widget.owner);
       retry = await repo.pendingRefund(widget.owner);
       final saved = await repo.pendingExpense(widget.owner);
       if (!current) return;
@@ -95,6 +139,7 @@ class _ExpensesState extends State<Expenses> {
     } catch (e) {
       if (!current) return;
       try {
+        decision = await widget.repo.pendingReview(widget.owner);
         retry = await widget.repo.pendingRefund(widget.owner);
         pending = await widget.repo.pendingExpense(widget.owner);
       } catch (_) {
@@ -106,7 +151,7 @@ class _ExpensesState extends State<Expenses> {
           ? '内容不符合要求，未入账，请刷新后重新填写'
           : e is ApiFailure &&
                 ['expense_unavailable', 'expense_changed'].contains(e.code)
-          ? '关系或操作已变更，未新增，请刷新'
+          ? '关系、退款或核对结果已变更，未新增，请刷新'
           : '未能核对，请重连后刷新';
     } finally {
       if (current) {
@@ -134,6 +179,13 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
+              if (decision case final d?) ...[
+                Text('待核对 · 我的原单 ${d.mine} · 对方原单 ${d.peer}'),
+                FilledButton(
+                  onPressed: busy ? null : () => load(null, null, d),
+                  child: Text(d.same ? '重试关联' : '重试分别保留'),
+                ),
+              ],
               if (retry case final r?) ...[
                 Text('退款待核对 · 原单 ${r.originalOperation}'),
                 FilledButton(
@@ -160,9 +212,10 @@ class _ExpensesState extends State<Expenses> {
                   ),
                   initiallyExpanded: b.active,
                   children: [
-                    Text(
-                      '${b.active ? "家庭" : "历史"}合计 ${money(b.entries.fold<int>(0, (n, r) => n + net(b, r)))} 元',
-                    ),
+                    Text('${b.active ? "家庭" : "历史"}合计 ${money(totalNet(b))} 元'),
+                    if (b.active && canAdd && query.isEmpty)
+                      for (final pair in candidates(b))
+                        _Comparison(b, pair, (d) => load(null, null, d)),
                     for (final r in b.entries)
                       if (detail(b, r).contains(query))
                         Column(
@@ -350,6 +403,62 @@ class _RefundState extends State<_Refund> {
           child: const Text('确认记录退款'),
         ),
       ],
+    );
+  }
+}
+
+class _Comparison extends StatelessWidget {
+  const _Comparison(this.book, this.pair, this.save);
+  final ExpenseBook book;
+  final (ExpenseInput, ExpenseInput) pair;
+  final ValueChanged<ReviewInput> save;
+  @override
+  Widget build(BuildContext context) {
+    final (a, b) = pair;
+    final first = refunded(book, a), second = refunded(book, b);
+    final balance = a.cents - first - second;
+    void choose(bool same) => save(
+      ReviewInput(
+        author: book.owner,
+        relation: book.relation,
+        operation: const Uuid().v4(),
+        mine: a.operation,
+        peer: b.operation,
+        same: same,
+        mineRefunded: first,
+        peerRefunded: second,
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            const Text('疑似重复 · 待核对，当前按两笔计算'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text('我记录的\n${detail(book, a)}')),
+                const SizedBox(width: 12),
+                Expanded(child: Text('对方记录的\n${detail(book, b)}')),
+              ],
+            ),
+            if (balance < 0)
+              const Text('两单退款合计超过一笔原款，无法关联')
+            else ...[
+              Text('关联后保留两张原单，合计净支出 ${money(balance)} 元，共用退款余额'),
+              FilledButton(
+                onPressed: () => choose(true),
+                child: const Text('确认同一笔并关联'),
+              ),
+            ],
+            TextButton(
+              onPressed: () => choose(false),
+              child: const Text('两次购买，分别保留'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

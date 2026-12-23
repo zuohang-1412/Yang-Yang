@@ -1919,6 +1919,7 @@ final class ExpenseBook {
     required this.peer,
     required this.active,
     required this.entries,
+    required this.reviews,
     required this.refunds,
   });
   final String relation;
@@ -1927,6 +1928,7 @@ final class ExpenseBook {
   final String peer;
   final bool active;
   final List<ExpenseInput> entries;
+  final List<ReviewInput> reviews;
   final List<RefundReceipt> refunds;
   factory ExpenseBook.fromJson(Map<String, dynamic> data) => ExpenseBook(
     relation: data['relation'] as String,
@@ -1936,6 +1938,9 @@ final class ExpenseBook {
     active: data['active'] as bool,
     entries: (data['entries'] as List)
         .map((item) => ExpenseInput.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    reviews: (data['reviews'] as List)
+        .map((item) => ReviewInput.fromJson(item as Map<String, dynamic>))
         .toList(),
     refunds: (data['refunds'] as List)
         .map((item) => RefundReceipt.fromJson(item as Map<String, dynamic>))
@@ -1948,6 +1953,7 @@ final class ExpenseBook {
     'peer': peer,
     'active': active,
     'entries': entries.map((item) => item.toJson()).toList(),
+    'reviews': reviews.map((item) => item.toJson()).toList(),
     'refunds': refunds.map((item) => item.toJson()).toList(),
   };
 }
@@ -4319,6 +4325,47 @@ final class ReviewAction {
   };
 }
 
+final class ReviewInput {
+  const ReviewInput({
+    required this.author,
+    required this.operation,
+    required this.relation,
+    required this.mine,
+    required this.peer,
+    required this.same,
+    required this.mineRefunded,
+    required this.peerRefunded,
+  });
+  final String author;
+  final String operation;
+  final String relation;
+  final String mine;
+  final String peer;
+  final bool same;
+  final int mineRefunded;
+  final int peerRefunded;
+  factory ReviewInput.fromJson(Map<String, dynamic> data) => ReviewInput(
+    author: data['author'] as String,
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    mine: data['mine'] as String,
+    peer: data['peer'] as String,
+    same: data['same'] as bool,
+    mineRefunded: data['mineRefunded'] as int,
+    peerRefunded: data['peerRefunded'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'operation': operation,
+    'relation': relation,
+    'mine': mine,
+    'peer': peer,
+    'same': same,
+    'mineRefunded': mineRefunded,
+    'peerRefunded': peerRefunded,
+  };
+}
+
 final class ReviewMoment {
   const ReviewMoment({required this.status, required this.recordedAt});
   final String status;
@@ -6028,6 +6075,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/refunds',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReviewInput> recordReview(ReviewInput body, String token) async {
+    return ReviewInput.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/reviews',
         body: body.toJson(),
         token: token,
       ),

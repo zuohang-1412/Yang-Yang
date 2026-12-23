@@ -306,3 +306,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.11.3 关联分次退款
 
 在隔离的 0059 服务上使用 integration_test/refunds_test.dart。全新测试安装，先 Android 再 iOS，分别等待 REFUND pending 和测试通过。保留安装，先终止并重启 iOS，再终止并重启 Android。两端均需出现 REFUND verified 和测试通过。模拟断网与丢回执由传输层注入，两个进程实际重启。使用同一回环服务端口并为 Android 设置反向转发。
+
+### v0.11.4 核对疑似重复
+
+在全新的临时 0060 回环服务上为 Android 反向转发 18742。使用只读 Android 和默认设备集的临时 iPhone。每台连续运行两次 `flutter test --no-pub --no-uninstall -d 设备标识 integration_test/duplicates_test.dart`，首次 REVIEW pending 后终止进程，重新运行应见 REVIEW verified。保留安装以恢复安全存储。每端独立虚构家庭，API 预置对方原单，当前用户从待办入口记账并核对。Android 注入回执丢失，iOS 注入提交前断网。
