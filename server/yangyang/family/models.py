@@ -151,3 +151,14 @@ class PhotoGrant(MediaGrant, Base):
 
 class VideoGrant(MediaGrant, Base):
     __tablename__ = "video_grants"
+
+
+class CoupleGrant(MediaGrant, Base):
+    __tablename__ = "couple_grants"
+    relation: Mapped[UUID]
+
+
+class CoupleRetry(Base):
+    __tablename__ = "couple_retries"
+    request_id: Mapped[UUID] = mapped_column(primary_key=True)
+    asset: Mapped[UUID] = mapped_column(ForeignKey("couple_grants.asset"))

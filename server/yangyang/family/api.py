@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from yangyang.children.models import ParentLink
@@ -14,7 +14,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
 from .elder_models import ElderLink
-from .models import Family, Invitation, Membership, Partnership
+from .models import CoupleGrant, Family, Invitation, Membership, Partnership
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
 
@@ -469,6 +469,16 @@ def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> Par
             pair.first_stopped = pair.first_stopped or now
         else:
             pair.second_stopped = pair.second_stopped or now
+        revoke = update(CoupleGrant).where(
+            CoupleGrant.family == home.family_id,
+            CoupleGrant.relation == pair.invitation_id,
+            CoupleGrant.access != "revoked",
+        )
+        if body.action == "stop":
+            revoke = revoke.where(
+                CoupleGrant.sender == db.get(Membership, (home.family_id, me)).member_ref
+            )
+        db.execute(revoke.values(access="revoked", preview=b"", version=CoupleGrant.version + 1))
         home.roster_version += 1
 
     def status(is_first):

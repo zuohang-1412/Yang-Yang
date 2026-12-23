@@ -235,3 +235,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ### v0.10.17 家庭引用恢复
 
 迁移 0051 增加 life_restore。降级移除恢复引用，不改分享和账目。POST /v1/backups/family 用 archive、family、digest 和空 confirm 取逐项结果，再提交原参数和返回的 ticket 作为 confirm。受信设备需已开启该家庭接收。接口不返回正文，失效凭据重新核对，缺失或损坏的块号从 1 开始。只在隔离测试环境运行 tests/test_backups.py。跨端测试先在源模拟器运行 family_restore_test.dart 并传 SEED=true，再在目标传 SEED=false，双方使用同一全新虚构 FAMILY_PHONE。仅限本地模拟服务。
+
+### 0052 伴侣合影
+
+本地测试服务的 /v1/photos/couple/list、change、read 独立于普通照片。仅受信设备按配对方向主动发送预览，禁止原图。撤回时保留失效编号，清除预览。回归用例见 tests/test_couple.py，使用 conftest 创建的随机测试 schema。

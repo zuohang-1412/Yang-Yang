@@ -35,6 +35,7 @@ import 'identity/data/identity_repository.dart';
 
 part 'foreground.dart';
 part 'photo_sync.dart';
+part 'couple.dart';
 part 'future_letter.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
@@ -759,6 +760,17 @@ class _DiaryState extends ConsumerState<Diary> {
     } finally {
       if (here()) setState(() => busy = false);
     }
+  }
+
+  void couple([Map<String, dynamic>? row]) {
+    final here = captureVisit();
+    final h = home!;
+    final repo = ref.read(identityProvider);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _Couple(repo, h, row, () => here() && home == h),
+      ),
+    );
   }
 
   void photos([
@@ -1623,6 +1635,12 @@ class _DiaryState extends ConsumerState<Diary> {
                         view == DiaryView.history) ...[
                       if (reception.isNotEmpty)
                         Semantics(liveRegion: true, child: Text(reception)),
+                      if (view == DiaryView.history && home != null)
+                        OutlinedButton.icon(
+                          onPressed: busy ? null : () => couple(),
+                          icon: const Icon(Icons.favorite_border),
+                          label: const Text('两个人的合影'),
+                        ),
                       ...updates.controls(this),
                       if (pendingStop)
                         const Text('停止共享待同步，对方可能仍可查看。联网后点下方按钮重试。'),
@@ -2271,6 +2289,16 @@ class _DiaryState extends ConsumerState<Diary> {
                                 TextButton(
                                   onPressed: busy ? null : () => photos(row),
                                   child: const Text('选择照片同步权限'),
+                                ),
+                              if (row['photo'] is String &&
+                                  row['author'] == owner &&
+                                  row['kind'] == '时光日记' &&
+                                  row['trashedAt'] == null &&
+                                  home != null &&
+                                  inFamily(row, home!.familyId))
+                                TextButton(
+                                  onPressed: locked ? null : () => couple(row),
+                                  child: const Text('分享为伴侣合影'),
                                 ),
                               if (photoOnly(row))
                                 Text(

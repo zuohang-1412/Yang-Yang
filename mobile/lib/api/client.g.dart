@@ -1292,6 +1292,84 @@ final class CopyRequest {
   };
 }
 
+final class CoupleBoard {
+  const CoupleBoard({
+    required this.here,
+    required this.devices,
+    required this.items,
+    required this.relation,
+  });
+  final String here;
+  final List<PhotoTarget> devices;
+  final List<PhotoInfo> items;
+  final String relation;
+  factory CoupleBoard.fromJson(Map<String, dynamic> data) => CoupleBoard(
+    here: data['here'] as String,
+    devices: (data['devices'] as List)
+        .map((item) => PhotoTarget.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => PhotoInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'here': here,
+    'devices': devices.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+    'relation': relation,
+  };
+}
+
+final class CoupleChange {
+  const CoupleChange({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.target,
+    required this.recipient,
+    required this.version,
+    required this.access,
+    required this.data,
+    required this.digest,
+    required this.relation,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final String target;
+  final String recipient;
+  final int version;
+  final String access;
+  final String data;
+  final String digest;
+  final String relation;
+  factory CoupleChange.fromJson(Map<String, dynamic> data) => CoupleChange(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    target: data['target'] as String,
+    recipient: data['recipient'] as String,
+    version: data['version'] as int,
+    access: data['access'] as String,
+    data: data['data'] as String,
+    digest: data['digest'] as String,
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'target': target,
+    'recipient': recipient,
+    'version': version,
+    'access': access,
+    'data': data,
+    'digest': digest,
+    'relation': relation,
+  };
+}
+
 final class Decision {
   const Decision({required this.ticket, required this.confirmed});
   final String ticket;
@@ -5573,6 +5651,39 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/videos/read',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CoupleBoard> coupleBoard(PhotoScope body, String token) async {
+    return CoupleBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/list',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoInfo> changeCouple(CoupleChange body, String token) async {
+    return PhotoInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/change',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoFile> readCouple(PhotoRead body, String token) async {
+    return PhotoFile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/read',
         body: body.toJson(),
         token: token,
       ),

@@ -17,6 +17,8 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Spaces extends Transport {
   final board = Completer<Map<String, dynamic>>();
+  final lateCouple = Completer<Map<String, dynamic>>();
+  bool opening = false;
   bool requested = false;
   bool next = false;
   final lateReply = Completer<Map<String, dynamic>>();
@@ -38,6 +40,29 @@ class _Spaces extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path == '/v1/photos/couple/list') {
+      return {
+        'relation': 'relationship',
+        'here': 'this-device',
+        'devices': [],
+        'items': [
+          {
+            'asset': 'photo',
+            'sender': '甲',
+            'recipient': '乙',
+            'target': 'this-device',
+            'version': 1,
+            'access': 'preview',
+            'digest': 'test',
+            'size': 1,
+          },
+        ],
+      };
+    }
+    if (path == '/v1/photos/couple/read') {
+      opening = true;
+      return lateCouple.future;
+    }
     if (path == '/v1/life') {
       requested = true;
       return board.future;
@@ -140,5 +165,20 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('生活内容同步'), findsNothing);
     expect(find.textContaining('当前家庭 · 乙'), findsOneWidget);
+    await t.tap(find.text('时光'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('两个人的合影'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('打开伴侣合影'));
+    await t.pumpAndSettle();
+    expect(transport.opening, isTrue);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('合影已隐藏'), findsOneWidget);
+    expect(find.text('打开伴侣合影'), findsNothing);
+    transport.lateCouple.completeError(const ApiFailure('network'));
+    await t.pumpAndSettle();
+    expect(find.text('合影已隐藏'), findsOneWidget);
+    expect(find.byType(RawImage), findsNothing);
   });
 }
