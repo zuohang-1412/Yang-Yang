@@ -8,6 +8,38 @@ import 'package:yangyang/features/reminders.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('升级时合并自定义日期与个人归档，已删除的旧日期不会复活', () async {
+    final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
+    FlutterSecureStorage.setMockInitialValues({
+      '$prefix.领证': '2015-01-01',
+      '$prefix.dates.v2': jsonEncode([
+        const SpecialDay('相识', '相遇那天', '2019-01-01', 3),
+        const SpecialDay('custom', '毕业日', '2016-01-01', 1),
+      ]),
+    });
+    expect(await anniversary('A', '领证'), isNull);
+    await saveDateField('A', 'relation.相识', 'old');
+    await reconcileDates('A', {'old'});
+    expect((await memories('A')).values.single['title'], '相遇那天');
+    expect((await specialDays('A')).single.id, 'custom');
+    expect(await dueAnniversaries('A', DateTime(2026, 12, 31)), {
+      'anniversary:custom:2027-01-01',
+    });
+    await reconcileDates('A', {'old', 'another'});
+    expect((await memories('A')).length, 1);
+    expect((await specialDays('A')).single.title, '毕业日');
+    expect(await specialDays('B'), isEmpty);
+  });
+  test('空列表覆盖旧版日期，写入归档后仍为空', () async {
+    final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
+    FlutterSecureStorage.setMockInitialValues({
+      '$prefix.相识': '2012-12-12',
+      '$prefix.dates.v2': '[]',
+    });
+    await reconcileDates('A', {'old'});
+    expect(await memories('A'), isEmpty);
+    expect(await specialDays('A'), isEmpty);
+  });
   test('分别处理不同家的解除事件，保留待核对的新日期', () async {
     FlutterSecureStorage.setMockInitialValues({});
     await saveDateField('A', '相识', '2012-02-01');

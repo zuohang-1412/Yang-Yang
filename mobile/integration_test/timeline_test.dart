@@ -113,7 +113,7 @@ void main() {
     );
     await t.pumpAndSettle();
     if (!cold) {
-      await wait('私人日记');
+      await wait('今日待办');
       await t.tap(find.byTooltip('个人空间'));
       await t.pumpAndSettle();
     }

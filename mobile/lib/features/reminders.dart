@@ -6,13 +6,7 @@ import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
 import 'diary.dart'
-    show
-        lettersDue,
-        personalLetters,
-        letterChanges,
-        letterClock,
-        Diary,
-        DiaryView;
+    show lettersDue, letterChanges, letterClock, Diary, DiaryView;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 
@@ -542,14 +536,13 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         listen: false,
       ).read(letterClock)();
       found =
-          personalLetters(owner) &&
           await lettersDue(owner, now) &&
           await widget.repo.diaryOwner() == owner;
     } catch (_) {
       found = false;
     }
     if (active && ticket == checkId && owner == widget.owner) {
-      setState(() => hasLetter = found && personalLetters(owner));
+      setState(() => hasLetter = found);
       changed?.call();
     }
   }
@@ -654,7 +647,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     onPressed: ready && valid ? open : null,
     icon: Badge(
       isLabelVisible:
-          (valid && hasLetter && personalLetters(widget.owner)) ||
+          (valid && hasLetter) ||
           pendingDrafts.isNotEmpty ||
           counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
@@ -823,7 +816,7 @@ class _SettingsState extends State<_Settings> {
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (b.hasLetter && personalLetters(b.widget.owner))
+              if (b.hasLetter)
                 TextButton(
                   onPressed: () async {
                     await Navigator.push(
@@ -1260,7 +1253,6 @@ class _QuotaPageState extends State<_QuotaPage> {
                   free == null ? '个人云空间 · 待联网核对' : '个人云空间 · $free GB',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                Text('秧秧 ID · ${q.owner}'),
                 const SizedBox(height: 12),
                 const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
                 const Divider(height: 36),

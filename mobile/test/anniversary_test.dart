@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:yangyang/features/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,5 +91,77 @@ void main() {
     ]) {
       expect(daysSince(s, DateTime(2025)), isNull);
     }
+  });
+
+  testWidgets('旧日期和旧提醒保留，同日可添加多条，改名、删除仅影响所选条目', (t) async {
+    final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
+    FlutterSecureStorage.setMockInitialValues({
+      '$prefix.相识': '2021-02-03',
+      '$prefix.lead.相识': '3',
+      '$prefix.领证': '2025-04-03',
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Anniversaries(owner: 'A', verify: () async => true),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(String text) async {
+      final f = find.text(text).last;
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.text('相识日'), findsOneWidget);
+    expect(find.text('领证日'), findsOneWidget);
+    for (final name in ['搬家', '第一次旅行']) {
+      await tap('添加纪念日');
+      await tap('选择日期');
+      await tap('确定');
+      await t.enterText(find.byType(TextField).first, name);
+      await tap('提前 7 天');
+      await tap('保存纪念日');
+    }
+    final list = await specialDays('A');
+    expect(list.length, 4);
+    final now = DateTime.now();
+    expect(
+      (await dueAnniversaries(
+        'A',
+        DateTime(now.year, now.month, now.day - 2),
+      )).length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(await specialDays('B'), isEmpty);
+    await tap('搬家');
+    await t.enterText(find.byType(TextField).first, '新家');
+    await tap('保存纪念日');
+    expect(
+      (await specialDays('A')).singleWhere((e) => e.title == '新家').id,
+      list[2].id,
+    );
+    await tap('新家');
+    await tap('删除纪念日');
+    await tap('确认删除');
+    expect((await specialDays('A')).map((e) => e.title), [
+      '相识日',
+      '领证日',
+      '第一次旅行',
+    ]);
+    expect(await anniversaryLead('A', '相识'), 3);
+    expect(await anniversary('A', '领证'), '2025-04-03');
+  });
+  test('未来的纪念日不在起始年之前提醒', () {
+    expect(anniversaryWindow('2030-01-02', 3, DateTime(2028, 12, 31)), null);
+    expect(
+      anniversaryWindow('2030-01-02', 3, DateTime(2030, 1, 1)),
+      '2030-01-02',
+    );
   });
 }

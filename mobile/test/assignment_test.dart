@@ -155,6 +155,16 @@ void main() {
     await t.pump();
     expect(find.textContaining('逾期 ·'), findsOneWidget);
     Future<void> tap(String text) async {
+      if (text == '开启本次指派同步' && find.text(text).evaluate().isEmpty) {
+        await tap('家庭日程与指派');
+      }
+      if ((text == '指派负责人' ||
+              text.startsWith('删除待办 · ') ||
+              text.startsWith('修改内容 · ')) &&
+          find.text('取件').evaluate().isNotEmpty &&
+          find.byTooltip('修改内容 · 取件').evaluate().isEmpty) {
+        await tap('取件');
+      }
       final f =
           text.startsWith('完成 · ') ||
               text.startsWith('删除待办 · ') ||

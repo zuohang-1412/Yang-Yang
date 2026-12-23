@@ -94,7 +94,9 @@ void main() {
       await hit('私人日记');
       await hit('时光');
       expect(find.textContaining('虚构故事115'), findsWidgets);
-      await t.tap(find.byTooltip('同步视频'));
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
+      await hit('同步视频');
       await t.pumpAndSettle();
       for (int i = 0; i < 80 && find.text('播放同步原片').evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -208,12 +210,9 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await t.pumpAndSettle();
-    await hit('私人日记');
-
-    await hit('切换家庭');
-    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('时光');
     await hit('选择视频同步权限');
+    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('仅发预览');
     await hit('确认发送');
     expect(find.textContaining('仅预览'), findsWidgets);

@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 import 'package:yangyang/api/client.g.dart';
 
 void main() {
@@ -35,7 +35,9 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('查询当前对象');
+    await tap('查看我的秧秧 ID');
+    await t.tap(find.byTooltip('助手设置'));
+    await t.pumpAndSettle();
     await tap('助手权限中心');
     await tap('查看 · 查询、摘要与邀请');
     await tap('暂停授权');
@@ -95,13 +97,13 @@ void main() {
     }
 
     await tap('家 · 1');
-    await tap('查询当前对象');
+    await tap('查看小家人数');
     await tap('家 · 2');
     await tap('家 · 1');
     lateResult.complete('旧对象');
     await t.pumpAndSettle();
     expect(find.textContaining('旧对象'), findsNothing);
-    await tap('查询当前对象');
+    await tap('查看小家人数');
     await tap('选为待办对象');
     expect(find.text('待办对象：对象1'), findsOneWidget);
     await tap('家 · 2');
@@ -136,31 +138,43 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    Future<void> toggle(String label) async {
+      await t.tap(find.byTooltip(label));
+      await t.pumpAndSettle();
+    }
+
     await show('A');
     await tap('家 · 1');
-    await tap('助手权限中心');
-    await tap('起草本次摘要');
+    await tap('生成简短摘要');
     expect(find.textContaining('摘要草稿：家 · 1，两位成员'), findsOneWidget);
+    await toggle('助手设置');
+    await tap('助手权限中心');
     expect(find.textContaining('无记忆授权'), findsOneWidget);
     expect(find.textContaining('无执行授权'), findsOneWidget);
     for (final action in ['记住', '改动', '发送']) {
       expect(find.text(action), findsNothing);
     }
+    await toggle('查看资料');
     allowed = false;
-    await tap('起草本次摘要');
+    await tap('生成简短摘要');
     expect(calls, ['f', 'f']);
+    expect(find.textContaining('两位成员'), findsNothing);
+    await toggle('助手设置');
     await tap('助手权限中心');
     expect(find.textContaining('未通过，无可用范围'), findsOneWidget);
-    expect(find.textContaining('两位成员'), findsNothing);
+    await toggle('查看资料');
     allowed = true;
-    await tap('查询当前对象');
+    await tap('查看小家人数');
     await tap('个人空间');
+    await toggle('助手设置');
     await tap('助手权限中心');
     expect(find.textContaining('暂无查询'), findsOneWidget);
-    await tap('起草本次摘要');
+    await toggle('查看资料');
+    await tap('生成简短摘要');
     await show('B');
+    expect(find.textContaining('两位成员'), findsNothing);
+    await toggle('助手设置');
     await tap('助手权限中心');
     expect(find.textContaining('暂无查询'), findsOneWidget);
-    expect(find.textContaining('两位成员'), findsNothing);
   });
 }

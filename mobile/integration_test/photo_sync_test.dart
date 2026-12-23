@@ -85,7 +85,9 @@ void main() {
       await hit('私人日记');
       await hit('时光');
       expect(find.textContaining('虚构故事115'), findsWidgets);
-      await t.tap(find.byTooltip('同步照片'));
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
+      await hit('同步照片');
       await t.pumpAndSettle();
       for (int i = 0; i < 80 && find.text('原图已同步').evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -147,12 +149,9 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await t.pumpAndSettle();
-    await hit('私人日记');
-
-    await hit('切换家庭');
-    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('时光');
     await hit('选择照片同步权限');
+    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('仅发预览');
     await hit('确认发送');
     await hit('撤回照片');
@@ -205,8 +204,10 @@ void main() {
       expect(find.textContaining('虚构小雨'), findsNothing);
       await t.tap(find.byType(BackButton));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('同步照片'));
+      await t.tap(find.byTooltip('更多时光选项'));
       await t.pumpAndSettle();
+      await hit('同步照片');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       await waitFor('原图已同步');
       final mine = await repo.authenticated(
         (a, t) =>
@@ -231,7 +232,9 @@ void main() {
     link.offline = true;
     Navigator.pop(t.element(find.text('原图已同步')));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('同步照片'));
+    await t.tap(find.byTooltip('更多时光选项'));
+    await t.pumpAndSettle();
+    await hit('同步照片');
     await t.pumpAndSettle();
     await waitFor('原图已同步');
     expect(find.textContaining('权限可能变化'), findsOneWidget);
@@ -275,7 +278,10 @@ void main() {
     await waitFor('清除本机同步副本');
 
     Future<void> checkContacts(CoupleBoard data) async {
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
       await hit('两个人的合影');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       for (final row in data.contacts) {
         final role = const {
           'maternal_grandmother': '外婆',
@@ -309,7 +315,6 @@ void main() {
     if (history) {
       await t.tap(find.byType(BackButton));
       await t.pumpAndSettle();
-      await hit('时光');
       await checkContacts(
         await repo.authenticated(
           (a, t) => a.coupleBoard(
@@ -344,9 +349,6 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await hit('私人日记');
-      await hit('切换家庭');
-      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       await hit('时光');
       expect(find.textContaining('虚构故事115'), findsNothing);
       await checkContacts(await api.coupleBoard(scope, author.token));

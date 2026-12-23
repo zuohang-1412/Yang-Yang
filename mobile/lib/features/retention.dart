@@ -3,6 +3,7 @@ import 'backup_window.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'diary_store.dart';
+import 'legacy_preferences.dart';
 import 'identity/data/identity_repository.dart';
 
 class RetentionPage extends StatefulWidget {
@@ -71,6 +72,53 @@ class _RetentionPageState extends State<RetentionPage> {
       message = clear ? '已清理 $n 份预览，原件保留' : '可清理 $n 份预览';
     } catch (_) {
       message = '未完成，请核对登录状态后重试';
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  Future<void> clearLegacy() async {
+    if (!valid || busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清理旧版助手记忆？'),
+        content: const Text('仅删除本机当前账号在个人和现有家庭中保存的旧偏好。日记、待办和家人资料都会保留。清理后无法恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !valid || busy) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      final spaces = await widget.repo.authenticated((api, token) async {
+        final policy = await api.preferencePolicy(token);
+        if (policy.owner != widget.owner ||
+            !policy.allowed ||
+            !await verify()) {
+          throw StateError('session');
+        }
+        final homes = await api.myFamilies(token);
+        return {'personal', for (final h in homes.items) h.familyId};
+      });
+      var removed = 0;
+      for (final id in spaces) {
+        removed += await LegacyPreferences(widget.owner, id).clear(verify);
+      }
+      message = removed == 0 ? '没有需要清理的旧版记忆。' : '已清理旧版助手记忆。';
+    } catch (_) {
+      message = '未能完成清理，请检查网络和账号后重试。';
     } finally {
       if (valid) setState(() => busy = false);
     }
@@ -157,9 +205,7 @@ class _RetentionPageState extends State<RetentionPage> {
               const Text('本机日志 · 到期后下次打开资料库清除'),
               Text('安全日志 · 核查本人访问 · ${PolicyEvent.checked.ttl.inDays} 天'),
               Text('操作日志 · 核对清缓存操作 · ${PolicyEvent.cleared.ttl.inDays} 天'),
-              const Text(
-                '仅记录事件类型与时间。清预览缓存保留原件和记录。清空助手记忆请到「我的助手 → 我的偏好」，业务记录保留。',
-              ),
+              const Text('仅记录事件类型与时间。清预览缓存保留原件和记录。新版对话不读取旧版助手记忆。'),
               Wrap(
                 children: [
                   TextButton(
@@ -169,6 +215,10 @@ class _RetentionPageState extends State<RetentionPage> {
                   TextButton(
                     onPressed: busy ? null : () => manage(true),
                     child: const Text('清理预览缓存'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : clearLegacy,
+                    child: const Text('清理旧版助手记忆'),
                   ),
                 ],
               ),

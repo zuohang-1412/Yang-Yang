@@ -92,14 +92,12 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('私人日记');
-    for (int i = 0; i < 60 && find.byType(TextField).evaluate().isEmpty; i++) {
-      await t.pump(const Duration(milliseconds: 100));
-    }
-
     const story = '虚构的海边日记097';
     if (!cold) {
-      await t.enterText(find.byType(TextField).last, story);
+      await tap('时光');
+      await t.tap(find.byTooltip('写日记'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('entryBody')), story);
       FocusManager.instance.primaryFocus?.unfocus();
       await t.pumpAndSettle();
       await t.pump(const Duration(milliseconds: 600));
@@ -117,12 +115,8 @@ void main() {
     } else {
       await vault.write(key: '$marker.story', value: original);
     }
-    final list = t.widget<ListView>(find.byType(ListView).last).controller!;
-    list.jumpTo(list.position.maxScrollExtent);
-    await t.pumpAndSettle();
+    await tap('待办');
     await tap('纪念日');
-    expect(list.offset, 0);
-    expect(find.text('相识日').hitTestable(), findsOneWidget);
     Future<void> waitFor(bool Function() ready) async {
       for (int i = 0; i < 100 && !ready(); i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -130,37 +124,43 @@ void main() {
       expect(ready(), isTrue);
     }
 
-    await waitFor(
-      () => t.widget<TextField>(find.byType(TextField).first).enabled == true,
-    );
     if (!cold) {
-      for (final item in {'相识日': '2024-02-29', '领证日': wedding}.entries) {
-        await tap(item.key);
-        await t.enterText(find.byType(TextField).first, item.value);
+      await waitFor(() => t.any(find.text('记住重要的日子')));
+      for (final item in {
+        '相识日': '2024-02-29',
+        '领证日': wedding,
+        '搬进新家': '2024-02-10',
+      }.entries) {
+        await tap('添加纪念日');
+        await tap('选择日期');
+        final picker = find.byType(DatePickerDialog);
+        Navigator.of(t.element(picker)).pop(DateTime.parse(item.value));
         await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField).first, item.key);
         FocusManager.instance.primaryFocus?.unfocus();
         await t.pumpAndSettle();
-        await t.pump(const Duration(milliseconds: 600));
+        if (item.key != '搬进新家') await tap('提前 3 天');
         await tap('保存纪念日');
-        await waitFor(() => find.text('已保存到本机').evaluate().isNotEmpty);
-        await tap('提前 3 天');
-        await waitFor(
-          () => find.textContaining(' · 提前 3 天').evaluate().isNotEmpty,
-        );
+        await waitFor(() => t.any(find.text(item.key)));
       }
+      await tap('领证日');
       await tap('提前 1 天');
-      await waitFor(
-        () => find.textContaining(' · 提前 1 天').evaluate().isNotEmpty,
-      );
+      await tap('保存纪念日');
+      await waitFor(() => t.any(find.textContaining(' · 提前 1 天')));
       await tap('相识日');
-      await tap('取消相识日提醒');
-      await waitFor(() => find.text('已取消相识日提醒').evaluate().isNotEmpty);
+      await tap('不提醒');
+      await tap('保存纪念日');
+      await waitFor(() => !t.any(find.textContaining(' · 提前 3 天')));
     }
+    await waitFor(() => t.any(find.text('搬进新家')));
     expect(await readStory(), original);
-    expect(await anniversaryLead(owner, '相识'), isNull);
-    expect(await anniversaryLead(owner, '领证'), 1);
+    final days = await specialDays(owner);
+    final met = days.singleWhere((e) => e.title == '相识日');
+    final married = days.singleWhere((e) => e.title == '领证日');
+    expect(met.lead, isNull);
+    expect(married.lead, 1);
     final due = await dueAnniversaries(owner, DateTime.now());
-    expect(due.single, startsWith('anniversary:领证:'));
+    expect(due.single, startsWith('anniversary:${married.id}:'));
     if (cold) {
       await t.pump(const Duration(seconds: 3));
       final granted = await alerts.invokeMethod<bool>('authorized');
@@ -214,18 +214,18 @@ void main() {
             .personalLabel,
         label,
       );
-      await tap('写日记');
+      await tap('返回待办');
       await tap('纪念日');
-      await waitFor(() => find.textContaining('领证日 · ').evaluate().isNotEmpty);
+      await waitFor(() => find.text('领证日').evaluate().isNotEmpty);
       checkDates();
       final renamed = await repo.authenticated(
         (api, token) => api.renameSelf(const Nickname(nickname: '禾苗'), token),
       );
       expect(renamed.yangyangId, owner);
       expect(renamed.nickname, '禾苗');
-      await tap('写日记');
+      await tap('返回待办');
       await tap('纪念日');
-      await waitFor(() => find.textContaining('领证日 · ').evaluate().isNotEmpty);
+      await waitFor(() => find.text('领证日').evaluate().isNotEmpty);
     }
     checkDates();
     if (!cold) {
@@ -239,15 +239,18 @@ void main() {
         '阿远',
       );
 
-      expect(await anniversary((await repo.diaryOwner())!, '相识'), isNull);
-      expect(await anniversaryLead((await repo.diaryOwner())!, '领证'), isNull);
+      expect(await specialDays((await repo.diaryOwner())!), isEmpty);
+      expect(
+        await anniversaryLead((await repo.diaryOwner())!, married.id),
+        isNull,
+      );
       await repo.signOut();
       await repo.login(
         Platform.isIOS ? '13900038513' : '13900038514',
         testPassword,
       );
 
-      expect(await anniversary(owner, '相识'), '2024-02-29');
+      expect(await anniversary(owner, met.id), '2024-02-29');
       await vault.write(key: marker, value: owner);
     } else {
       expect(previous, owner);

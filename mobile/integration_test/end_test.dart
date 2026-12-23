@@ -23,6 +23,7 @@ void main() {
                   const String.fromEnvironment('HOME'),
                   '小禾',
                   () async {},
+                  homeName: "我们的小家",
                 ),
               ),
             ),
@@ -52,17 +53,19 @@ void main() {
 
     await open(const String.fromEnvironment('A'));
 
-    await tap('查看伴侣共享与解除影响');
+    await tap('伴侣关系');
     await tap('停止我的共享');
-    await wait('我方已停止');
+    await tap('确认停止');
+    await wait('已停止我的共享，伴侣关系保留');
     await open(const String.fromEnvironment('B'));
-    await tap('查看伴侣共享与解除影响');
-    await wait('对方已停止');
-    await tap('解除情侣关系');
+    await tap('伴侣关系');
+    await wait('对方的共享已停止');
+    await tap('解除伴侣关系');
+    await tap('解除伴侣关系');
     await tap('确认解除');
-    await wait('双方伴侣共享已停止');
+    await wait('已解除伴侣关系，双方仍在家中');
     await open(const String.fromEnvironment('A'));
-    await tap('查看伴侣共享与解除影响');
-    await wait('双方伴侣共享已停止');
+    await tap('伴侣关系');
+    await wait('已解除伴侣关系，双方仍在家中');
   });
 }

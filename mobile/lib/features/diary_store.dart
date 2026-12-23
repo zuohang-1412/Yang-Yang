@@ -594,6 +594,7 @@ Future<void> restoreTodo(
 Future<List<TodoRow>> todoRows(
   String owner, {
   bool trash = false,
+  int dueMs = 0,
   String? append,
   Future<bool> Function()? verify,
 }) => _queued(owner, (db) async {
@@ -603,8 +604,8 @@ Future<List<TodoRow>> todoRows(
       throw StateError('invalid todo');
     }
     await db.customStatement(
-      'INSERT INTO todos(id,author,title) VALUES(?,?,?)',
-      [const Uuid().v4(), owner, title],
+      'INSERT INTO todos(id,author,title,due_ms) VALUES(?,?,?,?)',
+      [const Uuid().v4(), owner, title, dueMs],
     );
   }
   final rows = await db
@@ -762,7 +763,7 @@ Future<void> refreshDerivatives(String owner) => _queued(owner, (_) async {});
 typedef HomeSummary = ({
   int todayRecords,
   int todayTodos,
-  List<({String title, int due})> todos,
+  List<({String id, String past, String title, int due})> todos,
   List<({String subject, bool date, String day})> recent,
 });
 
@@ -776,7 +777,7 @@ Future<HomeSummary> homeSummary(
   final end = DateTime(now.year, now.month, now.day + 1);
   final todos = await db
       .customSelect(
-        'SELECT title,due_ms,count(*) OVER() AS total FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
+        'SELECT id,past,title,due_ms,count(*) OVER() AS total FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
         "AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%') "
         'AND due_ms>=? AND due_ms<? ORDER BY due_ms, rowid LIMIT 3',
         variables: [
@@ -827,7 +828,12 @@ Future<HomeSummary> homeSummary(
     todayTodos: todos.isEmpty ? 0 : todos.first.read<int>('total'),
     todos: [
       for (final row in todos)
-        (title: row.read<String>('title'), due: row.read<int>('due_ms')),
+        (
+          id: row.read<String>('id'),
+          past: row.read<String>('past'),
+          title: row.read<String>('title'),
+          due: row.read<int>('due_ms'),
+        ),
     ],
     recent: [
       for (final row in recent)
@@ -1123,11 +1129,13 @@ Future<void> markTextPending(
   Map<String, dynamic> row,
   bool pending, {
   String? approval,
+  List<Map<String, dynamic>>? selection,
+  bool Function()? active,
 }) => _queued(owner, (db) async {
   final id = row['id'] as String;
   final stored = await db
       .customSelect(
-        'SELECT payload FROM diary WHERE id=? AND author=?',
+        'SELECT payload FROM diary WHERE id=? AND author=? AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.id=diary.id)',
         variables: [Variable.withString(id), Variable.withString(owner)],
       )
       .getSingle();
@@ -1138,8 +1146,27 @@ Future<void> markTextPending(
       data['trashedAt'] != null ||
       data['version'] != row['version'] ||
       data['body'] != row['body'] ||
-      (data['recipients'] as List?)?.isNotEmpty != true ||
+      active?.call() == false ||
+      data['draft'] != null ||
+      jsonEncode(data['memberKey']) != jsonEncode(row['memberKey']) ||
+      data['journalFamily'] != row['journalFamily'] ||
       jsonEncode(data['recipients']) != jsonEncode(row['recipients'])) {
+    throw StateError('changed');
+  }
+  if (selection != null) {
+    if (!pending ||
+        data['recipients'] != null ||
+        selection.isEmpty ||
+        !canShareIn(data, selection.first['family']) ||
+        selection.any(
+          (p) => p['family'] != selection.first['family'] || p['id'] == owner,
+        ) ||
+        jsonEncode({...data, 'id': id}) != jsonEncode(row)) {
+      throw StateError('changed');
+    }
+    data['recipients'] = selection;
+  }
+  if ((data['recipients'] as List?)?.isNotEmpty != true) {
     throw StateError('changed');
   }
   if (pending) {

@@ -1,7 +1,7 @@
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -12,15 +12,23 @@ class Model(BaseModel):
 Phone = Annotated[str, Field(pattern=r"^1[3-9][0-9]{9}$")]
 
 
-class PasswordProof(Model):
-    password: str = Field(min_length=10, max_length=128, repr=False)
+def validate_password(value: str) -> str:
+    if len(value.strip()) < 10:
+        raise ValueError("密码至少 10 位")
+    return value
 
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value):
-        if len(value.strip()) < 10:
-            raise ValueError("密码至少 10 位")
-        return value
+
+Password = Annotated[
+    str, Field(min_length=10, max_length=128, repr=False), AfterValidator(validate_password)
+]
+
+
+class PasswordProof(Model):
+    password: Password
+
+
+class PasswordChange(PasswordProof):
+    new_password: Password
 
 
 class PhonePassword(PasswordProof):

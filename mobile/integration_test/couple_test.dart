@@ -99,7 +99,6 @@ void main() {
         UncontrolledProviderScope(container: c, child: const YangYangApp()),
       );
       await t.pumpAndSettle();
-      await hit('私人日记');
     }
 
     const run = String.fromEnvironment('PAIR_RUN', defaultValue: '1256');
@@ -247,11 +246,10 @@ void main() {
       png,
     );
     await start();
-    await hit('切换家庭');
-    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('时光');
     for (var i = 0; i < 2; i++) {
       await hit('分享为伴侣合影');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
       final confirm = find.textContaining('确认分享给 虚构$them');
       for (var i = 0; i < 80 && confirm.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -275,8 +273,10 @@ void main() {
 
     await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
-    await hit('时光');
+    await t.tap(find.byTooltip('更多时光选项'));
+    await t.pumpAndSettle();
     await hit('两个人的合影');
+    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('打开伴侣合影');
     await wait('收起合影');
     await t.pump(const Duration(milliseconds: 500));

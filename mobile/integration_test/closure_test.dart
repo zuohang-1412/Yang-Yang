@@ -39,9 +39,10 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await wait('欢迎回来');
+    await wait('，禾');
     await t.tap(find.byTooltip('个人空间'));
     await t.pumpAndSettle();
+    await tap('账号与安全');
     Future<void> preview() async {
       await tap('申请注销');
       await t.enterText(find.byType(TextField).last, testPassword);

@@ -1,3 +1,6 @@
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import AVFoundation
 import BackgroundTasks
 import Network
@@ -83,6 +86,35 @@ import UserNotifications
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // Stateless per request. Only the visible conversation crosses the bridge.
+    FlutterMethodChannel(name: "yangyang/conversation", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "available" || call.method == "reply" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+          let model = SystemLanguageModel.default
+          let ready = model.isAvailable && model.supportsLocale(Locale(identifier: "zh-Hans"))
+          if call.method == "available" { result(ready); return }
+          guard ready, let input = call.arguments as? String, !input.isEmpty else { result(nil); return }
+          Task { @MainActor in
+            let session = LanguageModelSession(model: model, instructions:
+              "你是秧秧的对话助手。用简短自然的简体中文回应最后一条用户消息。只能聊天，无权读取资料、发送、分享或执行任何操作。请勿声称做过这些事。")
+            do {
+              let response = try await session.respond(to: String(input.suffix(1800)),
+                options: GenerationOptions(maximumResponseTokens: 384))
+              result(response.content)
+            } catch {
+              result(FlutterError(code: "local_reply_unavailable", message: nil, details: nil))
+            }
+          }
+          return
+        }
+        #endif
+        if call.method == "available" { result(false) } else { result(nil) }
+      }
     dailyUI = dailyChannel(engineBridge.applicationRegistrar.messenger())
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let center = UNUserNotificationCenter.current()

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 import 'accounts.dart';
@@ -35,11 +35,16 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        child: MaterialApp(
+          home: AssistantControls(
+            false,
+            IdentityRepository.sessionRevision.value,
+          ),
+        ),
       ),
     );
     Future<Finder> wait(String label) async {
-      final f = label == '查询当前对象'
+      final f = label == '查看我的秧秧 ID'
           ? find.text(label)
           : find.textContaining(label);
       for (int i = 0; i < 80 && f.evaluate().isEmpty; i++) {
@@ -56,11 +61,12 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('我的助手');
-    await tap('查询当前对象');
+    await tap('查看我的秧秧 ID');
     await wait('查询结果：');
-    await tap('起草本次摘要');
+    await tap('生成简短摘要');
     await wait('摘要草稿：');
+    await t.tap(find.byTooltip('助手设置'));
+    await t.pumpAndSettle();
     await tap('助手权限中心');
     await wait('允许本次查看 · 起草摘要');
     await wait('无记忆授权');

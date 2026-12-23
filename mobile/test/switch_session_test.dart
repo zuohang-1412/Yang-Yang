@@ -69,6 +69,7 @@ class _Spaces extends Transport {
       requested = true;
       return board.future;
     }
+    if (path == '/v1/personal-archive') throw const ApiFailure('network');
     expect(path, '/v1/spaces');
     if (next) {
       return {
@@ -88,7 +89,7 @@ class _Spaces extends Transport {
 }
 
 void main() {
-  testWidgets('换号后旧家二次核验迟到不能覆盖新家', (t) async {
+  testWidgets('分享家庭仅在本次有效，换号后迟到的影像与文字结果不回显', (t) async {
     final root = Directory.systemTemp.createTempSync();
     addTearDown(() => root.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -100,7 +101,7 @@ void main() {
       ApiClient(transport),
       const FlutterSecureStorage(),
     );
-    Future<void> choose(String name) async {
+    Future<void> choose(String name, {bool openPhotos = true}) async {
       final prefix = 'anniversary.${sha256.convert(utf8.encode(name))}';
       FlutterSecureStorage.setMockInitialValues({
         '$prefix.相识': '2020-01-01',
@@ -113,25 +114,23 @@ void main() {
         ProviderScope(
           key: UniqueKey(),
           overrides: [identityProvider.overrideWithValue(repo)],
-          child: const MaterialApp(home: Diary(pickFamily: true)),
+          child: const MaterialApp(home: Diary(initialView: DiaryView.history)),
         ),
       );
       await t.pumpAndSettle();
-      await t.tap(find.text('$name · 12345678'));
+      expect(find.textContaining('切换家庭'), findsNothing);
+      if (!openPhotos) return;
+      await t.tap(find.byTooltip('更多时光选项'));
       await t.pumpAndSettle();
-    }
-
-    Future<void> waitForDirectory(String label) async {
-      for (
-        int i = 0;
-        i < 50 && find.textContaining(label).evaluate().isEmpty;
-        i++
-      ) {
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await t.pumpAndSettle();
+      await t.tap(find.text('同步照片'));
+      await t.pumpAndSettle();
+      expect(find.text('$name · 12345678'), findsOneWidget);
+      if (name == '新家') {
+        await t.tap(find.text('取消'));
+      } else {
+        await t.tap(find.text('$name · 12345678'));
       }
+      await t.pumpAndSettle();
     }
 
     await choose('旧家');
@@ -141,8 +140,9 @@ void main() {
     transport.lateReply.complete(transport.response('旧家'));
     await t.pumpAndSettle();
     expect(find.textContaining('旧家'), findsNothing);
-    await waitForDirectory('当前家庭 · 新家');
-    expect(find.textContaining('当前家庭 · 新家'), findsOneWidget);
+    expect(find.textContaining('当前家庭'), findsNothing);
+    await t.tap(find.byTooltip('更多时光选项'));
+    await t.pumpAndSettle();
     await t.tap(find.text('联网核对同步文字'));
     await t.pumpAndSettle();
     expect(transport.requested, isTrue);
@@ -155,21 +155,19 @@ void main() {
     }
 
     await checkPersonal();
-    transport.next = true;
-    await t.tap(find.textContaining('切换家庭'));
+    IdentityRepository.sessionRevision.value++;
     await t.pumpAndSettle();
-    await t.tap(find.text('乙 · 87654321'));
-    await t.pumpAndSettle();
-    await waitForDirectory('当前家庭 · 乙');
-    expect(find.textContaining('当前家庭 · 乙'), findsOneWidget);
-    await checkPersonal();
     transport.board.complete({'items': [], 'scopes': []});
     await t.pumpAndSettle();
     expect(find.text('生活内容同步'), findsNothing);
-    expect(find.textContaining('当前家庭 · 乙'), findsOneWidget);
-    await t.tap(find.text('时光'));
+    expect(find.textContaining('当前家庭'), findsNothing);
+    await choose('另一个账号', openPhotos: false);
+    transport.next = true;
+    await t.tap(find.byTooltip('更多时光选项'));
     await t.pumpAndSettle();
     await t.tap(find.text('两个人的合影'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('乙 · 87654321'));
     await t.pumpAndSettle();
     await t.tap(find.text('打开伴侣合影'));
     await t.pumpAndSettle();

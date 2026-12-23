@@ -6,7 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/family/presentation/invitations_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 import 'accounts.dart';
@@ -32,11 +32,11 @@ void main() {
     await repo.signOut();
     await login('71');
     final invites = InvitationRepository(repo);
-    final sent = await invites.send(id, const Uuid().v4());
+    await invites.send(id, const Uuid().v4());
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        child: const MaterialApp(home: InvitationsScreen()),
       ),
     );
     Future<Finder> wait(String label) async {
@@ -55,19 +55,15 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('我的助手');
-    await wait('核对邀请');
-    await t.enterText(find.byType(TextField), id);
-    await t.testTextInput.receiveAction(TextInputAction.done);
-    await tap('核对邀请');
-    await tap('查看待回应邀请');
-    await wait('待回应 · 禾');
-    await invites.withdraw(sent.invitationId);
-    await tap('核对邀请');
-    await wait('未找到你发出的有效邀请');
+    await tap('查看邀请');
+    await wait(id);
+    await tap('撤回邀请');
+    await tap('确认撤回');
+    await wait('邀请已撤回');
     expect((await invites.list()).invites, isEmpty);
+    expect(find.text('查看邀请'), findsNothing);
     await repo.signOut();
-    await wait('账号已切换');
+    await t.pumpAndSettle();
     expect(find.textContaining(id), findsNothing);
   });
 }

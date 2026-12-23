@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 import 'accounts.dart';
@@ -48,7 +48,12 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        child: MaterialApp(
+          home: AssistantControls(
+            true,
+            IdentityRepository.sessionRevision.value,
+          ),
+        ),
       ),
     );
     Future<Finder> wait(String label) async {
@@ -69,7 +74,6 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('我的助手');
     await tap('我的偏好');
     await wait('保存 7 天');
     if (previousPid != null) {
@@ -100,9 +104,19 @@ void main() {
         await wait('保存 7 天');
       }
       expect(await store.read(key: slot), isNull);
-      await t.pageBack();
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            home: AssistantControls(
+              true,
+              IdentityRepository.sessionRevision.value,
+              key: UniqueKey(),
+            ),
+          ),
+        ),
+      );
       await t.pumpAndSettle();
-      await tap('我的助手');
       await tap('我的偏好');
       await wait('保存 7 天');
       expect(find.textContaining('晨跑'), findsNothing);
@@ -114,9 +128,19 @@ void main() {
     await wait('来源：本人输入');
     await tap('确认保存在本机');
     await wait('已记住：周日下午');
-    await t.pageBack();
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          home: AssistantControls(
+            true,
+            IdentityRepository.sessionRevision.value,
+            key: UniqueKey(),
+          ),
+        ),
+      ),
+    );
     await t.pumpAndSettle();
-    await tap('我的助手');
     await tap('我的偏好');
     await wait('已记住：周日下午');
     await wait('来源：本人输入');
@@ -131,9 +155,19 @@ void main() {
     await tap('更正偏好');
     await tap('确认更正');
     await wait('已记住：周日上午');
-    await t.pageBack();
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          home: AssistantControls(
+            true,
+            IdentityRepository.sessionRevision.value,
+            key: UniqueKey(),
+          ),
+        ),
+      ),
+    );
     await t.pumpAndSettle();
-    await tap('我的助手');
     await tap('我的偏好');
     await tap('生成新建议');
     await wait('建议安排：周日上午');

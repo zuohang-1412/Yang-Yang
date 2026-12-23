@@ -112,7 +112,6 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await t.pumpAndSettle();
-    await hit('私人日记');
     await hit('时光');
     if (!cold) {
       await hit('收入往事归档');
@@ -167,41 +166,44 @@ void main() {
     expect(find.text(story), findsNothing);
     await hit('往事归档');
     await wait(story);
+    await hit('待办');
     await hit('纪念日');
-    Future<void> ready() async {
-      for (int i = 0; i < 100; i++) {
-        await t.pump(const Duration(milliseconds: 100));
-        if (t.any(find.byType(TextField)) &&
-            t.widget<TextField>(find.byType(TextField).first).enabled == true) {
-          return;
-        }
-      }
-      fail('日期未就绪');
-    }
-
-    await ready();
+    await wait('添加纪念日');
     if (cold) {
+      await wait('相识日');
       expect(await anniversary(owner, '相识'), '2023-02-01');
       expect(await memories(owner), isEmpty);
       debugPrint('COLD127 OK');
       return;
     }
-    Future<void> date(String value) async {
-      await ready();
-      await t.enterText(find.byType(TextField).first, value);
-      FocusManager.instance.primaryFocus?.unfocus();
+    Future<void> setDate(String value) async {
+      await hit('选择日期');
+      Navigator.of(t.element(find.byType(DatePickerDialog)))
+          .pop(DateTime.parse(value));
       await t.pumpAndSettle();
-      await hit('保存纪念日');
     }
 
-    await date('2020-01-01');
-    await wait('已保存到本机');
+    await hit('添加纪念日');
+    await hit('相识日');
+    await setDate('2020-01-01');
     await hit('提前 3 天');
-    await wait('已保存相识日提醒');
+    await hit('保存纪念日');
+    await wait('相识日');
+    expect(await anniversaryLead(owner, '相识'), 3);
     link.offline = true;
-    await hit('取消相识日提醒');
-    await wait('已取消相识日提醒');
-    await date('2023-02-01');
+    await hit('相识日');
+    await hit('不提醒');
+    await hit('保存纪念日');
+    for (int n = 0; n < 80 && await anniversaryLead(owner, '相识') != null; n++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(await anniversaryLead(owner, '相识'), isNull);
+    await hit('相识日');
+    await hit('2020-01-01');
+    Navigator.of(t.element(find.byType(DatePickerDialog)))
+        .pop(DateTime(2023, 2, 1));
+    await t.pumpAndSettle();
+    await hit('保存纪念日');
     await wait('已离线暂存，联网后请核对并保存');
     link.offline = false;
     Future<PartnershipState> act(String action, int version) =>
@@ -228,8 +230,9 @@ void main() {
     await wait('还没有归档的纪念日');
     final next = await pair(3);
     expect((await api.personalArchive(next.user.token)).items, isEmpty);
-    await date('2023-02-01');
-    await wait('已保存到本机');
+    await hit('待核对 · 相识日 · 2023-02-01 · 不参与提醒');
+    await hit('保存纪念日');
+    await wait('相识日');
     await checkArchive(repo, owner);
     expect(await anniversary(owner, '相识'), '2023-02-01');
     expect((await diaryRows(owner)).single['body'], story);

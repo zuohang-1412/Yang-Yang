@@ -1,5 +1,3 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +6,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+import 'package:yangyang/features/legacy_preferences.dart';
 
 import 'accounts.dart';
 
@@ -77,20 +77,19 @@ void main() {
     await tap(find.text('清理预览缓存'));
     await t.ensureVisible(find.textContaining('已清理'));
     expect(find.textContaining('原件保留'), findsOneWidget);
-    Navigator.of(t.element(find.text('检查预览缓存'))).pop();
-    await t.pumpAndSettle();
-    await tap(find.byTooltip("返回首页"));
-    await tap(find.text('我的助手'));
-    await tap(find.text('我的偏好'));
-    await tapField(t);
-    await tap(find.text('保存 7 天'));
-    await tap(find.text('确认保存在本机'));
-    await tap(find.text('清空记忆'));
-    await tap(find.text('确认清空'));
-    for (int i = 0; i < 80 && !t.any(find.textContaining('已清空')); i++) {
+    final key = LegacyPreferences(owner, 'personal').keyFor(0);
+    await LegacyPreferences.storage.write(key: key, value: '虚构旧版数据');
+    await tap(find.text('清理旧版助手记忆'));
+    await tap(find.text('取消'));
+    expect(await LegacyPreferences.storage.containsKey(key: key), isTrue);
+    await tap(find.text('清理旧版助手记忆'));
+    await tap(find.text('确认清理'));
+    final cleared = find.text('已清理旧版助手记忆。');
+    for (int i = 0; i < 80 && !t.any(cleared); i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.textContaining('已清空'), findsOneWidget);
+    expect(cleared, findsOneWidget);
+    expect(await LegacyPreferences.storage.containsKey(key: key), isFalse);
     expect(
       (await diaryRows(owner)).any((row) => row['body'] == '虚构本机日记'),
       isTrue,
@@ -98,13 +97,4 @@ void main() {
     await repo.signOut();
     await t.pumpAndSettle();
   });
-}
-
-Future<void> tapField(WidgetTester t) async {
-  for (int i = 0; i < 80 && !t.any(find.text('保存 7 天')); i++) {
-    await t.pump(const Duration(milliseconds: 100));
-  }
-  await t.enterText(find.byType(TextField).last, '虚构晨跑');
-  await t.testTextInput.receiveAction(TextInputAction.done);
-  await t.pumpAndSettle();
 }
