@@ -72,6 +72,7 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> refresh({
+    StockUse? use,
     StockBatch? batch,
     bool? mask,
     Map<String, dynamic>? add,
@@ -89,6 +90,7 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        use: use,
         batch: batch,
         mask: mask,
         add: add,
@@ -101,6 +103,7 @@ class _InventoryState extends State<Inventory> {
           f.clear();
         }
       }
+      if (use != null) pending = null;
       if (add != null || batch != null) operation = const Uuid().v4();
       if (add != null) {
         for (final f in fields) {
@@ -204,20 +207,82 @@ class _InventoryState extends State<Inventory> {
       ),
   ];
 
+  StockUse? pending;
+
+  Widget consume(
+    Map<String, dynamic> row,
+    String? batch,
+    int left,
+    String label,
+  ) {
+    final active =
+        pending != null &&
+        pending!.item == row['id'] &&
+        pending!.batch == batch;
+    if (active) {
+      return Column(
+        children: [
+          Text(
+            "确认从${row['location']}的${row['name']}（$label）领用 1 ${row['unit']}？不新增支出",
+          ),
+          FilledButton(
+            onPressed: busy ? null : () => refresh(use: pending),
+            child: const Text('确认领用'),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => setState(() => pending = null),
+            child: const Text('取消领用'),
+          ),
+        ],
+      );
+    }
+    return TextButton(
+      onPressed:
+          busy || left == 0 || pending != null || selected != null || first
+          ? null
+          : () => setState(() {
+              pending = (
+                id: const Uuid().v4(),
+                item: row['id'] as String,
+                batch: batch,
+                quantity: 1,
+              );
+            }),
+      child: Text("领用 1 ${row['unit']} · $label"),
+    );
+  }
+
   List<Widget> history(Map<String, dynamic> row) {
     final batches = row['batches'] as List<Map<String, dynamic>>;
     final unit = row['unit'];
+    final uses = row['uses'] as List<Map<String, dynamic>>;
+    final labels = {
+      for (final (i, b) in batches.indexed)
+        b['id']: "第${i + 1}批 · ${b['bought']}",
+    };
+
     final left =
         row['quantity'] -
-        batches.fold<int>(0, (sum, b) => sum + (b['quantity'] as int));
+        batches.fold<int>(0, (sum, b) => sum + (b['remaining'] as int));
     return [
-      if (left > 0) Text('未分批 $left $unit'),
-      for (final b in batches)
+      if (left > 0 || uses.any((u) => u['batch'] == null)) ...[
+        Text('未分批 $left $unit'),
+        consume(row, null, left, '未分批'),
+      ],
+
+      for (final b in batches) ...[
         ListTile(
           title: Text("${b['bought']} 购入 ${b['quantity']} $unit"),
           subtitle: Text(
             "单价 ¥${(b['cents'] / 100).toStringAsFixed(2)} · ${b['expires']} 到期",
           ),
+        ),
+        Text("${labels[b['id']]} · 剩余 ${b['remaining']} $unit"),
+        consume(row, b['id'], b['remaining'], labels[b['id']]!),
+      ],
+      for (final u in uses)
+        Text(
+          "${labels[u['batch']] ?? '未分批'} · 已领用 ${u['quantity']} $unit · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
         ),
       if (selected == row['id']) ...[
         ...inputs(true),
@@ -253,7 +318,7 @@ class _InventoryState extends State<Inventory> {
         ),
       ] else
         TextButton(
-          onPressed: busy || first || selected != null
+          onPressed: busy || pending != null || first || selected != null
               ? null
               : () => setState(() {
                   selected = row['id'];
@@ -309,7 +374,7 @@ class _InventoryState extends State<Inventory> {
           CheckboxListTile(
             title: const Text('同时登记首批购入信息'),
             value: first,
-            onChanged: busy || selected != null
+            onChanged: busy || pending != null || selected != null
                 ? null
                 : (v) => setState(() {
                     first = v!;
@@ -325,16 +390,23 @@ class _InventoryState extends State<Inventory> {
             child: Text(draft == null ? '添加物品照片' : '更换物品照片'),
           ),
           FilledButton(
-            onPressed: busy || selected != null ? null : save,
+            onPressed: busy || pending != null || selected != null
+                ? null
+                : save,
             child: const Text('登记物品'),
           ),
           TextField(
             key: const ValueKey('item4'),
             controller: fields.last,
-            enabled: selected == null,
+            enabled: selected == null && pending == null,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: '搜索名称或位置'),
           ),
+          if (pending != null)
+            TextButton(
+              onPressed: busy ? null : () => setState(() => pending = null),
+              child: const Text('放弃待确认的领用并恢复搜索'),
+            ),
           if (results.isEmpty) Text(items.isEmpty ? '还没有物品' : '没有匹配的物品'),
           for (final row in results)
             ExpansionTile(

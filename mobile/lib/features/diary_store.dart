@@ -42,13 +42,24 @@ part 'restore_store.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
+  Future<void> createUses() async {
+    await customStatement('''CREATE TABLE IF NOT EXISTS inventory_uses(
+      id TEXT PRIMARY KEY NOT NULL,item TEXT NOT NULL REFERENCES inventory(id),
+      batch TEXT REFERENCES inventory_batches(id),
+      quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),
+      used_ms INTEGER NOT NULL)''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS uses_source ON inventory_uses(item,batch)',
+    );
+  }
+
   Future<void> createBatches() => customStatement(
     'CREATE TABLE IF NOT EXISTS inventory_batches(id TEXT PRIMARY KEY NOT NULL,item TEXT NOT NULL REFERENCES inventory(id),quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),bought TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 9999999999),expires TEXT NOT NULL)',
   );
   Future<void> createInventory() async {
     await customStatement(
-      'CREATE TABLE IF NOT EXISTS inventory(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,location TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),unit TEXT NOT NULL,photo BLOB)',
+      'CREATE TABLE IF NOT EXISTS inventory(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,location TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 0 AND 99999999),unit TEXT NOT NULL,photo BLOB)',
     );
     await customStatement(
       'CREATE TABLE IF NOT EXISTS inventory_mask(id INTEGER PRIMARY KEY CHECK(id=1),hidden INTEGER NOT NULL)',
@@ -152,6 +163,28 @@ class _Database extends GeneratedDatabase {
       await createRetention();
       if (from < 14) await createInventory();
       if (from < 15) await createBatches();
+      if (from >= 14 && from < 16) {
+        // Rebuild both tables together so the batch FK follows the new parent.
+        await transaction(() async {
+          await customStatement(
+            'ALTER TABLE inventory_batches RENAME TO old_batches',
+          );
+          await customStatement(
+            'ALTER TABLE inventory RENAME TO old_inventory',
+          );
+          await createInventory();
+          await createBatches();
+          await customStatement(
+            'INSERT INTO inventory SELECT * FROM old_inventory ORDER BY rowid',
+          );
+          await customStatement(
+            'INSERT INTO inventory_batches SELECT * FROM old_batches ORDER BY rowid',
+          );
+          await customStatement('DROP TABLE old_batches');
+          await customStatement('DROP TABLE old_inventory');
+        });
+      }
+      await createUses();
     },
     onCreate: (_) async {
       await customStatement(
@@ -167,6 +200,7 @@ class _Database extends GeneratedDatabase {
       await createRetention();
       await createInventory();
       await createBatches();
+      await createUses();
     },
   );
 }
@@ -1854,14 +1888,67 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
           r['videoBytes'] == row['videoBytes'],
     );
 
+Future<void> _consume(_Database db, StockUse use) async {
+  if (use.id.trim().isEmpty || use.quantity < 1 || use.quantity > 99999999) {
+    throw ArgumentError('use');
+  }
+  final old = await db
+      .customSelect(
+        'SELECT * FROM inventory_uses WHERE id=?',
+        variables: [Variable.withString(use.id)],
+      )
+      .getSingleOrNull();
+  if (old != null) {
+    if (old.data['item'] != use.item ||
+        old.data['batch'] != use.batch ||
+        old.data['quantity'] != use.quantity) {
+      throw StateError('use conflict');
+    }
+    return;
+  }
+  // The total already includes all deductions. Subtract only live batch stock.
+  final source = use.batch == null
+      ? '''quantity - COALESCE((SELECT SUM(quantity) FROM inventory_batches WHERE item=inventory.id),0)
+       + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=inventory.id AND batch IS NOT NULL),0)'''
+      : '''(SELECT b.quantity - COALESCE((SELECT SUM(u.quantity) FROM inventory_uses u WHERE u.item=b.item AND u.batch=b.id),0)
+         FROM inventory_batches b WHERE b.item=inventory.id AND b.id=?)''';
+  final changed = await db.customUpdate(
+    'UPDATE inventory SET quantity=quantity-? WHERE id=? AND ($source)>=?',
+    variables: [
+      Variable.withInt(use.quantity),
+      Variable.withString(use.item),
+      if (use.batch != null) Variable.withString(use.batch!),
+      Variable.withInt(use.quantity),
+    ],
+  );
+  if (changed != 1) throw StateError('stock');
+  await db.customStatement('INSERT INTO inventory_uses VALUES(?,?,?,?,?)', [
+    use.id,
+    use.item,
+    use.batch,
+    use.quantity,
+    DateTime.now().millisecondsSinceEpoch,
+  ]);
+}
+
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  StockUse? use,
   StockBatch? batch,
   bool? mask,
   Map<String, dynamic>? add,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('session');
+  if (add != null && (add['quantity'] as int) < 1) {
+    throw ArgumentError('quantity');
+  }
+  if (use != null) {
+    if (batch != null || add != null || mask != null) {
+      throw ArgumentError('mixed action');
+    }
+    await _consume(db, use);
+  }
   if (mask != null) {
     await db.customStatement(
       'INSERT OR REPLACE INTO inventory_mask VALUES(1,?)',
@@ -1950,11 +2037,17 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   final rows = await db
       .customSelect('SELECT $columns FROM inventory ORDER BY rowid DESC')
       .get();
-  final groups = <String, List<Map<String, dynamic>>>{};
+  final uses = <String, List<Map<String, dynamic>>>{};
   for (final row
       in await db
-          .customSelect('SELECT * FROM inventory_batches ORDER BY bought,rowid')
+          .customSelect('SELECT * FROM inventory_uses ORDER BY rowid DESC')
           .get()) {
+    (uses[row.read<String>('item')] ??= []).add(row.data);
+  }
+  final groups = <String, List<Map<String, dynamic>>>{};
+  for (final row in await db.customSelect(
+    '''SELECT b.*,b.quantity - COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=b.item AND batch=b.id),0) AS remaining FROM inventory_batches b ORDER BY b.bought,b.rowid''',
+  ).get()) {
     (groups[row.read<String>('item')] ??= []).add(row.data);
   }
   if (!await verify()) throw StateError('session');
@@ -1964,6 +2057,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
         .map(
           (row) => {
             ...row.data,
+            'uses': uses[row.data['id']] ?? <Map<String, dynamic>>[],
             'batches': groups[row.data['id']] ?? <Map<String, dynamic>>[],
           },
         )
