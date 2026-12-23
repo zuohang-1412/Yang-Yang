@@ -22,7 +22,11 @@ router = APIRouter(
 
 class Assignment(Base):
     __tablename__ = "assignments"
-    __table_args__ = (UniqueConstraint("author", "todo", name="uq_assignment"),)
+    __table_args__ = (
+        UniqueConstraint("author", "todo", name="uq_assignment"),
+        UniqueConstraint("previous_turn", name="uq_previous_turn"),
+    )
+    previous_turn: Mapped[UUID | None]
     request_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     author: Mapped[UUID]
     todo: Mapped[UUID]
@@ -74,6 +78,8 @@ class PastCompletion(Model):
 
 
 class AssignedTodo(AcceptTodo):
+    rotated: bool
+    has_next: bool
     history: list[PastCompletion]
     sender_operation: str
     recipient_operation: str
@@ -132,17 +138,21 @@ def board(current: Current, db: DB) -> TodoBoard:
     pairs = roster(db, current)
     refs = {v[0] for v in pairs.values()}
     items = []
-    for r in db.scalars(
-        select(Assignment)
-        .where(Assignment.deleted_ms == 0)
-        .where(Assignment.sender.in_(refs) | Assignment.recipient.in_(refs))
-    ):
+    rows = db.scalars(
+        select(Assignment).where(Assignment.sender.in_(refs) | Assignment.recipient.in_(refs))
+    ).all()
+    predecessors = {r.previous_turn for r in rows if r.previous_turn}
+    for r in rows:
+        if r.deleted_ms:
+            continue
         incoming = r.recipient in refs
         peer, own = (r.sender, r.recipient) if incoming else (r.recipient, r.sender)
         if peer in pairs and pairs[peer][0] == own:
             items.append(
                 AssignedTodo(
                     request_id=r.request_id,
+                    rotated=r.previous_turn is not None,
+                    has_next=r.request_id in predecessors,
                     history=r.history,
                     todo=r.todo,
                     title=r.title,
@@ -202,6 +212,37 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
                 author=current[2].person_id,
                 sender=sender,
                 **body.model_dump(),
+            )
+        )
+    db.commit()
+    return board(current, db)
+
+
+@router.post("/rotate", operation_id="rotateTodo")
+def rotate(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    previous = db.get(Assignment, body.request_id, with_for_update=True)
+    if (
+        not previous
+        or previous.deleted_ms
+        or previous.sender not in pairs
+        or pairs[previous.sender][0] != previous.recipient
+        or not previous.accepted
+        or previous.revision != body.revision
+        or not (previous.sender_ms or previous.recipient_ms)
+    ):
+        raise HTTPException(404, "unavailable")
+    # One successor per assignment, even after a lost reply or a reopen.
+    existing = db.scalar(select(Assignment).where(Assignment.previous_turn == previous.request_id))
+    if not existing:
+        db.add(
+            Assignment(
+                previous_turn=previous.request_id,
+                author=current[2].person_id,
+                sender=previous.recipient,
+                recipient=previous.sender,
+                todo=uuid4(),
+                title=previous.title,
             )
         )
     db.commit()

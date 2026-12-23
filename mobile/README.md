@@ -294,3 +294,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 1. 使用新的临时测试 schema 和 18742 隔离服务。从 server 运行 `yangyang --here .venv/bin/python backup_fixture.py`。仅在 127.0.0.1:18744 暂存并提供一份虚构 H.264 视频。逐帧解码检查后，用不足 1 MiB 的 MP4 空闲区补齐至 50 MiB。Android 模拟器另转发 18744 至 18744。
 2. 在 mobile 用本页保留安装命令构建 `integration_test/backup_memory_test.dart`，添加 `--dart-define=BACKUP_MEMORY_PAIR=本轮唯一编号`。首次启动等待 BACKUP_FIXTURE_READY 和测试通过。两次导入同一视频，保存为两个独立记录。强停后不重装，重新启动，等待 BACKUP_RSS、BACKUP_REJECT 和测试通过。测完关闭样片服务，撤销专用转发。
 3. 首次导入与备份分进程测量，避免导入阶段堆高水位掩盖打包开销。每 50 ms 及发送请求前采样进程 RSS。第二次启动先只选一条，再选两条。检查第二次预检没有新增视频读取，重新核对两个原件及此前副本的编号、摘要和完整解密。RSS 包括模拟器调试运行时，采样可能错过短时峰值。该项不覆盖真机、生产服务或异机验收。
+
+### v0.11.1 轮流分担家务
+
+使用 0057 独立空测试 schema 和本机回环服务。按保留安装的双端调试步骤，入口换成 integration_test/chores_test.dart。先构建并启动 Android，取本次虚构 HE_ID，构建 iOS 时传入 --dart-define=HE_ID=该编号。两端 YY_API_ORIGIN 与 adb reverse 端口一致。iOS 启动后建立测试邀请。此后不卸载，交替终止并启动 Android、iOS 各三次，依次核对 send、accept、finish、rotate、reverse、check 和 All tests passed。每次冷启都在传输层注入离线，再点重新连接。两端比较首轮编号、完成时间和总项数，最后应有两轮。每组使用新设备数据和空 schema，不在日常账号上运行。

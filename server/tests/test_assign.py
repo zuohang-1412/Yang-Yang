@@ -328,3 +328,61 @@ def test_f09_lost_creation_reply_after_family_update(client, engine):
     post(client, author, URL, dict(original, title="不同内容"), 404)
     assert read()["items"] == [updated]
     independent.close()
+
+
+def test_rotate_chores(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 6770, combined=False)
+
+    def read(user):
+        return client.get(URL, headers=bearer(user)).json()
+
+    target = read(a)["people"][0]["ref"]
+    original = post(client, a, URL, {"todo": str(uuid4()), "recipient": target, "title": "买菜"})[
+        "items"
+    ][0]
+    key = {"requestId": original["requestId"], "revision": 0}
+    rotate = URL + "/rotate"
+    post(client, b, rotate, key, 404)
+    post(client, b, URL + "/accept", key)
+    post(client, b, rotate, key, 404)
+    post(client, a, URL + "/complete", dict(key, operatedMs=101))
+    post(client, a, rotate, key, 404)
+    post(client, b, rotate, dict(key, revision=1), 404)
+    with ThreadPoolExecutor(3) as pool:
+        replies = list(pool.map(lambda _: post(client, b, rotate, key), range(3)))
+    for reply in replies:
+        assert len(reply["items"]) == 2
+    first, second = sorted(read(a)["items"], key=lambda r: r["incoming"])
+    assert first["requestId"] == key["requestId"]
+    assert (first["senderMs"], first["recipientMs"]) == (101, 0)
+    assert first["hasNext"] and not first["rotated"]
+    assert second["rotated"] and not second["hasNext"]
+    assert second["incoming"] and not second["accepted"]
+    assert second["title"] == "买菜" and second["todo"] != first["todo"]
+    assert not second["senderMs"] and not second["recipientMs"]
+    reverse = {"requestId": second["requestId"], "revision": 0}
+    post(client, a, URL + "/accept", reverse)
+    post(client, b, rotate, key)
+    assert len(read(b)["items"]) == 2 and all(r["accepted"] for r in read(b)["items"])
+    # Discard the rotation response and remove its source before reconnecting.
+    post(client, a, URL + "/reopen", dict(key, operatedMs=203, seenSenderMs=101, seenRecipientMs=0))
+    assert next(r for r in read(b)["items"] if r["incoming"])["hasNext"]
+    post(client, b, rotate, key, 404)
+    post(client, a, URL + "/trash", dict(key, revision=1, accepted=True, senderMs=0, recipientMs=0))
+    (remaining,) = read(b)["items"]
+    assert remaining["rotated"] and not remaining["incoming"]
+    assert remaining["requestId"] == reverse["requestId"]
+    post(client, b, URL + "/complete", dict(reverse, operatedMs=304))
+    assert read(a)["items"][0]["senderMs"] == 304
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update partnerships set ended_at=now() where family_id="
+                "(select family_id from memberships where member_ref=:ref)"
+            ),
+            {"ref": target},
+        )
+    post(client, b, rotate, key, 404)
+    assert not read(a)["items"] and not read(b)["items"]
