@@ -547,14 +547,14 @@ void main() {
     await hit(find.byKey(ValueKey('backup-${family.family}')));
     await hit(find.text('校验恢复清单 · ${family.family}'));
     await hit(find.text('生成恢复清单'));
-    for (int i = 0; i < 80 && !t.any(find.text('复核家庭引用')); i++) {
+    for (int i = 0; i < 80 && !t.any(find.text('确认恢复家庭引用')); i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.textContaining('获准引用 1'), findsOneWidget);
     await repo.authenticated(
       (a, t) => a.stopLife(StopLife(author: owner, record: entry['id']), t),
     );
-    await hit(find.text('复核家庭引用'));
+    await hit(find.text('确认恢复家庭引用'));
     for (int i = 0; i < 60 && !t.any(find.textContaining('未写入')); i++) {
       await t.pump(const Duration(milliseconds: 100));
     }

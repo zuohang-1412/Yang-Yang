@@ -1790,6 +1790,31 @@ final class FamilyOverview {
   };
 }
 
+final class FamilyRecovery {
+  const FamilyRecovery({
+    required this.archive,
+    required this.family,
+    required this.digest,
+    required this.confirm,
+  });
+  final String archive;
+  final String family;
+  final String digest;
+  final String confirm;
+  factory FamilyRecovery.fromJson(Map<String, dynamic> data) => FamilyRecovery(
+    archive: data['archive'] as String,
+    family: data['family'] as String,
+    digest: data['digest'] as String,
+    confirm: data['confirm'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'family': family,
+    'digest': digest,
+    'confirm': confirm,
+  };
+}
+
 final class FamilyRename {
   const FamilyRename({
     required this.familyId,
@@ -3551,6 +3576,43 @@ final class RecordEdit {
   };
 }
 
+final class RecoveryLine {
+  const RecoveryLine({
+    required this.number,
+    required this.available,
+    required this.reason,
+  });
+  final int number;
+  final bool available;
+  final String reason;
+  factory RecoveryLine.fromJson(Map<String, dynamic> data) => RecoveryLine(
+    number: data['number'] as int,
+    available: data['available'] as bool,
+    reason: data['reason'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'number': number,
+    'available': available,
+    'reason': reason,
+  };
+}
+
+final class RecoveryPlan {
+  const RecoveryPlan({required this.ticket, required this.lines});
+  final String ticket;
+  final List<RecoveryLine> lines;
+  factory RecoveryPlan.fromJson(Map<String, dynamic> data) => RecoveryPlan(
+    ticket: data['ticket'] as String,
+    lines: (data['lines'] as List)
+        .map((item) => RecoveryLine.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'lines': lines.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class Registration {
   const Registration({
     required this.password,
@@ -5177,6 +5239,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/backups/restore',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RecoveryPlan> recoverFamily(FamilyRecovery body, String token) async {
+    return RecoveryPlan.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups/family',
         body: body.toJson(),
         token: token,
       ),

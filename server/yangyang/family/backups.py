@@ -498,3 +498,114 @@ def restore_check(body: RestoreCheck, current: Current, db: DB) -> RestoreState:
         raise HTTPException(403)
     db.commit()
     return RestoreState(code="", ready=True)
+
+
+class FamilyRecovery(Model):
+    archive: UUID
+    family: UUID
+    digest: str
+    confirm: str
+
+
+class RecoveryLine(Model):
+    number: int
+    available: bool
+    reason: str
+
+
+class RecoveryPlan(Model):
+    ticket: str
+    lines: list[RecoveryLine]
+
+
+@router.post("/backups/family", operation_id="recoverFamily")
+def recover_family(
+    body: FamilyRecovery, request: Request, current: Current, db: DB
+) -> RecoveryPlan:
+    from .assign import roster
+    from .life import LifeCopy, LifeRestore, scopes
+
+    device, account, _ = current
+    row = db.get(Archive, body.archive, with_for_update=True)
+    if (
+        not device.trusted
+        or not row
+        or not row.ready
+        or (row.owner, row.scope, row.digest) != (account.public_id, str(body.family), body.digest)
+    ):
+        raise HTTPException(403)
+    if not db.get(Family, body.family, with_for_update=True):
+        raise HTTPException(403)
+    pairs = roster(db, current, lock=True)
+    scope = next(
+        (
+            s
+            for s, _ in scopes(current, db, {p[0] for p in pairs.values()})
+            if s.enabled and s.family == body.family
+        ),
+        None,
+    )
+    if not scope:
+        raise HTTPException(403)
+    _, read = storage(db, row, request.app.state.key)
+    raw = bytearray()
+    damaged = []
+    for i in range(row.total):
+        try:
+            raw.extend(read(i))
+        except HTTPException:
+            damaged.append(str(i + 1))
+    if damaged:
+        raise HTTPException(409, "invalid_blocks:" + ",".join(damaged))
+    if hashlib.sha256(raw).hexdigest() != row.digest:
+        raise HTTPException(409, "invalid_digest")
+    # Only committed, server-validated family manifests reach this path.
+    doc = json.loads(raw)
+    if doc["owner"] != row.owner or doc["scope"] != row.scope:
+        raise HTTPException(409)
+    live = {}
+    for copy in db.scalars(
+        select(LifeCopy)
+        .where(
+            LifeCopy.sender == scope.member,
+            LifeCopy.recipient.in_(
+                [peer for peer, pair in pairs.items() if pair[0] == scope.member]
+            ),
+        )
+        .with_for_update()
+    ):
+        live.setdefault(str(copy.record), []).append(copy)
+    lines, arrivals = [], []
+    for number, item in enumerate(doc["items"], 1):
+        copies = live.get(item["id"], [])
+        latest = max((c.version for c in copies), default=None)
+        matches = [c for c in copies if c.version == latest]
+        ok = latest == item["version"] and all(c.content == item["body"] for c in matches)
+        reason = "本人分享" if ok else ("版本已变更" if copies else "已撤回、删除或无权查看")
+        lines.append(RecoveryLine(number=number, available=ok, reason=reason))
+        if ok:
+            arrivals.extend((c.arrival, c.version) for c in matches)
+    proof = json.dumps(
+        [
+            str(row.id),
+            row.digest,
+            scope.model_dump(mode="json"),
+            sorted(arrivals),
+            [line.reason for line in lines],
+        ]
+    ).encode()
+    ticket = hmac.digest(request.app.state.key, proof, "sha256").hex()
+    if body.confirm:
+        if not arrivals or body.confirm != ticket:
+            raise HTTPException(409)
+        for arrival, version in arrivals:
+            db.merge(
+                LifeRestore(
+                    session=scope.session,
+                    arrival=arrival,
+                    generation=scope.generation,
+                    version=version,
+                )
+            )
+        db.commit()
+    return RecoveryPlan(ticket=ticket, lines=lines)
