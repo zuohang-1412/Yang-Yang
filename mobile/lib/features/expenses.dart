@@ -5,6 +5,11 @@ import '../api/client.g.dart';
 import '../api/transport.dart';
 import 'identity/data/identity_repository.dart';
 
+int currentMonth() {
+  final now = DateTime.now();
+  return now.year * 100 + now.month;
+}
+
 bool validExpenseLabel(String value) =>
     value.trim().isNotEmpty &&
     value.runes.length <= 48 &&
@@ -77,7 +82,7 @@ String detail(ExpenseBook book, ExpenseInput row) {
   };
   return [
     '${row.label} · ${money(row.cents)} 元',
-    '记账人 $a · 受益人 $who',
+    '消费月份 ${row.month == 0 ? '待核对' : row.month} · 记账人 $a · 受益人 $who',
     if (row.ownPaid > 0) '$a 付款 ${money(row.ownPaid)}',
     if (row.peerPaid > 0) '$b 付款 ${money(row.peerPaid)}',
     '原单 ${row.operation}',
@@ -102,12 +107,15 @@ class _ExpensesState extends State<Expenses> {
   List<ExpenseBook> books = [];
   bool busy = false;
   String status = '', query = '';
+  BudgetAction? queued, selection;
+  BudgetView? resultBudget;
   ExpenseInput? pending;
   RefundInput? retry;
   ReviewInput? decision;
   SettlementInput? settlement;
   SplitInput? split;
   bool get canAdd =>
+      queued == null &&
       settlement == null &&
       split == null &&
       decision == null &&
@@ -123,6 +131,7 @@ class _ExpensesState extends State<Expenses> {
     ReviewInput? review,
     SplitInput? allocation,
     SettlementInput? receipt,
+    BudgetAction? action,
   ]) async {
     if (busy || !current) return;
     setState(() {
@@ -133,6 +142,12 @@ class _ExpensesState extends State<Expenses> {
     });
     try {
       final repo = widget.repo;
+      resultBudget = null;
+      if (action != null) {
+        selection = action;
+        resultBudget = await repo.saveBudget(widget.owner, action);
+      }
+      queued = await repo.pendingBudget(widget.owner);
       if (row != null) await repo.saveExpense(widget.owner, row);
       if (refund != null) await repo.saveRefund(widget.owner, refund);
       if (review != null) await repo.saveReview(widget.owner, review);
@@ -152,6 +167,7 @@ class _ExpensesState extends State<Expenses> {
     } catch (e) {
       if (!current) return;
       try {
+        queued = await widget.repo.pendingBudget(widget.owner);
         settlement = await widget.repo.pendingSettlement(widget.owner);
         split = await widget.repo.pendingSplit(widget.owner);
         decision = await widget.repo.pendingReview(widget.owner);
@@ -194,6 +210,15 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
+              if (queued case final q?)
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => load(null, null, null, null, null, q),
+                  child: Text(
+                    '重试预算核对 · ${q.month} ${q.category} ${q.label} ${money(q.cents)}',
+                  ),
+                ),
               if (settlement case final d?) ...[
                 Text(
                   '结清待核对 · ${d.paying ? "还款" : "收款"} ${money(d.cents)} 元 · 分摊 ${d.splitOperation}',
@@ -248,6 +273,13 @@ class _ExpensesState extends State<Expenses> {
                   initiallyExpanded: b.active,
                   children: [
                     Text('${b.active ? "家庭" : "历史"}合计 ${money(totalNet(b))} 元'),
+                    if (b.active && canAdd && query.isEmpty)
+                      _Budget(
+                        b,
+                        selection?.relation == b.relation ? selection : null,
+                        selection?.relation == b.relation ? resultBudget : null,
+                        (a) => load(null, null, null, null, null, a),
+                      ),
                     if (b.active && canAdd && query.isEmpty)
                       for (final pair in candidates(b))
                         _Comparison(b, pair, (d) => load(null, null, d)),
@@ -388,6 +420,7 @@ class _EntryState extends State<_Entry> {
               ? null
               : () => widget.save(
                   ExpenseInput(
+                    month: currentMonth(),
                     label: field('消费名称'),
                     author: b.owner,
                     relation: b.relation,
@@ -816,4 +849,170 @@ int transferAdjustment(ExpenseBook b, ExpenseInput row) {
     sum += payer.author == row.author ? payer.cents : -payer.cents;
   }
   return sum;
+}
+
+class _Budget extends StatefulWidget {
+  const _Budget(this.book, this.last, this.view, this.submit);
+  final ExpenseBook book;
+  final BudgetAction? last;
+  final BudgetView? view;
+  final ValueChanged<BudgetAction> submit;
+  @override
+  State<_Budget> createState() => _BudgetState();
+}
+
+class _BudgetState extends State<_Budget> {
+  late String category = widget.last?.category ?? '日用品',
+      month = (widget.last?.month ?? currentMonth()).toString();
+  String amount = '', label = '', error = '';
+  BudgetAction? checking;
+  void send(String action, {BudgetAction? plan, ExpenseInput? entry}) {
+    final period = int.tryParse(month) ?? 0;
+    final cents = ['paid', 'reserve', 'limit', 'threshold'].contains(action)
+        ? expenseCents(amount)
+        : 0;
+    if (!validExpenseLabel(category) ||
+        period < 190001 ||
+        period > 999912 ||
+        period % 100 < 1 ||
+        period % 100 > 12 ||
+        cents == null ||
+        cents == 0 && ['paid', 'reserve', 'limit'].contains(action) ||
+        ['reserve', 'wish'].contains(action) &&
+            !validExpenseLabel(plan?.label ?? label)) {
+      setState(() => error = '请核对月份、分类、金额和预留名称');
+      return;
+    }
+    final book = widget.book;
+    widget.submit(
+      BudgetAction(
+        author: book.owner,
+        relation: book.relation,
+        operation: const Uuid().v4(),
+        month: period,
+        category: category.trim(),
+        action: action,
+        label: ['reserve', 'wish'].contains(action)
+            ? (plan?.label ?? label.trim())
+            : '',
+        cents: cents,
+        target: plan?.operation ?? entry?.operation ?? book.relation,
+        creator: plan?.author ?? entry?.author ?? book.owner,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.view;
+    final matches =
+        month == widget.last?.month.toString() &&
+        category == widget.last?.category;
+    return ExpansionTile(
+      initiallyExpanded: v != null,
+      title: const Text('查看分类预算'),
+      children: [
+        TextFormField(
+          initialValue: month,
+          decoration: const InputDecoration(labelText: '预算月份（年月六位）'),
+          onChanged: (x) => setState(() {
+            month = x;
+            checking = null;
+          }),
+        ),
+        TextFormField(
+          initialValue: category,
+          decoration: const InputDecoration(labelText: '用途分类'),
+          onChanged: (x) => setState(() {
+            category = x;
+            checking = null;
+          }),
+        ),
+        TextButton(onPressed: () => send('view'), child: const Text('核对本月预算')),
+        if (error.isNotEmpty) Text(error),
+        if (v != null && matches) ...[
+          Text(v.limit == 0 ? '未设置月预算' : '月预算 ${money(v.limit)} 元'),
+          Text('已花 ${money(v.spent)} 元'),
+          Text('计划预留 ${money(v.reserved)} 元'),
+          Text('可安排 ${v.limit == 0 ? "待设预算" : "${money(v.available)} 元"}'),
+          if (v.alert)
+            TextButton(
+              onPressed: () => send('ack'),
+              child: const Text('已花与预留合计达到你的提醒金额 · 知道了'),
+            ),
+          for (final p in v.deliveries)
+            TextButton(
+              onPressed: () => send('received', plan: p),
+              child: Text('确认收货 · ${p.label}'),
+            ),
+          Text(
+            '本人提醒金额 ${v.threshold == 0 ? "未开启" : money(v.threshold)} · 当月只提醒一次',
+          ),
+          for (final r in v.undated)
+            TextButton(
+              onPressed: () => send('date', entry: r),
+              child: Text('旧账未计入 · ${r.label} ${money(r.cents)} · 确认归入 $month'),
+            ),
+          const Text('待购不自动预留，收货不扣款。实付按本人付款、双方受益记账。'),
+          TextFormField(
+            decoration: const InputDecoration(labelText: '预算、提醒、预留或实付金额（元）'),
+            onChanged: (x) => amount = x,
+          ),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: () => send('limit'),
+                child: const Text('设置月预算'),
+              ),
+              TextButton(
+                onPressed: () => send('threshold'),
+                child: const Text('设置本人提醒（0 关闭）'),
+              ),
+            ],
+          ),
+          TextFormField(
+            decoration: const InputDecoration(labelText: '预留名称'),
+            onChanged: (x) => label = x,
+          ),
+          TextButton(
+            onPressed: () => send('reserve'),
+            child: const Text('添加计划预留'),
+          ),
+          TextButton(onPressed: () => send('wish'), child: const Text('仅添加待购')),
+          for (final p in v.plans) ...[
+            if (p.action == 'wish')
+              TextButton(
+                onPressed: () => send('reserve', plan: p),
+                child: Text('待购 ${p.label} · 设置预留'),
+              )
+            else
+              Text('${p.label} · 预留 ${money(p.cents)} 元'),
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: () => send('cancel', plan: p),
+                  child: const Text('取消并释放'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => checking = p),
+                  child: const Text('核对付款'),
+                ),
+              ],
+            ),
+            if (checking == p) ...[
+              const Text('先核对账本。已登记请只释放预留，未登记请在上方填写实付金额。'),
+              for (final r in widget.book.entries.where(
+                (r) => r.label.trim() == p.label.trim(),
+              ))
+                Text('${r.month} · ${r.label} ${money(r.cents)} 元'),
+              FilledButton(
+                onPressed: () => send('paid', plan: p),
+                child: const Text('确认未登记，实付替换预留'),
+              ),
+            ],
+          ],
+        ],
+      ],
+    );
+  }
 }
