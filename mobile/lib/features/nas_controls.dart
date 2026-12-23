@@ -9,6 +9,12 @@ class _NasPage extends StatefulWidget {
 }
 
 class _NasState extends State<_NasPage> {
+  _MovePlan? plan;
+  bool cleaning = false;
+  void changeMove(String text, bool running) => setState(() {
+    busy = running;
+    status = text;
+  });
   final address = TextEditingController(),
       user = TextEditingController(),
       secret = TextEditingController();
@@ -32,6 +38,7 @@ class _NasState extends State<_NasPage> {
     timer.cancel();
     expiry?.cancel();
     targets.clear();
+    retained.clear();
     IdentityRepository.sessionRevision.removeListener(clear);
     address.dispose();
     user.dispose();
@@ -44,9 +51,11 @@ class _NasState extends State<_NasPage> {
   void clear() {
     if (!mounted || locked) return;
     locked = true;
+    plan = null;
     resetReport();
     inventory.clear();
     targets.clear();
+    retained.clear();
     entries.clear();
     address.clear();
     user.clear();
@@ -95,6 +104,7 @@ class _NasState extends State<_NasPage> {
     return base64Decode(raw);
   }
 
+  final retained = <Uint8List>[];
   final targets = <String, NasStore>{};
   final inventory =
       <({Map<String, dynamic> row, String kind, String? hash, int? size})>[];
@@ -102,6 +112,7 @@ class _NasState extends State<_NasPage> {
   Timer? expiry;
   void resetReport() {
     expiry?.cancel();
+    plan = null;
     report = '';
   }
 
@@ -138,7 +149,11 @@ class _NasState extends State<_NasPage> {
     String? hash;
     int? size;
     try {
-      if (saved != null) {
+      final original = await originalFor(owner, row, kind);
+      if (original != null && original.cleaned) {
+        hash = original.ref.hash;
+        size = original.ref.size;
+      } else if (saved != null) {
         final parts = saved.split(':');
         hash = parts.first;
         size = int.parse(parts.last);
@@ -228,21 +243,34 @@ class _NasState extends State<_NasPage> {
                 result = '损坏';
               }
             } else {
-              final id = '$kind:$hash:$size';
-              result = seen[id] ??= await devices[d].inspect(
-                owner,
-                kind,
-                hash,
-                size,
-                () async =>
-                    active &&
-                    !locked &&
-                    await permitted(kind) &&
-                    await trusted() &&
-                    await nasEligible(owner, row) &&
-                    active &&
-                    !locked,
-              );
+              final ref = (await originalFor(owner, row, kind))?.ref;
+              final moved =
+                  ref != null &&
+                  NasStore(Uri.parse(ref.folder), 'x', 'x').directory ==
+                      devices[d].directory;
+              final id = '$kind:$hash:$size:$moved';
+              if (moved) {
+                result = seen[id] ??= await devices[d].inspectMoved(
+                  owner,
+                  ref,
+                  () => current(),
+                );
+              } else {
+                result = seen[id] ??= await devices[d].inspect(
+                  owner,
+                  kind,
+                  hash,
+                  size,
+                  () async =>
+                      active &&
+                      !locked &&
+                      await permitted(kind) &&
+                      await trusted() &&
+                      await nasEligible(owner, row) &&
+                      active &&
+                      !locked,
+                );
+              }
             }
             if (result == '一致') {
               good[i].add(name);
@@ -304,6 +332,11 @@ class _NasState extends State<_NasPage> {
             continue;
           }
           if (!await permitted(kind)) throw StateError('scope');
+          final original = await originalFor(owner, row, kind);
+          if (original != null && original.cleaned) {
+            retained.add(original.thumb);
+            continue;
+          }
           try {
             late Uint8List preview;
             if (video) {
@@ -418,6 +451,10 @@ class _NasState extends State<_NasPage> {
                         for (final (i, c) in [address, user, secret].indexed)
                           TextField(
                             controller: c,
+                            onChanged: (_) => setState(() {
+                              plan = null;
+                              status = "";
+                            }),
                             enabled: !busy,
                             obscureText: i == 2,
                             autocorrect: false,
@@ -427,6 +464,46 @@ class _NasState extends State<_NasPage> {
                             ),
                           ),
                         Text(status),
+                        const Text(
+                          '个人原件按分块迁移。请保留目录及应用密码，查看原件时需重新输入。目标需支持 WebDAV 可用容量查询。',
+                        ),
+                        for (final action in [
+                          '预览迁移',
+                          '预览清理影响',
+                          if (plan != null) cleaning ? '确认清理本机来源' : '一键迁移并核验',
+                        ])
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    if (action == '确认清理本机来源') {
+                                      final ok = await showDialog<bool>(
+                                        context: context,
+                                        builder: (c) => AlertDialog(
+                                          title: const Text('本人再次确认移除本机原件？'),
+                                          content: Text(status),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.pop(c),
+                                              child: const Text('取消'),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(c, true),
+                                              child: const Text('本人确认清理'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (ok != true || !active || locked) {
+                                        return;
+                                      }
+                                    }
+                                    cleaning = action.contains('清理');
+                                    await migrate(action);
+                                  },
+                            child: Text(action),
+                          ),
                         const Text(
                           '按个人授权清单核对大小和 SHA-256。每台设备添加一个目录，同一目录更新凭据。目录可能位于同机，不计异机备份。结果仅代表本次读取，五分钟失效。',
                         ),
@@ -452,6 +529,10 @@ class _NasState extends State<_NasPage> {
                               : inspectAll,
                           child: const Text('检查多设备副本完整性'),
                         ),
+                        for (final thumb in retained) ...[
+                          Image.memory(thumb, height: 100),
+                          const Text('本机仅留缩略图 · 从日记连接 NAS 读取原件'),
+                        ],
                         if (report.isNotEmpty) Text(report),
                         for (final (i, e) in entries.indexed) ...[
                           Image.memory(e.preview, height: 90),

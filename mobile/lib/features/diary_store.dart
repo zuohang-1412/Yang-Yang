@@ -1,3 +1,6 @@
+import 'nas_store.dart';
+import 'migration.dart';
+
 import 'dart:ui' as ui;
 
 import 'media_groups.dart';
@@ -30,6 +33,7 @@ import 'backup_manifest.dart';
 import 'archive_marks.dart';
 
 part 'story_export.dart';
+part 'migration_store.dart';
 part 'archive_source.dart';
 part 'media_scan.dart';
 part 'restore_store.dart';
@@ -1501,6 +1505,7 @@ Future<void> _serveClip(
   ClipViewer view, {
   String? owner,
   bool synced = false,
+  Uint8List? remote,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final path = '/${const Uuid().v4()}.mp4';
@@ -1532,6 +1537,15 @@ Future<void> _serveClip(
       }
       response.contentLength = end - start + 1;
       if (request.method == 'HEAD') return;
+      if (remote != null) {
+        for (var at = start; at <= end && open && active(); at += 131072) {
+          response.add(
+            Uint8List.sublistView(remote, at, min(end + 1, at + 131072)),
+          );
+          await response.flush();
+        }
+        return;
+      }
       for (var offset = start; offset <= end && open && active();) {
         Future<List<QueryRow>> fetch(_Database db) => db
             .customSelect(
