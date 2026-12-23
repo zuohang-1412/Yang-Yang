@@ -863,3 +863,100 @@ def test_transfer(client):
     post(client, a, path, empty, 404)
     post(client, x, ACCEPT, send(client, a, x))
     assert not run()["configured"] and not run(category="旅行")["configured"]
+
+
+def test_single_purchase(client, engine):
+    from sqlalchemy import text
+
+    a, b, home = pair(client, 9451)
+    guest = register(client, 9453)
+    outsider = register(client, 9454)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :fid,person_id,false from people join accounts using(account_id)
+            where public_id=:pid"""),
+            {"fid": home["familyId"], "pid": guest["profile"]["yangyangId"]},
+        )
+
+    def view(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    book = view(a)["books"][0]
+    target = view(a)["recipients"][0]
+    assert target["yangyangId"] == guest["profile"]["yangyangId"]
+    row = {
+        "author": book["owner"],
+        "relation": book["relation"],
+        "operation": str(uuid4()),
+        "label": "私人账户",
+        "cents": 3456,
+        "ownPaid": 3456,
+        "peerPaid": 0,
+        "beneficiary": "peer",
+        "uses": [{"label": "私人用途", "cents": 3456}],
+    }
+    post(client, a, URL, row)
+    post(client, a, URL, row | {"operation": str(uuid4()), "cents": 3456})
+    share = {
+        "author": row["author"],
+        "relation": row["relation"],
+        "operation": row["operation"],
+        "member": target["member"],
+        "version": 1,
+    }
+    url = URL + "/share"
+    for u in (outsider, b, guest):
+        post(client, u, url, share, 404)
+    post(client, a, url, share | {"member": str(uuid4())}, 404)
+    post(client, a, url, share | {"version": 3}, 409)
+    assert not view(guest)["received"]
+
+    def inbox():
+        return client.get(URL + "/received", headers=bearer(guest)).json()
+
+    budget = {
+        "author": book["owner"],
+        "relation": book["relation"],
+        "operation": str(uuid4()),
+        "month": 202612,
+        "category": "旅行",
+        "action": "limit",
+        "label": "",
+        "cents": 50000,
+        "target": book["relation"],
+        "creator": book["owner"],
+    }
+    assert post(client, a, URL + "/budget", budget)["familyLimit"] == 50000
+
+    def change(v):
+        return client.post(url, json=share | {"version": v}, headers=bearer(a)).status_code
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(change, [1] * 4)) == [200] * 4
+        data = view(guest)
+        (item,) = data["received"]
+        assert set(item) == {"receipt", "sender", "cents"} and item["cents"] == 3456
+        assert data == {"books": [], "received": [item], "shares": [], "recipients": []}
+        assert inbox() == {"received": [item]}
+        post(client, guest, URL + "/budget", budget | {"action": "view"}, 404)
+        assert not view(outsider)["received"]
+        assert list(pool.map(change, [2] * 4)) == [200] * 4
+        assert change(1) == 409 and not view(guest)["received"]
+        assert inbox() == {"received": []}
+        assert change(3) == 200
+    with engine.begin() as conn:
+        conn.execute(
+            text("update memberships set member_ref=gen_random_uuid() where member_ref=:m"),
+            {"m": target["member"]},
+        )
+    assert not view(guest)["received"] and change(3) == 404
+    share["member"] = view(a)["recipients"][0]["member"]
+    assert change(1) == 200
+    post(
+        client,
+        b,
+        "/v1/partnership",
+        {"familyId": home["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    assert not view(guest)["received"] and change(1) == 404

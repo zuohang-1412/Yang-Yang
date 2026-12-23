@@ -30,6 +30,32 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+  Future<bool> amountsHidden(String owner) async {
+    final revision = sessionRevision.value;
+    final value = await _store.read(key: '$_scope.hideAmounts.$owner');
+    await _verifyOwner(owner, revision);
+    return value != null;
+  }
+
+  Future<void> hideAmounts(String owner, bool hide) {
+    final revision = sessionRevision.value;
+    return _change(() async {
+      await _verifyOwner(owner, revision);
+      await _store.write(
+        key: '$_scope.hideAmounts.$owner',
+        value: hide ? '1' : null,
+      );
+    });
+  }
+
+  Future<void> shareExpense(String owner, ShareExpense request) {
+    final revision = sessionRevision.value;
+    return _change(() async {
+      await _verifyOwner(owner, revision);
+      await authenticated((api, token) => api.shareExpense(request, token));
+    });
+  }
+
   Future<BudgetAction?> pendingBudget(String owner) async {
     final revision = sessionRevision.value;
     final raw = await _store.read(key: '$_scope.budget.$owner');

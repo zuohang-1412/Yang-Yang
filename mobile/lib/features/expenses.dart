@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -105,6 +107,128 @@ class Expenses extends StatefulWidget {
 
 class _ExpensesState extends State<Expenses> {
   List<ExpenseBook> books = [];
+  ExpenseBooks? snapshot;
+  List<SharedPurchase> inbox = [];
+  Timer? recheck;
+  int inboxRevision = 0;
+
+  void clearInbox() {
+    inboxRevision++;
+    recheck?.cancel();
+    inbox = [];
+  }
+
+  // Revalidate only received amounts. Leave the owner's drafts untouched.
+  void watchInbox(List<SharedPurchase> items) {
+    clearInbox();
+    if (!expanded || items.isEmpty) return;
+    inbox = items;
+    final request = inboxRevision;
+    recheck = Timer(const Duration(seconds: 8), () async {
+      List<SharedPurchase> confirmed = [];
+      var failed = false;
+      try {
+        final response = await widget.repo
+            .authenticated((api, t) => api.purchaseInbox(t))
+            .timeout(const Duration(seconds: 4));
+        confirmed = response.received;
+      } catch (_) {
+        failed = true;
+      }
+      if (!current || request != inboxRevision || !foreground) return;
+      setState(() {
+        watchInbox(confirmed);
+        if (confirmed.isEmpty) status = failed ? '无法核对，已隐藏收到的代购，请刷新' : '分享已结束';
+      });
+    });
+  }
+
+  bool masked = true, foreground = true, expanded = false, saving = false;
+  int epoch = 0;
+  late final AppLifecycleListener lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (!current) return;
+        final visible = state == AppLifecycleState.resumed;
+        if (visible == foreground) return;
+        setState(() {
+          foreground = visible;
+          epoch++;
+          clearInbox();
+          snapshot = null;
+          books = [];
+          masked = true;
+        });
+        if (visible && expanded && !busy) load();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    clearInbox();
+    lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> toggle(bool value) async {
+    setState(() {
+      saving = true;
+      masked = true;
+      query = '';
+    });
+    try {
+      await widget.repo.hideAmounts(widget.owner, value);
+      if (current && foreground && !value && !busy) {
+        saving = false;
+        await load();
+      }
+    } catch (_) {
+      if (current) setState(() => status = '遮挡设置保存失败，请重试');
+    } finally {
+      if (current) setState(() => saving = false);
+    }
+  }
+
+  Widget shareButton(ExpenseInput row, ExpenseRecipient target) {
+    final version =
+        snapshot!.shares
+            .where(
+              (s) =>
+                  s.operation == row.operation &&
+                  s.member == target.member &&
+                  s.relation == row.relation,
+            )
+            .firstOrNull
+            ?.version ??
+        0;
+    final name = '${target.nickname} · 秧秧 ID ${target.yangyangId}';
+    return TextButton(
+      onPressed: busy
+          ? null
+          : () => load(
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              ShareExpense(
+                relation: row.relation,
+                author: row.author,
+                operation: row.operation,
+                member: target.member,
+                version: version + 1,
+              ),
+            ),
+      child: Text(version.isOdd ? '撤回分享 · $name' : '只分享这笔原单金额给 $name'),
+    );
+  }
+
   bool busy = false;
   String status = '', query = '';
   BudgetAction? queued, selection;
@@ -132,10 +256,14 @@ class _ExpensesState extends State<Expenses> {
     SplitInput? allocation,
     SettlementInput? receipt,
     BudgetAction? action,
+    ShareExpense? share,
   ]) async {
-    if (busy || !current) return;
+    if (busy || !current || !foreground) return;
+    final generation = epoch;
     setState(() {
       busy = true;
+      clearInbox();
+      snapshot = null;
       query = '';
       status = '正在核对账本';
       books = [];
@@ -143,6 +271,10 @@ class _ExpensesState extends State<Expenses> {
     try {
       final repo = widget.repo;
       resultBudget = null;
+      if (share != null) await repo.shareExpense(widget.owner, share);
+      final hidden = await repo.amountsHidden(widget.owner);
+      if (!current) return;
+      if (epoch == generation && !saving) masked = hidden;
       if (action != null) {
         selection = action;
         resultBudget = await repo.saveBudget(widget.owner, action);
@@ -162,8 +294,15 @@ class _ExpensesState extends State<Expenses> {
       pending = saved;
       final result = await repo.authenticated((api, t) => api.expenseBooks(t));
       if (!current || await repo.diaryOwner() != widget.owner) return;
+      if (!current || epoch != generation || !foreground) return;
+      snapshot = result;
+      watchInbox(result.received);
       books = result.books;
-      status = books.isEmpty ? '暂无共同账本，确认伴侣关系后可登记' : '只记账，不发起支付或退款';
+      status = result.received.isNotEmpty
+          ? '收到的代购仅供核对原单金额'
+          : books.isEmpty
+          ? '暂无共同账本，确认伴侣关系后可登记'
+          : '只记账，不发起支付或退款';
     } catch (e) {
       if (!current) return;
       try {
@@ -189,6 +328,7 @@ class _ExpensesState extends State<Expenses> {
         setState(() {
           busy = false;
         });
+        if (epoch != generation && foreground && expanded) load();
       }
     }
   }
@@ -202,6 +342,8 @@ class _ExpensesState extends State<Expenses> {
             title: const Text('登记家庭消费'),
             leading: const Icon(Icons.receipt_long_outlined),
             onExpansionChanged: (open) {
+              expanded = open;
+              if (!open) clearInbox();
               if (open) load();
             },
             children: [
@@ -210,117 +352,162 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
-              if (queued case final q?)
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => load(null, null, null, null, null, q),
-                  child: Text(
-                    '重试预算核对 · ${q.month} ${q.category} ${q.label} ${money(q.cents)}',
+              SwitchListTile(
+                title: const Text('遮挡金额'),
+                subtitle: const Text('仅影响本机显示，不改变分享权限'),
+                value: masked,
+                onChanged: saving || busy ? null : toggle,
+              ),
+              if (foreground && !busy) ...[
+                for (final item in inbox)
+                  ExpansionTile(
+                    key: ValueKey(item.receipt),
+                    title: Text(
+                      '代购 · ${item.sender} · ${masked ? "••••" : money(item.cents)} 元',
+                    ),
+                    children: [
+                      Text('原单金额 ${masked ? "••••" : money(item.cents)} 元'),
+                      Text('核对编号 ${item.receipt}'),
+                    ],
                   ),
-                ),
-              if (settlement case final d?) ...[
-                Text(
-                  '结清待核对 · ${d.paying ? "还款" : "收款"} ${money(d.cents)} 元 · 分摊 ${d.splitOperation}',
-                ),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => load(null, null, null, null, d),
-                  child: const Text('重试结清'),
-                ),
-              ],
-              if (split case final d?) ...[
-                Text(
-                  '分摊待核对 · 原单 ${d.originalOperation} · 承担 ${money(d.firstShare)} / ${money(d.secondShare)}',
-                ),
-                FilledButton(
-                  onPressed: busy ? null : () => load(null, null, null, d),
-                  child: const Text('重试分摊'),
-                ),
-              ],
-              if (decision case final d?) ...[
-                Text('待核对 · 我的原单 ${d.mine} · 对方原单 ${d.peer}'),
-                FilledButton(
-                  onPressed: busy ? null : () => load(null, null, d),
-                  child: Text(d.same ? '重试关联' : '重试分别保留'),
-                ),
-              ],
-              if (retry case final r?) ...[
-                Text('退款待核对 · 原单 ${r.originalOperation}'),
-                FilledButton(
-                  onPressed: busy ? null : () => load(null, r),
-                  child: Text('核对并重试退款 · ${money(r.cents)}'),
-                ),
-              ],
-              if (pending case final row?)
-                FilledButton(
-                  onPressed: busy ? null : () => load(row),
-                  child: Text('核对并重试 · ${row.label} ${money(row.cents)}'),
-                ),
-              if (books.isNotEmpty)
-                TextField(
-                  key: ValueKey(books),
-                  decoration: const InputDecoration(labelText: '搜索人名、用途或消费'),
-                  onChanged: (v) => setState(() => query = v.trim()),
-                ),
-              for (final b in books)
-                ExpansionTile(
-                  key: ValueKey(b.relation),
-                  title: Text(
-                    '${b.active ? "共同" : "历史"}账本 · ${b.peer} · ${b.relation.substring(0, 6)}',
-                  ),
-                  initiallyExpanded: b.active,
-                  children: [
-                    Text('${b.active ? "家庭" : "历史"}合计 ${money(totalNet(b))} 元'),
-                    if (b.active && canAdd && query.isEmpty)
-                      _Budget(
-                        b,
-                        selection?.relation == b.relation ? selection : null,
-                        selection?.relation == b.relation ? resultBudget : null,
-                        (a) => load(null, null, null, null, null, a),
+                if (masked) ...[
+                  if (!canAdd) const Text('有待核对的操作，解除金额遮挡后可重试'),
+                  for (final b in books)
+                    ExpansionTile(
+                      title: Text('账本 · ${b.peer}'),
+                      children: [
+                        for (final r in b.entries)
+                          Text('消费 · ${r.operation.substring(0, 6)} · •••• 元'),
+                      ],
+                    ),
+                ] else ...[
+                  if (queued case final q?)
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => load(null, null, null, null, null, q),
+                      child: Text(
+                        '重试预算核对 · ${q.month} ${q.category} ${q.label} ${money(q.cents)}',
                       ),
-                    if (b.active && canAdd && query.isEmpty)
-                      for (final pair in candidates(b))
-                        _Comparison(b, pair, (d) => load(null, null, d)),
-                    for (final r in b.entries)
-                      if (detail(b, r).contains(query))
-                        Column(
-                          key: ValueKey((r.author, r.operation)),
-                          children: [
-                            ListTile(title: Text(detail(b, r))),
-                            if (linkFor(b, r) == null ||
-                                linkFor(b, r)!.author == r.author)
-                              _Split(
-                                b,
-                                r,
-                                b.active && canAdd
-                                    ? (d) => load(null, null, null, d)
-                                    : null,
-                              )
-                            else
-                              const Text("关联后按确认关联者的原单核对 AA"),
-                            if (linkFor(b, r) == null ||
-                                linkFor(b, r)!.author == r.author)
-                              settlementPanel(
-                                b,
-                                r,
-                                b.active && canAdd
-                                    ? (d) => load(null, null, null, null, d)
-                                    : null,
-                              ),
-                            if (b.active && canAdd && net(b, r) > 0)
-                              _Refund(
-                                book: b,
-                                row: r,
-                                save: (item) => load(null, item),
-                              ),
-                          ],
-                        ),
-                    if (!b.active) const Text('仅可查阅，已停止新增'),
-                    if (b.active && canAdd) _Entry(book: b, save: load),
+                    ),
+                  if (settlement case final d?) ...[
+                    Text(
+                      '结清待核对 · ${d.paying ? "还款" : "收款"} ${money(d.cents)} 元 · 分摊 ${d.splitOperation}',
+                    ),
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => load(null, null, null, null, d),
+                      child: const Text('重试结清'),
+                    ),
                   ],
-                ),
+                  if (split case final d?) ...[
+                    Text(
+                      '分摊待核对 · 原单 ${d.originalOperation} · 承担 ${money(d.firstShare)} / ${money(d.secondShare)}',
+                    ),
+                    FilledButton(
+                      onPressed: busy ? null : () => load(null, null, null, d),
+                      child: const Text('重试分摊'),
+                    ),
+                  ],
+                  if (decision case final d?) ...[
+                    Text('待核对 · 我的原单 ${d.mine} · 对方原单 ${d.peer}'),
+                    FilledButton(
+                      onPressed: busy ? null : () => load(null, null, d),
+                      child: Text(d.same ? '重试关联' : '重试分别保留'),
+                    ),
+                  ],
+                  if (retry case final r?) ...[
+                    Text('退款待核对 · 原单 ${r.originalOperation}'),
+                    FilledButton(
+                      onPressed: busy ? null : () => load(null, r),
+                      child: Text('核对并重试退款 · ${money(r.cents)}'),
+                    ),
+                  ],
+                  if (pending case final row?)
+                    FilledButton(
+                      onPressed: busy ? null : () => load(row),
+                      child: Text('核对并重试 · ${row.label} ${money(row.cents)}'),
+                    ),
+                  if (books.isNotEmpty)
+                    TextField(
+                      key: ValueKey(books),
+                      decoration: const InputDecoration(
+                        labelText: '搜索人名、用途或消费',
+                      ),
+                      onChanged: (v) => setState(() => query = v.trim()),
+                    ),
+                  for (final b in books)
+                    ExpansionTile(
+                      key: ValueKey(b.relation),
+                      title: Text(
+                        '${b.active ? "共同" : "历史"}账本 · ${b.peer} · ${b.relation.substring(0, 6)}',
+                      ),
+                      initiallyExpanded: b.active,
+                      children: [
+                        Text(
+                          '${b.active ? "家庭" : "历史"}合计 ${money(totalNet(b))} 元',
+                        ),
+                        if (b.active && canAdd && query.isEmpty)
+                          _Budget(
+                            b,
+                            selection?.relation == b.relation
+                                ? selection
+                                : null,
+                            selection?.relation == b.relation
+                                ? resultBudget
+                                : null,
+                            (a) => load(null, null, null, null, null, a),
+                          ),
+                        if (b.active && canAdd && query.isEmpty)
+                          for (final pair in candidates(b))
+                            _Comparison(b, pair, (d) => load(null, null, d)),
+                        for (final r in b.entries)
+                          if (detail(b, r).contains(query))
+                            Column(
+                              key: ValueKey((r.author, r.operation)),
+                              children: [
+                                ListTile(title: Text(detail(b, r))),
+                                if (b.active &&
+                                    b.owner == r.author &&
+                                    snapshot != null)
+                                  for (final target in snapshot!.recipients)
+                                    if (target.relation == b.relation)
+                                      shareButton(r, target),
+                                if (linkFor(b, r) == null ||
+                                    linkFor(b, r)!.author == r.author)
+                                  _Split(
+                                    b,
+                                    r,
+                                    b.active && canAdd
+                                        ? (d) => load(null, null, null, d)
+                                        : null,
+                                  )
+                                else
+                                  const Text("关联后按确认关联者的原单核对 AA"),
+                                if (linkFor(b, r) == null ||
+                                    linkFor(b, r)!.author == r.author)
+                                  settlementPanel(
+                                    b,
+                                    r,
+                                    b.active && canAdd
+                                        ? (d) => load(null, null, null, null, d)
+                                        : null,
+                                  ),
+                                if (b.active && canAdd && net(b, r) > 0)
+                                  _Refund(
+                                    book: b,
+                                    row: r,
+                                    save: (item) => load(null, item),
+                                  ),
+                              ],
+                            ),
+                        if (!b.active) const Text('仅可查阅，已停止新增'),
+                        if (b.active && canAdd) _Entry(book: b, save: load),
+                      ],
+                    ),
+                ],
+              ],
             ],
           ),
   );

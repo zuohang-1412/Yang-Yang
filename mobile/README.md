@@ -326,3 +326,9 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.8 调拨预算
 
 在新建的隔离模拟环境运行 `flutter test integration_test/budget_test.dart --dart-define=TRANSFER=true -d <模拟器>`。通过 YY_API_ORIGIN 指定本机模拟服务。追加 `--dart-define=STOP_TRANSFER=true` 在全部调出且注入丢回执后停止。保留原设备、应用存储和服务，第二次启动换为 `--dart-define=RESUME_TRANSFER=true`，核对重试、刷新后的零元额度及家庭合计。不同平台使用不同虚构家庭。
+
+## v0.11.9 代购核对
+
+使用空测试设备、YY_ENV=test 和独立 PostgreSQL 临时 schema（名称以 yy145_ 开头，PGOPTIONS 只指定该 schema）。在 server 目录升级至 0064，运行 python expense_fixture.py android 或 ios。脚本通过本地接口预置伴侣和两张原单，直接插入两位同名家人的成员关系。启动同一测试环境的回环服务，Android 反向转发本机端口。
+
+在 mobile 运行 `flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:19145 integration_test/expense_sharing_test.dart`。首轮核对两人、授权、前台撤回、断网清除和遮挡。保留安装，结束进程后追加 `--dart-define=COLD=true --dart-define=SWITCH=true`。看到 READY_FOR_SWITCH 后进入系统最近任务，查看预览，另在 server 执行 `python expense_fixture.py android revoke`（iOS 用 ios），返回应用，检查冷启、后台撤回、再次授权、手动撤回与解除关系。再次运行需全新测试家庭。
