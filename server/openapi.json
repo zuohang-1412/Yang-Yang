@@ -517,6 +517,65 @@
         "title": "Batch",
         "type": "object"
       },
+      "Bill": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "effective": {
+            "title": "Effective",
+            "type": "string"
+          },
+          "expires": {
+            "title": "Expires",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "payer": {
+            "title": "Payer",
+            "type": "string"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "label",
+          "sender",
+          "status",
+          "effective",
+          "expires",
+          "months",
+          "cents",
+          "payer"
+        ],
+        "title": "Bill",
+        "type": "object"
+      },
       "BillChoice": {
         "additionalProperties": false,
         "properties": {
@@ -5725,6 +5784,13 @@
       "PoolView": {
         "additionalProperties": false,
         "properties": {
+          "bills": {
+            "items": {
+              "$ref": "#/components/schemas/Bill"
+            },
+            "title": "Bills",
+            "type": "array"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -5759,6 +5825,7 @@
           "shared",
           "enabled",
           "remaining",
+          "bills",
           "slots"
         ],
         "title": "PoolView",

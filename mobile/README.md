@@ -408,3 +408,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 依次由禾甲模拟购买并设限、禾乙接受并通过接口试存、禾甲冷启核对余额与导出隔离、禾乙冷启退出后导出、Android 换禾丙拒绝。通过驱动登录和断网，重新连接后经提醒与免打扰、免费额度进入共享面板。
+
+## v0.11.22 转移付费人
+
+沿用上一版三个虚构账号和注入的可信登录，本次仅禾甲、禾乙同家。独立 schema 的服务监听回环 18762，Android 反向转发该端口。测试驱动先离线启动，重新连接后点进免费额度。保留安装串行执行 0、2、1、3、5、4，其中 1 和 3 用 iOS。仅测试服务覆盖 capacity.clock，模拟起点 2026-12-24 05:00 UTC，阶段 2 前改为起点加 32 天，阶段 3 前改为加 33 天。设备时钟不变。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18762 --dart-define=BILL_PHASE="$PHASE" integration_test/billing_test.dart
+```
+
+0、2 购买后驱动重放同单，2 发出交接并经接口试存。1 接受共享和交接，驱动丢弃接手响应后刷新。3 核对责任、余量及导出隔离后退出共享，5 原账号核对和导出，4 换第三账号核对隔离。

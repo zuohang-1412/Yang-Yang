@@ -385,6 +385,55 @@ final class Batch {
   };
 }
 
+final class Bill {
+  const Bill({
+    required this.key,
+    required this.version,
+    required this.label,
+    required this.sender,
+    required this.status,
+    required this.effective,
+    required this.expires,
+    required this.months,
+    required this.cents,
+    required this.payer,
+  });
+  final String key;
+  final String version;
+  final String label;
+  final bool sender;
+  final String status;
+  final String effective;
+  final String expires;
+  final int months;
+  final int cents;
+  final String payer;
+  factory Bill.fromJson(Map<String, dynamic> data) => Bill(
+    key: data['key'] as String,
+    version: data['version'] as String,
+    label: data['label'] as String,
+    sender: data['sender'] as bool,
+    status: data['status'] as String,
+    effective: data['effective'] as String,
+    expires: data['expires'] as String,
+    months: data['months'] as int,
+    cents: data['cents'] as int,
+    payer: data['payer'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'version': version,
+    'label': label,
+    'sender': sender,
+    'status': status,
+    'effective': effective,
+    'expires': expires,
+    'months': months,
+    'cents': cents,
+    'payer': payer,
+  };
+}
+
 final class BillChoice {
   const BillChoice({
     required this.bill,
@@ -4142,6 +4191,7 @@ final class PoolView {
     required this.shared,
     required this.enabled,
     required this.remaining,
+    required this.bills,
     required this.slots,
   });
   final String owner;
@@ -4149,6 +4199,7 @@ final class PoolView {
   final int shared;
   final bool enabled;
   final int remaining;
+  final List<Bill> bills;
   final List<PoolSlot> slots;
   factory PoolView.fromJson(Map<String, dynamic> data) => PoolView(
     owner: data['owner'] as String,
@@ -4156,6 +4207,9 @@ final class PoolView {
     shared: data['shared'] as int,
     enabled: data['enabled'] as bool,
     remaining: data['remaining'] as int,
+    bills: (data['bills'] as List)
+        .map((item) => Bill.fromJson(item as Map<String, dynamic>))
+        .toList(),
     slots: (data['slots'] as List)
         .map((item) => PoolSlot.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -4166,6 +4220,7 @@ final class PoolView {
     'shared': shared,
     'enabled': enabled,
     'remaining': remaining,
+    'bills': bills.map((item) => item.toJson()).toList(),
     'slots': slots.map((item) => item.toJson()).toList(),
   };
 }
