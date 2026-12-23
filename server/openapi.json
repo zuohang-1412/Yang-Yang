@@ -3051,6 +3051,53 @@
         "title": "EraseRecord",
         "type": "object"
       },
+      "ExitPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/StoredSample"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "handover": {
+            "title": "Handover",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner",
+          "files",
+          "used",
+          "before",
+          "after",
+          "stamp",
+          "handover"
+        ],
+        "title": "ExitPlan",
+        "type": "object"
+      },
       "ExpenseBook": {
         "additionalProperties": false,
         "properties": {
@@ -5817,9 +5864,17 @@
             },
             "title": "Slots",
             "type": "array"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/Term"
+            },
+            "title": "Terms",
+            "type": "array"
           }
         },
         "required": [
+          "terms",
           "owner",
           "personal",
           "shared",
@@ -7189,6 +7244,11 @@
             "title": "Familyid",
             "type": "string"
           },
+          "proof": {
+            "default": 0,
+            "title": "Proof",
+            "type": "integer"
+          },
           "rosterVersion": {
             "title": "Rosterversion",
             "type": "integer"
@@ -8086,6 +8146,40 @@
           "checksum"
         ],
         "title": "StoredSample",
+        "type": "object"
+      },
+      "Term": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "expires": {
+            "title": "Expires",
+            "type": "string"
+          },
+          "extra": {
+            "title": "Extra",
+            "type": "integer"
+          },
+          "over": {
+            "title": "Over",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "expires",
+          "over",
+          "cancelled",
+          "extra"
+        ],
+        "title": "Term",
         "type": "object"
       },
       "TimelineBoard": {
@@ -12922,6 +13016,79 @@
           }
         ],
         "summary": "Departures"
+      }
+    },
+    "/v1/departures/preview": {
+      "post": {
+        "operationId": "previewExit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Exit"
       }
     },
     "/v1/devices": {

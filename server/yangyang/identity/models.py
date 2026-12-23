@@ -64,6 +64,7 @@ class CloudSample(Base):
 
 
 class CapacityOrder(Base):
+    cancelled: Mapped[bool] = mapped_column(server_default="false")
     __tablename__ = "capacity_orders"
     billing: Mapped[dict] = mapped_column(JSON, server_default="{}")
     shares: Mapped[dict] = mapped_column(JSON, server_default="{}")

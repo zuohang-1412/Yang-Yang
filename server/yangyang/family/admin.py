@@ -1,4 +1,5 @@
 import os
+from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
@@ -13,8 +14,9 @@ from yangyang.children.models import (
     ParentInvitation,
     ParentLink,
 )
-from yangyang.identity.api import DB, Current
-from yangyang.identity.models import Account, Person
+from yangyang.identity.api import DB, Current, StoredSample, cloud_owner
+from yangyang.identity.models import Account, CloudSample, Person
+from yangyang.identity.pool import pool
 from yangyang.identity.schema import Model, Problem
 
 from .elder_models import ElderInvitation, ElderLink
@@ -48,6 +50,7 @@ class Rosters(Model):
 
 
 class RosterChange(Model):
+    proof: int = 0
     family_id: UUID
     roster_version: int
     action: Literal["assign", "cancel", "remove", "leave", "allow_name", "deny_name"]
@@ -283,6 +286,87 @@ def rosters(current: Current, db: DB) -> Rosters:
     return Rosters(items=items)
 
 
+class ExitPlan(Model):
+    owner: str
+    files: list[StoredSample]
+    used: int
+    before: int
+    after: int
+    stamp: str
+    handover: bool
+
+
+def exit_plan(db, current, body):
+    account = current[1]
+    view, limit = pool(db, account)
+    rows = db.scalars(
+        select(CloudSample)
+        .where(CloudSample.owner == account.account_id)
+        .order_by(CloudSample.sample)
+    ).all()
+    if rows:
+        cloud_owner(current)
+    files = [
+        StoredSample(sample=r.sample, checksum=sha256(r.content.encode()).hexdigest()) for r in rows
+    ]
+    ref = str(body.target)
+    loses = any(
+        not s.manager and s.status == "active" and s.key.endswith("/" + ref) for s in view.slots
+    )
+    stamp = sha256(
+        str(
+            (
+                body.family_id,
+                body.target,
+                body.roster_version,
+                current[0].scope_id,
+                sorted((s.key, s.status, s.gb, s.version) for s in view.slots if ref in s.key),
+                sorted(
+                    (b.key, b.status, b.version)
+                    for b in view.bills
+                    if ref in b.key and b.status != "ready"
+                ),
+                [(t.extra, t.expires, t.cancelled) for t in view.terms],
+                limit,
+                files,
+            )
+        ).encode()
+    ).hexdigest()
+    plan = ExitPlan(
+        owner=view.owner,
+        files=files,
+        used=sum(r.size_bytes for r in rows),
+        before=limit,
+        after=5000 if loses else limit,
+        stamp=stamp,
+        handover=any(ref in b.key for b in view.bills if b.status != "ready"),
+    )
+    proof = sha256(stamp.encode())
+    for row in rows:
+        proof.update(row.content.encode())
+    return (
+        plan,
+        int(proof.hexdigest()[:15], 16) + 1,
+        bool(rows or view.slots or view.terms or view.bills),
+    )
+
+
+@router.post("/departures/preview", operation_id="previewExit")
+def preview_exit(body: RosterChange, current: Current, db: DB) -> ExitPlan:
+    home = db.get(Family, body.family_id, with_for_update=True)
+    actor = db.get(M, (body.family_id, current[2].person_id))
+    if (
+        body.action != "leave"
+        or not actor
+        or actor.member_ref != body.target
+        or home.roster_version != body.roster_version
+        or protection(db, actor)
+    ):
+        raise HTTPException(409, "roster_changed")
+    plan, _, _ = exit_plan(db, current, body)
+    return plan
+
+
 @router.post("/rosters", operation_id="changeRoster")
 def change(body: RosterChange, current: Current, db: DB) -> Rosters:
     fid = body.family_id
@@ -296,6 +380,10 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
         raise HTTPException(404, "family_unavailable")
     if h.roster_version != body.roster_version:
         raise HTTPException(409, "roster_changed")
+    if body.action == "leave":
+        _, proof, required = exit_plan(db, current, body)
+        if (body.proof or required) and proof != body.proof:
+            raise HTTPException(409, "preview_changed")
     rows = members(db, fid)
     person = next((p for p in describe(db, actor, rows) if p.ref == body.target), None)
     if not person:

@@ -15,6 +15,62 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
 
+  test('退家迁移核对内容、换号与损坏，不联网读取副本', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var calls = 0;
+    final client = MockClient((request) async {
+      expect(request.url.path, '/v1/me/quota/export');
+      calls++;
+      return http.Response(
+        jsonEncode({'content': calls == 1 ? 'wrong' : 'fixture'}),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final repo = IdentityRepository(ApiClient(Transport(client)), store);
+    Future<void> login(String id) async {
+      await repo.saveSession(
+        SignIn(
+          token: id,
+          profile: Profile(yangyangId: id, nickname: '禾'),
+          created: false,
+        ),
+      );
+    }
+
+    await login('YY0000000001');
+    final plan = ExitPlan(
+      owner: 'YY0000000001',
+      files: [
+        StoredSample(
+          sample: 77,
+          checksum: sha256.convert(utf8.encode('fixture')).toString(),
+        ),
+      ],
+      used: 7,
+      before: 7000,
+      after: 5000,
+      stamp: 'preview',
+      handover: false,
+    );
+    Future<int> migrate() =>
+        repo.migrateForExit(plan, IdentityRepository.sessionRevision.value);
+    await expectLater(migrate(), throwsStateError);
+    expect(await repo.exitCopies(), isEmpty);
+    expect(await migrate(), greaterThan(0));
+    expect((await repo.exitCopies()).values.single, 'fixture');
+    await login('YY0000000002');
+    expect(await repo.exitCopies(), isEmpty);
+    await expectLater(migrate(), throwsA(isA<ApiFailure>()));
+    await login('YY0000000001');
+    final key = (await store.readAll()).keys.singleWhere(
+      (k) => k.contains('.exit.'),
+    );
+    await store.write(key: key, value: 'damaged');
+    await expectLater(repo.exitCopies(), throwsStateError);
+    expect(calls, 2);
+  });
+
   test('原件选择仅随账号保存在本机，无会话不分配', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final client = MockClient((_) async => fail('无需联网'));

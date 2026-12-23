@@ -26,6 +26,15 @@ class _Repo extends Fake implements IdentityRepository, Transport {
     if (path.endsWith('/pool')) {
       if (method == 'POST') writes++;
       return const PoolView(
+        terms: [
+          Term(
+            version: 'fixture',
+            expires: '2030-02-01T00:00:00Z',
+            over: 1234,
+            cancelled: false,
+            extra: 200,
+          ),
+        ],
         owner: 'A',
         personal: 5000,
         shared: 1234,
@@ -77,6 +86,27 @@ class _Repo extends Fake implements IdentityRepository, Transport {
 }
 
 void main() {
+  testWidgets('退订确认时切换账号，隐藏报价且不发送', (t) async {
+    final repo = _Repo();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: FamilySpace(repo, 'A', () {})),
+        ),
+      ),
+    );
+    for (final label in ['家庭共享空间', '退订模拟套餐']) {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    expect(find.textContaining('预计本人超额 1234 字节'), findsOneWidget);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('确认退订'), findsNothing);
+    expect(find.textContaining('预计本人超额 1234 字节'), findsNothing);
+    expect(repo.writes, 0);
+  });
   testWidgets('交接确认时切换账号，隐藏报价且不发送', (t) async {
     final repo = _Repo();
     await t.pumpWidget(

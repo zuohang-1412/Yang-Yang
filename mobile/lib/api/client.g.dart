@@ -2208,6 +2208,45 @@ final class EraseRecord {
   };
 }
 
+final class ExitPlan {
+  const ExitPlan({
+    required this.owner,
+    required this.files,
+    required this.used,
+    required this.before,
+    required this.after,
+    required this.stamp,
+    required this.handover,
+  });
+  final String owner;
+  final List<StoredSample> files;
+  final int used;
+  final int before;
+  final int after;
+  final String stamp;
+  final bool handover;
+  factory ExitPlan.fromJson(Map<String, dynamic> data) => ExitPlan(
+    owner: data['owner'] as String,
+    files: (data['files'] as List)
+        .map((item) => StoredSample.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    used: data['used'] as int,
+    before: data['before'] as int,
+    after: data['after'] as int,
+    stamp: data['stamp'] as String,
+    handover: data['handover'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'files': files.map((item) => item.toJson()).toList(),
+    'used': used,
+    'before': before,
+    'after': after,
+    'stamp': stamp,
+    'handover': handover,
+  };
+}
+
 final class ExpenseBook {
   const ExpenseBook({
     required this.settlements,
@@ -4186,6 +4225,7 @@ final class PoolSlot {
 
 final class PoolView {
   const PoolView({
+    required this.terms,
     required this.owner,
     required this.personal,
     required this.shared,
@@ -4194,6 +4234,7 @@ final class PoolView {
     required this.bills,
     required this.slots,
   });
+  final List<Term> terms;
   final String owner;
   final int personal;
   final int shared;
@@ -4202,6 +4243,9 @@ final class PoolView {
   final List<Bill> bills;
   final List<PoolSlot> slots;
   factory PoolView.fromJson(Map<String, dynamic> data) => PoolView(
+    terms: (data['terms'] as List)
+        .map((item) => Term.fromJson(item as Map<String, dynamic>))
+        .toList(),
     owner: data['owner'] as String,
     personal: data['personal'] as int,
     shared: data['shared'] as int,
@@ -4215,6 +4259,7 @@ final class PoolView {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'terms': terms.map((item) => item.toJson()).toList(),
     'owner': owner,
     'personal': personal,
     'shared': shared,
@@ -5170,22 +5215,26 @@ final class Roster {
 
 final class RosterChange {
   const RosterChange({
+    this.proof = 0,
     required this.familyId,
     required this.rosterVersion,
     required this.action,
     required this.target,
   });
+  final int proof;
   final String familyId;
   final int rosterVersion;
   final String action;
   final String target;
   factory RosterChange.fromJson(Map<String, dynamic> data) => RosterChange(
+    proof: (data['proof'] ?? 0) as int,
     familyId: data['familyId'] as String,
     rosterVersion: data['rosterVersion'] as int,
     action: data['action'] as String,
     target: data['target'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'proof': proof,
     'familyId': familyId,
     'rosterVersion': rosterVersion,
     'action': action,
@@ -5826,6 +5875,35 @@ final class StoredSample {
     checksum: data['checksum'] as String,
   );
   Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
+}
+
+final class Term {
+  const Term({
+    required this.version,
+    required this.expires,
+    required this.over,
+    required this.cancelled,
+    required this.extra,
+  });
+  final String version;
+  final String expires;
+  final int over;
+  final bool cancelled;
+  final int extra;
+  factory Term.fromJson(Map<String, dynamic> data) => Term(
+    version: data['version'] as String,
+    expires: data['expires'] as String,
+    over: data['over'] as int,
+    cancelled: data['cancelled'] as bool,
+    extra: data['extra'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'expires': expires,
+    'over': over,
+    'cancelled': cancelled,
+    'extra': extra,
+  };
 }
 
 final class TimelineBoard {
@@ -7155,6 +7233,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/rosters',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExitPlan> previewExit(RosterChange body, String token) async {
+    return ExitPlan.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/departures/preview',
         body: body.toJson(),
         token: token,
       ),

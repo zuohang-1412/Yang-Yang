@@ -19,7 +19,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
   List<Departure> exits = [];
   String _short(String id) => id.substring(0, id.length.clamp(0, 6));
   static const impact =
-      '本家名单、照护、亲属关联及相关待确认邀请将失效。账号、其他家庭和历史署名保留。重新加入需新邀请，旧授权不恢复。停止使用本家共享空间，保留个人 5 GB。请先迁出个人文件，已另存副本无法收回。本地模拟未接入云文件。';
+      '本家名单、照护、亲属关联及相关待确认邀请将失效。账号、其他家庭和历史署名保留。重新加入需新邀请，旧授权不恢复。停止使用本家共享空间，保留个人 5 GB。移除不会代为读取或迁移对方文件，已另存副本无法收回。';
   List<Roster> homes = [];
   bool busy = false;
   String? error;
@@ -65,9 +65,58 @@ class _RosterState extends ConsumerState<RosterScreen> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => error = '未能确认名称、名单或权限，请刷新后核对。');
+      if (mounted) {
+        setState(
+          () => error = change?.action == 'leave'
+              ? '退出结果待核对，请刷新家庭名单。若仍在家中，请重新预览并迁移。'
+              : '未能确认名称、名单或权限，请刷新后核对。',
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> copies() async {
+    final revision = IdentityRepository.sessionRevision.value;
+    try {
+      final rows = await ref.read(identityProvider).exitCopies();
+      if (!mounted || revision != IdentityRepository.sessionRevision.value) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (c) => ValueListenableBuilder(
+          valueListenable: IdentityRepository.sessionRevision,
+          builder: (context, value, _) => value != revision
+              ? const SizedBox.shrink()
+              : AlertDialog(
+                  title: const Text('本机副本 · 已校验'),
+                  scrollable: true,
+                  content: Column(
+                    children: [
+                      if (rows.isEmpty) const Text('本账号暂无本机副本'),
+                      for (final row in rows.entries)
+                        ExpansionTile(
+                          title: Text(row.key),
+                          children: [SelectableText(row.value)],
+                        ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('本机副本无法读取或校验失败')));
+      }
     }
   }
 
@@ -169,6 +218,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
         title: const Text('家庭管理'),
         actions: [
           IconButton(
+            tooltip: '刷新家庭名单',
             onPressed: busy ? null : () => load(),
             icon: const Icon(Icons.refresh),
           ),
@@ -189,6 +239,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
               ),
             ),
             const SizedBox(height: 14),
+            OutlinedButton(onPressed: copies, child: const Text('查看本人退家副本')),
             if (busy)
               const LinearProgressIndicator()
             else if (exits.isEmpty && homes.isEmpty)
@@ -206,79 +257,146 @@ class _RosterState extends ConsumerState<RosterScreen> {
               else
                 OutlinedButton(
                   onPressed: () async {
+                    final repo = ref.read(identityProvider);
+                    final revision = IdentityRepository.sessionRevision.value;
+                    late ExitPlan plan;
+                    try {
+                      plan = await repo.authenticated(
+                        (a, t) => a.previewExit(
+                          RosterChange(
+                            familyId: d.familyId,
+                            rosterVersion: d.rosterVersion,
+                            action: 'leave',
+                            target: d.target,
+                          ),
+                          t,
+                        ),
+                      );
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('无法核对，请在可信设备刷新重试')),
+                        );
+                      }
+                      return;
+                    }
+                    if (!context.mounted ||
+                        revision != IdentityRepository.sessionRevision.value) {
+                      return;
+                    }
+                    Widget guarded(Widget child) => ValueListenableBuilder(
+                      valueListenable: IdentityRepository.sessionRevision,
+                      builder: (_, value, _) => value == revision && mounted
+                          ? child
+                          : const SizedBox.shrink(),
+                    );
                     final proceed = await Navigator.push<bool>(
                       context,
                       MaterialPageRoute(
-                        builder: (c) => Scaffold(
-                          appBar: AppBar(title: const Text('退出前请核对')),
-                          body: SafeArea(
-                            child: ListView(
-                              padding: const EdgeInsets.all(20),
-                              children: [
-                                Text('退出「${d.name}」', style: Leaf.title),
-                                const SizedBox(height: 16),
-                                const Facts([
-                                  (
-                                    Icons.home_outlined,
-                                    '只有你离开',
-                                    '小家会保留，其他家人仍是成员。',
+                        builder: (c) => guarded(
+                          Scaffold(
+                            appBar: AppBar(title: const Text('退出前请核对')),
+                            body: SafeArea(
+                              child: ListView(
+                                padding: const EdgeInsets.all(20),
+                                children: [
+                                  Text('退出「${d.name}」', style: Leaf.title),
+                                  const SizedBox(height: 16),
+                                  const Facts([
+                                    (
+                                      Icons.home_outlined,
+                                      '只有你离开',
+                                      '小家会保留，其他家人仍是成员。',
+                                    ),
+                                    (
+                                      Icons.key_outlined,
+                                      '本家权限和相关邀请失效',
+                                      '你的本家名单、照护、亲属关联及相关待确认邀请失效。重新加入需要新邀请，旧授权不会恢复。',
+                                    ),
+                                    (
+                                      Icons.archive_outlined,
+                                      '保留个人资料和历史署名',
+                                      '账号、其他家庭和个人 5 GB 不受影响。退出后无法使用本家共享空间。退出共享仅停用额度。退家不会退订本人套餐，已另存的副本无法收回。',
+                                    ),
+                                  ]),
+                                  Text(
+                                    '本人文件 ${plan.files.length} 份 · ${plan.used} 字节。模拟额度 ${plan.before} → ${plan.after} 字节（1000 字节代表 1 GB），预计超额 ${(plan.used - plan.after).clamp(0, plan.used)} 字节。',
                                   ),
-                                  (
-                                    Icons.key_outlined,
-                                    '本家权限和相关邀请失效',
-                                    '你的本家名单、照护、亲属关联及相关待确认邀请失效。重新加入需要新邀请，旧授权不会恢复。',
+                                  if (plan.handover)
+                                    const Text('未生效的本家付费交接失效，已生效责任保留至本期末。'),
+                                  for (final f in plan.files)
+                                    Text(
+                                      '样本 #${f.sample} · ${f.checksum.substring(0, 12)}',
+                                    ),
+                                  const Text(
+                                    '仅迁出本人模拟文件至本机安全存储并读回校验。保留原件，返回也保留已写副本。同机副本不算异机备份。',
                                   ),
-                                  (
-                                    Icons.archive_outlined,
-                                    '保留个人资料和历史署名',
-                                    '账号、其他家庭和个人 5 GB 不受影响。退出后无法使用本家共享空间。请先迁出个人文件，已另存的副本无法收回。本地模拟未接入云文件。',
+                                  const SizedBox(height: 20),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(c, true),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Leaf.clay,
+                                    ),
+                                    child: const Text('迁移并核对'),
                                   ),
-                                ]),
-                                const SizedBox(height: 20),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(c, true),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Leaf.clay,
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(c),
+                                    child: const Text('暂不退出'),
                                   ),
-                                  child: const Text('退出家庭'),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(c),
-                                  child: const Text('暂不退出'),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     );
                     if (!context.mounted || proceed != true) return;
+                    late int proof;
+                    try {
+                      proof = await repo.migrateForExit(plan, revision);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('迁移未完成，未退出。请重新预览重试。')),
+                        );
+                      }
+                      return;
+                    }
+                    if (!context.mounted ||
+                        revision != IdentityRepository.sessionRevision.value) {
+                      return;
+                    }
                     final yes = await showDialog<bool>(
                       context: context,
-                      builder: (ctx) => AlertDialog(
-                        scrollable: true,
-                        title: Text('退出「${d.name} · ${_short(d.familyId)}」？'),
-                        content: const Text(
-                          '已核对无本家代管。只有你退出，小家和其他成员都会保留。重新加入需要新的邀请。',
+                      builder: (ctx) => guarded(
+                        AlertDialog(
+                          scrollable: true,
+                          title: Text('退出「${d.name} · ${_short(d.familyId)}」？'),
+                          content: Text(
+                            '已读回核对 ${plan.files.length} 份本人文件。已核对无本家代管。只有你退出，小家和其他成员都会保留。重新加入需要新的邀请。',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('返回'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('确认退出'),
+                            ),
+                          ],
                         ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('返回'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('确认退出'),
-                          ),
-                        ],
                       ),
                     );
-                    if (yes == true && mounted) {
+                    if (yes == true &&
+                        mounted &&
+                        revision == IdentityRepository.sessionRevision.value) {
                       await load(
                         RosterChange(
                           familyId: d.familyId,
                           rosterVersion: d.rosterVersion,
                           action: 'leave',
+                          proof: proof,
                           target: d.target,
                         ),
                       );
