@@ -24,7 +24,16 @@ Future<({BackupPlan plan, SourceManifest manifest})> buildBackup(
     final missing = <String>[];
     for (final r in await diaryRows(owner, checkpoint: true)) {
       if (!personalEligible(owner, r)) continue;
-      if (automatic && !dailyMediaAllowed(r, choices)) continue;
+      if (!dailyMediaAllowed(r, choices) &&
+          (automatic ||
+              choices['照片'] == '自有设备' &&
+                  (r['photo'] != null ||
+                      r['photoHash'] != null ||
+                      r['kind'] == '影像') ||
+              choices['视频'] == '自有设备' &&
+                  (r['video'] != null || r['videoBytes'] != null))) {
+        continue;
+      }
       try {
         r['version'] ??= 0;
         manifest.personal(r);
