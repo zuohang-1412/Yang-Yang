@@ -404,29 +404,31 @@ void main() {
     server.error = '';
     await repo.saveSettlement('a', payment);
     expect(await repo.pendingSettlement('a'), isNull);
-    const budget = BudgetAction(
-      author: 'a',
-      relation: 'r',
-      operation: 'plan',
-      month: 202612,
-      category: '日用品',
-      action: 'paid',
-      label: '洗衣液',
-      cents: 3600,
-      target: 'wish',
-      creator: 'b',
-    );
-    server.error = 'network';
-    await expectLater(repo.saveBudget('a', budget), failure);
-    final cold = IdentityRepository(ApiClient(server), vault);
-    await bind('b');
-    expect(await cold.pendingBudget('b'), isNull);
-    await expectLater(cold.saveBudget('a', budget), failure);
-    await bind('a');
-    expect((await cold.pendingBudget('a'))!.toJson(), budget.toJson());
-    await expectLater(cold.saveSettlement('a', payment), failure);
-    server.error = 'expense_changed';
-    await expectLater(cold.saveBudget('a', budget), failure);
-    expect(await cold.pendingBudget('a'), isNull);
+    for (final transfer in [false, true]) {
+      final budget = BudgetAction(
+        author: 'a',
+        relation: 'r',
+        operation: 'plan',
+        month: 202612,
+        category: '日用品',
+        action: transfer ? 'transfer' : 'paid',
+        label: transfer ? '旅行' : '洗衣液',
+        cents: 3600,
+        target: transfer ? 'r' : 'wish',
+        creator: transfer ? 'a' : 'b',
+      );
+      server.error = 'network';
+      await expectLater(repo.saveBudget('a', budget), failure);
+      final cold = IdentityRepository(ApiClient(server), vault);
+      await bind('b');
+      expect(await cold.pendingBudget('b'), isNull);
+      await expectLater(cold.saveBudget('a', budget), failure);
+      await bind('a');
+      expect((await cold.pendingBudget('a'))!.toJson(), budget.toJson());
+      await expectLater(cold.saveSettlement('a', payment), failure);
+      server.error = 'expense_changed';
+      await expectLater(cold.saveBudget('a', budget), failure);
+      expect(await cold.pendingBudget('a'), isNull);
+    }
   });
 }
