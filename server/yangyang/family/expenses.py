@@ -128,7 +128,7 @@ class SplitInput(Model):
     original_author: UUID
     original_operation: UUID
     linked: bool = Field(strict=True)
-    net: int = Field(strict=True, gt=0, le=MAX)
+    net: int = Field(strict=True, ge=0, le=MAX)
     # All amounts follow the original recorder's perspective.
     own_returned: int = Field(strict=True, ge=0, le=MAX)
     mode: str = Field(pattern="^(amount|ratio|units)$")
@@ -157,7 +157,26 @@ class SplitInput(Model):
         return self.original_author, self.original_operation, self.linked, self.net
 
 
+class Settlement(Base):
+    __tablename__ = "expense_settlements"
+    author: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    relation: Mapped[UUID] = mapped_column(index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class SettlementInput(Model):
+    author: UUID
+    operation: UUID
+    relation: UUID
+    split_author: UUID
+    split_operation: UUID
+    paying: bool = Field(strict=True)
+    cents: int = Field(strict=True, gt=0, le=MAX * 4)
+
+
 class ExpenseBook(Model):
+    settlements: list[SettlementInput]
     splits: list[SplitInput]
     relation: UUID
     owner: UUID
@@ -190,6 +209,7 @@ def books(current: Current, db: DB) -> ExpenseBooks:
             peer=db.get(Person, other).nickname,
             active=True,
             entries=[],
+            settlements=[],
             splits=[],
             refunds=[],
             reviews=[],
@@ -208,6 +228,7 @@ def books(current: Current, db: DB) -> ExpenseBooks:
                 peer=r.peer_name if own else r.author_name,
                 active=False,
                 entries=[],
+                settlements=[],
                 splits=[],
                 refunds=[],
                 reviews=[],
@@ -225,6 +246,8 @@ def books(current: Current, db: DB) -> ExpenseBooks:
         receipt = RefundReceipt.model_validate(item.payload | {"recorded": item.recorded})
         if receipt.relation in result:
             result[receipt.relation].refunds.append(receipt)
+    for receipt in db.scalars(select(Settlement).where(Settlement.relation.in_(result.keys()))):
+        result[receipt.relation].settlements.append(SettlementInput.model_validate(receipt.payload))
     for split in db.scalars(select(Split).where(Split.relation.in_(result.keys()))):
         result[split.relation].splits.append(SplitInput.model_validate(split.payload))
     return ExpenseBooks(books=list(result.values()))
@@ -390,6 +413,19 @@ def split_expense(body: SplitInput, current: Current, db: DB) -> SplitInput:
         return body
     if not p or p.ended_at or p.first_stopped or p.second_stopped:
         raise HTTPException(404, "expense_unavailable")
+    _, keys = validate_snapshot(db, p, body)
+    splits = relation_splits(db, body.relation)
+    if body.net == 0 and not transfer_adjustment(db, splits, body, keys):
+        raise HTTPException(409, "expense_changed")
+    for item in splits.values():
+        if item.snapshot() == body.snapshot():
+            raise HTTPException(409, "expense_changed")
+    db.add(Split(author=me, operation=body.operation, relation=body.relation, payload=payload))
+    db.commit()
+    return body
+
+
+def validate_snapshot(db, p, body):
     author = next(
         (
             x
@@ -418,9 +454,57 @@ def split_expense(body: SplitInput, current: Current, db: DB) -> SplitInput:
         or not 0 <= returned - body.own_returned <= original.peer_paid
     ):
         raise HTTPException(409, "expense_changed")
-    for item in db.scalars(select(Split).where(Split.relation == body.relation)):
-        if SplitInput.model_validate(item.payload).snapshot() == body.snapshot():
+    return original, {(uuid5(body.relation, str(person)), op) for person, op in keys}
+
+
+def relation_splits(db, relation):
+    splits = {}
+    for row in db.scalars(select(Split).where(Split.relation == relation)):
+        d = SplitInput.model_validate(row.payload)
+        splits[d.author, d.operation] = d
+    return splits
+
+
+def transfer_adjustment(db, splits, d, keys, actor=None):
+    target = d.author, d.operation
+    due = 0
+    confirmations = {}
+    for receipt in db.scalars(select(Settlement).where(Settlement.relation == d.relation)):
+        r = SettlementInput.model_validate(receipt.payload)
+        key = r.split_author, r.split_operation
+        if key == target and r.author == actor:
             raise HTTPException(409, "expense_changed")
-    db.add(Split(author=me, operation=body.operation, relation=body.relation, payload=payload))
+        confirmations.setdefault(key, []).append(r)
+    # Count each completed transfer once, in the current original author's direction.
+    for key, pair in confirmations.items():
+        prior = splits[key]
+        if len(pair) == 2 and (prior.original_author, prior.original_operation) in keys:
+            payer = next(r for r in pair if r.paying)
+            due += payer.cents if payer.author == d.original_author else -payer.cents
+    return due
+
+
+@router.post("/settlements", operation_id="recordSettlement")
+def settle(body: SettlementInput, current: Current, db: DB) -> SettlementInput:
+    me, p = lock_relation(body, current, db)
+    payload = body.model_dump(mode="json", by_alias=True)
+    old = db.get(Settlement, (me, body.operation))
+    if old:
+        if old.payload != payload:
+            raise HTTPException(409, "expense_changed")
+        return body
+    if not p or p.ended_at or p.first_stopped or p.second_stopped:
+        raise HTTPException(404, "expense_unavailable")
+    splits = relation_splits(db, body.relation)
+    target = body.split_author, body.split_operation
+    if target not in splits:
+        raise HTTPException(404, "expense_unavailable")
+    d = splits[target]
+    original, keys = validate_snapshot(db, p, d)
+    due = original.own_paid - d.own_returned - d.first_share
+    due += transfer_adjustment(db, splits, d, keys, body.author)
+    if body.cents != abs(due) or body.paying != ((due < 0) == (body.author == d.original_author)):
+        raise HTTPException(409, "expense_changed")
+    db.add(Settlement(author=me, operation=body.operation, relation=body.relation, payload=payload))
     db.commit()
     return body

@@ -39,6 +39,7 @@ void main() {
       uses: const [ExpenseUse(label: '旅行', cents: 30000)],
     );
     final book = ExpenseBook(
+      settlements: [],
       splits: [],
       relation: 'r',
       owner: 'a',
@@ -96,6 +97,7 @@ void main() {
     for (final owner in ['a', 'b']) {
       for (final same in [false, true]) {
         final b = ExpenseBook(
+          settlements: [],
           splits: [],
           relation: 'r',
           owner: owner,
@@ -163,6 +165,7 @@ void main() {
         entries: [row, other],
         reviews: [],
         refunds: [],
+        settlements: [],
         splits: [],
       );
       SplitInput receipt(bool linked) => SplitInput(
@@ -182,6 +185,19 @@ void main() {
         secondShare: 5000,
       );
       b.splits.add(receipt(false));
+      SettlementInput confirmation(String id) => SettlementInput(
+        author: id,
+        operation: id,
+        relation: 'r',
+        splitAuthor: 'b',
+        splitOperation: '1',
+        paying: id == 'b',
+        cents: 5000,
+      );
+      b.settlements.add(confirmation('b'));
+      expect(transferAdjustment(b, row), 0);
+      b.settlements.addAll([confirmation('a'), confirmation('a')]);
+      expect(transferAdjustment(b, row), -5000);
       final saved = activeSplit(b, row)!;
       expect(
         balance(
@@ -229,6 +245,23 @@ void main() {
       b.splits.addAll([receipt(false), receipt(true)]);
       expect(activeSplit(b, row), isNull);
       expect(totalNet(b), 11900);
+      expect(transferAdjustment(b, row), -5000);
+      b.refunds.add(
+        const RefundReceipt(
+          author: 'a',
+          relation: 'r',
+          operation: 'rest',
+          originalAuthor: 'a',
+          originalOperation: 'a',
+          cents: 11900,
+          recorded: '2026-12-23T00:00:01Z',
+        ),
+      );
+      expect(totalNet(b), 0);
+      expect(
+        balance('小禾', 0, 0, transferAdjustment(b, row)),
+        contains('小禾待还 50.00'),
+      );
     }
   });
   test('分与字符边界', () {
@@ -351,5 +384,25 @@ void main() {
     server.error = '';
     await repo.saveSplit('a', split);
     expect(await repo.pendingSplit('a'), isNull);
+    const payment = SettlementInput(
+      author: 'a',
+      operation: 'payment',
+      relation: 'r',
+      splitAuthor: 'b',
+      splitOperation: '1',
+      paying: true,
+      cents: 5000,
+    );
+    server.error = 'network';
+    await expectLater(repo.saveSettlement('a', payment), failure);
+    await expectLater(repo.saveSplit('a', split), failure);
+    await bind('b');
+    expect(await repo.pendingSettlement('b'), isNull);
+    await expectLater(repo.saveSettlement('a', payment), failure);
+    await bind('a');
+    expect((await repo.pendingSettlement('a'))!.toJson(), payment.toJson());
+    server.error = '';
+    await repo.saveSettlement('a', payment);
+    expect(await repo.pendingSettlement('a'), isNull);
   });
 }

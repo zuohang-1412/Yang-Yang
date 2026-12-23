@@ -450,3 +450,175 @@ def test_splits(client):
     post(client, b, path, current | {"operation": uid()}, 404)
     post(client, x, ACCEPT, send(client, a, x))
     assert not book(x)["splits"] and not book(a)["splits"]
+
+
+def test_settlements(client):
+    a, b, h = pair(client, 9964)
+    x = register(client, 9966)
+
+    def uid():
+        return str(uuid4())
+
+    def book(user):
+        return client.get(URL, headers=bearer(user)).json()["books"][0]
+
+    one, two = book(a)["owner"], book(b)["owner"]
+    rel = book(a)["relation"]
+    ticket = {
+        "author": one,
+        "relation": rel,
+        "operation": uid(),
+        "label": "车票",
+        "cents": 12000,
+        "ownPaid": 12000,
+        "peerPaid": 0,
+        "beneficiary": "both",
+        "uses": [{"label": "旅行", "cents": 12000}],
+    }
+    post(client, a, URL, ticket)
+    origin = {"relation": rel, "originalAuthor": one, "originalOperation": ticket["operation"]}
+    split = dict(
+        **origin,
+        author=one,
+        operation=uid(),
+        linked=False,
+        net=12000,
+        ownReturned=0,
+        mode="amount",
+        first=7000,
+        second=5000,
+        tailFirst=True,
+        firstShare=7000,
+        secondShare=5000,
+    )
+    post(client, a, URL + "/splits", split)
+    path = URL + "/settlements"
+    pay = {
+        "author": two,
+        "relation": rel,
+        "operation": uid(),
+        "splitAuthor": one,
+        "splitOperation": split["operation"],
+        "paying": True,
+        "cents": 5000,
+    }
+    receive = pay | {"author": one, "operation": uid(), "paying": False}
+    for user in (x, a):
+        post(client, user, path, pay, 404)
+    for patch in [{"paying": False}, {"cents": 4999}]:
+        post(client, b, path, pay | patch, 409)
+
+    def submit(user, data):
+        return client.post(path, json=data, headers=bearer(user)).status_code
+
+    with ThreadPoolExecutor(3) as pool:
+        assert list(pool.map(lambda _: submit(b, pay), range(3))) == [200] * 3
+    assert book(a)["settlements"] == [pay]
+    post(client, b, path, pay | {"operation": uid()}, 409)
+    post(client, b, path, pay | {"paying": False}, 409)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(lambda _: submit(a, receive | {"operation": uid()}), range(2))) == [
+            200,
+            409,
+        ]
+    assert len(book(b)["settlements"]) == 2
+    other = ticket | {"author": two, "operation": uid(), "ownPaid": 0, "peerPaid": 12000}
+    post(client, b, URL, other)
+    post(
+        client,
+        b,
+        URL + "/reviews",
+        {
+            "author": two,
+            "relation": rel,
+            "operation": uid(),
+            "mine": other["operation"],
+            "peer": ticket["operation"],
+            "same": True,
+            "mineRefunded": 0,
+            "peerRefunded": 0,
+        },
+    )
+    post(client, b, path, pay)
+    joined = split | {
+        "linked": True,
+        "operation": uid(),
+        "originalAuthor": two,
+        "originalOperation": other["operation"],
+        "first": 5000,
+        "firstShare": 5000,
+        "second": 7000,
+        "secondShare": 7000,
+    }
+    post(client, a, URL + "/splits", joined)
+    post(client, b, path, pay | {"operation": uid(), "splitOperation": joined["operation"]}, 409)
+    post(client, a, URL + "/refunds", dict(**origin, author=one, operation=uid(), cents=12000))
+    post(client, a, path, receive | {"splitOperation": joined["operation"], "paying": True}, 409)
+    zero = joined | {
+        "operation": uid(),
+        "net": 0,
+        "first": 0,
+        "second": 0,
+        "firstShare": 0,
+        "secondShare": 0,
+    }
+    post(client, a, URL + "/splits", zero)
+    back = receive | {"splitOperation": zero["operation"], "paying": True, "operation": uid()}
+    got = pay | {"splitOperation": zero["operation"], "paying": False, "operation": uid()}
+    with ThreadPoolExecutor(2) as pool:
+        result = pool.submit(submit, b, got)
+        assert submit(a, back) == result.result() == 200
+    for user, data in [(a, back), (b, got), (b, pay)]:
+        post(client, user, path, data)
+    assert len(book(a)["settlements"]) == 4
+    # An unconfirmed payment on another receipt must not create a reverse debt.
+    fresh = ticket | {"operation": uid()}
+    post(client, a, URL, fresh)
+    fresh_split = split | {"originalOperation": fresh["operation"], "operation": uid()}
+    post(client, a, URL + "/splits", fresh_split)
+    pending = pay | {"operation": uid(), "splitOperation": fresh_split["operation"]}
+    post(client, b, path, pending)
+    post(
+        client,
+        a,
+        URL + "/refunds",
+        origin
+        | {
+            "originalOperation": fresh["operation"],
+            "author": one,
+            "operation": uid(),
+            "cents": 12000,
+        },
+    )
+    post(client, b, path, pending)
+    post(
+        client,
+        a,
+        path,
+        receive | {"splitOperation": fresh_split["operation"], "operation": uid()},
+        409,
+    )
+    post(
+        client,
+        a,
+        URL + "/splits",
+        zero
+        | {
+            "operation": uid(),
+            "linked": False,
+            "originalAuthor": one,
+            "originalOperation": fresh["operation"],
+            "ownReturned": 12000,
+        },
+        409,
+    )
+    assert len(book(a)["settlements"]) == 5
+    post(
+        client,
+        a,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    post(client, b, path, got | {"operation": uid()}, 404)
+    post(client, x, ACCEPT, send(client, a, x))
+    assert not book(x)["settlements"] and not book(a)["settlements"]
