@@ -2906,9 +2906,33 @@
             },
             "title": "Books",
             "type": "array"
+          },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPurchase"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseRecipient"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/ShareExpense"
+            },
+            "title": "Shares",
+            "type": "array"
           }
         },
         "required": [
+          "recipients",
+          "shares",
+          "received",
           "books"
         ],
         "title": "ExpenseBooks",
@@ -2989,6 +3013,37 @@
           "uses"
         ],
         "title": "ExpenseInput",
+        "type": "object"
+      },
+      "ExpenseRecipient": {
+        "additionalProperties": false,
+        "properties": {
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "yangyangId": {
+            "title": "Yangyangid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yangyangId",
+          "relation",
+          "member",
+          "nickname"
+        ],
+        "title": "ExpenseRecipient",
         "type": "object"
       },
       "ExpenseUse": {
@@ -5580,6 +5635,23 @@
         "title": "ProfileReview",
         "type": "object"
       },
+      "PurchaseInbox": {
+        "additionalProperties": false,
+        "properties": {
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPurchase"
+            },
+            "title": "Received",
+            "type": "array"
+          }
+        },
+        "required": [
+          "received"
+        ],
+        "title": "PurchaseInbox",
+        "type": "object"
+      },
       "QuotaSample": {
         "additionalProperties": false,
         "properties": {
@@ -6986,6 +7058,71 @@
           "cents"
         ],
         "title": "SettlementInput",
+        "type": "object"
+      },
+      "ShareExpense": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "relation",
+          "author",
+          "operation",
+          "member",
+          "version"
+        ],
+        "title": "ShareExpense",
+        "type": "object"
+      },
+      "SharedPurchase": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "receipt": {
+            "format": "uuid",
+            "title": "Receipt",
+            "type": "string"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt",
+          "sender",
+          "cents"
+        ],
+        "title": "SharedPurchase",
         "type": "object"
       },
       "SignIn": {
@@ -12593,6 +12730,69 @@
         "summary": "Budget"
       }
     },
+    "/v1/expenses/received": {
+      "get": {
+        "operationId": "purchaseInbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseInbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Purchase Inbox"
+      }
+    },
     "/v1/expenses/refunds": {
       "post": {
         "operationId": "recordRefund",
@@ -12810,6 +13010,79 @@
           }
         ],
         "summary": "Settle"
+      }
+    },
+    "/v1/expenses/share": {
+      "post": {
+        "operationId": "shareExpense",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareExpense"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareExpense"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Share Expense"
       }
     },
     "/v1/expenses/splits": {

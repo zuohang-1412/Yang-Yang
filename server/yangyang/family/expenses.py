@@ -8,10 +8,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current
-from yangyang.identity.models import Person
+from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
-from .models import Partnership
+from .models import Membership, Partnership
 
 router = APIRouter(
     prefix="/v1/expenses", responses={n: {"model": Problem} for n in (401, 404, 409, 422)}
@@ -190,7 +190,120 @@ class ExpenseBook(Model):
     refunds: list[RefundReceipt]
 
 
+class ExpenseShare(Base):
+    __tablename__ = "expense_shares"
+    author: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    member: Mapped[UUID] = mapped_column(primary_key=True, index=True)
+    # Odd revisions grant access. Keep even revisions to reject delayed grants.
+    version: Mapped[int]
+    __table_args__ = (
+        ForeignKeyConstraint(["author", "operation"], ["expenses.author", "expenses.operation"]),
+    )
+
+
+class ShareExpense(Model):
+    relation: UUID
+    author: UUID
+    operation: UUID
+    member: UUID
+    version: int = Field(strict=True, gt=0, le=2147483647)
+
+
+class ExpenseRecipient(Model):
+    yangyang_id: str
+    relation: UUID
+    member: UUID
+    nickname: str
+
+
+class SharedPurchase(Model):
+    receipt: UUID
+    sender: str
+    cents: int
+
+
+def recipients(p):
+    return (
+        select(Membership, Person.nickname, Account.public_id)
+        .select_from(Membership)
+        .join(Person)
+        .join(Account, Person.account_id == Account.account_id)
+        .where(
+            Membership.family_id == p.family_id,
+            Membership.person_id.not_in([p.first_id, p.second_id]),
+            Person.account_id.is_not(None),
+        )
+    )
+
+
+@router.post("/share", operation_id="shareExpense")
+def share_expense(body: ShareExpense, current: Current, db: DB) -> ShareExpense:
+    me, p = lock_relation(body, current, db)
+    row = db.get(Expense, (me, body.operation))
+    if (
+        not p
+        or p.ended_at
+        or p.first_stopped
+        or p.second_stopped
+        or not row
+        or row.relation != body.relation
+        or not db.scalar(
+            recipients(p).where(Membership.member_ref == body.member).with_for_update(of=Membership)
+        )
+    ):
+        raise HTTPException(404, "expense_unavailable")
+    old = db.get(ExpenseShare, (me, body.operation, body.member))
+    version = old.version if old else 0
+    if body.version == version:
+        return body
+    if body.version != version + 1:
+        raise HTTPException(409, "expense_changed")
+    if not old:
+        old = ExpenseShare(author=me, operation=body.operation, member=body.member)
+        db.add(old)
+    old.version = body.version
+    db.commit()
+    return body
+
+
+def received_purchases(db, me):
+    return [
+        SharedPurchase(
+            receipt=uuid5(s.member, f"{s.author}:{s.operation}"),
+            sender=r.author_name,
+            cents=r.payload["cents"],
+        )
+        for s, r in db.execute(
+            select(ExpenseShare, Expense)
+            .join(Expense)
+            .join(Partnership, Partnership.invitation_id == Expense.relation)
+            .join(Membership, Membership.member_ref == ExpenseShare.member)
+            .where(
+                Membership.person_id == me,
+                Membership.family_id == Partnership.family_id,
+                Partnership.ended_at.is_(None),
+                Partnership.first_stopped.is_(None),
+                Partnership.second_stopped.is_(None),
+                ExpenseShare.version % 2 == 1,
+            )
+        )
+    ]
+
+
+class PurchaseInbox(Model):
+    received: list[SharedPurchase]
+
+
+@router.get("/received", operation_id="purchaseInbox")
+def purchase_inbox(current: Current, db: DB) -> PurchaseInbox:
+    return PurchaseInbox(received=received_purchases(db, current[2].person_id))
+
+
 class ExpenseBooks(Model):
+    recipients: list[ExpenseRecipient]
+    shares: list[ShareExpense]
+    received: list[SharedPurchase]
     books: list[ExpenseBook]
 
 
@@ -198,11 +311,18 @@ class ExpenseBooks(Model):
 def books(current: Current, db: DB) -> ExpenseBooks:
     me = current[2].person_id
     result = {}
+    targets = []
     for p in db.scalars(
         select(Partnership).where((Partnership.first_id == me) | (Partnership.second_id == me))
     ):
         if p.ended_at or p.first_stopped or p.second_stopped:
             continue
+        targets.extend(
+            ExpenseRecipient(
+                relation=p.invitation_id, member=m.member_ref, nickname=n, yangyang_id=pid
+            )
+            for m, n, pid in db.execute(recipients(p))
+        )
         other = p.first_id if p.second_id == me else p.second_id
         result[p.invitation_id] = ExpenseBook(
             relation=p.invitation_id,
@@ -270,7 +390,26 @@ def books(current: Current, db: DB) -> ExpenseBooks:
         for row in book.entries:
             if not row.month:
                 row.month = dates.get((row.relation, row.author, row.operation), 0)
-    return ExpenseBooks(books=list(result.values()))
+    active = {(t.relation, t.member) for t in targets}
+    shares = [
+        ShareExpense(
+            relation=r.relation,
+            author=uuid5(r.relation, str(me)),
+            operation=s.operation,
+            member=s.member,
+            version=s.version,
+        )
+        for s, r in db.execute(
+            select(ExpenseShare, Expense).join(Expense).where(ExpenseShare.author == me)
+        )
+        if (r.relation, s.member) in active
+    ]
+    return ExpenseBooks(
+        books=list(result.values()),
+        recipients=targets,
+        shares=shares,
+        received=received_purchases(db, me),
+    )
 
 
 @router.post("", operation_id="recordExpense")

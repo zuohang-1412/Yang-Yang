@@ -2083,14 +2083,34 @@ final class ExpenseBook {
 }
 
 final class ExpenseBooks {
-  const ExpenseBooks({required this.books});
+  const ExpenseBooks({
+    required this.recipients,
+    required this.shares,
+    required this.received,
+    required this.books,
+  });
+  final List<ExpenseRecipient> recipients;
+  final List<ShareExpense> shares;
+  final List<SharedPurchase> received;
   final List<ExpenseBook> books;
   factory ExpenseBooks.fromJson(Map<String, dynamic> data) => ExpenseBooks(
+    recipients: (data['recipients'] as List)
+        .map((item) => ExpenseRecipient.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    shares: (data['shares'] as List)
+        .map((item) => ShareExpense.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => SharedPurchase.fromJson(item as Map<String, dynamic>))
+        .toList(),
     books: (data['books'] as List)
         .map((item) => ExpenseBook.fromJson(item as Map<String, dynamic>))
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'recipients': recipients.map((item) => item.toJson()).toList(),
+    'shares': shares.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
     'books': books.map((item) => item.toJson()).toList(),
   };
 }
@@ -2143,6 +2163,32 @@ final class ExpenseInput {
     'peerPaid': peerPaid,
     'beneficiary': beneficiary,
     'uses': uses.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ExpenseRecipient {
+  const ExpenseRecipient({
+    required this.yangyangId,
+    required this.relation,
+    required this.member,
+    required this.nickname,
+  });
+  final String yangyangId;
+  final String relation;
+  final String member;
+  final String nickname;
+  factory ExpenseRecipient.fromJson(Map<String, dynamic> data) =>
+      ExpenseRecipient(
+        yangyangId: data['yangyangId'] as String,
+        relation: data['relation'] as String,
+        member: data['member'] as String,
+        nickname: data['nickname'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'yangyangId': yangyangId,
+    'relation': relation,
+    'member': member,
+    'nickname': nickname,
   };
 }
 
@@ -4001,6 +4047,19 @@ final class ProfileReview {
   };
 }
 
+final class PurchaseInbox {
+  const PurchaseInbox({required this.received});
+  final List<SharedPurchase> received;
+  factory PurchaseInbox.fromJson(Map<String, dynamic> data) => PurchaseInbox(
+    received: (data['received'] as List)
+        .map((item) => SharedPurchase.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class QuotaSample {
   const QuotaSample({required this.sample});
   final int sample;
@@ -4982,6 +5041,56 @@ final class SettlementInput {
     'splitAuthor': splitAuthor,
     'splitOperation': splitOperation,
     'paying': paying,
+    'cents': cents,
+  };
+}
+
+final class ShareExpense {
+  const ShareExpense({
+    required this.relation,
+    required this.author,
+    required this.operation,
+    required this.member,
+    required this.version,
+  });
+  final String relation;
+  final String author;
+  final String operation;
+  final String member;
+  final int version;
+  factory ShareExpense.fromJson(Map<String, dynamic> data) => ShareExpense(
+    relation: data['relation'] as String,
+    author: data['author'] as String,
+    operation: data['operation'] as String,
+    member: data['member'] as String,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'author': author,
+    'operation': operation,
+    'member': member,
+    'version': version,
+  };
+}
+
+final class SharedPurchase {
+  const SharedPurchase({
+    required this.receipt,
+    required this.sender,
+    required this.cents,
+  });
+  final String receipt;
+  final String sender;
+  final int cents;
+  factory SharedPurchase.fromJson(Map<String, dynamic> data) => SharedPurchase(
+    receipt: data['receipt'] as String,
+    sender: data['sender'] as String,
+    cents: data['cents'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'receipt': receipt,
+    'sender': sender,
     'cents': cents,
   };
 }
@@ -6281,6 +6390,23 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<ShareExpense> shareExpense(ShareExpense body, String token) async {
+    return ShareExpense.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/share',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PurchaseInbox> purchaseInbox(String token) async {
+    return PurchaseInbox.fromJson(
+      await transport.send('GET', '/v1/expenses/received', token: token),
     );
   }
 
