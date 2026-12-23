@@ -332,3 +332,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 使用空测试设备、YY_ENV=test 和独立 PostgreSQL 临时 schema（名称以 yy145_ 开头，PGOPTIONS 只指定该 schema）。在 server 目录升级至 0064，运行 python expense_fixture.py android 或 ios。脚本通过本地接口预置伴侣和两张原单，直接插入两位同名家人的成员关系。启动同一测试环境的回环服务，Android 反向转发本机端口。
 
 在 mobile 运行 `flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:19145 integration_test/expense_sharing_test.dart`。首轮核对两人、授权、前台撤回、断网清除和遮挡。保留安装，结束进程后追加 `--dart-define=COLD=true --dart-define=SWITCH=true`。看到 READY_FOR_SWITCH 后进入系统最近任务，查看预览，另在 server 执行 `python expense_fixture.py android revoke`（iOS 用 ios），返回应用，检查冷启、后台撤回、再次授权、手动撤回与解除关系。再次运行需全新测试家庭。
+
+## M09 v2.2.0 按位置找物品
+
+使用空模拟器和独立测试 schema 的本地服务。Android 先反向转发本机端口。用 flutter build apk --debug 或 flutter build ios --simulator --debug，加上 `-t integration_test/inventory_test.dart --dart-define=YY_API_ORIGIN=http://127.0.0.1:18746`。仅安装一次，启动后核对 ITEM_MASKED_READY 和测试通过，切换应用核验系统预览。结束进程后保留数据重新启动，核对 ITEM_COLD_SWITCH_OK 和测试通过。虚构 PNG 由照片通道注入，模拟离线后从重新连接、待办进入，换号使用测试仓库登录。不要在有个人数据的设备上运行。
