@@ -9,6 +9,7 @@ import 'diary.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
 import 'offline_record.dart';
+import 'media_review.dart';
 
 class Moment {
   const Moment(
@@ -263,6 +264,11 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
                       const Diary(initialView: DiaryView.history, trash: true),
                     ),
                     child: const Text('回收站'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        open(MediaReview(widget.owner, widget.repo)),
+                    child: const Text('重复与相似影像'),
                   ),
                 ],
               ),
