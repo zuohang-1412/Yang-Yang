@@ -26,3 +26,5 @@ typedef StockBatch = ({
   int cents,
   String expires,
 });
+
+typedef StockUse = ({String id, String item, String? batch, int quantity});

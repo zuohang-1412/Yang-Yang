@@ -321,6 +321,7 @@ void main() {
     final beforeTodos = await todoRows('禾');
     final v13 = sqlite3.open(file.path);
     v13.execute("PRAGMA key = '${values[slot]}'");
+    v13.execute('DROP TABLE inventory_uses');
     v13.execute('DROP TABLE inventory_batches');
     v13.execute('DROP TABLE inventory');
     v13.execute('DROP TABLE inventory_mask');
@@ -331,14 +332,47 @@ void main() {
     expect(await todoRows('禾'), beforeTodos);
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 15);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 16);
+    v3.execute('DROP TABLE inventory_uses');
     v3.execute('DROP TABLE inventory_batches');
+    v3.execute('DROP TABLE inventory');
+    const oldSchema =
+        'CREATE TABLE inventory(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,location TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),unit TEXT NOT NULL,photo BLOB)';
+    v3.execute(oldSchema);
     v3.execute("INSERT INTO inventory VALUES('old','酸奶','冰箱',2,'盒',NULL)");
     v3.execute('PRAGMA user_version=14');
     v3.close();
     final oldItem = (await localInventory('禾', () async => true)).items.single;
     expect(oldItem['quantity'], 2);
     expect(oldItem['batches'], isEmpty);
+    final v15 = sqlite3.open(file.path);
+    v15.execute("PRAGMA key = '${values[slot]}'");
+    v15.execute('DROP TABLE inventory_uses');
+    v15.execute('DROP TABLE inventory_batches');
+    v15.execute('DROP TABLE inventory');
+    v15.execute(oldSchema);
+    v15.execute("INSERT INTO inventory VALUES('old','酸奶','冰箱',2,'盒',NULL)");
+    v15.execute(
+      'CREATE TABLE inventory_batches(id TEXT PRIMARY KEY NOT NULL,item TEXT NOT NULL REFERENCES inventory(id),quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),bought TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 9999999999),expires TEXT NOT NULL)',
+    );
+    v15.execute(
+      "INSERT INTO inventory_batches VALUES('batch','old',1,'2024-01-01',350,'2024-01-02')",
+    );
+    v15.execute('PRAGMA user_version=15');
+    v15.close();
+    await localInventory(
+      '禾',
+      () async => true,
+      use: (id: 'old-use', item: 'old', batch: 'batch', quantity: 1),
+    );
+    final zero = (await localInventory(
+      '禾',
+      () async => true,
+      use: (id: 'old-left', item: 'old', batch: null, quantity: 1),
+    )).items.single;
+    expect(zero['quantity'], 0);
+    expect(zero['batches'].single['cents'], 350);
+    expect(zero['uses'], hasLength(2));
     final reopened = sqlite3.open(file.path);
     reopened.execute("PRAGMA key = '${values[slot]}'");
     expect(

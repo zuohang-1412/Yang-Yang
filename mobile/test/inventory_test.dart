@@ -109,8 +109,73 @@ void main() {
       for (int i = 0; i < 2; i++)
         localInventory('丙', ok, add: row, batch: make('one', 6)),
     ]);
+    StockUse use(String id, String? batch, [int quantity = 1]) =>
+        (id: id, item: 'one', batch: batch, quantity: quantity);
+    Future<void> take(StockUse u) async {
+      await localInventory('甲', ok, use: u);
+    }
+
+    final lost = use('lost-ack', 'a');
+    Future<void> loseReceipt() async {
+      await take(lost);
+      throw const SocketException('模拟回执丢失');
+    }
+
+    await expectLater(loseReceipt(), throwsA(isA<SocketException>()));
+    await Future.wait([take(lost), take(lost)]);
+    final retried = (await localInventory('甲', ok)).items.last;
+    expect(retried['uses'], hasLength(1));
+    expect(retried['quantity'], 99999998);
+    await submit('refill');
+    await expectLater(take(use('lost-ack', 'b')), throwsStateError);
+    await expectLater(take(use('too-many', 'a')), throwsStateError);
+    await expectLater(take(use('wrong', 'missing')), throwsStateError);
+    await expectLater(take(use('zero', null, 0)), throwsArgumentError);
+    await expectLater(take(use('too-many', null, 7)), throwsStateError);
+    calls = 0;
+    await expectLater(
+      localInventory('甲', () async => ++calls == 1, use: use('rollback', 'b')),
+      throwsStateError,
+    );
+    await expectLater(localInventory('乙', ok, use: lost), throwsStateError);
+    await take(use('unbatched', null, 6));
+    await expectLater(take(use('over', null)), throwsStateError);
+    await Future.wait([take(use('first', 'c')), take(use('second', 'c'))]);
+    Future<bool> race(String id) async {
+      try {
+        await take(use(id, 'b'));
+        return true;
+      } on StateError {
+        return false;
+      }
+    }
+
+    expect(
+      (await Future.wait([race('x'), race('y')])).where((v) => v),
+      hasLength(1),
+    );
+    final resultAfter = (await localInventory('甲', ok)).items;
+    expect(resultAfter.last['quantity'], 99999990);
+    expect(resultAfter.last['uses'], hasLength(5));
+    expect(resultAfter.first['quantity'], 6);
     final initial = (await localInventory('丙', ok)).items.single;
     expect(initial['quantity'], 6);
     expect(initial['batches'], hasLength(1));
+    final empty = (await localInventory(
+      '丙',
+      ok,
+      use: use('empty', 'one', 6),
+    )).items.single;
+    expect(empty['quantity'], 0);
+    expect(empty['batches'].single['quantity'], 6);
+    expect(empty['batches'].single['remaining'], 0);
+    final refill = (await localInventory(
+      '丙',
+      ok,
+      batch: make('new'),
+    )).items.single;
+    expect(refill['quantity'], 1);
+    expect(refill['uses'], hasLength(1));
+    expect(refill['batches'], hasLength(2));
   });
 }

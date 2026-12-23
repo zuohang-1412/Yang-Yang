@@ -125,8 +125,15 @@ void main() {
       }
     }
 
-    Future<void> checkBatches() async {
-      await see('3 盒');
+    Future<void> checkBatches({bool consumed = false}) async {
+      if (consumed) {
+        await see('第1批 · 2026-01-01 · 已领用 1 盒');
+        await see('第1批 · 2026-01-01 · 剩余 1 盒');
+        await see('第2批 · 2026-01-02 · 剩余 1 盒');
+        expect(find.text('2 盒'), findsOneWidget);
+      } else {
+        await see('3 盒');
+      }
       await see('2026-01-01 购入 2 盒');
       await see('单价 ¥3.50 · 2026-01-10 到期');
       await see('2026-01-02 购入 1 盒');
@@ -182,6 +189,17 @@ void main() {
       await fillBatch('02', '4.20', '12');
       await hit('确认入库');
       await checkBatches();
+      link.offline = true;
+      await hit('领用 1 盒 · 第1批 · 2026-01-01');
+      await hit('冷藏上层');
+      await hit('遮挡私人物品缩略图');
+      await hit('冷藏上层');
+      await hit('取消领用');
+      await hit('遮挡私人物品缩略图');
+      await hit('领用 1 盒 · 第1批 · 2026-01-01');
+      await hit('确认领用');
+      await checkBatches(consumed: true);
+      link.offline = false;
       await hit('冷藏上层');
       await hit('冷藏下层');
       await see('未分批 5 盒');
@@ -217,7 +235,7 @@ void main() {
       expect(photos, findsNothing);
       await type(4, '上层');
       await hit('冷藏上层');
-      await checkBatches();
+      await checkBatches(consumed: true);
       await type(4, '纸巾');
       expect(find.text('玄关柜第二层'), findsOneWidget);
       expect(find.text('卧室抽屉'), findsOneWidget);
