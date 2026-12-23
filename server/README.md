@@ -249,3 +249,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ### 0053 个人归档
 
 升级新增 personal_archive，复合主键为本人档案与替代编号。降级删除本表，丢失已同步标记和版本，需从备份恢复设置。GET /v1/personal-archive 按当前会话返回本人有效及已解除配对，仅受信设备收到本人的标记。POST 同路径须本人受信会话，owner 与会话一致，并携带替代编号、归档状态和已知版本。版本冲突须重新核对。该接口不保存日期、原件、原始行号、共享许可或备份内容。验证见 tests/test_personal_archive.py，迁移往返在 pytest 临时 schema 中运行。
+
+## 0054 人生档案库
+
+三张影像授权表新增可空 shared_at，新授权按服务时间写入，旧授权保留空值。gift_copies 仅定义接收侧的标题、所属人、接收和移除时刻，未提供写入接口。仅测试夹具注入，后续送礼流程负责产生有效副本。降级将删除副本元数据与分享时间。GET /v1/timeline 仅供当前受信设备读取授权摘要。使用 conftest 的隔离 schema 回归 test_timeline、test_photos、test_life、test_couple 和 test_home_joins。

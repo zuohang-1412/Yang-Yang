@@ -118,6 +118,8 @@ def test_self(client, engine):
     assert not listing(client, m)["choices"]
     assert act(client, g, r, "accept") == "joined"
     assert len(home(client, a)["children"]) == 2
+    assert not client.get("/v1/growth", headers=bearer(g)).json()["items"]
+    assert not client.get("/v1/timeline", headers=bearer(g)).json()["items"]
 
 
 def test_account_conflict_preserves_original(client, engine):
@@ -188,6 +190,15 @@ def test_shared_authority(client, engine):
         assert next(x for x in items(user) if x["shared"])["viewers"] == "我"
     post(client, a, url, first, 409)
     post(client, m, url, first)
+
+    def growth(user):
+        rows = client.get("/v1/timeline", headers=bearer(user)).json()["items"]
+        return [row for row in rows if row["kind"] == "成长"]
+
+    (entry,) = growth(m)
+    assert entry["title"] == "散步"
+    assert entry["member"] and entry["family"] == items(m)[0]["home"]
+    assert not growth(a)
     assert next(x for x in items(a) if x["shared"])["entries"] == []
     post(client, a, url, second | {"activity": "read"})
     assert items(m)[0]["entries"][0]["activity"] == "walk"
@@ -203,6 +214,7 @@ def test_shared_authority(client, engine):
     for u, b in [(m, first), (a, second)]:
         post(client, u, url, b, 409)
     assert not items(m)
+    assert not growth(m)
     assert next(x for x in items(a) if x["shared"])["entries"][0]["activity"] == "read"
 
 
@@ -336,11 +348,20 @@ def test_share_one_child_record(client, engine):
             row = next(e for e in records(client, m)["entries"] if e["fact"] == expected)
             post(client, m, url, {"ticket": target(row, user)["ticket"], "action": action})
 
+        def timeline_titles():
+            return [
+                r["title"]
+                for r in client.get("/v1/timeline", headers=bearer(a)).json()["items"]
+                if r["kind"] == "成长"
+            ]
+
         toggle(a, "share")
+        assert timeline_titles() == [fact]
         assert not records(receiver, g)["entries"]
         toggle(g, "share")
         assert [e["fact"] for e in records(receiver, a)["entries"]] == [fact]
         toggle(a, "stop")
+        assert not timeline_titles()
         assert not records(receiver, a)["entries"]
         assert [e["fact"] for e in records(receiver, g)["entries"]] == [fact]
         toggle(g, "stop")

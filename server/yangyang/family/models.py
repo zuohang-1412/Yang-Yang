@@ -131,6 +131,7 @@ class FaceCode(Base):
 
 
 class MediaGrant:
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=func.now())
     asset: Mapped[UUID] = mapped_column(primary_key=True)
     family: Mapped[UUID]
     sender: Mapped[UUID]
@@ -172,3 +173,12 @@ class ArchiveMark(Base):
     story: Mapped[UUID] = mapped_column(primary_key=True)
     archived: Mapped[bool]
     version: Mapped[int]
+
+
+class GiftCopy(Base):
+    __tablename__ = "gift_copies"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[UUID] = mapped_column(ForeignKey("people.person_id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(100))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -67,10 +67,16 @@ def test_couple(client, engine):
     assert post(a, change, retry) == first
     assert post(a, change, retry) == first
     assert board(b, y)["items"] == [first]
+
+    def kinds():
+        return [e["kind"] for e in client.get("/v1/timeline", headers=bearer(b)).json()["items"]]
+
+    assert kinds() == ["合影"]
     post(a, change, p | {"access": "revoked", "version": 1, "data": ""})
     post(a, change, p, 409)
     post(a, change, retry, 409)
     assert not board(b, y)["items"]
+    assert not kinds()
     p = send(a, x)
     post(a, change, p)
     post(a, change, retry, 409)
@@ -102,6 +108,7 @@ def test_couple(client, engine):
         assert response.status_code in (200, 403)
         future.result()
     post(b, read, r, 403)
+    assert kinds() == ["照片"]
     assert len(board(a, x)["items"]) == 1
     post(a, change, p, 403)
     post(b, "partnership", stop | {"action": "end", "rosterVersion": 2})

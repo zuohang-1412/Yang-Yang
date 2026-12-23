@@ -10,6 +10,7 @@ import '../../../api/transport.dart';
 import '../../../app/design.dart';
 import '../../../app/privacy.dart';
 import '../../diary.dart';
+import '../../timeline.dart';
 import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
 import 'home.dart';
@@ -257,6 +258,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         if (!_busy)
                           Wrap(
                             children: [
+                              TextButton(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => LifeTimeline(owner, repo),
+                                  ),
+                                ),
+                                child: const Text('人生档案库'),
+                              ),
                               for (final page in const [
                                 ('已下载家庭资料', ContentScreen()),
                                 ('照护草稿', CareScreen()),
@@ -479,6 +488,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     ),
     const SizedBox(height: 8),
     const Section('档案管理'),
+    ListTile(
+      leading: const Icon(Icons.timeline),
+      title: const Text('人生档案库'),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              LifeTimeline(profile.yangyangId, ref.read(identityProvider)),
+        ),
+      ),
+    ),
     Surface(
       padding: 2,
       child: Column(

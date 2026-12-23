@@ -1696,3 +1696,38 @@ Future<void> _checkClip(
   if (digest.toString() != row['video']) throw const FormatException();
   if (tail.isNotEmpty) await emit(ascii.encode(base64Encode(tail)));
 }
+
+// Strip originals and recipient details in SQLite before crossing into Dart.
+Future<List<Map<String, dynamic>>> timelineRows(String owner) =>
+    _queued(owner, (db) async {
+      final rows = await db
+          .customSelect(
+            """
+ SELECT id, json_extract(payload,'\$.author') AS author,
+ json_extract(payload,'\$.memberKey') AS memberKey,
+ json_extract(payload,'\$.subject') AS subject,
+ json_extract(payload,'\$.journalFamily') AS journalFamily,
+ json_extract(payload,'\$.journalPeople') AS tags,
+ json_extract(payload,'\$.kind') AS kind,
+ json_extract(payload,'\$.time') AS time,
+ json_extract(payload,'\$.occurredAt') AS occurredAt,
+ json_extract(payload,'\$.starts') AS starts,
+ json_extract(payload,'\$.temperature') AS temperature,
+ substr(json_extract(payload,'\$.body'),1,100) AS body,
+ json_type(payload,'\$.photo') AS photo,
+ json_type(payload,'\$.video') AS video
+ FROM diary WHERE author=? AND json_type(payload,'\$.trashedAt') IS NULL
+ """,
+            variables: [Variable.withString(owner)],
+          )
+          .get();
+      return rows
+          .map(
+            (r) => {
+              ...r.data,
+              if (r.data['tags'] case final String tags)
+                'journalPeople': jsonDecode(tags),
+            },
+          )
+          .toList();
+    });

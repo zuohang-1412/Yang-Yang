@@ -6543,6 +6543,72 @@
         "title": "StoredSample",
         "type": "object"
       },
+      "TimelineBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "items"
+        ],
+        "title": "TimelineBoard",
+        "type": "object"
+      },
+      "TimelineItem": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "download": {
+            "title": "Download",
+            "type": "boolean"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "label",
+          "kind",
+          "title",
+          "date",
+          "download"
+        ],
+        "title": "TimelineItem",
+        "type": "object"
+      },
       "TodoBoard": {
         "additionalProperties": false,
         "properties": {
@@ -15749,6 +15815,29 @@
           }
         ],
         "summary": "Local Families"
+      }
+    },
+    "/v1/timeline": {
+      "get": {
+        "operationId": "timelineBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Timeline"
       }
     }
   }
