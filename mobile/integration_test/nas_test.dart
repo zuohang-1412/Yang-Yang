@@ -1,3 +1,6 @@
+import 'package:crypto/crypto.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:yangyang/features/backup_copy.dart' show MissingOriginals;
 
 import 'dart:convert';
@@ -83,7 +86,7 @@ void main() {
       expect(find.text('正在核对原件'), findsNothing);
     }
 
-    const marker = 'nas.cold.133';
+    const marker = 'nas.cold.134';
     final cold = await vault.read(key: marker) != null;
     final base = DateTime.now().millisecondsSinceEpoch % 1000000;
     String phone(int i) =>
@@ -105,6 +108,7 @@ void main() {
           'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFElEQVR4nGOwIREwjGoY1TB8NQAAsy20AUtA9AgAAAAASUVORK5CYII=';
       try {
         for (final fields in <Map<String, dynamic>>[
+          {'photo': photo, 'backup': true},
           {'photo': photo, 'backup': true},
           {'photo': photo, 'backup': true, 'revoked': true},
           {'_clip': (Uri url) async {}, 'backup': true},
@@ -149,16 +153,17 @@ void main() {
       await hit('视频存到自有设备');
     }
     await hit('连接 NAS 与查看预览');
-    await wait('本机预览 2 项 · 缺失或损坏 0 项');
+    await wait('本机预览 3 项 · 缺失或损坏 0 项');
     final files = <String, List<int>>{};
     var server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
-    int calls = 0;
+    int calls = 0, writes = 0;
     final port = server.port;
     void listen() => server.listen((r) async {
       calls++;
       final key = r.uri.path;
       if (r.method == 'PUT') {
+        writes++;
         files[key] = await r.expand((e) => e).toList();
         r.response.statusCode = 201;
       } else if (files.containsKey(key)) {
@@ -185,7 +190,7 @@ void main() {
     );
     for (final kind in ['照片', '视频']) {
       final button =
-          find.textContaining('复制并核验 $kind').evaluate().single.widget as Text;
+          find.textContaining('复制并核验 $kind').evaluate().first.widget as Text;
       await hit(button.data!);
       expect(find.textContaining('NAS 原件读回一致'), findsOneWidget);
       expect(
@@ -194,11 +199,11 @@ void main() {
       );
     }
     final read =
-        (find.textContaining('读回核验 照片').evaluate().single.widget as Text).data!;
+        (find.textContaining('读回核验 照片').evaluate().first.widget as Text).data!;
     await server.close(force: true);
     await hit(read);
     expect(find.textContaining('原件暂不可用'), findsOneWidget);
-    expect(find.textContaining('本机缩略图'), findsNWidgets(2));
+    expect(find.textContaining('本机缩略图'), findsNWidgets(3));
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     listen();
     final key = files.keys.first;
@@ -240,6 +245,123 @@ void main() {
         expect(body.contains(base64Encode(movie)), video);
       }
     }
+
+    // Only mutate the synthetic fixture after all backup-plan assertions.
+    if (cold) {
+      Navigator.of(t.element(find.text('检查多设备副本完整性'))).pop();
+      await t.pumpAndSettle();
+      final directory = await const MethodChannel('yangyang/epoch')
+          .invokeMethod<String>('diaryDirectory');
+      final name = 'diary-development-${sha256.convert(utf8.encode(owner))}';
+      final secret = await vault.read(key: name);
+      final db = sqlite3.open('$directory/$name.db', mode: OpenMode.readWrite);
+      try {
+        db.execute("PRAGMA key = '$secret'");
+        final photos = rows
+            .where(
+              (r) =>
+                  r['body'] == '虚构片段' &&
+                  r['photo'] != null &&
+                  r['revoked'] == null,
+            )
+            .toList();
+        expect(photos, hasLength(2));
+        for (final (i, row) in photos.indexed) {
+          final data = Map.of(row)
+            ..remove('id')
+            ..remove('photo');
+          if (i == 1) data['photo'] = '!';
+          db.execute('UPDATE diary SET payload=? WHERE author=? AND id=?', [
+            jsonEncode(data),
+            owner,
+            row['id'],
+          ]);
+        }
+      } finally {
+        db.close();
+      }
+      await diaryRows(
+        owner,
+        appendActive: () => true,
+        append: {
+          'author': owner,
+          'kind': '时光日记',
+          'time': '2026-01-01',
+          'body': '无核验依据',
+          'photo': '!',
+          'backup': true,
+        },
+      );
+      await hit('连接 NAS 与查看预览');
+      await wait('本机预览 1 项 · 缺失或损坏 3 项');
+    }
+    final second = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => second.close(force: true));
+    expect(writes, 2);
+    writes = 0;
+    second.listen((r) async {
+      if (r.method != 'GET') writes++;
+      if (r.uri.path == key) {
+        r.response.statusCode = 404;
+      } else {
+        r.response.add([...movie]..[0] ^= 1);
+      }
+      await r.response.close();
+    });
+    for (final target in [port, port, second.port]) {
+      for (final (i, v) in [
+        'http://127.0.0.1:$target/',
+        'sample',
+        'fiction',
+      ].indexed) {
+        await t.enterText(fields.at(i), v);
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await hit('添加核验目录');
+    }
+    expect(find.text('已选 2 个目录'), findsOneWidget);
+    const inspect = '检查多设备副本完整性';
+    final before = calls;
+    await hit(inspect);
+    expect(calls, before + 2);
+    expect(
+      find.textContaining(
+        '目录 1 · 核验一致 3/${cold ? 4 : 3} 条引用 · 2 个文件 · ${photoBytes.length + movie.length} 字节',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('目录 2 · 核验一致 0/${cold ? 4 : 3}'),
+      findsOneWidget,
+    );
+    for (final word in [
+      '缺件',
+      '损坏',
+      if (cold) '保护唯一核验通过的原件',
+      if (cold) '应有 未知 字节',
+    ]) {
+      expect(find.textContaining(word), findsWidgets);
+    }
+    await server.close(force: true);
+    await hit(inspect);
+    expect(find.textContaining('离线'), findsOneWidget);
+    if (cold) {
+      expect(find.textContaining('无已核验来源'), findsOneWidget);
+      expect(find.textContaining('保护唯一核验通过的原件'), findsOneWidget);
+      expect(find.textContaining('仅从 目录 1'), findsNothing);
+    }
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    listen();
+    await hit(inspect);
+    expect(
+      find.textContaining(
+        '目录 1 · 核验一致 3/${cold ? 4 : 3} 条引用 · 2 个文件 · ${photoBytes.length + movie.length} 字节',
+      ),
+      findsOneWidget,
+    );
+    expect(writes, 0);
+    expect(files[key], orderedEquals(photoBytes));
     if (cold) {
       link.untrusted = true;
     } else {
@@ -249,9 +371,7 @@ void main() {
       );
     }
     final prev = calls;
-    await hit(
-      (find.textContaining('复制并核验 照片').evaluate().single.widget as Text).data!,
-    );
+    await hit(inspect);
     link.untrusted = false;
     expect(calls, prev);
     expect(find.textContaining('权限已变更'), findsOneWidget);
@@ -270,6 +390,6 @@ void main() {
     } else {
       await vault.write(key: marker, value: 'yes');
     }
-    debugPrint('NAS133 OK cold=$cold');
+    debugPrint('NAS134 OK cold=$cold');
   });
 }
