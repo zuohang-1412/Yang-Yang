@@ -36,6 +36,7 @@ class Assignment(Base):
     recipient: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE")
     )
+    choices: Mapped[dict] = mapped_column(JSON, server_default="{}")
     purchase: Mapped[dict] = mapped_column(JSON, server_default="{}")
     history: Mapped[list] = mapped_column(JSON, server_default="[]")
     completion_round: Mapped[int] = mapped_column(BigInteger, server_default="1")

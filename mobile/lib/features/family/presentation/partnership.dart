@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../anniversary.dart';
+import '../../shared_review.dart';
 import '../../../app/design.dart';
 import 'invitation_widgets.dart';
 import '../../identity/data/identity_repository.dart';
@@ -109,6 +110,7 @@ class _Panel extends ConsumerState<PartnershipPanel> {
                     children: [
                       Text('与${widget.name}解除伴侣关系', style: Leaf.title),
                       const SizedBox(height: 16),
+                      ReviewLink(ref.read(identityProvider), family: widget.id),
                       const Facts([
                         (
                           Icons.shield_outlined,

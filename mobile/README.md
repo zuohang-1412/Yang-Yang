@@ -378,3 +378,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 第 0 轮检查本人完成、预览取消、接收人资格复核、撤回和丢回执。第 1 轮由另一账号接受。后两轮分别核对发起端尚未同步接受结果和已经同步接受结果的冷启状态，最后换号。测试驱动会切换虚构账号，注入本机库存和部分传输结果。
+
+## v0.11.19 核对共同账与未完事项
+
+在开发盘独立工作树的 mobile 下，使用同一隔离的 0067 回环服务，Android 转发 18819，iOS 使用默认设备集中的临时模拟器。设 PAIR 为未使用的九位虚构手机号前缀。串行运行第 0 至 3 轮，偶数轮选同一 Android，奇数轮选同一 iOS，保留各自安装。每轮检查 REVIEW_OK 和测试退出状态。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18819 --dart-define=PAIR="$PAIR" --dart-define=ROUND="$ROUND" integration_test/shared_review_test.dart
+```
+
+第 0 轮准备家庭与指派、登记本人课次并发出交接。第 1 轮用另一账号分别处理自己的安排和对方转来的安排，拒绝后由驱动重新发起，验证旧接受请求失效。后两轮冷启回读、断网刷新、恢复并换号。建家、记账分摊、初始指派、解除、重邀和账号切换用测试接口，断网和丢回执由传输层注入。
