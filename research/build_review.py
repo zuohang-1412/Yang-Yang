@@ -42,6 +42,10 @@ def read_review():
             _release, tag, title, check = [part.strip() for part in line.strip('|').split('|')]
             require(tag not in roadmap, tag)
             roadmap[tag] = [title, check]
+    # M00 复审保留当时的范围，后续独立排期不计入复审结果。
+    for tag, title in [('v1.8.8', '手机桌面小组件'), ('v2.6.8', 'NFC 刷门禁')]:
+        require(tag in roadmap and roadmap[tag][0] == title, tag)
+        del roadmap[tag]
     require(len(roadmap) == 374, '路线图基线')
 
     prd = (ROOT / 'docs/PRD.md').read_text(encoding='utf-8').splitlines()
