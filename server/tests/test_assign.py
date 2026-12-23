@@ -467,3 +467,46 @@ def test_purchase(client, engine):
         )
     assert not board(b)["items"]
     post(client, b, URL + "/purchase/join", dict(joins[1][1], requestId=new["requestId"]), 404)
+
+
+def test_restock_withdraw_or_join(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 9810, combined=False)
+
+    def board(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    person = board(a)["people"][0]["ref"]
+    for race in (False, True):
+        body = {
+            "todo": str(uuid4()),
+            "title": "采购 · 米 × 3 袋",
+            "recipient": person,
+            "planned": 3,
+        }
+        post(client, a, URL, body)
+        post(client, a, URL, dict(body, planned=5), 404)
+        (original,) = board(b)["items"]
+        assert not original["accepted"]
+        op = {"requestId": original["requestId"], "revision": 0}
+        withdraw = dict(op, accepted=False, senderMs=0, recipientMs=0)
+        join = dict(op, local=str(uuid4()))
+        if race:
+            with ThreadPoolExecutor(2) as pool:
+                results = list(
+                    pool.map(
+                        lambda p: client.post(URL + p[0], headers=bearer(p[1]), json=p[2]),
+                        [("/trash", a, withdraw), ("/purchase/join", b, join)],
+                    )
+                )
+            assert sorted(r.status_code for r in results) == [200, 404]
+            if board(b)["items"]:
+                assert board(a)["items"][0]["accepted"]
+                return
+        else:
+            post(client, a, URL + "/trash", withdraw)
+        post(client, a, URL + "/trash", withdraw)
+        post(client, b, URL + "/purchase/join", join, 404)
+        post(client, a, URL, body, 404)
+        assert not board(b)["items"]

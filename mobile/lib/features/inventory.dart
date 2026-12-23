@@ -26,11 +26,17 @@ int? itemQuantity(String text) =>
     ? int.parse(text.trim())
     : null;
 
-String? restockLine(Map<String, dynamic> row, TodoBoard? board) {
+String? restockLine(Map<String, dynamic> row, TodoBoard? board) =>
+    _suggestion(row, board)?.text;
+
+({String text, bool available})? _suggestion(
+  Map<String, dynamic> row,
+  TodoBoard? board,
+) {
   final floor = row['minimum'];
   if (!row.containsKey('minimum') || floor == 0) return null;
   final label = "${row['name']} · ${row['location']}";
-  final check = '$label · 库存数值缺失或不一致，请本人核对';
+  final check = (text: '$label · 库存数值缺失或不一致，请本人核对', available: false);
   final quantity = row['quantity'];
   if (floor is! int || floor < 1 || quantity is! int || quantity < 0) {
     return check;
@@ -52,7 +58,16 @@ String? restockLine(Map<String, dynamic> row, TodoBoard? board) {
   final order = board?.items
       .where((a) => !a.incoming && a.todo == id)
       .firstOrNull;
-  final status = board == null || id == null
+  final job = row['job'];
+  final status = order == null && job != null
+      ? job['deleted_ms'] != 0
+            ? '原采购单已删除'
+            : job['mine'] != 0 || job['peer'] != 0
+            ? '已有采购单 · 已购'
+            : job['assignment_state'].toString().startsWith('restock:')
+            ? '已有采购待办 · 负责人 · 我'
+            : '已有采购待办 · 请刷新指派核对原单'
+      : board == null || id == null
       ? '采购单暂无法核实，请联网刷新指派'
       : order == null
       ? (board.deleted.any((a) => a.todo == id) ? '原采购单已删除' : '未查到关联采购单')
@@ -61,7 +76,16 @@ String? restockLine(Map<String, dynamic> row, TodoBoard? board) {
       : order.accepted
       ? '已有采购单 · 已接受待买'
       : '已有采购单 · 待接受';
-  return '$label · 余量 $quantity $unit · 下限 $floor $unit\n${sources.join("\n")}\n$status';
+  return (
+    available:
+        board != null &&
+        id != null &&
+        order == null &&
+        job == null &&
+        !board.deleted.any((a) => a.todo == id),
+    text:
+        '$label · 余量 $quantity $unit · 下限 $floor $unit\n${sources.join("\n")}\n$status',
+  );
 }
 
 class Inventory extends StatefulWidget {
@@ -72,7 +96,9 @@ class Inventory extends StatefulWidget {
     this.board,
     this.receiptEpoch = 0,
     this.invite,
+    this.reload,
   });
+  final VoidCallback? reload;
   final int receiptEpoch;
   final TodoBoard? board;
   final void Function(SendTodo)? invite;
@@ -126,7 +152,77 @@ class _InventoryState extends State<Inventory> {
     super.dispose();
   }
 
+  Future<void> plan(Map<String, dynamic> row) async {
+    final gap = row['minimum'] - row['quantity'];
+    var quantity = '$gap';
+    var preview = false;
+    final count = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          final n = itemQuantity(quantity);
+          return AlertDialog(
+            title: Text(preview ? '核对本人采购待办' : '选择补货数量'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(restockLine(row, widget.board)!),
+                  if (!preview)
+                    TextFormField(
+                      initialValue: quantity,
+                      key: const ValueKey('restockCount'),
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: '采购数量',
+                        errorText: n == null ? '请输入正整数，最多八位' : null,
+                      ),
+                      onChanged: (v) => update(() => quantity = v),
+                    )
+                  else
+                    Text(
+                      "采购 · ${row['name']} × $n ${row['unit']}\n负责人 · 我。仅存本机，不发送邀请。",
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              if (preview)
+                TextButton(
+                  onPressed: () => update(() => preview = false),
+                  child: const Text('修改数量'),
+                ),
+              FilledButton(
+                onPressed: n == null
+                    ? null
+                    : () => preview
+                          ? Navigator.pop(ctx, n)
+                          : update(() => preview = true),
+                child: Text(preview ? '确认生成本人待办' : '预览待办'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (count == null || !current || widget.board == null) return;
+    await refresh(
+      planDraft: (
+        proposal: row['proposal'] as String,
+        quantity: row['quantity'] as int,
+        floor: row['minimum'] as int,
+        count: count,
+        batches: restockBatches(row['batches']),
+      ),
+    );
+  }
+
   Future<void> refresh({
+    RestockDraft? planDraft,
     DurableCost? cost,
     String? renew,
     ({String item, int floor})? reminder,
@@ -142,12 +238,25 @@ class _InventoryState extends State<Inventory> {
       if (mask == true) hidden = true;
     });
     try {
+      if (planDraft != null) {
+        final latest = await widget.repo.authenticated(
+          (api, t) => api.todoBoard(t),
+        );
+        if (!current ||
+            latest.items.any(
+              (r) => !r.incoming && r.todo == planDraft.proposal,
+            ) ||
+            latest.deleted.any((d) => d.todo == planDraft.proposal)) {
+          throw StateError('changed');
+        }
+      }
       final data = await localInventory(
         widget.owner,
         () async =>
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        draft: planDraft,
         cost: cost,
         renew: renew,
         reminder: reminder,
@@ -158,6 +267,7 @@ class _InventoryState extends State<Inventory> {
         add: add,
       );
       if (!current) return;
+      if (planDraft != null) widget.reload?.call();
       if (batch != null) {
         selected = null;
         first = false;
@@ -183,7 +293,7 @@ class _InventoryState extends State<Inventory> {
         setState(() {
           hidden = true;
           ready = false;
-          error = '未能核对本机物品，请重试';
+          error = planDraft == null ? '未能核对本机物品，请重试' : '库存或原单待核对，请刷新指派并重新读取物品';
         });
       }
     } finally {
@@ -461,10 +571,10 @@ class _InventoryState extends State<Inventory> {
   @override
   Widget build(BuildContext context) {
     if (!current) return const SizedBox.shrink();
-    final suggestions = items
-        .map((r) => restockLine(r, widget.board))
-        .whereType<String>()
-        .toList();
+    final suggestions = [
+      for (final r in items)
+        if (_suggestion(r, widget.board) case final result?) (r, result),
+    ];
     final results = items
         .where((r) => matchesItem(r, fields.last.text))
         .toList();
@@ -486,7 +596,18 @@ class _InventoryState extends State<Inventory> {
             children: [
               if (!busy) ...[
                 if (suggestions.isEmpty) const Text('暂无不足或待核对的物品'),
-                for (final line in suggestions) ListTile(title: Text(line)),
+                for (final (row, result) in suggestions)
+                  ListTile(
+                    title: Text(result.text),
+                    subtitle: result.available
+                        ? TextButton(
+                            onPressed: widget.invite == null
+                                ? null
+                                : () => plan(row),
+                            child: Text("选择补货 · ${row['location']}"),
+                          )
+                        : null,
+                  ),
                 TextButton(onPressed: refresh, child: const Text('重新核对库存')),
               ],
             ],
@@ -564,7 +685,7 @@ class _InventoryState extends State<Inventory> {
                   )),
                   row: row,
                   board: widget.board,
-                  invite: widget.invite,
+                  invite: busy ? null : widget.invite,
                   renew: busy ? null : () => refresh(renew: row["proposal"]),
                   save: busy
                       ? null
@@ -612,7 +733,11 @@ class _StockRuleState extends State<StockRule> {
     final existing = widget.board?.items
         .where((a) => !a.incoming && a.todo == r['proposal'])
         .firstOrNull;
-    final closed = existing != null
+    final job = r['job'];
+    final closed =
+        job != null && job['assignment_state'].toString().startsWith('restock:')
+        ? job['mine'] != 0
+        : existing != null
         ? (existing.senderMs != 0 || existing.recipientMs != 0)
         : widget.board?.deleted.any((d) => d.todo == r['proposal']) == true;
     final target = people.where((p) => p.ref == selected).firstOrNull;
@@ -643,7 +768,7 @@ class _StockRuleState extends State<StockRule> {
             onPressed: widget.renew,
             child: const Text('上次采购已购或已删除，另建补货建议'),
           )
-        else if (gap > 0 && existing != null)
+        else if (gap > 0 && (existing != null || job != null))
           const Text('已加入采购单，请在待办查看')
         else if (gap > 0) ...[
           Text("本机补货建议 · 核对上方批次，建议补 $gap ${r['unit']}"),

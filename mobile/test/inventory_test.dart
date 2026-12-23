@@ -11,6 +11,83 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  testWidgets('同一建议只生成一张本人单，核对旧余量、撤权和发送竞争', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    await localInventory(
+      '甲',
+      ok,
+      add: {
+        'id': 'one',
+        'name': '米',
+        'location': '私人柜',
+        'quantity': 1,
+        'unit': '袋',
+      },
+    );
+    final data = await localInventory(
+      '甲',
+      ok,
+      reminder: (item: 'one', floor: 4),
+    );
+    final id = data.items.single['proposal'] as String;
+    Future<void> create(int quantity, Future<bool> Function() verify) async {
+      await localInventory(
+        '甲',
+        verify,
+        draft: (
+          proposal: id,
+          floor: 4,
+          quantity: quantity,
+          count: 5,
+          batches: '[]',
+        ),
+      );
+    }
+
+    var checks = 0;
+    await expectLater(create(1, () async => ++checks == 1), throwsStateError);
+    await expectLater(create(0, ok), throwsStateError);
+    expect(await todoRows('甲'), isEmpty);
+    final results = await Future.wait([
+      for (var i = 0; i < 2; i++)
+        create(1, ok).then((_) => true, onError: (_) => false),
+    ]);
+    expect(results.where((v) => v), hasLength(1));
+    final row = (await todoRows('甲')).single;
+    expect(row.title, '采购 · 米 × 5 袋');
+    expect(await todoRows('乙'), isEmpty);
+    await transitionRestock('甲', row, ok, recipient: 'member');
+    await expectLater(
+      transitionRestock('甲', row, ok, completed: 1),
+      throwsStateError,
+    );
+    await rejectFirstHandoff('甲', row, 'member', ok);
+    expect((await todoRows('甲')).single.state, row.state);
+    await transitionRestock('甲', row, ok, recipient: 'member');
+    final pending = (await todoRows('甲')).single;
+    await expectLater(
+      rejectFirstHandoff('甲', pending, 'member', ok),
+      throwsStateError,
+    );
+    await expectLater(
+      transitionRestock('甲', pending, ok, recipient: 'other'),
+      throwsStateError,
+    );
+    await transitionRestock('甲', pending, ok, withdrawn: true);
+    final restored = (await todoRows('甲')).single;
+    expect(restored.id, isNot(id));
+    await expectLater(create(1, ok), throwsStateError);
+    await transitionRestock('甲', restored, ok, completed: 1);
+    expect((await localInventory('甲', ok)).items.single['quantity'], 1);
+  });
+
   test('按本人发出的建议编号匹配，忽略同名及收到的单，失去同步时隐藏旧状态', () {
     final row = <String, dynamic>{
       'name': '米',
