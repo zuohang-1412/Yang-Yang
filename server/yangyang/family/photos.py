@@ -18,7 +18,7 @@ from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
-from .models import Family, PhotoGrant, VideoGrant
+from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
 
 router = APIRouter(
     prefix="/v1/photos", responses={n: {"model": Problem} for n in (401, 403, 409, 422)}
@@ -160,6 +160,8 @@ def cipher(request):
 
 
 def aad(row, kind):
+    if isinstance(row, CoupleGrant):
+        kind = f"couple/{row.relation}/{row.target}/{kind}"
     return (
         b"video/" if isinstance(row, VideoGrant) else b""
     ) + f"{row.family}/{row.sender}/{row.recipient}/{row.asset}/{kind}/{row.digest}".encode()
@@ -273,6 +275,24 @@ def media_change(body, request, current, db, grant, payload=None):
             or sha256(raw).hexdigest() != body.digest
         ):
             raise HTTPException(422, "invalid_photo")
+        # Family lock serializes retries across page changes and process restarts.
+        if grant is CoupleGrant:
+            existing = db.scalar(
+                select(grant).where(
+                    grant.family == body.family,
+                    grant.relation == body.relation,
+                    grant.sender == body.member,
+                    grant.recipient == body.recipient,
+                    grant.target == body.target,
+                    grant.digest == body.digest,
+                    grant.access == "preview",
+                )
+            )
+            if existing:
+                result = info(existing)
+                db.add(CoupleRetry(request_id=body.asset, asset=existing.asset))
+                db.commit()
+                return result
         row = grant(
             asset=body.asset,
             family=body.family,
@@ -286,6 +306,9 @@ def media_change(body, request, current, db, grant, payload=None):
             size=len(raw),
             original=b"",
         )
+
+        if grant is CoupleGrant:
+            row.relation = body.relation
 
         def seal(kind, data):
             nonce = os.urandom(12)
@@ -357,3 +380,96 @@ def media_read(body, request, current, db, grant):
     return PhotoFile(
         data=base64.b64encode(raw).decode(), size=len(raw), digest=sha256(raw).hexdigest()
     )
+
+
+class CoupleBoard(PhotoBoard):
+    relation: str
+
+
+class CoupleChange(PhotoChange):
+    relation: UUID
+
+
+def couple_scope(body, current, db):
+    people = check(body, current, db)
+    me = people[body.member]
+    pair = db.scalar(
+        select(Partnership).where(
+            Partnership.family_id == body.family,
+            Partnership.ended_at.is_(None),
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+    )
+    directions = {}
+    if pair:
+        refs = {v: k for k, v in people.items()}
+        a, b = refs.get(pair.first_id), refs.get(pair.second_id)
+        if a and b:
+            if not pair.first_stopped:
+                directions[a] = b
+            if not pair.second_stopped:
+                directions[b] = a
+    return people, pair, directions
+
+
+@router.post("/couple/list", operation_id="coupleBoard")
+def couple_board(body: PhotoScope, current: Current, db: DB) -> CoupleBoard:
+    people, pair, directions = couple_scope(body, current, db)
+    peer = directions.get(body.member)
+    devices = list(targets(db, {peer: people[peer]})) if peer else []
+    items = []
+    if pair:
+        rows = db.scalars(
+            select(CoupleGrant).where(
+                CoupleGrant.family == body.family,
+                CoupleGrant.relation == pair.invitation_id,
+                CoupleGrant.access == "preview",
+                (CoupleGrant.sender == body.member)
+                | (
+                    (CoupleGrant.recipient == body.member)
+                    & (CoupleGrant.target == current[0].scope_id)
+                ),
+            )
+        )
+        items = [info(r) for r in rows if directions.get(r.sender) == r.recipient]
+    return CoupleBoard(
+        here=current[0].scope_id,
+        devices=devices,
+        items=items,
+        relation=str(pair.invitation_id) if pair else "",
+    )
+
+
+@router.post("/couple/change", operation_id="changeCouple")
+def couple_change(body: CoupleChange, request: Request, current: Current, db: DB) -> PhotoInfo:
+    _, pair, directions = couple_scope(body, current, db)
+    retry = db.get(CoupleRetry, body.asset)
+    if retry:
+        if body.version or body.access != "preview":
+            raise HTTPException(409, "stale_photo")
+        body = body.model_copy(update={"asset": retry.asset})
+    row = db.get(CoupleGrant, body.asset)
+    if (
+        not pair
+        or pair.invitation_id != body.relation
+        or directions.get(body.member) != body.recipient
+        or body.access == "original"
+        or (row and row.relation != body.relation)
+    ):
+        raise HTTPException(403, "unavailable")
+    return media_change(body, request, current, db, CoupleGrant)
+
+
+@router.post("/couple/read", operation_id="readCouple")
+def couple_read(body: PhotoRead, request: Request, current: Current, db: DB) -> PhotoFile:
+    _, pair, directions = couple_scope(body, current, db)
+    row = db.get(CoupleGrant, body.asset)
+    if (
+        not pair
+        or not row
+        or row.relation != pair.invitation_id
+        or directions.get(row.sender) != body.member
+        or body.kind != "preview"
+    ):
+        raise HTTPException(403, "unavailable")
+    return media_read(body, request, current, db, CoupleGrant)
