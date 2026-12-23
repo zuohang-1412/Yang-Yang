@@ -1,3 +1,9 @@
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart' show MethodChannel;
+
 import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
@@ -40,6 +46,30 @@ void main() {
     addTearDown(c.dispose);
     c.listen(identityProvider, (_, _) {});
     final repo = c.read(identityProvider);
+    const cold = String.fromEnvironment('RESTORE_COLD_RUN');
+    const secure = FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+    if (cold.isNotEmpty &&
+        await secure.read(key: 'restore-run-$cold') != null) {
+      final current = (await repo.diaryOwner())!;
+      await expectLater(
+        repo.authenticated((a, t) => a.backupIndex(t)),
+        throwsA(isA<ApiFailure>()),
+      );
+      final restored = await diaryRows(current);
+      expect(restored, hasLength(2));
+      await backupClip(
+        current,
+        restored.singleWhere((r) => r['video'] != null),
+        (_) async {},
+      );
+      expect(restored.singleWhere((r) => r['photo'] != null)['body'], '虚构日记');
+      debugPrint('RESTORE_OFFLINE_OK');
+      return;
+    }
     final phone =
         '139${DateTime.now().microsecondsSinceEpoch.toString().substring(8)}';
     final owner = (await testAccount(repo, phone, '虚构')).profile.yangyangId;
@@ -299,6 +329,90 @@ void main() {
     );
     expect(t.any(find.byKey(const ValueKey('source-manifest-个人'))), isFalse);
     expect((await peerApi.backupIndex(peer.token)).entries, isEmpty);
+    await hit(find.byKey(ValueKey('backup-${family.family}')));
+    await hit(find.text('校验恢复清单 · ${family.family}'));
+    await hit(find.text('生成恢复清单'));
+    for (int i = 0; i < 80 && !t.any(find.text('复核家庭引用')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('获准引用 1'), findsOneWidget);
+    await repo.authenticated(
+      (a, t) => a.stopLife(StopLife(author: owner, record: entry['id']), t),
+    );
+    await hit(find.text('复核家庭引用'));
+    for (int i = 0; i < 60 && !t.any(find.textContaining('未写入')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('未写入'), findsOneWidget);
+    expect(find.textContaining('获准引用 1'), findsNothing);
+    // Only detach this test's newly registered synthetic account database.
+    final dir = await const MethodChannel('yangyang/epoch')
+        .invokeMethod<String>('diaryDirectory');
+    final file = File(
+      '$dir/diary-development-${sha256.convert(utf8.encode(owner))}.db',
+    );
+    final moved = await file.rename('${file.path}.fixture');
+    addTearDown(() async {
+      if (await moved.exists()) await moved.delete();
+    });
+    final originals = items.cast<Map<String, dynamic>>();
+    Future<bool> yes() async => true;
+    final legacy = await restorePersonal(owner, [
+      {...originals.first}..remove('version'),
+    ], verify: yes);
+    expect(legacy.stale.single, contains('旧包'));
+    final broken = await restorePersonal(owner, [
+      {...video, 'clip': ''},
+    ], verify: yes);
+    expect(broken.missing, hasLength(1));
+    final preview = await restorePersonal(owner, originals, verify: yes);
+    expect(preview.originals, hasLength(2));
+    var checks = 0;
+    await expectLater(
+      restorePersonal(
+        owner,
+        originals,
+        approved: preview,
+        verify: () async => ++checks == 1,
+      ),
+      throwsStateError,
+    );
+    expect(await diaryRows(owner), isEmpty);
+    Future<void> previewUi() async {
+      await hit(find.text('校验恢复清单 · 个人'));
+      await t.enterText(find.byType(TextField).last, code);
+      await hit(find.text('生成恢复清单'));
+      for (int i = 0; i < 100 && !t.any(find.text('确认恢复原件')); i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('确认恢复原件'), findsOneWidget);
+    }
+
+    await previewUi();
+    await hit(find.text('取消恢复'));
+    expect(await diaryRows(owner), isEmpty);
+    await previewUi();
+    await hit(find.text('确认恢复原件'));
+    for (int i = 0; i < 100 && !t.any(find.textContaining('恢复完成')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('恢复完成'), findsOneWidget);
+    final repeated = await restorePersonal(owner, originals, verify: yes);
+    expect(repeated.originals.where((s) => s.contains('跳过')), hasLength(2));
+    await restorePersonal(owner, originals, approved: repeated, verify: yes);
+    final restored = await diaryRows(owner);
+    expect(restored, hasLength(2));
+    expect(
+      restored.every((r) => r['backup'] == false && !r.containsKey('apiKey')),
+      isTrue,
+    );
+    await backupClip(owner, video, (data) async {});
+    if (cold.isNotEmpty) {
+      await secure.write(key: 'restore-run-$cold', value: 'ready');
+      debugPrint('RESTORE_COLD_READY');
+      return;
+    }
+    debugPrint('RESTORE_TRANSACTION_OK');
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
     final offline = IdentityRepository(
@@ -332,6 +446,67 @@ void main() {
     }
     expect(find.textContaining('范围待核对'), findsOneWidget);
     expect(find.text('创建秧秧备份'), findsNothing);
+    final id = video['id'] as String;
+    final dbName = 'diary-development-${sha256.convert(utf8.encode(owner))}';
+    final secret = (await secure.read(key: dbName))!;
+    expect(
+      utf8
+          .decode(await file.readAsBytes(), allowMalformed: true)
+          .contains('虚构日记'),
+      isFalse,
+    );
+    void damage(String statement, List<Object?> args) {
+      final db = sqlite3.open(file.path);
+      try {
+        db.execute("PRAGMA key = '$secret'");
+        db.execute(statement, args);
+      } finally {
+        db.close();
+      }
+    }
+
+    damage('DELETE FROM journal_clip WHERE story=? AND part=0', [id]);
+    final damaged = await restorePersonal(owner, originals, verify: yes);
+    expect(damaged.missing.single, contains('缺块'));
+
+    await diaryRows(
+      owner,
+      edit: (id: id, version: 0, text: '修改', active: () => true),
+    );
+    final conflict = await restorePersonal(owner, originals, verify: yes);
+    expect(conflict.stale.single, contains('冲突'));
+    await diaryRows(
+      owner,
+      edit: (id: id, version: 1, text: '', active: () => true),
+      trash: true,
+    );
+    await eraseTrash(owner, id, 'permanent', yes, diaryVersion: 2);
+    await expectLater(
+      restorePersonal(owner, originals, approved: preview, verify: yes),
+      throwsStateError,
+    );
+    final erased = await restorePersonal(owner, originals, verify: yes);
+    expect(erased.stale.single, contains('删除'));
+    expect(await diaryRows(owner), hasLength(1));
+    final photo = originals.singleWhere((r) => r['photo'] != null);
+    await diaryRows(
+      owner,
+      edit: (
+        id: photo['id'] as String,
+        version: 0,
+        text: '',
+        active: () => true,
+      ),
+      trash: true,
+      trashDays: 7,
+    );
+    damage(
+      r"UPDATE diary SET payload=json_set(payload,'$.expiresAt',?) WHERE id=?",
+      ['2000-01-01T00:00:00Z', photo['id']],
+    );
+    final expired = await restorePersonal(owner, originals, verify: yes);
+    expect(expired.stale, hasLength(2));
+    expect(await diaryRows(owner, includeTrash: true), isEmpty);
     reader.transport.close();
   });
 }

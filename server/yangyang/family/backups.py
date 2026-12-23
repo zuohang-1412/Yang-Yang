@@ -347,3 +347,129 @@ def backup_index(request: Request, current: Current, db: DB) -> BackupIndex:
             for r in rows
         ]
     )
+
+
+class RestoreTicket(Base):
+    __tablename__ = "restore_ticket"
+    code: Mapped[str] = mapped_column(primary_key=True)
+    archive: Mapped[UUID]
+    target: Mapped[UUID]
+    fingerprint: Mapped[str]
+    expires: Mapped[int]
+    approved: Mapped[bool]
+
+
+class RestoreHolder(Base):
+    __tablename__ = "restore_holder"
+    owner: Mapped[str] = mapped_column(primary_key=True)
+    opaque: Mapped[str] = mapped_column(primary_key=True)
+    holder: Mapped[UUID]
+
+
+class RestoreCheck(Model):
+    archive: UUID
+    action: str = Field(pattern="^(local|request|approve|poll|consume|cancel)$")
+    code: str = Field(pattern="^([a-f0-9]{16})?$")
+    keys: str = Field(min_length=64, max_length=650000, pattern="^[a-f0-9]{64}(,[a-f0-9]{64})*$")
+
+
+class RestoreState(Model):
+    code: str
+    ready: bool
+
+
+@router.post("/backups/restore", operation_id="restoreCheck")
+def restore_check(body: RestoreCheck, current: Current, db: DB) -> RestoreState:
+    from yangyang.identity.models import DeviceSession
+
+    device, account, _ = current
+    if not device.trusted:
+        raise HTTPException(403)
+    db.get(Account, account.account_id, with_for_update=True)
+    row = db.get(Archive, body.archive, with_for_update=True)
+    if not row or not row.ready or row.owner != account.public_id or row.scope != "个人":
+        raise HTTPException(403)
+    keys = body.keys.split(",")
+    if sorted(set(keys)) != keys:
+        raise HTTPException(422)
+    known = list(
+        db.scalars(
+            select(RestoreHolder).where(
+                RestoreHolder.owner == row.owner, RestoreHolder.opaque.in_(keys)
+            )
+        )
+    )
+    holders = {r.holder for r in known}
+    session = device.scope_id
+    if body.action == "local":
+        return RestoreState(
+            code="",
+            ready=not holders.difference({session})
+            and (session == row.session or len(known) == len(keys)),
+        )
+    now = int(time.time())
+    digest = hashlib.sha256(body.keys.encode()).hexdigest()
+    if body.action == "request":
+        if row.session == session or holders:
+            raise HTTPException(409)
+        db.execute(
+            delete(RestoreTicket).where(
+                (RestoreTicket.expires <= now)
+                | ((RestoreTicket.archive == row.id) & (RestoreTicket.target == session))
+            )
+        )
+        code = os.urandom(8).hex()
+        db.add(
+            RestoreTicket(
+                code=code,
+                archive=row.id,
+                target=session,
+                fingerprint=digest,
+                expires=now + 120,
+                approved=False,
+            )
+        )
+        db.commit()
+        return RestoreState(code=code, ready=False)
+    ticket = db.get(RestoreTicket, body.code, with_for_update=True)
+    if (
+        not ticket
+        or ticket.archive != row.id
+        or ticket.fingerprint != digest
+        or ticket.expires <= now
+    ):
+        raise HTTPException(409)
+    if body.action == "cancel" and session in (row.session, ticket.target):
+        db.delete(ticket)
+        db.commit()
+        return RestoreState(code="", ready=False)
+    if holders:
+        raise HTTPException(409)
+    peers = list(
+        db.scalars(
+            select(DeviceSession)
+            .where(
+                DeviceSession.scope_id.in_([row.session, ticket.target]),
+                DeviceSession.account_id == account.account_id,
+                DeviceSession.trusted.is_(True),
+                DeviceSession.expires_at > datetime.now(UTC),
+            )
+            .with_for_update(read=True)
+        )
+    )
+    if len(peers) != 2:
+        raise HTTPException(403)
+    if body.action == "approve" and session == row.session and not ticket.approved:
+        ticket.approved = True
+        ticket.expires = now + 6
+    elif body.action == "poll" and session == ticket.target:
+        return RestoreState(code="", ready=ticket.approved)
+    elif body.action == "consume" and session == ticket.target:
+        if not ticket.approved:
+            return RestoreState(code="", ready=False)
+        db.add_all(RestoreHolder(owner=row.owner, opaque=key, holder=session) for key in keys)
+        db.delete(ticket)
+    else:
+        raise HTTPException(403)
+    db.commit()
+    return RestoreState(code="", ready=True)

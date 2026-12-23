@@ -59,6 +59,7 @@ class SourceManifest {
       for (final name in [
         'id',
         'kind',
+        'version',
         'body',
         'time',
         'occurredAt',

@@ -37,6 +37,7 @@ void main() {
           trash = false,
           trashDays = 30,
           includeTrash = false,
+          checkpoint = false,
         }) {
           var calls = 0;
           return diaryRows(

@@ -3692,6 +3692,31 @@ final class RelationSource {
   };
 }
 
+final class RestoreCheck {
+  const RestoreCheck({
+    required this.archive,
+    required this.action,
+    required this.code,
+    required this.keys,
+  });
+  final String archive;
+  final String action;
+  final String code;
+  final String keys;
+  factory RestoreCheck.fromJson(Map<String, dynamic> data) => RestoreCheck(
+    archive: data['archive'] as String,
+    action: data['action'] as String,
+    code: data['code'] as String,
+    keys: data['keys'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'action': action,
+    'code': code,
+    'keys': keys,
+  };
+}
+
 final class RestoreRecord {
   const RestoreRecord({
     required this.familyId,
@@ -3715,6 +3740,15 @@ final class RestoreRecord {
     'asset': asset,
     'version': version,
   };
+}
+
+final class RestoreState {
+  const RestoreState({required this.code, required this.ready});
+  final String code;
+  final bool ready;
+  factory RestoreState.fromJson(Map<String, dynamic> data) =>
+      RestoreState(code: data['code'] as String, ready: data['ready'] as bool);
+  Map<String, dynamic> toJson() => {'code': code, 'ready': ready};
 }
 
 final class ReviewAction {
@@ -5132,6 +5166,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/backups',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RestoreState> restoreCheck(RestoreCheck body, String token) async {
+    return RestoreState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups/restore',
         body: body.toJson(),
         token: token,
       ),
