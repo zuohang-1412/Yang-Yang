@@ -1,3 +1,4 @@
+import 'inventory_batch.dart';
 import 'nas_store.dart';
 import 'migration.dart';
 
@@ -41,7 +42,10 @@ part 'restore_store.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
+  Future<void> createBatches() => customStatement(
+    'CREATE TABLE IF NOT EXISTS inventory_batches(id TEXT PRIMARY KEY NOT NULL,item TEXT NOT NULL REFERENCES inventory(id),quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),bought TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents BETWEEN 0 AND 9999999999),expires TEXT NOT NULL)',
+  );
   Future<void> createInventory() async {
     await customStatement(
       'CREATE TABLE IF NOT EXISTS inventory(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,location TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),unit TEXT NOT NULL,photo BLOB)',
@@ -147,6 +151,7 @@ class _Database extends GeneratedDatabase {
       if (from < 8) await addTrash();
       await createRetention();
       if (from < 14) await createInventory();
+      if (from < 15) await createBatches();
     },
     onCreate: (_) async {
       await customStatement(
@@ -161,6 +166,7 @@ class _Database extends GeneratedDatabase {
       await addTrash();
       await createRetention();
       await createInventory();
+      await createBatches();
     },
   );
 }
@@ -1851,6 +1857,7 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  StockBatch? batch,
   bool? mask,
   Map<String, dynamic>? add,
 }) => _queued(owner, (db) async {
@@ -1860,6 +1867,16 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
       'INSERT OR REPLACE INTO inventory_mask VALUES(1,?)',
       [mask ? 1 : 0],
     );
+  }
+  if (batch != null &&
+      (batch.id.trim().isEmpty ||
+          batch.item.trim().isEmpty ||
+          !validPurchase(batch.bought, batch.expires, DateTime.now()) ||
+          (add != null &&
+              (batch.item != add['id'] ||
+                  batch.quantity != add['quantity'] ||
+                  batch.id != batch.item)))) {
+    throw ArgumentError('batch');
   }
   if (add != null) {
     await db.customStatement(
@@ -1874,6 +1891,53 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
       ],
     );
   }
+  if (batch != null) {
+    final args = [
+      batch.id,
+      batch.item,
+      batch.quantity,
+      batch.bought,
+      batch.cents,
+      batch.expires,
+    ];
+    final old = await db
+        .customSelect(
+          'SELECT * FROM inventory_batches WHERE id=?',
+          variables: [Variable.withString(batch.id)],
+        )
+        .getSingleOrNull();
+    if (old != null) {
+      if (old.data['item'] != batch.item ||
+          old.data['quantity'] != batch.quantity ||
+          old.data['bought'] != batch.bought ||
+          old.data['cents'] != batch.cents ||
+          old.data['expires'] != batch.expires) {
+        throw StateError('batch conflict');
+      }
+    } else {
+      if (add != null) {
+        if ((await db.customSelect('SELECT changes() AS n').getSingle())
+                .read<int>('n') !=
+            1) {
+          throw StateError('existing item');
+        }
+      } else {
+        final changed = await db.customUpdate(
+          'UPDATE inventory SET quantity=quantity+? WHERE id=? AND quantity+?<=99999999',
+          variables: [
+            Variable.withInt(batch.quantity),
+            Variable.withString(batch.item),
+            Variable.withInt(batch.quantity),
+          ],
+        );
+        if (changed != 1) throw StateError('inventory');
+      }
+      await db.customStatement(
+        'INSERT INTO inventory_batches(id,item,quantity,bought,cents,expires) VALUES(?,?,?,?,?,?)',
+        args,
+      );
+    }
+  }
   final hidden =
       (await db
               .customSelect('SELECT hidden FROM inventory_mask')
@@ -1886,6 +1950,23 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   final rows = await db
       .customSelect('SELECT $columns FROM inventory ORDER BY rowid DESC')
       .get();
+  final groups = <String, List<Map<String, dynamic>>>{};
+  for (final row
+      in await db
+          .customSelect('SELECT * FROM inventory_batches ORDER BY bought,rowid')
+          .get()) {
+    (groups[row.read<String>('item')] ??= []).add(row.data);
+  }
   if (!await verify()) throw StateError('session');
-  return (hidden: hidden, items: rows.map((row) => row.data).toList());
+  return (
+    hidden: hidden,
+    items: rows
+        .map(
+          (row) => {
+            ...row.data,
+            'batches': groups[row.data['id']] ?? <Map<String, dynamic>>[],
+          },
+        )
+        .toList(),
+  );
 });

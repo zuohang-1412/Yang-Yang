@@ -71,7 +71,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    final base = Platform.isAndroid ? '1390014611' : '1390014620';
+    final base = Platform.isAndroid ? '1390014711' : '1390014720';
 
     Future<void> see(String text) async {
       for (
@@ -114,6 +114,26 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    Future<void> fillBatch(String day, String price, String end) async {
+      final values = ['2026-01-$day', price, '2026-01-$end', '1'];
+      for (int i = 0; i < (day == '01' ? 3 : 4); i++) {
+        final f = find.byKey(ValueKey('batch$i'));
+        await Scrollable.ensureVisible(t.element(f), alignment: .5);
+        await t.pumpAndSettle();
+        await t.enterText(f, values[i]);
+        await t.pumpAndSettle();
+      }
+    }
+
+    Future<void> checkBatches() async {
+      await see('3 盒');
+      await see('2026-01-01 购入 2 盒');
+      await see('单价 ¥3.50 · 2026-01-10 到期');
+      await see('2026-01-02 购入 1 盒');
+      await see('单价 ¥4.20 · 2026-01-12 到期');
+      expect(find.textContaining('未分批'), findsNothing);
+    }
+
     Future<void> add(
       String name,
       String location,
@@ -123,7 +143,11 @@ void main() {
       await type(0, name);
       await type(1, location);
       await type(2, count);
-      await type(3, '包');
+      await type(3, name == '酸奶' ? '盒' : '包');
+      if (location == '冷藏上层') {
+        await hit('同时登记首批购入信息');
+        await fillBatch('01', '3.50', '10');
+      }
       if (photo) {
         const channel = MethodChannel('yangyang/reminders');
         final messenger =
@@ -150,6 +174,31 @@ void main() {
     final cold = await repo.diaryOwner() != null;
     await open(cold ? null : 0);
     if (!cold) {
+      await add('酸奶', '冷藏下层', '5');
+      await add('酸奶', '冷藏上层', '2');
+      await hit('冷藏上层');
+      await see('2 盒');
+      await hit('分批入库');
+      await fillBatch('02', '4.20', '12');
+      await hit('确认入库');
+      await checkBatches();
+      await hit('冷藏上层');
+      await hit('冷藏下层');
+      await see('未分批 5 盒');
+      for (final n in [6, 7, 8]) {
+        await hit('分批入库');
+        if (n == 8) {
+          await fillBatch('04', '4.00', '14');
+        } else {
+          await fillBatch('03', '3.00', '13');
+        }
+        await hit('确认入库');
+        await see('$n 盒');
+      }
+      expect(find.text('2026-01-03 购入 1 盒'), findsNWidgets(2));
+      await see('2026-01-04 购入 1 盒');
+      await see('未分批 5 盒');
+      await hit('冷藏下层');
       await add('纸巾', '卧室抽屉', '2');
       await add('咖啡', '厨房', '1');
       await add('纸巾', '玄关柜第二层', '6', photo: true);
@@ -166,6 +215,9 @@ void main() {
     } else {
       await see('玄关柜第二层');
       expect(photos, findsNothing);
+      await type(4, '上层');
+      await hit('冷藏上层');
+      await checkBatches();
       await type(4, '纸巾');
       expect(find.text('玄关柜第二层'), findsOneWidget);
       expect(find.text('卧室抽屉'), findsOneWidget);

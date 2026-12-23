@@ -1,3 +1,5 @@
+import 'inventory_batch.dart';
+
 import 'package:uuid/uuid.dart';
 
 import 'diary_store.dart';
@@ -32,6 +34,9 @@ class Inventory extends StatefulWidget {
 }
 
 class _InventoryState extends State<Inventory> {
+  final details = List.generate(4, (_) => TextEditingController());
+  String? selected;
+  bool first = false;
   final fields = List.generate(5, (_) => TextEditingController());
   final revision = IdentityRepository.sessionRevision.value;
   bool busy = false, hidden = true, ready = false;
@@ -60,13 +65,17 @@ class _InventoryState extends State<Inventory> {
   @override
   void dispose() {
     IdentityRepository.sessionRevision.removeListener(invalidate);
-    for (final f in fields) {
+    for (final f in [...fields, ...details]) {
       f.dispose();
     }
     super.dispose();
   }
 
-  Future<void> refresh({bool? mask, Map<String, dynamic>? add}) async {
+  Future<void> refresh({
+    StockBatch? batch,
+    bool? mask,
+    Map<String, dynamic>? add,
+  }) async {
     if (busy || !current) return;
     setState(() {
       busy = true;
@@ -80,12 +89,20 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        batch: batch,
         mask: mask,
         add: add,
       );
       if (!current) return;
+      if (batch != null) {
+        selected = null;
+        first = false;
+        for (final f in details) {
+          f.clear();
+        }
+      }
+      if (add != null || batch != null) operation = const Uuid().v4();
       if (add != null) {
-        operation = const Uuid().v4();
         for (final f in fields) {
           f.clear();
         }
@@ -141,7 +158,9 @@ class _InventoryState extends State<Inventory> {
       setState(() => error = '请填写名称、位置、单位和最多八位的正整数数量');
       return;
     }
+    if (first && readBatch(operation, count) == null) return;
     refresh(
+      batch: first ? readBatch(operation, count) : null,
       add: {
         'id': operation,
         'name': values[0],
@@ -151,6 +170,98 @@ class _InventoryState extends State<Inventory> {
         'photo': draft,
       },
     );
+  }
+
+  StockBatch? readBatch(String item, int? count) {
+    final d = details.map((f) => f.text.trim()).toList();
+    final price = unitCents(d[1]);
+    if (count == null ||
+        price == null ||
+        !validPurchase(d[0], d[2], DateTime.now())) {
+      setState(() => error = '数量须为正整数，单价为非负金额（最多八位整数、两位小数），购入日不能晚于今天或到期日');
+      return null;
+    }
+    return (
+      id: operation,
+      item: item,
+      quantity: count,
+      bought: d[0],
+      cents: price,
+      expires: d[2],
+    );
+  }
+
+  List<Widget> inputs(bool extra) => [
+    const Text('仅登记库存，不产生交易'),
+    for (final i in [if (extra) 3, 0, 1, 2])
+      TextField(
+        key: ValueKey('batch$i'),
+        enabled: !busy,
+        controller: details[i],
+        decoration: InputDecoration(
+          labelText: ['购入日期 YYYY-MM-DD', '单价（元）', '到期日 YYYY-MM-DD', '本批数量'][i],
+        ),
+      ),
+  ];
+
+  List<Widget> history(Map<String, dynamic> row) {
+    final batches = row['batches'] as List<Map<String, dynamic>>;
+    final unit = row['unit'];
+    final left =
+        row['quantity'] -
+        batches.fold<int>(0, (sum, b) => sum + (b['quantity'] as int));
+    return [
+      if (left > 0) Text('未分批 $left $unit'),
+      for (final b in batches)
+        ListTile(
+          title: Text("${b['bought']} 购入 ${b['quantity']} $unit"),
+          subtitle: Text(
+            "单价 ¥${(b['cents'] / 100).toStringAsFixed(2)} · ${b['expires']} 到期",
+          ),
+        ),
+      if (selected == row['id']) ...[
+        ...inputs(true),
+        if (error != null) Text(error!),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () {
+                  final batch = readBatch(
+                    row['id'],
+                    itemQuantity(details[3].text),
+                  );
+                  if (batch == null) return;
+                  if (batch.quantity + row['quantity'] > 99999999) {
+                    setState(() => error = '合计不能超过 99999999');
+                    return;
+                  }
+                  refresh(batch: batch);
+                },
+          child: const Text('确认入库'),
+        ),
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  selected = null;
+                  error = null;
+                  for (final f in details) {
+                    f.clear();
+                  }
+                }),
+          child: const Text('取消入库'),
+        ),
+      ] else
+        TextButton(
+          onPressed: busy || first || selected != null
+              ? null
+              : () => setState(() {
+                  selected = row['id'];
+                  error = null;
+                }),
+          child: const Text('分批入库'),
+        ),
+    ];
   }
 
   Widget thumbnail(Uint8List photo) => Image.memory(
@@ -195,18 +306,32 @@ class _InventoryState extends State<Inventory> {
                 labelText: ['物品名称', '存放位置', '数量', '单位（如包）'][i],
               ),
             ),
+          CheckboxListTile(
+            title: const Text('同时登记首批购入信息'),
+            value: first,
+            onChanged: busy || selected != null
+                ? null
+                : (v) => setState(() {
+                    first = v!;
+                    for (final f in details) {
+                      f.clear();
+                    }
+                  }),
+          ),
+          if (first) ...inputs(false),
           if (draft != null && !hidden) thumbnail(draft!),
           TextButton(
             onPressed: busy ? null : pick,
             child: Text(draft == null ? '添加物品照片' : '更换物品照片'),
           ),
           FilledButton(
-            onPressed: busy ? null : save,
+            onPressed: busy || selected != null ? null : save,
             child: const Text('登记物品'),
           ),
           TextField(
             key: const ValueKey('item4'),
             controller: fields.last,
+            enabled: selected == null,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: '搜索名称或位置'),
           ),
@@ -221,6 +346,7 @@ class _InventoryState extends State<Inventory> {
                   : thumbnail(row['photo']),
               children: [
                 Text("${row['quantity']} ${row['unit']}"),
+                ...history(row),
                 if (!hidden && row['photo'] != null) thumbnail(row['photo']),
               ],
             ),
