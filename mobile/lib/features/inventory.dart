@@ -89,6 +89,7 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> refresh({
+    DurableCost? cost,
     String? renew,
     ({String item, int floor})? reminder,
     StockUse? use,
@@ -109,6 +110,7 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        cost: cost,
         renew: renew,
         reminder: reminder,
         use: use,
@@ -311,10 +313,38 @@ class _InventoryState extends State<Inventory> {
     final left =
         row['quantity'] -
         batches.fold<int>(0, (sum, b) => sum + (b['remaining'] as int));
+    Widget calculator(
+      String source,
+      String label,
+      Map<String, dynamic>? batch,
+    ) {
+      final saved = row['costs'][source];
+      return _CostPanel(
+        key: ValueKey((row['id'], source, saved?['revision'])),
+        label: label,
+        purchase: batchPurchase(batch),
+        basis: purchaseBasis(batch),
+        saved: saved,
+        save: busy
+            ? null
+            : (repair, resale, times) => refresh(
+                cost: (
+                  item: row['id'],
+                  source: source,
+                  revision: saved?['revision'] ?? 0,
+                  repair: repair,
+                  resale: resale,
+                  times: times,
+                ),
+              ),
+      );
+    }
+
     return [
       if (left > 0 || uses.any((u) => u['batch'] == null)) ...[
         Text('未分批 $left $unit'),
         consume(row, null, left, '未分批'),
+        calculator('', '未分批', null),
       ],
 
       for (final b in batches) ...[
@@ -327,6 +357,7 @@ class _InventoryState extends State<Inventory> {
         ),
         Text("${labels[b['id']]} · 剩余 ${b['remaining']} $unit"),
         consume(row, b['id'], b['remaining'], labels[b['id']]!, b['cents']),
+        calculator(b['id'], labels[b['id']]!, b),
       ],
       for (final u in uses)
         Text(
@@ -597,6 +628,86 @@ class _StockRuleState extends State<StockRule> {
             ],
           ] else
             const Text('请输入 1 至 99999999 的整数'),
+        ],
+      ],
+    );
+  }
+}
+
+class _CostPanel extends StatefulWidget {
+  const _CostPanel({
+    super.key,
+    required this.label,
+    required this.purchase,
+    required this.basis,
+    required this.saved,
+    required this.save,
+  });
+  final String label;
+  final String basis;
+  final int? purchase;
+  final Map<String, dynamic>? saved;
+  final void Function(int, int, int)? save;
+  @override
+  State<_CostPanel> createState() => _CostPanelState();
+}
+
+class _CostPanelState extends State<_CostPanel> {
+  late final fields = [
+    for (final name in ['repair', 'resale', 'times'])
+      TextEditingController(
+        text: name == 'times'
+            ? "${widget.saved?[name] ?? 0}"
+            : moneyCents(widget.saved?[name] ?? 0).substring(1),
+      ),
+  ];
+  @override
+  void dispose() {
+    for (final f in fields) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repair = unitCents(fields[0].text),
+        resale = unitCents(fields[1].text);
+    final times = fields[2].text.trim() == '0'
+        ? 0
+        : itemQuantity(fields[2].text);
+    final saved = widget.saved;
+    return ExpansionTile(
+      title: const Text('核算耐用品成本'),
+      subtitle: Text(
+        saved == null
+            ? widget.label
+            : '${widget.label} · 已保存\n${costSummary(widget.purchase, saved['repair'], saved['resale'], saved['times'])}',
+      ),
+      children: [
+        Text(widget.basis),
+        const Text('填写累计值，覆盖上次记录。转售仅用于核算，库存另行处理。使用次数不扣库存。仅本人本机可见，不记账。'),
+        for (final i in [0, 1, 2])
+          TextField(
+            key: ValueKey('cost$i'),
+            controller: fields[i],
+            enabled: widget.save != null,
+            keyboardType: TextInputType.numberWithOptions(decimal: i != 2),
+            decoration: InputDecoration(
+              labelText: ['累计维修（元）', '转售收回（元）', '累计使用次数'][i],
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        if (repair == null || resale == null || times == null)
+          const Text('请填非负数，整数最多八位，金额最多两位小数，次数为整数')
+        else ...[
+          Text('预览\n${costSummary(widget.purchase, repair, resale, times)}'),
+          FilledButton(
+            onPressed: widget.save == null
+                ? null
+                : () => widget.save!(repair, resale, times),
+            child: const Text('保存累计值'),
+          ),
         ],
       ],
     );

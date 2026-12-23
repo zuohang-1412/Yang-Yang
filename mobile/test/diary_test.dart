@@ -333,6 +333,7 @@ void main() {
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
     expect(v3.select('PRAGMA user_version').single['user_version'], 17);
+    v3.execute('DROP TABLE durable_costs');
     v3.execute('DROP TABLE inventory_uses');
     v3.execute('DROP TABLE inventory_batches');
     v3.execute('DROP TABLE inventory');
@@ -392,6 +393,26 @@ void main() {
     expect(zero['uses'], hasLength(2));
     expect(zero['uses'].last['discarded'], 0);
     expect(zero['uses'].first['discarded'], 1);
+    expect(zero['costs'], isEmpty);
+    await localInventory(
+      '禾',
+      () async => true,
+      cost: (
+        item: 'old',
+        source: '',
+        repair: 5,
+        resale: 0,
+        times: 0,
+        revision: 0,
+      ),
+    );
+    expect(
+      (await localInventory(
+        '禾',
+        () async => true,
+      )).items.single['costs']['']['repair'],
+      5,
+    );
     final reopened = sqlite3.open(file.path);
     reopened.execute("PRAGMA key = '${values[slot]}'");
     expect(
