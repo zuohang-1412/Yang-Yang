@@ -402,6 +402,22 @@ class IdentityRepository {
         : null;
   }
 
+  Future<CapacityRequest?> pendingCapacity(String owner) async {
+    final raw = await _store.read(key: '$_scope.capacity.$owner');
+    if (raw == null) return null;
+    final order = CapacityRequest.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+    if (order.owner != owner) throw StateError('订单账号不匹配');
+    return order;
+  }
+
+  Future<void> saveCapacity(String owner, CapacityRequest? order) =>
+      _store.write(
+        key: '$_scope.capacity.$owner',
+        value: order == null ? null : jsonEncode(order.toJson()),
+      );
+
   Future<T> authenticated<T>(
     Future<T> Function(ApiClient, String) request,
   ) async {

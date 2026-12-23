@@ -1,0 +1,121 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+import 'package:yangyang/features/capacity.dart';
+
+class _Repo extends Fake implements IdentityRepository, Transport {
+  bool change = false;
+  int writes = 0;
+  @override
+  Future<T> authenticated<T>(
+    Future<T> Function(ApiClient, String) request,
+  ) async {
+    if (change) IdentityRepository.sessionRevision.value++;
+    return request(ApiClient(this), 'fixture');
+  }
+
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (method == 'POST') {
+      writes++;
+      if (fail) throw const ApiFailure('network');
+    }
+    return CapacityState(
+      owner: 'A',
+      receipt: 'peer',
+      number: change ? 0 : count,
+      extra: 50,
+      months: 1,
+      cents: 300,
+      expires: '2030-02-01T00:00:00Z',
+      graceEnd: '2030-05-02T00:00:00Z',
+      active: count > 0,
+    ).toJson();
+  }
+
+  bool fail = false;
+  int count = 0;
+  CapacityRequest? saved;
+  @override
+  Future<CapacityRequest?> pendingCapacity(String owner) async => saved;
+  @override
+  Future<void> saveCapacity(String owner, CapacityRequest? order) async {
+    saved = order;
+  }
+}
+
+void main() {
+  testWidgets('失败查无原单，重试沿用相同回执', (t) async {
+    final repo = _Repo()..fail = true;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: CapacityPanel(repo, 'A', () {})),
+        ),
+      ),
+    );
+    Future<void> hit(String text) async {
+      final f = find.text(text);
+      await t.ensureVisible(f);
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await hit('自愿扩容 · 模拟账单');
+    await hit('暂估 +50 GB · 年付 · 虚构 ¥30');
+    await hit('确认模拟购买');
+    final original = repo.saved!;
+    expect(find.text('重试原单'), findsNothing);
+    await hit('查原单');
+    await hit('重试原单');
+    expect(repo.writes, 2);
+    expect(repo.saved!.toJson(), original.toJson());
+  });
+  for (final change in [true, false]) {
+    testWidgets('发送前换号或另一设备先确认 change=$change', (t) async {
+      final repo = _Repo();
+      final initial = IdentityRepository.sessionRevision.value;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ValueListenableBuilder(
+                valueListenable: IdentityRepository.sessionRevision,
+                builder: (_, value, child) => value == initial
+                    ? CapacityPanel(repo, 'A', () {})
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> hit(String text) async {
+        final f = find.text(text);
+        await t.ensureVisible(f);
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await hit('自愿扩容 · 模拟账单');
+      await hit('暂估 +50 GB · 月付 · 虚构 ¥3');
+      repo.change = change;
+      repo.count = 1;
+      await hit('确认模拟购买');
+      expect(repo.writes, change ? 0 : 1);
+      expect(find.text('确认模拟购买'), findsNothing);
+      if (!change) {
+        expect(find.textContaining('当前为其他订单'), findsOneWidget);
+        IdentityRepository.sessionRevision.value++;
+        await t.pumpAndSettle();
+        expect(find.textContaining('生效中'), findsNothing);
+      }
+    });
+  }
+}

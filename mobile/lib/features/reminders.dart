@@ -1,3 +1,5 @@
+import 'capacity.dart';
+
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'dart:typed_data' show BytesBuilder;
@@ -1296,6 +1298,12 @@ class _QuotaPageState extends State<_QuotaPage> {
                 ),
                 const SizedBox(height: 12),
                 const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
+                CapacityPanel(widget.repo, q.owner, () {
+                  if (active) {
+                    setState(() => usage = null);
+                    checkGrant();
+                  }
+                }, key: ValueKey('capacity-${q.owner}')),
                 const Divider(height: 36),
                 Text('存储状态', style: Theme.of(context).textTheme.titleLarge),
                 Text(

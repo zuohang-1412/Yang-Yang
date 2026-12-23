@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .capacity import CapacityRequest, CapacityState, capacity
 from .models import Account, Challenge, CloudSample, DeviceSession, Person
 from .passwords import hash_password, verify_password
 from .quota import personal_grants
@@ -433,7 +434,8 @@ def cloud_owner(current):
 def sample_usage(db: Session, current, body: QuotaUpload | None = None) -> Usage:
     account = cloud_owner(current)
     # Local simulation only: each GB of entitlement supplies 1000 test bytes.
-    limit = free_quota(current, db).free_gb * 1000
+    state = capacity(db, account)
+    limit = (free_quota(current, db).free_gb + (state.extra if state.active else 0)) * 1000
     return account_usage(db, account, limit, body)
 
 
@@ -501,3 +503,19 @@ def export_sample(body: QuotaSample, current: Current, db: DB) -> SampleExport:
     if row is None:
         raise HTTPException(404, "sample_missing")
     return SampleExport(content=row.content)
+
+
+@router.get("/me/quota/capacity", operation_id="capacityStatus")
+def capacity_status(current: Current, db: DB) -> CapacityState:
+    return capacity(db, cloud_owner(current))
+
+
+@router.post("/me/quota/capacity", operation_id="confirmCapacity")
+def confirm_capacity(body: CapacityRequest, current: Current, db: DB) -> CapacityState:
+    result = capacity(db, cloud_owner(current), body)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "receipt_conflict") from exc
+    return result

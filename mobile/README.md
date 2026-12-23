@@ -388,3 +388,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 第 0 轮准备家庭与指派、登记本人课次并发出交接。第 1 轮用另一账号分别处理自己的安排和对方转来的安排，拒绝后由驱动重新发起，验证旧接受请求失效。后两轮冷启回读、断网刷新、恢复并换号。建家、记账分摊、初始指派、解除、重邀和账号切换用测试接口，断网和丢回执由传输层注入。
+
+## v0.11.20 自愿购买固定云容量
+
+本地回环服务使用独立临时 schema 升至 0068。Android 先反向转发 18762，iOS 使用默认设备集。每端用全新虚构账号先跑 COLD=false，再保留安装跑 COLD=true。复跑需新 schema 或换号，旧账号重新登录的新会话需先通过设备信任核验。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18762 --dart-define=COLD="$COLD" integration_test/capacity_test.dart
+```
+
+测试接口注册，启动离线与提交成功后丢回执由驱动注入。界面重新连接、打开提醒与免打扰和免费额度、取消、确认、重新启动后查单与用量读回走实际应用。确认前不写订单，丢回执后不自动重试。
