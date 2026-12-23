@@ -494,3 +494,110 @@ def test_daily_resume(client, engine):
         assert events.count("put") == 4
         assert events.count("commit") == 1
         assert len(list(conn.scalars(select(Block).where(Block.archive == uid)))) == 3
+
+
+def test_family_recovery(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pytest
+    from sqlalchemy import delete, event, text
+
+    from yangyang.family.life import LifeCopy
+
+    a, b, _ = setup(client, engine, 7710, combined=False)
+    x, _, _ = setup(client, engine, 7714, combined=False)
+    h = home(client, a)
+    family = h["familyId"]
+    other = home(client, x)
+    assert h["name"] == other["name"] and family != other["familyId"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :family,p.person_id,false from people p join accounts a using(account_id)
+            where a.public_id=:who"""),
+            {"family": other["familyId"], "who": public(a)},
+        )
+    life = "/v1/life"
+    endpoint = URL + "/family"
+
+    def board():
+        return client.get(life, headers=bearer(a)).json()
+
+    def enable(value, home_id=family):
+        grant = next(s for s in board()["scopes"] if s["family"] == home_id)
+        post(client, a, life + "/scope", dict(grant, enabled=value))
+
+    enable(True, other["familyId"])
+
+    enable(True)
+    items = [{"id": str(uuid4()), "version": 0, "body": f"虚构{i}"} for i in range(5)]
+
+    def send(item, version):
+        post(
+            client,
+            a,
+            life,
+            {
+                "author": public(a),
+                "family": family,
+                "rosterVersion": h["rosterVersion"],
+                "record": item["id"],
+                "version": version,
+                "readers": [{"publicId": public(b)}],
+                "content": item["body"],
+            },
+        )
+
+    for item in items:
+        send(item, 0)
+    raw = json.dumps({"owner": public(a), "scope": family, "items": items}).encode()
+    req = manifest(a, raw, family)
+    post(client, a, URL, req)
+    post(client, a, URL, dict(req, action="commit"))
+    enable(False)
+    enable(True)
+    assert not board()["items"]
+    body = {"archive": req["archive"], "family": family, "digest": req["digest"], "confirm": ""}
+    post(client, x, endpoint, body, 403)
+    post(client, a, endpoint, dict(body, family=other["familyId"]), 403)
+    old = post(client, a, endpoint, body)
+    post(client, a, life + "/stop", {"author": public(a), "record": items[2]["id"]})
+    with engine.begin() as conn:
+        conn.execute(delete(LifeCopy).where(LifeCopy.record == items[3]["id"]))
+    send(items[4], 1)
+    post(client, a, endpoint, dict(body, confirm=old["ticket"]), 409)
+    plan = post(client, a, endpoint, body)
+    assert [line["available"] for line in plan["lines"]] == [True, True, False, False, False]
+    assert "虚构" not in str(plan)
+    confirm = dict(body, confirm=plan["ticket"])
+
+    def fail_second(conn, cursor, statement, parameters, context, many):
+        nonlocal writes
+        if statement.startswith("INSERT INTO life_restore"):
+            writes += 1
+            if writes == 2:
+                raise RuntimeError("forced rollback")
+
+    writes = 0
+    event.listen(engine, "before_cursor_execute", fail_second)
+    try:
+        with pytest.raises(RuntimeError, match="forced rollback"):
+            post(client, a, endpoint, confirm)
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_second)
+    assert not board()["items"]
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(lambda _: post(client, a, endpoint, confirm), range(2))) == [
+            plan,
+            plan,
+        ]
+    assert sorted(i["content"] for i in board()["items"]) == ["虚构0", "虚构1"]
+    enable(False)
+    post(client, a, endpoint, confirm, 403)
+    enable(True)
+    post(client, a, endpoint, confirm, 409)
+    assert not board()["items"]
+    with engine.begin() as conn:
+        conn.execute(update(Block).where(Block.archive == req["archive"]).values(payload=b"broken"))
+    assert post(client, a, endpoint, body, 409)["code"] == "invalid_blocks:1"
+    assert not board()["items"]

@@ -1055,6 +1055,51 @@ class _DiaryState extends ConsumerState<Diary> {
         (i) => scopes.any((s) => s.enabled && s.family == i.family),
       );
       LifeScope? selected;
+      // Keep an open view tied to a fresh online grant, including restored text.
+      bool checking = false;
+      final watch = items.isEmpty
+          ? null
+          : Timer.periodic(const Duration(seconds: 3), (timer) async {
+              final route = syncDialog;
+              if (checking ||
+                  route == null ||
+                  !route.isActive ||
+                  !stillHere()) {
+                return;
+              }
+              checking = true;
+              try {
+                final next = await ref
+                    .read(identityProvider)
+                    .authenticated((api, t) => api.lifeBoard(t))
+                    .timeout(const Duration(seconds: 4));
+                final activeScopes = next.scopes
+                    .map((s) => jsonEncode(s.toJson()))
+                    .toSet();
+                final activeItems = next.items
+                    .map((i) => jsonEncode(i.toJson()))
+                    .toSet();
+                if (scopes.every(
+                      (s) => activeScopes.contains(jsonEncode(s.toJson())),
+                    ) &&
+                    items.every(
+                      (i) => activeItems.contains(jsonEncode(i.toJson())),
+                    )) {
+                  return;
+                }
+              } catch (_) {
+                // Failed checks close the view just like revoked access.
+              } finally {
+                checking = false;
+              }
+              if (timer.isActive &&
+                  stillHere() &&
+                  route.isActive &&
+                  syncDialog == route) {
+                route.navigator?.removeRoute(route);
+                setState(() => reception = '同步内容或授权待核对，请联网重试');
+              }
+            });
       await showDialog<bool>(
         context: context,
         builder: (c) {
@@ -1072,7 +1117,7 @@ class _DiaryState extends ConsumerState<Diary> {
                       '本人 ${scope.account} · 本机 ${scope.device}（${scope.session.substring(0, 8)}）',
                     ),
                     const Text(
-                      '仅接收确认后本家新共享给我或由我发出的生活文字。旧分享、私人日记和附件不会带入。停止后本机不再显示本家同步文字。',
+                      '仅接收确认后本家新共享给我或由我发出的生活文字。旧分享默认不带入，主动恢复家庭备份可找回仍获准的本人分享。私人日记和附件不带入。停止后本机不再显示本家同步文字。',
                     ),
                     TextButton(
                       onPressed: () {
@@ -1100,7 +1145,7 @@ class _DiaryState extends ConsumerState<Diary> {
             ],
           );
         },
-      );
+      ).whenComplete(() => watch?.cancel());
       syncDialog = null;
       final scope = selected;
       if (!stillHere() || scope == null || scope.account != id) return;

@@ -7,8 +7,9 @@ import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
+import '../api/transport.dart';
 import 'backup_copy.dart';
-import 'backup_scope.dart';
+
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -104,6 +105,40 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
 
     try {
       if (!await authorized()) throw StateError('scope');
+      if (!personal) {
+        if (!valid()) return;
+        final plan = await repo.authenticated(
+          (a, t) => a.recoverFamily(
+            FamilyRecovery(
+              archive: info.archive,
+              family: info.scope,
+              digest: info.digest,
+              confirm: apply ? grant! : '',
+            ),
+            t,
+          ),
+        );
+        if (!valid()) return;
+        if (apply) {
+          reset('家庭引用已恢复 · 在私人日记 → 时光 → 联网核对同步文字中查看，不复制权限');
+          return;
+        }
+        grant = plan.ticket;
+        refs = [
+          for (final line in plan.lines)
+            if (line.available) '第${line.number}篇 · ${line.reason}',
+        ];
+        report = (
+          originals: [],
+          missing: [
+            for (final line in plan.lines)
+              if (!line.available) '第${line.number}篇 · ${line.reason}',
+          ],
+          stale: [],
+        );
+        setState(() => busy = false);
+        return;
+      }
       final decoded = <dynamic>[];
       final sink = utf8.decoder
           .fuse(json.decoder)
@@ -219,36 +254,28 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
               '第${i + 1}篇 · ${videoCode(owner, row)}',
         ];
         report = checked;
-      } else {
-        final board = await repo.authenticated((a, t) => a.lifeBoard(t));
-        final scope = board.scopes.singleWhere(
-          (s) => s.family == info.scope && s.account == owner && s.enabled,
-        );
-        final latest = grantKey(scope);
-        if (!valid() || apply && latest != grant) throw StateError('grant');
-        grant = latest;
-        refs = [
-          for (final (i, r) in items.indexed)
-            if (board.items.any(
-              (e) =>
-                  !e.incoming &&
-                  e.family == info.scope &&
-                  e.record == r['id'] &&
-                  e.version == r['version'] &&
-                  e.content == r['body'],
-            ))
-              '第${i + 1}篇 · 本人分享 v${r["version"]}',
-        ];
-        if (refs.length != items.length) throw StateError('stale');
-        report = (originals: [], missing: [], stale: []);
       }
       if (apply) {
-        reset(personal ? '恢复完成 · 已跳过重复和不可恢复项' : '已核对家庭引用 · 在家庭共享中查看，不复制权限');
+        reset('恢复完成 · 已跳过重复和不可恢复项');
         return;
       }
       setState(() => busy = false);
-    } catch (_) {
-      if (mounted && epoch == turn) reset('未写入 · 请核对密钥、缺件、过期项、设备授权和网络后重试');
+    } catch (error) {
+      if (!mounted || epoch != turn) return;
+      if (personal) {
+        reset('未写入 · 请核对密钥、缺件、过期项、设备授权和网络后重试');
+      } else if (error is ApiFailure &&
+          error.code.startsWith('invalid_blocks:')) {
+        reset('未写入 · 缺失或损坏的备份块 ${error.code.split(':').last}');
+      } else if (error is ApiFailure && error.code == 'invalid_digest') {
+        reset('未写入 · 备份完整性校验失败');
+      } else {
+        reset(
+          apply && error is ApiFailure && error.code == 'network'
+              ? '回执未到 · 联网重新核对并重试，不会重复恢复'
+              : '未写入 · 请联网重新核对本人、设备授权和分享状态',
+        );
+      }
     }
   }
 
@@ -331,10 +358,15 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
             if (refs.isNotEmpty || r.originals.any((s) => s.contains('可恢复')))
               TextButton(
                 onPressed: busy ? null : () => run(true),
-                child: Text(personal ? '确认恢复原件' : '复核家庭引用'),
+                child: Text(personal ? '确认恢复原件' : '确认恢复家庭引用'),
               ),
           ],
-          TextButton(onPressed: () => reset(), child: const Text('取消恢复')),
+          TextButton(
+            onPressed: busy && !personal && grant != null
+                ? null
+                : () => reset(),
+            child: const Text('取消恢复'),
+          ),
         ],
         if (result.isNotEmpty) Text(result),
       ],

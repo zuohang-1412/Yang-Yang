@@ -68,6 +68,16 @@ class LifeAccess(Base):
     after: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class LifeRestore(Base):
+    __tablename__ = "life_restore"
+    session: Mapped[UUID] = mapped_column(
+        ForeignKey("device_sessions.scope_id", ondelete="CASCADE"), primary_key=True
+    )
+    arrival: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    generation: Mapped[int]
+    version: Mapped[int]
+
+
 class LifeScope(Model):
     session: UUID
     device: str
@@ -161,7 +171,19 @@ def life_board(current: Current, db: DB) -> LifeBoard:
             LifeAccess.session == current[0].scope_id,
             LifeAccess.member.in_(own),
             LifeAccess.revision == Family.roster_version,
-            LifeCopy.arrival > LifeAccess.after,
+            LifeAccess.after.is_not(None),
+            (LifeCopy.arrival > LifeAccess.after)
+            | (
+                (LifeCopy.sender == LifeAccess.member)
+                & select(LifeRestore.session)
+                .where(
+                    LifeRestore.session == LifeAccess.session,
+                    LifeRestore.arrival == LifeCopy.arrival,
+                    LifeRestore.generation == LifeAccess.generation,
+                    LifeRestore.version == LifeCopy.version,
+                )
+                .exists()
+            ),
         )
     )
     for row, family_id in db.execute(visible):
