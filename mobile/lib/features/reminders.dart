@@ -1,3 +1,8 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
+import 'dart:typed_data' show BytesBuilder;
+
+import 'migration.dart';
 import 'originals.dart';
 import 'nas_store.dart';
 
@@ -48,6 +53,7 @@ part 'conditional_page.dart';
 part 'daily_backup.dart';
 part 'daily_controls.dart';
 part 'nas_controls.dart';
+part 'migration_controls.dart';
 
 const categories = ['活动变更', '到期', '交接'];
 const alerts = MethodChannel('yangyang/reminders');
@@ -1068,7 +1074,13 @@ class _QuotaPageState extends State<_QuotaPage> {
     final owner = quota!.owner;
     try {
       if (await widget.repo.diaryOwner() != owner || !active) return;
-      if (item != null) await vault.write(key: key(item), value: value);
+      if (item != null) {
+        await vault.write(
+          key: key('迁移授权'),
+          value: DateTime.now().microsecondsSinceEpoch.toString(),
+        );
+        await vault.write(key: key(item), value: value);
+      }
       final latest = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
       if (!active || latest.scopes.any((s) => s.account != owner)) return;
       final prefs = <String, String>{};

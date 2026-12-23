@@ -26,6 +26,7 @@ import 'anniversary.dart';
 import 'archive_marks.dart';
 import 'visibility.dart';
 import 'delete_dialog.dart';
+import 'nas_store.dart';
 import 'diary_store.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,7 @@ part 'archive_view.dart';
 part 'photo_sync.dart';
 part 'couple.dart';
 part 'future_letter.dart';
+part 'diary_original.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
     DateTime.tryParse((row['occurredAt'] ?? row['time']).toString())?.toLocal();
@@ -268,6 +270,13 @@ class _DiaryState extends ConsumerState<Diary> {
       digest: row['photoHash'],
       active: active,
       original: expanded,
+      loadBytes: owner == null || row['author'] != owner
+          ? null
+          : (full) async {
+              final account = owner!;
+              if (!full) return (await originalFor(account, row, '照片'))?.thumb;
+              return preferred(account, row, '照片', active);
+            },
       opened: () {
         if (active() && owner != null) {
           unawaited(
@@ -1490,16 +1499,22 @@ class _DiaryState extends ConsumerState<Diary> {
         );
         await save(clip: view, clipActive: () => !interrupted && here());
       } else {
-        await readClip(account, row['id'], here, view);
+        final remote = await preferred(account, row, '视频', here);
+        if (!here()) return;
+        if (remote != null) {
+          await viewRemoteClip(remote, here, view);
+        } else {
+          await readClip(account, row['id'], here, view);
+        }
         if (here()) {
           await recordMediaOpen(account, row, false).catchError((Object _) {});
         }
       }
     } catch (e) {
       if (here() && row != null && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('无法播放本机视频，请检查文件和设备支持的编码')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('原件暂不可用，请检查 NAS、权限、文件与设备编码支持')),
+        );
       } else if (here()) {
         setState(
           () => videoStatus = e is PlatformException && e.code == 'size'
@@ -1670,7 +1685,10 @@ class _DiaryState extends ConsumerState<Diary> {
         onDay(month == null ? active : inMonth(active, month), day, filter)
             .where(
               (row) =>
-                  (!album || row['photo'] != null || row['video'] != null) &&
+                  (!album ||
+                      row['photo'] != null ||
+                      row['photoHash'] != null ||
+                      row['video'] != null) &&
                   (search.isEmpty ||
                       [row['body'], row['subject']].any(
                         (v) =>
@@ -2559,7 +2577,18 @@ class _DiaryState extends ConsumerState<Diary> {
                                   onPressed: locked
                                       ? null
                                       : () => clipAction(row),
-                                  child: const Text('播放本机视频'),
+                                  child: FutureBuilder(
+                                    future: originalFor(owner!, row, '视频'),
+                                    builder: (_, snapshot) => Text(
+                                      snapshot.connectionState !=
+                                                  ConnectionState.done ||
+                                              snapshot.hasError
+                                          ? '播放视频'
+                                          : snapshot.hasData
+                                          ? '播放 NAS 视频'
+                                          : '播放本机视频',
+                                    ),
+                                  ),
                                 ),
                               Text(scopeLabel(row), style: Leaf.caption),
                               if (row['video'] != null &&
@@ -2756,10 +2785,12 @@ class StoryPhoto extends StatefulWidget {
     required this.photo,
     required this.digest,
     this.original = false,
+    this.loadBytes,
     this.opened,
     this.toggle,
     required this.active,
   });
+  final Future<Uint8List?> Function(bool)? loadBytes;
   final Object? photo, digest;
   final bool original;
   final VoidCallback? toggle, opened;
@@ -2790,17 +2821,22 @@ class _StoryPhotoState extends State<StoryPhoto> {
   Future<void> load(bool full) async {
     ui.Image? next;
     try {
-      final data = widget.photo as String;
-      if (data.length > 5592408 ||
-          widget.digest != null &&
-              sha256.convert(utf8.encode(data)).toString() != widget.digest) {
-        throw const FormatException();
+      final remote = await widget.loadBytes?.call(full);
+      if (remote != null) {
+        next = await decodePhoto(remote, preview: !full);
+      } else {
+        final data = widget.photo as String;
+        if (data.length > 5592408 ||
+            widget.digest != null &&
+                sha256.convert(utf8.encode(data)).toString() != widget.digest) {
+          throw const FormatException();
+        }
+        next = await decodePhoto(
+          base64Decode(data),
+          preview: !full,
+          legacy: widget.digest == null,
+        );
       }
-      next = await decodePhoto(
-        base64Decode(data),
-        preview: !full,
-        legacy: widget.digest == null,
-      );
     } catch (_) {
       next = null;
     }
@@ -2827,7 +2863,7 @@ class _StoryPhotoState extends State<StoryPhoto> {
       if (failed) {
         return Column(
           children: [
-            const Text('原图缺失、损坏或尺寸过大，故事仍保留'),
+            const Text('原图缺失、损坏或暂不可用，请检查 NAS、权限或文件，故事仍保留'),
             if (original)
               TextButton(onPressed: widget.toggle, child: const Text('收起原图')),
           ],
