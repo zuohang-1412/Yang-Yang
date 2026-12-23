@@ -1682,6 +1682,10 @@ Future<void> backupClip(
   EmitBytes emit,
 ) => _queued(owner, (db) => _checkClip(db, row, emit));
 
+class MissingClipPart extends FormatException {
+  const MissingClipPart();
+}
+
 Future<void> _checkClip(
   _Database db,
   Map<String, dynamic> row,
@@ -1701,7 +1705,8 @@ Future<void> _checkClip(
           )
           .getSingleOrNull();
       final data = chunk?.read<Uint8List>('bytes');
-      if (data == null || data.isEmpty || size + data.length > expected) {
+      if (data == null) throw const MissingClipPart();
+      if (data.isEmpty || size + data.length > expected) {
         throw const FormatException();
       }
       size += data.length;
@@ -1796,6 +1801,7 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
           personalEligible(owner, r) &&
           r['version'] == row['version'] &&
           r['photo'] == row['photo'] &&
+          r['photoHash'] == row['photoHash'] &&
           r['video'] == row['video'] &&
           r['videoBytes'] == row['videoBytes'],
     );

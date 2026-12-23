@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -80,6 +81,7 @@ class NasStore {
       final get = await open('GET');
       get.headers.set('Cache-Control', 'no-cache');
       final response = await get.close();
+      if (response.statusCode == 404) throw const NasMissing();
       if (response.statusCode != 200) throw const HttpException('read');
       int count = 0;
       final digest = await sha256
@@ -103,4 +105,48 @@ class NasStore {
       client.close(force: true);
     }
   }
+}
+
+class NasMissing extends HttpException {
+  const NasMissing() : super('missing');
+}
+
+extension Integrity on NasStore {
+  String get directory => folder
+      .replace(
+        pathSegments: folder.normalizePath().pathSegments.where(
+          (p) => p.isNotEmpty,
+        ),
+      )
+      .toString();
+
+  Future<String> inspect(
+    String owner,
+    String kind,
+    String hash,
+    int size,
+    Future<bool> Function() allowed,
+  ) async {
+    try {
+      await transfer(owner, kind, hash, size, allowed);
+      return '一致';
+    } on NasMissing {
+      return '缺件';
+    } on FormatException {
+      return '损坏';
+    } on SocketException {
+      return '离线';
+    } on TimeoutException {
+      return '离线';
+    } on HttpException {
+      return '权限或响应异常';
+    } on HandshakeException {
+      return '证书或连接异常';
+    }
+  }
+}
+
+Duration integrityRemaining(Duration elapsed) {
+  const ttl = Duration(minutes: 5);
+  return elapsed >= ttl ? Duration.zero : ttl - elapsed;
 }
