@@ -368,3 +368,13 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.17 汇总补货建议
 
 在隔离的虚构账号服务上运行两次 `flutter test --no-uninstall -d <模拟器> integration_test/restock_summary_test.dart`，保留同一安装和服务数据。非默认端口需用 `--dart-define=YY_API_ORIGIN=http://127.0.0.1:端口`，Android 另设端口转发。首轮准备库存并邀请，次轮冷启读回、关闭提醒、补足库存和换号。两轮分别检查 `RESTOCK_OK cold=false` 和 `RESTOCK_OK cold=true`，重复整组需新测试环境。
+
+## v0.11.18 把建议交给采购人
+
+在同一个独立 0066 模拟服务和两台空白模拟器上串行运行四轮，Android 转发本机端口。使用同一个从未使用的九位虚构手机号前缀，首轮准备两位成员，勿接真实服务。Android 运行第 0 轮，iOS 运行第 1 轮，再在原 Android 保留安装运行第 2、3 轮。检查各轮 HANDOFF_OK。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18818 --dart-define=PAIR=139001497 --dart-define=ROUND="$ROUND" integration_test/restock_handoff_test.dart
+```
+
+第 0 轮检查本人完成、预览取消、接收人资格复核、撤回和丢回执。第 1 轮由另一账号接受。后两轮分别核对发起端尚未同步接受结果和已经同步接受结果的冷启状态，最后换号。测试驱动会切换虚构账号，注入本机库存和部分传输结果。

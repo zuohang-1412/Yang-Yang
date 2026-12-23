@@ -1950,9 +1950,87 @@ Future<void> _consume(_Database db, StockUse use, bool returning) async {
   ]);
 }
 
+// Keep an invitation bound to its original member even if the reply is lost.
+Future<void> transitionRestock(
+  String owner,
+  TodoRow row,
+  Future<bool> Function() verify, {
+  String? recipient,
+  bool withdrawn = false,
+  int? completed,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  final parts = row.state!.split(':');
+  final count = int.parse(parts[1]);
+  final sending = parts.first == 'handoff';
+  final actions = [withdrawn, recipient != null, completed != null];
+  if (actions.where((v) => v).length != 1 ||
+      (completed != null && completed <= 0) ||
+      (withdrawn && !sending) ||
+      (completed != null && sending) ||
+      (recipient != null && sending && parts.last != recipient) ||
+      (!sending && parts.first != 'restock')) {
+    throw StateError('state');
+  }
+  final next = withdrawn ? const Uuid().v4() : row.id;
+  final state = recipient == null
+      ? 'restock:$count'
+      : 'handoff:$count:$recipient';
+  final changed = await db.customUpdate(
+    'UPDATE todos SET id=?,assignment_state=?,mine=? WHERE author=? AND id=? AND assignment_state=? AND deleted_ms=0 AND mine=0 AND peer=0',
+    variables: [
+      Variable.withString(next),
+      Variable.withString(state),
+      Variable.withInt(completed ?? 0),
+      Variable.withString(owner),
+      Variable.withString(row.id),
+      Variable.withString(row.state!),
+    ],
+  );
+  if (changed != 1) throw StateError('changed');
+  if (withdrawn) {
+    await db.customStatement(
+      'UPDATE stock_rules SET proposal=? WHERE proposal=?',
+      [next, row.id],
+    );
+  }
+  if (!await verify()) throw StateError('session');
+});
+
+// Only a definitive rejection of the first send can release this reservation.
+// A failed retry cannot establish what happened to the earlier request.
+Future<void> rejectFirstHandoff(
+  String owner,
+  TodoRow row,
+  String member,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify() || !row.state!.startsWith('restock:')) {
+    throw StateError('session');
+  }
+  final pending = 'handoff:${row.state!.split(':')[1]}:$member';
+  await db.customStatement(
+    'UPDATE todos SET assignment_state=? WHERE author=? AND id=? AND assignment_state=? AND mine=0 AND peer=0 AND deleted_ms=0',
+    [row.state, owner, row.id, pending],
+  );
+  if (!await verify()) throw StateError('session');
+});
+
+typedef RestockDraft = ({
+  String proposal,
+  int floor,
+  int quantity,
+  int count,
+  String batches,
+});
+String restockBatches(List batches) => jsonEncode([
+  for (final b in batches) [b['id'], b['remaining']],
+]);
+
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  RestockDraft? draft,
   DurableCost? cost,
   String? renew,
   ({String item, int floor})? reminder,
@@ -2165,6 +2243,42 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   ).get()) {
     (groups[row.read<String>('item')] ??= []).add(row.data);
   }
+  if (draft != null) {
+    final rule = rules.values.singleWhere(
+      (r) => r['proposal'] == draft.proposal,
+    );
+    final item = rows.singleWhere((r) => r.data['id'] == rule['item']).data;
+    final batches = groups[item['id']] ?? [];
+    var loose = draft.quantity;
+    for (final b in batches) {
+      final n = b['remaining'] as int;
+      if (n < 0 || n > loose) throw StateError('batch');
+      loose -= n;
+    }
+    if (draft.count < 1 ||
+        draft.count > 99999999 ||
+        draft.quantity < 0 ||
+        draft.quantity >= draft.floor ||
+        rule['minimum'] != draft.floor ||
+        item['quantity'] != draft.quantity ||
+        restockBatches(batches) != draft.batches) {
+      throw StateError('stale');
+    }
+    final title = "采购 · ${item['name']} × ${draft.count} ${item['unit']}";
+    await db.customStatement(
+      'INSERT INTO todos(id,author,title,assignment_state) VALUES(?,?,?,?)',
+      [draft.proposal, owner, title, 'restock:${draft.count}'],
+    );
+  }
+  final jobs = {
+    for (final job
+        in await db
+            .customSelect(
+              'SELECT t.id,t.mine,t.peer,t.deleted_ms,t.assignment_state FROM todos t JOIN stock_rules s ON s.proposal=t.id',
+            )
+            .get())
+      job.data['id']: job.data,
+  };
   if (!await verify()) throw StateError('session');
   return (
     hidden: hidden,
@@ -2172,6 +2286,7 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
         .map(
           (row) => {
             ...row.data,
+            'job': jobs[rules[row.data['id']]?['proposal']],
             ...?rules[row.data['id']],
             'uses': uses[row.data['id']] ?? <Map<String, dynamic>>[],
             'costs': costs[row.data['id']] ?? {},

@@ -16,6 +16,7 @@ import '../app/design.dart';
 import 'dart:async';
 
 import '../api/client.g.dart';
+import '../api/transport.dart' show ApiFailure;
 import 'identity/data/identity_repository.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -380,6 +381,8 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   Future<void> change({
     AssignedTodo? join,
     SendTodo? purchase,
+    AssignedTodo? withdraw,
+    bool selfDone = false,
     int count = 0,
     int paid = 0,
     AssignedTodo? rotate,
@@ -402,6 +405,12 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
     });
     try {
       if (!await widget.verify() || !mounted) return;
+      if (selfDone) {
+        await transitionRestock(widget.owner, item!, current, completed: at);
+        receiptEpoch++;
+        await load();
+        return;
+      }
       if (edit != null) {
         await editTitle(
           widget.owner,
@@ -461,7 +470,60 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
               token,
             );
           }
-          if (purchase != null) return api.sendTodo(purchase, token);
+          if (withdraw != null) {
+            return api.trashTodo(
+              TrashTodo(
+                requestId: withdraw.requestId,
+                revision: withdraw.revision,
+                accepted: false,
+                senderMs: 0,
+                recipientMs: 0,
+              ),
+              token,
+            );
+          }
+          if (purchase != null) {
+            if (item != null) {
+              final fresh = await api.todoBoard(token);
+              if (fresh.items.any((r) => !r.incoming && r.todo == item.id) ||
+                  fresh.deleted.any((d) => d.todo == item.id)) {
+                return fresh;
+              }
+              if (!await current() ||
+                  !fresh.people.any(
+                    (p) =>
+                        p.ref == purchase.recipient &&
+                        board!.people.any(
+                          (old) => old.ref == p.ref && old.name == p.name,
+                        ),
+                  )) {
+                throw StateError('recipient');
+              }
+              await transitionRestock(
+                widget.owner,
+                item,
+                current,
+                recipient: purchase.recipient,
+              );
+              receiptEpoch++;
+              if (!await current()) throw StateError('session');
+            }
+            try {
+              return await api.sendTodo(purchase, token);
+            } on ApiFailure catch (error) {
+              if (item != null &&
+                  item.state!.startsWith('restock:') &&
+                  {'unavailable', 'invalid_input'}.contains(error.code)) {
+                await rejectFirstHandoff(
+                  widget.owner,
+                  item,
+                  purchase.recipient,
+                  current,
+                );
+              }
+              rethrow;
+            }
+          }
           if (remove != null) {
             await rememberTrashDays(widget.owner, item!, days, widget.verify);
             if (!mounted || !await widget.verify()) {
@@ -575,7 +637,20 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           final receipt = result.deleted
               .where((d) => d.todo == row.id)
               .firstOrNull;
+          final handing =
+              row.state?.startsWith('handoff:') == true ||
+              (purchase != null && item?.id == row.id);
           if (receipt != null) {
+            if (handing) {
+              await transitionRestock(
+                widget.owner,
+                row,
+                current,
+                withdrawn: true,
+              );
+              receiptEpoch++;
+              continue;
+            }
             await trashRow(
               widget.owner,
               row,
@@ -587,6 +662,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           final match = result.items
               .where((r) => !r.incoming && r.todo == row.id)
               .firstOrNull;
+          if (handing && match?.accepted != true) continue;
           if (match != null && row.state != 'sent') {
             await todoState(widget.owner, row.id, 'sent', widget.verify);
           }
@@ -875,11 +951,90 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   String assignmentMarker(TodoRow row, Candidate to) =>
       'retry:${to.ref}:${jsonEncode([to.name, row.id, row.title, row.due])}';
 
+  Future<void> previewHandoff(TodoRow row, Candidate person) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('核对采购邀请'),
+        content: Text(
+          '${row.title}\n邀请 ${person.name}\n对方可见我的身份和采购内容，不发送余量、位置或照片。接受前仍由我负责。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认发送采购邀请'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true ||
+        !await current() ||
+        board?.people.any(
+              (p) => p.ref == person.ref && p.name == person.name,
+            ) !=
+            true) {
+      return;
+    }
+    await change(
+      item: row,
+      purchase: SendTodo(
+        todo: row.id,
+        title: row.title,
+        planned: int.parse(row.state!.split(':')[1]),
+        recipient: person.ref,
+      ),
+    );
+  }
+
+  List<Widget> restockControls(TodoRow row, AssignedTodo? sent) {
+    final sending = row.state!.startsWith('handoff:');
+    return [
+      Text(
+        sending && sent == null
+            ? '${row.title} · 负责人待核对'
+            : '${row.title} · 负责人 · 我',
+        style: Leaf.title,
+      ),
+      if (row.mine != 0)
+        Text('已购 · 我 · ${time(row.mine)}')
+      else if (sent != null) ...[
+        Text('待接受 · ${sent.name}'),
+        TextButton(
+          onPressed: busy ? null : () => change(withdraw: sent),
+          child: const Text('撤回邀请，保留本人待办'),
+        ),
+      ] else ...[
+        if (!sending)
+          TextButton(
+            onPressed: busy ? null : () => change(item: row, selfDone: true),
+            child: const Text('我已购（不记账、不入库）'),
+          )
+        else
+          const Text('发送结果待核对，请刷新指派查看原单。未查到时仅可重试原邀请。'),
+        if (board == null) const Text('邀请家人前请开启本次指派同步'),
+        for (final p in board?.people ?? <Candidate>[])
+          if (!sending || row.state!.split(':').last == p.ref)
+            TextButton(
+              onPressed: busy ? null : () => previewHandoff(row, p),
+              child: Text('预览邀请 · ${p.name}'),
+            ),
+      ],
+    ];
+  }
+
   List<Widget> controls(TodoRow row) {
     final sent = board?.items
         .where((r) => !r.incoming && r.todo == row.id)
         .firstOrNull;
     final state = row.state;
+    if (state?.startsWith('restock:') == true ||
+        state?.startsWith('handoff:') == true) {
+      return restockControls(row, sent);
+    }
     final target = board?.people
         .where((p) => state?.split(':').take(2).join(':') == 'retry:${p.ref}')
         .firstOrNull;
@@ -1229,6 +1384,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
               key: ValueKey(('inventory', widget.owner)),
               board: board,
               receiptEpoch: receiptEpoch,
+              reload: load,
               invite: busy ? null : (p) => change(purchase: p),
               repo: widget.repo,
               owner: widget.owner,
