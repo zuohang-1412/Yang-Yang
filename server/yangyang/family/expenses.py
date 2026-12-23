@@ -113,7 +113,52 @@ class ReviewInput(Model):
     peer_refunded: int = Field(strict=True, ge=0, le=MAX)
 
 
+class Split(Base):
+    __tablename__ = "expense_splits"
+    author: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    relation: Mapped[UUID] = mapped_column(index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class SplitInput(Model):
+    author: UUID
+    operation: UUID
+    relation: UUID
+    original_author: UUID
+    original_operation: UUID
+    linked: bool = Field(strict=True)
+    net: int = Field(strict=True, gt=0, le=MAX)
+    # All amounts follow the original recorder's perspective.
+    own_returned: int = Field(strict=True, ge=0, le=MAX)
+    mode: str = Field(pattern="^(amount|ratio|units)$")
+    first: int = Field(strict=True, ge=0, le=MAX)
+    second: int = Field(strict=True, ge=0, le=MAX)
+    tail_first: bool = Field(strict=True)
+    first_share: int = Field(strict=True, ge=0, le=MAX)
+    second_share: int = Field(strict=True, ge=0, le=MAX)
+
+    @model_validator(mode="after")
+    def balanced(self):
+        a, b = self.first, self.second
+        if self.mode != "amount":
+            if not 0 < a + b <= 1000000:
+                raise ValueError("weights")
+            a, b = self.net * a // (a + b), self.net * b // (a + b)
+            if self.tail_first:
+                a = self.net - b
+            else:
+                b = self.net - a
+        if a + b != self.net or (a, b) != (self.first_share, self.second_share):
+            raise ValueError("unbalanced")
+        return self
+
+    def snapshot(self):
+        return self.original_author, self.original_operation, self.linked, self.net
+
+
 class ExpenseBook(Model):
+    splits: list[SplitInput]
     relation: UUID
     owner: UUID
     name: str
@@ -145,6 +190,7 @@ def books(current: Current, db: DB) -> ExpenseBooks:
             peer=db.get(Person, other).nickname,
             active=True,
             entries=[],
+            splits=[],
             refunds=[],
             reviews=[],
         )
@@ -162,6 +208,7 @@ def books(current: Current, db: DB) -> ExpenseBooks:
                 peer=r.peer_name if own else r.author_name,
                 active=False,
                 entries=[],
+                splits=[],
                 refunds=[],
                 reviews=[],
             )
@@ -178,6 +225,8 @@ def books(current: Current, db: DB) -> ExpenseBooks:
         receipt = RefundReceipt.model_validate(item.payload | {"recorded": item.recorded})
         if receipt.relation in result:
             result[receipt.relation].refunds.append(receipt)
+    for split in db.scalars(select(Split).where(Split.relation.in_(result.keys()))):
+        result[split.relation].splits.append(SplitInput.model_validate(split.payload))
     return ExpenseBooks(books=list(result.values()))
 
 
@@ -326,5 +375,52 @@ def review(body: ReviewInput, current: Current, db: DB) -> ReviewInput:
             payload=payload,
         )
     )
+    db.commit()
+    return body
+
+
+@router.post("/splits", operation_id="recordSplit")
+def split_expense(body: SplitInput, current: Current, db: DB) -> SplitInput:
+    me, p = lock_relation(body, current, db)
+    payload = body.model_dump(mode="json", by_alias=True)
+    old = db.get(Split, (me, body.operation))
+    if old:
+        if old.payload != payload:
+            raise HTTPException(409, "expense_changed")
+        return body
+    if not p or p.ended_at or p.first_stopped or p.second_stopped:
+        raise HTTPException(404, "expense_unavailable")
+    author = next(
+        (
+            x
+            for x in (p.first_id, p.second_id)
+            if uuid5(body.relation, str(x)) == body.original_author
+        ),
+        None,
+    )
+    key = (author, body.original_operation)
+    row = db.get(Expense, key) if author else None
+    if not row or row.relation != body.relation:
+        raise HTTPException(404, "expense_unavailable")
+    keys = {key}
+    for decision in db.scalars(select(Review).where(Review.relation == body.relation)):
+        if decision.payload["same"] and keys & decision.keys():
+            if key != (decision.author, decision.mine):
+                raise HTTPException(409, "expense_changed")
+            keys = decision.keys()
+            break
+    original = ExpenseInput.model_validate(row.payload)
+    returned = refunded(db, keys)
+    if (
+        body.linked != (len(keys) == 2)
+        or body.net != original.cents - returned
+        or body.own_returned > original.own_paid
+        or not 0 <= returned - body.own_returned <= original.peer_paid
+    ):
+        raise HTTPException(409, "expense_changed")
+    for item in db.scalars(select(Split).where(Split.relation == body.relation)):
+        if SplitInput.model_validate(item.payload).snapshot() == body.snapshot():
+            raise HTTPException(409, "expense_changed")
+    db.add(Split(author=me, operation=body.operation, relation=body.relation, payload=payload))
     db.commit()
     return body
