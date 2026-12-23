@@ -348,3 +348,9 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.13 记录丢弃
 
 在隔离测试服务上连续运行两次 flutter test --no-uninstall integration_test/inventory_test.dart，同一安装保留数据。第一次经待办领用并丢弃旧批，第二次复核冷启、遮挡和换号。前后核对隔离库 expenses 行数。test/diary_test.dart 验证旧库，test/inventory_test.dart 覆盖重放、并发和计损。
+
+## v0.11.14 低库存补货
+
+从待办的物品详情设置下限，开启本次指派同步后可预览并邀请家人。仅在同一邀请内合并，关闭提醒不取消采购。新旧客户端与 0065 服务端需配套升级。
+
+隔离测试使用 integration_test/purchase_test.dart，保留安装依次启动 Android 发送、iOS 接受并离线勾选、Android 离线勾选、Android 冷启补交、iOS 冷启补交。虚构家人由 Android 建立，iOS 登录为第二设备，补交前须在测试环境预置其受信状态。离线由测试传输层模拟。
