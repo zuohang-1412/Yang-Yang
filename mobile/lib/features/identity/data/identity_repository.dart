@@ -30,6 +30,39 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+  Future<ExpenseInput?> pendingExpense(String owner) async {
+    final revision = sessionRevision.value;
+    final raw = await _store.read(key: '$_scope.expense.$owner');
+    await _verifyOwner(owner, revision);
+    return raw == null
+        ? null
+        : ExpenseInput.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<void> saveExpense(String owner, ExpenseInput row) => _change(() async {
+    final pending = await pendingExpense(owner);
+    if (pending != null && pending.operation != row.operation) {
+      throw const ApiFailure('expense_pending');
+    }
+    final key = '$_scope.expense.$owner';
+    if (pending == null) {
+      await _store.write(key: key, value: jsonEncode(row.toJson()));
+    }
+    try {
+      await authenticated(
+        (api, token) => api.recordExpense(pending ?? row, token),
+      );
+    } on ApiFailure catch (e) {
+      if (e.code == 'invalid_input' ||
+          e.code == 'expense_unavailable' ||
+          e.code == 'expense_changed') {
+        await _store.delete(key: key);
+      }
+      rethrow;
+    }
+    await _store.delete(key: key);
+  });
+
   Future<String?> pendingOperation(String member) =>
       _store.read(key: '$_scope.plan.$member');
   Future<void> planMarker(String member, String? operation) =>

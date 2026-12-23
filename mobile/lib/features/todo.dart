@@ -1,3 +1,4 @@
+import 'expenses.dart';
 import 'task_week.dart';
 
 import 'dart:convert';
@@ -1124,6 +1125,11 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 child: Center(child: Text('这一天没有安排', style: Leaf.caption)),
               ),
             const SizedBox(height: 22),
+            Expenses(
+              key: ValueKey(widget.owner),
+              repo: widget.repo,
+              owner: widget.owner,
+            ),
             Surface(
               padding: 4,
               child: ExpansionTile(
