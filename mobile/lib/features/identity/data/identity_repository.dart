@@ -30,6 +30,48 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+  Future<BudgetAction?> pendingBudget(String owner) async {
+    final revision = sessionRevision.value;
+    final raw = await _store.read(key: '$_scope.budget.$owner');
+    await _verifyOwner(owner, revision);
+    return raw == null
+        ? null
+        : BudgetAction.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<BudgetView> saveBudget(String owner, BudgetAction row) async {
+    late BudgetView result;
+    await _change(() async {
+      final pending = await pendingBudget(owner);
+      if (await pendingExpense(owner) != null ||
+          await pendingSettlement(owner) != null ||
+          await pendingSplit(owner) != null ||
+          await pendingReview(owner) != null ||
+          await pendingRefund(owner) != null ||
+          (pending != null && pending.operation != row.operation)) {
+        throw const ApiFailure('expense_pending');
+      }
+      final key = '$_scope.budget.$owner';
+      if (pending == null) {
+        await _store.write(key: key, value: jsonEncode(row.toJson()));
+      }
+      try {
+        result = await authenticated(
+          (api, token) => api.categoryBudget(pending ?? row, token),
+        );
+      } on ApiFailure catch (e) {
+        if (e.code == 'invalid_input' ||
+            e.code == 'expense_unavailable' ||
+            e.code == 'expense_changed') {
+          await _store.delete(key: key);
+        }
+        rethrow;
+      }
+      await _store.delete(key: key);
+    });
+    return result;
+  }
+
   Future<ExpenseInput?> pendingExpense(String owner) async {
     final revision = sessionRevision.value;
     final raw = await _store.read(key: '$_scope.expense.$owner');
@@ -41,6 +83,9 @@ class IdentityRepository {
 
   Future<void> saveExpense(String owner, ExpenseInput row) => _change(() async {
     final pending = await pendingExpense(owner);
+    if (await pendingBudget(owner) != null) {
+      throw const ApiFailure("expense_pending");
+    }
     if (await pendingSettlement(owner) != null ||
         await pendingSplit(owner) != null ||
         await pendingReview(owner) != null ||
@@ -81,6 +126,7 @@ class IdentityRepository {
     if (await pendingSettlement(owner) != null ||
         await pendingSplit(owner) != null ||
         await pendingReview(owner) != null ||
+        await pendingBudget(owner) != null ||
         await pendingExpense(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -119,6 +165,7 @@ class IdentityRepository {
     if (await pendingSettlement(owner) != null ||
         await pendingSplit(owner) != null ||
         await pendingRefund(owner) != null ||
+        await pendingBudget(owner) != null ||
         await pendingExpense(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -157,6 +204,7 @@ class IdentityRepository {
     if (await pendingSettlement(owner) != null ||
         await pendingReview(owner) != null ||
         await pendingRefund(owner) != null ||
+        await pendingBudget(owner) != null ||
         await pendingExpense(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -196,6 +244,7 @@ class IdentityRepository {
         if (await pendingSplit(owner) != null ||
             await pendingReview(owner) != null ||
             await pendingRefund(owner) != null ||
+            await pendingBudget(owner) != null ||
             await pendingExpense(owner) != null ||
             (pending != null && pending.operation != row.operation)) {
           throw const ApiFailure('expense_pending');

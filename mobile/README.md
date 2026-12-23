@@ -318,3 +318,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.6 结清垫款
 
 在全新临时 0062 服务、空白只读 Android 和默认设备集临时 iPhone 运行 `flutter test --no-pub --no-uninstall -d 设备标识 integration_test/settlement_test.dart`。Android 反向转发 18742。按 Android、Android、iOS、iOS、Android、iOS、Android 顺序，轮间终止进程并保留安装。两端共用虚构家庭。账号、原单、分摊和最后的全退由 API 预置，断网和丢回执由传输层注入。还款、收款、重试、全退差额核对均从待办进入。末轮检查 reversal settled。
+
+## v0.11.7 查看分类预算
+
+在独立临时数据库和空测试设备运行 `flutter test integration_test/budget_test.dart -d <模拟器>`。测试账号由脚本建立。iOS 保留钥匙串时追加 `--dart-define=VERIFY_RESTART=true` 冷启复查已确认的提醒及收货结果。可在首次运行用 `--dart-define=STOP_AFTER_LOSS=true` 停在已提交但未收到回执的状态，保留设备存储后按原命令重试。服务地址仅限本地测试。

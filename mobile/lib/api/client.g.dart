@@ -437,6 +437,106 @@ final class BindingVote {
   };
 }
 
+final class BudgetAction {
+  const BudgetAction({
+    required this.author,
+    required this.relation,
+    required this.operation,
+    required this.month,
+    required this.category,
+    required this.action,
+    required this.label,
+    required this.cents,
+    required this.target,
+    required this.creator,
+  });
+  final String author;
+  final String relation;
+  final String operation;
+  final int month;
+  final String category;
+  final String action;
+  final String label;
+  final int cents;
+  final String target;
+  final String creator;
+  factory BudgetAction.fromJson(Map<String, dynamic> data) => BudgetAction(
+    author: data['author'] as String,
+    relation: data['relation'] as String,
+    operation: data['operation'] as String,
+    month: data['month'] as int,
+    category: data['category'] as String,
+    action: data['action'] as String,
+    label: data['label'] as String,
+    cents: data['cents'] as int,
+    target: data['target'] as String,
+    creator: data['creator'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'relation': relation,
+    'operation': operation,
+    'month': month,
+    'category': category,
+    'action': action,
+    'label': label,
+    'cents': cents,
+    'target': target,
+    'creator': creator,
+  };
+}
+
+final class BudgetView {
+  const BudgetView({
+    required this.limit,
+    required this.threshold,
+    required this.spent,
+    required this.reserved,
+    required this.available,
+    required this.alert,
+    required this.deliveries,
+    required this.plans,
+    required this.undated,
+  });
+  final int limit;
+  final int threshold;
+  final int spent;
+  final int reserved;
+  final int available;
+  final bool alert;
+  final List<BudgetAction> deliveries;
+  final List<BudgetAction> plans;
+  final List<ExpenseInput> undated;
+  factory BudgetView.fromJson(Map<String, dynamic> data) => BudgetView(
+    limit: data['limit'] as int,
+    threshold: data['threshold'] as int,
+    spent: data['spent'] as int,
+    reserved: data['reserved'] as int,
+    available: data['available'] as int,
+    alert: data['alert'] as bool,
+    deliveries: (data['deliveries'] as List)
+        .map((item) => BudgetAction.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    plans: (data['plans'] as List)
+        .map((item) => BudgetAction.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    undated: (data['undated'] as List)
+        .map((item) => ExpenseInput.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'limit': limit,
+    'threshold': threshold,
+    'spent': spent,
+    'reserved': reserved,
+    'available': available,
+    'alert': alert,
+    'deliveries': deliveries.map((item) => item.toJson()).toList(),
+    'plans': plans.map((item) => item.toJson()).toList(),
+    'undated': undated.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class CalendarEdit {
   const CalendarEdit({
     required this.owner,
@@ -1987,6 +2087,7 @@ final class ExpenseInput {
   const ExpenseInput({
     required this.label,
     required this.cents,
+    this.month = 0,
     required this.relation,
     required this.operation,
     required this.author,
@@ -1997,6 +2098,7 @@ final class ExpenseInput {
   });
   final String label;
   final int cents;
+  final int month;
   final String relation;
   final String operation;
   final String author;
@@ -2007,6 +2109,7 @@ final class ExpenseInput {
   factory ExpenseInput.fromJson(Map<String, dynamic> data) => ExpenseInput(
     label: data['label'] as String,
     cents: data['cents'] as int,
+    month: (data['month'] ?? 0) as int,
     relation: data['relation'] as String,
     operation: data['operation'] as String,
     author: data['author'] as String,
@@ -2020,6 +2123,7 @@ final class ExpenseInput {
   Map<String, dynamic> toJson() => {
     'label': label,
     'cents': cents,
+    'month': month,
     'relation': relation,
     'operation': operation,
     'author': author,
@@ -6226,6 +6330,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/settlements',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BudgetView> categoryBudget(BudgetAction body, String token) async {
+    return BudgetView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/budget',
         body: body.toJson(),
         token: token,
       ),

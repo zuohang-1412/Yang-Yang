@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field, model_validator
-from sqlalchemy import JSON, ForeignKeyConstraint, select, tuple_
+from sqlalchemy import JSON, ForeignKeyConstraint, UniqueConstraint, select, tuple_
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -36,6 +36,7 @@ class ExpenseUse(Model):
 
 
 class ExpenseInput(ExpenseUse):
+    month: int = Field(default=0, strict=True)
     relation: UUID
     operation: UUID
     author: UUID
@@ -47,7 +48,8 @@ class ExpenseInput(ExpenseUse):
     @model_validator(mode="after")
     def balanced(self):
         if (
-            not self.label.strip()
+            (self.month != 0 and not valid_month(self.month))
+            or not self.label.strip()
             or any(not u.label.strip() for u in self.uses)
             or self.own_paid + self.peer_paid != self.cents
             or sum(u.cents for u in self.uses) != self.cents
@@ -250,6 +252,24 @@ def books(current: Current, db: DB) -> ExpenseBooks:
         result[receipt.relation].settlements.append(SettlementInput.model_validate(receipt.payload))
     for split in db.scalars(select(Split).where(Split.relation.in_(result.keys()))):
         result[split.relation].splits.append(SplitInput.model_validate(split.payload))
+    # 归月只改变展示与预算投影，原请求保留，旧设备补交仍可按原文核对。
+    dates = {
+        (
+            event.relation,
+            UUID(event.payload["creator"]),
+            UUID(event.payload["target"]),
+        ): event.payload["month"]
+        for event in db.scalars(
+            select(BudgetEvent).where(
+                BudgetEvent.relation.in_(result.keys()),
+                BudgetEvent.payload["action"].as_string() == "date",
+            )
+        )
+    }
+    for book in result.values():
+        for row in book.entries:
+            if not row.month:
+                row.month = dates.get((row.relation, row.author, row.operation), 0)
     return ExpenseBooks(books=list(result.values()))
 
 
@@ -259,11 +279,17 @@ def record(body: ExpenseInput, current: Current, db: DB) -> ExpenseInput:
     payload = body.model_dump(mode="json", by_alias=True)
     old = db.get(Expense, (me, body.operation))
     if old:
-        if old.payload != payload:
+        if {"month": 0, **old.payload} != payload:
             raise HTTPException(409, "expense_changed")
         return body
     if not p or p.ended_at or p.first_stopped or p.second_stopped:
         raise HTTPException(404, "expense_unavailable")
+    add_entry(db, me, p, body, payload)
+    db.commit()
+    return body
+
+
+def add_entry(db, me, p, body, payload):
     peer = p.first_id if p.second_id == me else p.second_id
     db.add(
         Expense(
@@ -276,8 +302,6 @@ def record(body: ExpenseInput, current: Current, db: DB) -> ExpenseInput:
             payload=payload,
         )
     )
-    db.commit()
-    return body
 
 
 def lock_relation(body, current, db):
@@ -508,3 +532,220 @@ def settle(body: SettlementInput, current: Current, db: DB) -> SettlementInput:
     db.add(Settlement(author=me, operation=body.operation, relation=body.relation, payload=payload))
     db.commit()
     return body
+
+
+def valid_month(month):
+    return 190001 <= month <= 999912 and 1 <= month % 100 <= 12
+
+
+class BudgetEvent(Base):
+    __tablename__ = "budget_events"
+    __table_args__ = (UniqueConstraint("author", "operation"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author: Mapped[UUID]
+    operation: Mapped[UUID]
+    relation: Mapped[UUID] = mapped_column(index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class BudgetAction(Model):
+    author: UUID
+    relation: UUID
+    operation: UUID
+    month: int = Field(strict=True)
+    category: str = Field(min_length=1, max_length=48, pattern=r"^[^\r\n\x00]+$")
+    action: str = Field(
+        pattern="^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date)$"
+    )
+    label: str = Field(max_length=48, pattern=r"^[^\r\n\x00]*$")
+    cents: int = Field(strict=True, ge=0, le=MAX)
+    target: UUID
+    creator: UUID
+
+
+class BudgetView(Model):
+    limit: int
+    threshold: int
+    spent: int
+    reserved: int
+    available: int
+    alert: bool
+    deliveries: list[BudgetAction]
+    plans: list[BudgetAction]
+    undated: list[ExpenseInput]
+
+
+def category_total(book, month, category):
+    # 同笔使用核对发起方的用途，缺月时采用另一单已核实月份。
+    rows = {(r.author, r.operation): r for r in book.entries}
+    links = {
+        (d.author, d.mine): next(k for k in rows if k[0] != d.author and k[1] == d.peer)
+        for d in book.reviews
+        if d.same
+    }
+    refunds = {}
+    for f in book.refunds:
+        key = f.original_author, f.original_operation
+        refunds[key] = refunds.get(key, 0) + f.cents
+    spent = 0
+    undated = []
+    duplicates = set(links.values())
+    for key, row in rows.items():
+        if key in duplicates:
+            continue
+        other = links.get(key)
+        period = row.month
+        if not period and other:
+            period = rows[other].month
+        if not period:
+            undated.append(row)
+        elif period == month:
+            net = row.cents - refunds.get(key, 0) - refunds.get(other, 0)
+            # 按累计占比取整，保证各项退款后合计精确到分。
+            subtotal = 0
+            for use in row.uses:
+                end = subtotal + use.cents
+                if use.label.strip() == category:
+                    spent += end * net // row.cents - subtotal * net // row.cents
+                subtotal = end
+    return spent, undated
+
+
+@router.post("/budget", operation_id="categoryBudget")
+def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
+    me, p = lock_relation(body, current, db)
+    if not p or p.ended_at or p.first_stopped or p.second_stopped:
+        raise HTTPException(404, "expense_unavailable")
+    if (
+        not valid_month(body.month)
+        or (body.action == "wish" and body.cents != 0)
+        or not body.category.strip()
+        or body.category.strip() != body.category
+        or (body.action in ("reserve", "wish") and not body.label.strip())
+        or (body.action in ("reserve", "paid", "limit") and not body.cents)
+    ):
+        raise HTTPException(422, "invalid_input")
+    payload = body.model_dump(mode="json", by_alias=True)
+    events = list(
+        db.scalars(
+            select(BudgetEvent)
+            .where(BudgetEvent.relation == body.relation)
+            .order_by(BudgetEvent.id)
+        )
+    )
+    limit = threshold = 0
+    alerted = acknowledged = False
+    deliveries = {}
+    plans = {}
+    for event in events:
+        data = event.payload
+        if (data["category"], data["month"]) != (body.category, body.month):
+            continue
+        match data["action"]:
+            case "limit":
+                limit = data["cents"]
+            case "threshold" if event.author == me:
+                threshold = data["cents"]
+            case "alert" if event.author == me:
+                alerted = True
+            case "ack" if event.author == me:
+                acknowledged = True
+            case "received":
+                deliveries.pop((UUID(data["creator"]), UUID(data["target"])))
+            case "wish" | "reserve":
+                if data["target"] != data["relation"]:
+                    plans.pop((UUID(data["creator"]), UUID(data["target"])))
+                plans[UUID(data["author"]), event.operation] = BudgetAction.model_validate(data)
+            case "cancel" | "paid":
+                original = plans.pop((UUID(data["creator"]), UUID(data["target"])))
+                if data["action"] == "paid":
+                    deliveries[original.author, original.operation] = original
+
+    book = next(b for b in books(current, db).books if b.relation == body.relation)
+    spent, undated = category_total(book, body.month, body.category)
+    old = db.scalar(
+        select(BudgetEvent).where(BudgetEvent.author == me, BudgetEvent.operation == body.operation)
+    )
+    if old and old.payload != payload:
+        raise HTTPException(409, "expense_changed")
+    if not old and body.action != "view":
+        key = body.creator, body.target
+        match body.action:
+            case "limit":
+                limit = body.cents
+            case "threshold":
+                threshold = body.cents
+            case "ack":
+                if not alerted:
+                    raise HTTPException(409, "expense_changed")
+                acknowledged = True
+            case "received":
+                if not deliveries.pop(key, None):
+                    raise HTTPException(409, "expense_changed")
+            case "wish" | "reserve":
+                if body.target != body.relation:
+                    wish = plans.pop(key, None)
+                    if (
+                        not wish
+                        or wish.action != "wish"
+                        or body.action != "reserve"
+                        or wish.label != body.label
+                    ):
+                        raise HTTPException(409, "expense_changed")
+                plans[body.author, body.operation] = body
+            case "date":
+                entry = next((r for r in undated if (r.author, r.operation) == key), None)
+                if not entry:
+                    raise HTTPException(409, "expense_changed")
+                entry.month = body.month
+                spent, undated = category_total(book, body.month, body.category)
+            case "cancel" | "paid":
+                plan = plans.pop(key, None)
+                if not plan:
+                    raise HTTPException(409, "expense_changed")
+                if body.action == "paid":
+                    if db.get(Expense, (me, body.operation)):
+                        raise HTTPException(409, "expense_changed")
+                    row = ExpenseInput(
+                        author=body.author,
+                        relation=body.relation,
+                        operation=body.operation,
+                        month=body.month,
+                        label=plan.label,
+                        cents=body.cents,
+                        own_paid=body.cents,
+                        peer_paid=0,
+                        beneficiary="both",
+                        uses=[ExpenseUse(label=body.category, cents=body.cents)],
+                    )
+                    add_entry(db, me, p, row, row.model_dump(mode="json", by_alias=True))
+                    deliveries[key] = plan
+                    spent += row.cents
+        db.add(
+            BudgetEvent(
+                author=me, relation=body.relation, operation=body.operation, payload=payload
+            )
+        )
+    reserved = sum(plan.cents for plan in plans.values())
+    alert = not alerted and 0 < threshold <= spent + reserved
+    if alert:
+        db.add(
+            BudgetEvent(
+                author=me,
+                relation=body.relation,
+                operation=uuid4(),
+                payload=payload | {"action": "alert"},
+            )
+        )
+    db.commit()
+    return BudgetView(
+        limit=limit,
+        threshold=threshold,
+        spent=spent,
+        reserved=reserved,
+        available=limit - spent - reserved,
+        deliveries=list(deliveries.values()),
+        alert=(alert or alerted) and not acknowledged,
+        plans=list(plans.values()),
+        undated=undated,
+    )

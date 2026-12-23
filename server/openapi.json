@@ -586,6 +586,141 @@
         "title": "BindingVote",
         "type": "object"
       },
+      "BudgetAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "maxLength": 48,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n\\x00]+$",
+            "title": "Category",
+            "type": "string"
+          },
+          "cents": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 48,
+            "pattern": "^[^\\r\\n\\x00]*$",
+            "title": "Label",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "relation",
+          "operation",
+          "month",
+          "category",
+          "action",
+          "label",
+          "cents",
+          "target",
+          "creator"
+        ],
+        "title": "BudgetAction",
+        "type": "object"
+      },
+      "BudgetView": {
+        "additionalProperties": false,
+        "properties": {
+          "alert": {
+            "title": "Alert",
+            "type": "boolean"
+          },
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetAction"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetAction"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "integer"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "undated": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseInput"
+            },
+            "title": "Undated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "limit",
+          "threshold",
+          "spent",
+          "reserved",
+          "available",
+          "alert",
+          "deliveries",
+          "plans",
+          "undated"
+        ],
+        "title": "BudgetView",
+        "type": "object"
+      },
       "CalendarEdit": {
         "additionalProperties": false,
         "properties": {
@@ -2789,6 +2924,11 @@
             "pattern": "^[^\\r\\n\\x00]+$",
             "title": "Label",
             "type": "string"
+          },
+          "month": {
+            "default": 0,
+            "title": "Month",
+            "type": "integer"
           },
           "operation": {
             "format": "uuid",
@@ -12363,6 +12503,79 @@
           }
         ],
         "summary": "Record"
+      }
+    },
+    "/v1/expenses/budget": {
+      "post": {
+        "operationId": "categoryBudget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Budget"
       }
     },
     "/v1/expenses/refunds": {

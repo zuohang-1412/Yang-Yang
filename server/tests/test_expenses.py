@@ -47,7 +47,7 @@ def test_expenses(client):
 
     with ThreadPoolExecutor(4) as pool:
         assert list(pool.map(submit, [body] * 4)) == [200] * 4
-        assert books(b)[0]["entries"] == [body]
+        assert books(b)[0]["entries"] == [body | {"month": 0}]
         assert submit(body | {"label": "改名"}) == 409
         assert submit(body | {"operation": str(uuid4())}) == 200
         race = body | {
@@ -126,7 +126,7 @@ def test_refunds(client):
             assert len(rows) == 2 and len({r["operation"] for r in rows}) == 2
             assert all(r["originalAuthor"] == ticket["author"] for r in rows)
             assert 30000 - sum(r["cents"] for r in rows) == 20000
-            assert ticket in book(user)["entries"]
+            assert ticket | {"month": 0} in book(user)["entries"]
 
         def fresh(n):
             return refund | {"operation": str(uuid4()), "cents": n}
@@ -469,6 +469,7 @@ def test_settlements(client):
         "relation": rel,
         "operation": uid(),
         "label": "车票",
+        "month": 202612,
         "cents": 12000,
         "ownPaid": 12000,
         "peerPaid": 0,
@@ -521,9 +522,31 @@ def test_settlements(client):
             200,
             409,
         ]
+
+    def travel():
+        return post(
+            client,
+            a,
+            URL + "/budget",
+            {
+                "author": one,
+                "relation": rel,
+                "operation": uid(),
+                "month": 202612,
+                "category": "旅行",
+                "action": "view",
+                "cents": 0,
+                "creator": one,
+                "target": rel,
+                "label": "",
+            },
+        )["spent"]
+
+    assert travel() == 12000
     assert len(book(b)["settlements"]) == 2
     other = ticket | {"author": two, "operation": uid(), "ownPaid": 0, "peerPaid": 12000}
     post(client, b, URL, other)
+    assert travel() == 24000
     post(
         client,
         b,
@@ -540,6 +563,7 @@ def test_settlements(client):
         },
     )
     post(client, b, path, pay)
+    assert travel() == 12000
     joined = split | {
         "linked": True,
         "operation": uid(),
@@ -613,6 +637,7 @@ def test_settlements(client):
         409,
     )
     assert len(book(a)["settlements"]) == 5
+    assert travel() == 0
     post(
         client,
         a,
@@ -622,3 +647,137 @@ def test_settlements(client):
     post(client, b, path, got | {"operation": uid()}, 404)
     post(client, x, ACCEPT, send(client, a, x))
     assert not book(x)["settlements"] and not book(a)["settlements"]
+
+
+def test_category_budget(client, engine):
+    from sqlalchemy import text
+
+    a, b, h = pair(client, 9970)
+    x = register(client, 9972)
+
+    def book(user):
+        return client.get(URL, headers=bearer(user)).json()["books"][0]
+
+    def uid():
+        return str(uuid4())
+
+    rel = book(a)["relation"]
+    one, two = book(a)["owner"], book(b)["owner"]
+    path = URL + "/budget"
+
+    def data(action="view", cents=0, **patch):
+        return {
+            "author": one,
+            "relation": rel,
+            "operation": uid(),
+            "month": 202612,
+            "category": "日用品",
+            "action": action,
+            "cents": cents,
+            "creator": one,
+            "target": rel,
+            "label": "洗衣液",
+        } | patch
+
+    def submit(*args, **kwargs):
+        return post(client, a, path, data(*args, **kwargs))
+
+    post(client, x, path, data(), 404)
+    post(client, a, path, data(month=202613), 422)
+    submit("limit", 30000)
+    submit("threshold", 3500)
+    wish = data("wish")
+    state = post(client, a, path, wish)
+    assert state["spent"] == state["reserved"] == 0 and state["available"] == 30000
+    plan = data("reserve", 3000, target=wish["operation"])
+    assert post(client, a, path, plan)["available"] == 27000
+    payment = data("paid", 3600, target=plan["operation"])
+    with ThreadPoolExecutor(4) as pool:
+        replies = list(pool.map(lambda _: post(client, a, path, payment), range(4)))
+    assert all(r["available"] == 26400 and r["reserved"] == 0 and r["alert"] for r in replies)
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text(
+                    "select count(*) from budget_events where relation=:rel and payload->>'action'='alert'"
+                ),
+                {"rel": rel},
+            )
+            == 1
+        )
+    assert len(book(a)["entries"]) == 1
+    assert submit(month=202701)["spent"] == submit(category="旅行")["spent"] == 0
+    assert post(client, a, path, payment)["alert"]
+    post(client, a, path, payment | {"month": 202701}, 409)
+    post(client, b, path, payment | {"author": two, "operation": uid()}, 409)
+    peer = post(client, b, path, data(author=two))
+    assert peer["threshold"] == 0 and not peer["alert"] and peer["spent"] == 3600
+    assert not submit("ack")["alert"]
+    assert not post(client, a, path, payment)["alert"]
+    assert submit("received", target=plan["operation"])["available"] == 26400
+    assert not submit()["deliveries"]
+    later = data("reserve", 1200)
+    post(client, a, path, later)
+    assert submit("cancel", target=later["operation"])["available"] == 26400
+    post(client, a, path, data("paid", 1200, target=later["operation"]), 409)
+    post(
+        client,
+        b,
+        URL + "/refunds",
+        {
+            "relation": rel,
+            "author": two,
+            "operation": uid(),
+            "originalAuthor": one,
+            "originalOperation": payment["operation"],
+            "cents": 600,
+        },
+    )
+    assert submit()["available"] == 27000
+    legacy = {
+        "relation": rel,
+        "author": one,
+        "operation": uid(),
+        "label": "旧单",
+        "cents": 100,
+        "ownPaid": 100,
+        "peerPaid": 0,
+        "beneficiary": "both",
+        "uses": [{"label": "日用品", "cents": 70}, {"label": "旅行", "cents": 30}],
+    }
+    post(client, a, URL, legacy)
+    state = submit()
+    assert len(state["undated"]) == 1 and state["spent"] == 3000
+    assert submit("date", month=202611, target=legacy["operation"])["spent"] == 70
+    assert submit(month=202611, category="旅行")["spent"] == 30
+    post(client, a, URL, legacy)
+    assert (
+        next(e for e in book(a)["entries"] if e["operation"] == legacy["operation"])["month"]
+        == 202611
+    )
+    assert not submit()["undated"]
+    race = data("reserve", 200, month=202701)
+    post(client, a, path, race)
+
+    def compete(action):
+        body = data(action, 200 if action == "paid" else 0, month=202701, target=race["operation"])
+        return client.post(path, json=body, headers=bearer(a)).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        paid, cancel = pool.map(compete, ["paid", "cancel"])
+    assert sorted([paid, cancel]) == [200, 409]
+    january = submit(month=202701)
+    assert january["reserved"] == 0 and january["spent"] == (200 if paid == 200 else 0)
+    assert submit()["spent"] == 3000
+    post(client, a, path, data("date", target=legacy["operation"]), 409)
+    post(
+        client,
+        a,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    post(client, a, path, payment, 404)
+    post(client, x, ACCEPT, send(client, a, x))
+    new = book(a)
+    state = submit(author=new["owner"], relation=new["relation"])
+    assert state["limit"] == state["spent"] == state["threshold"] == 0
