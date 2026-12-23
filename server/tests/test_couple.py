@@ -79,6 +79,33 @@ def test_couple(client, engine):
     assert post(b, "wedding/confirm", vote)["status"] == "confirmed"
     assert board(b, y) == original and kinds() == ["合影"]
     post(c, "wedding", household, 404)
+    # A02: same couple, photo and personal labels throughout both turns.
+    for user, label in [(a, "先生"), (b, "爱人")]:
+        peer = post(user, "wedding", household)["partnerRef"]
+        post(
+            user,
+            "member-labels",
+            household | {"memberRef": peer, "rosterVersion": 1, "label": label},
+        )
+    snapshots = [post(user, "wedding", household) for user in (a, b)]
+    assert [item["label"] for item in snapshots] == ["先生", "爱人"]
+    request = {"todo": str(uuid4()), "recipient": snapshots[0]["partnerRef"], "title": "买菜"}
+    (task,) = post(a, "assignments", request)["items"]
+    receipt = {"requestId": task["requestId"], "revision": 0}
+    accepted = post(b, "assignments/accept", receipt)
+    assert accepted["items"][0]["todo"] == task["todo"]
+    post(b, "assignments/complete", receipt | {"operatedMs": 1234})
+    turns = post(b, "assignments/rotate", receipt)
+    next_turn = next(r for r in turns["items"] if r["rotated"])
+    post(a, "assignments/accept", {"requestId": next_turn["requestId"]})
+    assert [post(user, "wedding", household) for user in (a, b)] == snapshots
+    assert board(b, y) == original and kinds() == ["合影"]
+    assert not client.get("/v1/assignments", headers=bearer(c)).json()["items"]
+    for user in (a, b):
+        result = client.get("/v1/assignments", headers=bearer(user)).json()
+        assert len(result["items"]) == 2
+        assert all(row["accepted"] for row in result["items"])
+        assert "先生" not in str(result) and "爱人" not in str(result)
     post(a, change, p | {"access": "revoked", "version": 1, "data": ""})
     post(a, change, p, 409)
     post(a, change, retry, 409)

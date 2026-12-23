@@ -61,6 +61,8 @@ class LostReply extends Fake implements Transport {
     } else if (method == 'POST') {
       sends++;
       saved = AssignedTodo(
+        rotated: false,
+        hasNext: false,
         history: const [],
         senderOperation: "",
         recipientOperation: "",
@@ -340,5 +342,35 @@ void main() {
     expect((await todoDrafts('禾'))[recovered.id], '西门约会');
     await tap('刷新指派');
     expect((await todoRows('禾')).single, recovered);
+
+    // A lost rotation response can be recovered without the original card.
+    repo.transport.saved = const AssignedTodo(
+      rotated: false,
+      hasNext: false,
+      history: [],
+      senderOperation: '',
+      recipientOperation: '',
+      senderMs: 0,
+      recipientMs: 0,
+      requestId: 'turn',
+      dueMs: 0,
+      revision: 0,
+      todo: 'next',
+      title: '买菜',
+      incoming: false,
+      name: '阿远',
+      accepted: true,
+    );
+    await tap('刷新指派');
+    expect((await todoRows('禾')).single, recovered);
+    repo.transport.saved = AssignedTodo.fromJson({
+      ...repo.transport.saved!.toJson(),
+      'rotated': true,
+    });
+    await tap('刷新指派');
+    await tap('刷新指派');
+    expect((await todoRows('禾')).where((r) => r.id == 'next'), hasLength(1));
+    expect(find.byTooltip('完成 · 买菜'), findsOneWidget);
+    expect(await todoRows('远'), isEmpty);
   });
 }

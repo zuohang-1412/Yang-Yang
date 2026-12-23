@@ -371,6 +371,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   final draft = TextEditingController();
 
   Future<void> change({
+    AssignedTodo? rotate,
     TodoRow? item,
     String? local,
     Candidate? to,
@@ -445,6 +446,15 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             return api.trashTodo(remove, token);
           }
           if (edit != null) return api.editTodo(edit, token);
+          if (rotate != null) {
+            return api.rotateTodo(
+              AcceptTodo(
+                requestId: rotate.requestId,
+                revision: rotate.revision,
+              ),
+              token,
+            );
+          }
           if (pending.isNotEmpty &&
               due == null &&
               accept == null &&
@@ -520,6 +530,22 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           }
           return api.todoBoard(token);
         });
+        if (!await current()) return;
+        for (final r in result.items) {
+          if (!r.incoming &&
+              r.rotated &&
+              !items.any((item) => item.id == r.todo)) {
+            await rememberTurn(
+              widget.owner,
+              r.todo,
+              r.title,
+              r.dueMs,
+              r.senderMs,
+              r.recipientMs,
+              current,
+            );
+          }
+        }
         if (!await current()) return;
         for (final row in items) {
           final receipt = result.deleted
@@ -1070,6 +1096,15 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                     r.senderMs,
                     r.name,
                   ),
+                  if (!r.hasNext) ...[
+                    const Text('下一轮只沿用标题，需对方重新确认。不会记账或下单。'),
+                    TextButton(
+                      onPressed: busy || pending.containsKey(r.requestId)
+                          ? null
+                          : () => change(rotate: r),
+                      child: Text('下一轮交给 ${r.name}'),
+                    ),
+                  ],
                   reopen(r.title, () => change(complete: r, undo: true)),
                 ]),
             for (final item in items)

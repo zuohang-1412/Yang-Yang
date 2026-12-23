@@ -233,6 +233,8 @@ final class AssignedTodo {
   const AssignedTodo({
     required this.revision,
     required this.requestId,
+    required this.rotated,
+    required this.hasNext,
     required this.history,
     required this.senderOperation,
     required this.recipientOperation,
@@ -247,6 +249,8 @@ final class AssignedTodo {
   });
   final int revision;
   final String requestId;
+  final bool rotated;
+  final bool hasNext;
   final List<PastCompletion> history;
   final String senderOperation;
   final String recipientOperation;
@@ -261,6 +265,8 @@ final class AssignedTodo {
   factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    rotated: data['rotated'] as bool,
+    hasNext: data['hasNext'] as bool,
     history: (data['history'] as List)
         .map((item) => PastCompletion.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -278,6 +284,8 @@ final class AssignedTodo {
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
+    'rotated': rotated,
+    'hasNext': hasNext,
     'history': history.map((item) => item.toJson()).toList(),
     'senderOperation': senderOperation,
     'recipientOperation': recipientOperation,
@@ -5735,6 +5743,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> rotateTodo(AcceptTodo body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/rotate',
         body: body.toJson(),
         token: token,
       ),

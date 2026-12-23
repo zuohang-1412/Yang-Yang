@@ -603,6 +603,23 @@ Future<void> restoreTodo(
   if (!await verify()) throw StateError('session');
 });
 
+// Recover a rotation even if its first response was lost before local storage.
+Future<void> rememberTurn(
+  String owner,
+  String id,
+  String title,
+  int due,
+  int mine,
+  int peer,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('identity');
+  await db.customStatement(
+    "INSERT INTO todos(id,author,title,due_ms,mine,peer,assignment_state) VALUES(?,?,?,?,?,?,'sent') ON CONFLICT(id) DO NOTHING",
+    [id, owner, title, due, mine, peer],
+  );
+});
+
 Future<List<TodoRow>> todoRows(
   String owner, {
   bool trash = false,

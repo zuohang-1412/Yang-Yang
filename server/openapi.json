@@ -322,6 +322,10 @@
             "title": "Duems",
             "type": "integer"
           },
+          "hasNext": {
+            "title": "Hasnext",
+            "type": "boolean"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/PastCompletion"
@@ -354,6 +358,10 @@
             "title": "Revision",
             "type": "integer"
           },
+          "rotated": {
+            "title": "Rotated",
+            "type": "boolean"
+          },
           "senderMs": {
             "title": "Senderms",
             "type": "integer"
@@ -375,6 +383,8 @@
         "required": [
           "revision",
           "requestId",
+          "rotated",
+          "hasNext",
           "history",
           "senderOperation",
           "recipientOperation",
@@ -7733,6 +7743,69 @@
           }
         ],
         "summary": "Reopen"
+      }
+    },
+    "/v1/assignments/rotate": {
+      "post": {
+        "operationId": "rotateTodo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rotate"
       }
     },
     "/v1/assignments/trash": {
