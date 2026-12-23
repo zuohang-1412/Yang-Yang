@@ -1943,6 +1943,8 @@ Future<void> _consume(_Database db, StockUse use) async {
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  String? renew,
+  ({String item, int floor})? reminder,
   StockUse? use,
   StockBatch? batch,
   bool? mask,
@@ -2040,6 +2042,28 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
               .getSingleOrNull())
           ?.read<int>('hidden') ==
       1;
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS stock_rules(item TEXT PRIMARY KEY,minimum INTEGER NOT NULL,proposal TEXT NOT NULL)',
+  );
+  if (reminder != null) {
+    if (reminder.floor < 0 || reminder.floor > 99999999) {
+      throw ArgumentError('floor');
+    }
+    await db.customStatement(
+      'INSERT INTO stock_rules VALUES(?,?,?) ON CONFLICT(item) DO UPDATE SET minimum=excluded.minimum',
+      [reminder.item, reminder.floor, const Uuid().v4()],
+    );
+  }
+  if (renew != null) {
+    await db.customStatement(
+      'UPDATE stock_rules SET proposal=? WHERE proposal=?',
+      [const Uuid().v4(), renew],
+    );
+  }
+  final rules = {
+    for (final r in await db.customSelect('SELECT * FROM stock_rules').get())
+      r.data['item']: r.data,
+  };
   final columns = hidden
       ? 'id,name,location,quantity,unit'
       : 'id,name,location,quantity,unit,photo';
@@ -2066,6 +2090,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
         .map(
           (row) => {
             ...row.data,
+            ...?rules[row.data['id']],
             'uses': uses[row.data['id']] ?? <Map<String, dynamic>>[],
             'batches': groups[row.data['id']] ?? <Map<String, dynamic>>[],
           },

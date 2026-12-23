@@ -386,3 +386,84 @@ def test_rotate_chores(client, engine):
         )
     post(client, b, rotate, key, 404)
     assert not read(a)["items"] and not read(b)["items"]
+
+
+def test_purchase(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, _ = setup(client, engine, 9210, combined=False)
+
+    def board(u):
+        return client.get(URL, headers=bearer(u)).json()
+
+    body = {
+        "todo": str(uuid4()),
+        "recipient": board(a)["people"][0]["ref"],
+        "title": "洗衣液",
+        "planned": 2,
+    }
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: post(client, a, URL, body), range(2)))
+    (row,) = board(b)["items"]
+    op = {"requestId": row["requestId"], "revision": 0}
+    joins = [(a, dict(op, local=str(uuid4()))), (b, dict(op, local=str(uuid4())))]
+    outsider = register(client, 9215)
+    post(client, outsider, URL + "/purchase/join", joins[0][1], 404)
+    for _ in range(2):
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda p: post(client, p[0], URL + "/purchase/join", p[1]), joins))
+    (pending,) = board(b)["items"]
+    assert pending["accepted"] and pending["incoming"] and not pending["senderMs"]
+    assert pending["requestId"] == op["requestId"] and pending["todo"] == body["todo"]
+    one = dict(op, operatedMs=1700000000100, count=2, paid=3601)
+    two = dict(op, operatedMs=1700000000200, count=3, paid=4201)
+    post(client, a, URL + "/complete", dict(one, operatedMs=0), 422)
+    with ThreadPoolExecutor(2) as pool:
+        list(
+            pool.map(
+                lambda pair: post(client, pair[0], URL + "/complete", pair[1]), [(b, two), (a, one)]
+            )
+        )
+    (row,) = board(b)["items"]
+    assert (
+        row["incoming"]
+        and row["senderMs"] == one["operatedMs"]
+        and row["recipientMs"] == two["operatedMs"]
+    )
+    assert row["senderCount"] == 2 and row["recipientPaid"] == 4201
+    assert (
+        post(client, a, URL + "/complete", dict(one, operatedMs=1900000000000))["items"]
+        == board(a)["items"]
+    )
+    post(client, a, URL + "/complete", two, 409)
+    post(
+        client,
+        b,
+        URL + "/reopen",
+        dict(
+            op,
+            operatedMs=1800000000000,
+            seenSenderMs=row["senderMs"],
+            seenRecipientMs=row["recipientMs"],
+        ),
+    )
+    post(client, a, URL + "/complete", one, 404)
+    (row,) = board(a)["items"]
+    assert row["senderCount"] == 0 and row["history"][0]["senderPaid"] == 3601
+    post(client, a, URL + "/trash", dict(op, revision=1, accepted=True, senderMs=0, recipientMs=0))
+    post(client, b, URL + "/complete", dict(two, revision=1), 404)
+    assert not board(b)["items"]
+
+    next_body = dict(body, todo=str(uuid4()))
+    new = post(client, a, URL, next_body)["items"][0]
+    assert new["requestId"] != op["requestId"]
+    assert len(post(client, a, URL, dict(body, todo=str(uuid4())))["items"]) == 2
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "update partnerships set ended_at=now() where family_id=(select family_id from memberships where member_ref=:ref)"
+            ),
+            {"ref": body["recipient"]},
+        )
+    assert not board(b)["items"]
+    post(client, b, URL + "/purchase/join", dict(joins[1][1], requestId=new["requestId"]), 404)

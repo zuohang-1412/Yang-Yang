@@ -1,3 +1,6 @@
+import 'package:uuid/uuid.dart';
+
+import 'inventory_batch.dart';
 import 'inventory.dart';
 import 'expenses.dart';
 import 'task_week.dart';
@@ -373,6 +376,10 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   final draft = TextEditingController();
 
   Future<void> change({
+    AssignedTodo? join,
+    SendTodo? purchase,
+    int count = 0,
+    int paid = 0,
     AssignedTodo? rotate,
     TodoRow? item,
     String? local,
@@ -427,6 +434,8 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             requestId: complete.requestId,
             revision: complete.revision,
             operatedMs: at,
+            count: count,
+            paid: paid,
             seenSenderMs: complete.senderMs,
             seenRecipientMs: complete.recipientMs,
           );
@@ -440,6 +449,17 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         if (!await current()) return;
         final result = await widget.repo.authenticated((api, token) async {
           if (!await widget.verify() || !mounted) throw StateError('identity');
+          if (join != null) {
+            return api.joinPurchase(
+              JoinPurchase(
+                requestId: join.requestId,
+                revision: join.revision,
+                local: const Uuid().v5(join.requestId, widget.owner),
+              ),
+              token,
+            );
+          }
+          if (purchase != null) return api.sendTodo(purchase, token);
           if (remove != null) {
             await rememberTrashDays(widget.owner, item!, days, widget.verify);
             if (!mounted || !await widget.verify()) {
@@ -535,7 +555,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         if (!await current()) return;
         for (final r in result.items) {
           if (!r.incoming &&
-              r.rotated &&
+              (r.rotated || r.planned > 0) &&
               !items.any((item) => item.id == r.todo)) {
             await rememberTurn(
               widget.owner,
@@ -655,6 +675,55 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         });
       }
     }
+  }
+
+  Widget purchaseCheck(AssignedTodo r, String label) {
+    if (r.planned == 0) return check(r.title, label, () => change(complete: r));
+    return PurchaseCheck(
+      key: ValueKey((r.requestId, r.revision)),
+      label: label,
+      planned: r.planned,
+      submit: busy || pending.containsKey(r.requestId)
+          ? null
+          : (count, paid) => change(complete: r, count: count, paid: paid),
+    );
+  }
+
+  Widget purchaseHistory(AssignedTodo r) {
+    String mark(String who, int ms, int count, int paid) =>
+        '$who · ${time(ms)} · 数量 $count${paid == 0 ? '' : ' · 实付 ¥${((paid - 1) / 100).toStringAsFixed(2)}'}';
+    return ExpansionTile(
+      title: Text('已购 · ${r.title}'),
+      subtitle: Text('负责人 · ${r.incoming ? '我' : r.name}'),
+      children: [
+        if (r.senderMs > 0)
+          Text(
+            mark(
+              r.incoming ? r.name : '我',
+              r.senderMs,
+              r.senderCount,
+              r.senderPaid,
+            ),
+          ),
+        if (r.recipientMs > 0)
+          Text(
+            mark(
+              r.incoming ? '我' : r.name,
+              r.recipientMs,
+              r.recipientCount,
+              r.recipientPaid,
+            ),
+          ),
+        if (purchaseDiffers(
+          r.senderCount,
+          r.recipientCount,
+          r.senderPaid,
+          r.recipientPaid,
+        ))
+          const Text('数量或实付不同，请核对双方记录'),
+        const Text('仅标记已购。收货与付款另行登记。'),
+      ],
+    );
   }
 
   Widget check(String title, String status, VoidCallback action) => Tooltip(
@@ -822,17 +891,18 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         Wrap(
           alignment: WrapAlignment.end,
           children: [
-            IconButton(
-              tooltip: '修改内容 · ${row.title}',
-              onPressed: busy
-                  ? null
-                  : () => openForm(() {
-                      modifying = row;
-                      original = sent;
-                      value = privateDrafts[row.id] ?? row.title;
-                    }),
-              icon: const Icon(Icons.edit_outlined, size: 21),
-            ),
+            if ((sent?.planned ?? 0) == 0)
+              IconButton(
+                tooltip: '修改内容 · ${row.title}',
+                onPressed: busy
+                    ? null
+                    : () => openForm(() {
+                        modifying = row;
+                        original = sent;
+                        value = privateDrafts[row.id] ?? row.title;
+                      }),
+                icon: const Icon(Icons.edit_outlined, size: 21),
+              ),
             IconButton(
               tooltip: '删除待办 · ${row.title}',
               color: Leaf.clay,
@@ -857,16 +927,19 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
     if (row.mine != 0 || row.peer != 0) {
       return [
         ...records,
-        ...history(
-          row.title,
-          state == null || editable
-              ? '未指派'
-              : '负责人 · ${sent?.name ?? "对方（上次同步，待联网核对）"}',
-          row.due,
-          row.mine,
-          row.peer,
-          sent?.name ?? '对方',
-        ),
+        if (sent != null && sent.planned > 0)
+          purchaseHistory(sent)
+        else
+          ...history(
+            row.title,
+            state == null || editable
+                ? '未指派'
+                : '负责人 · ${sent?.name ?? "对方（上次同步，待联网核对）"}',
+            row.due,
+            row.mine,
+            row.peer,
+            sent?.name ?? '对方',
+          ),
         if (editable)
           reopen(row.title, () => finish(row, undo: true))
         else if (sent?.accepted == true)
@@ -879,9 +952,14 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
       if (editable)
         check(row.title, label, () => finish(row))
       else if (sent?.accepted == true)
-        check(row.title, label, () => change(complete: sent))
+        purchaseCheck(sent!, label)
       else
         Text(label, style: Leaf.title.copyWith(fontSize: 17)),
+      if (sent != null && sent.planned > 0)
+        TextButton(
+          onPressed: busy ? null : () => change(join: sent),
+          child: const Text('加入同一采购单'),
+        ),
       ...records,
       Text(
         dueLabel(sent?.dueMs ?? row.due, widget.clock()),
@@ -1050,11 +1128,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 card([
                   ...past(r),
                   if (r.accepted)
-                    check(
-                      r.title,
-                      '${r.title} · 来自 ${r.name} · 负责人 · 我',
-                      () => change(complete: r),
-                    )
+                    purchaseCheck(r, '${r.title} · 来自 ${r.name} · 负责人 · 我')
                   else
                     Text(
                       '${r.title} · 来自 ${r.name} · 待确认',
@@ -1063,8 +1137,12 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                   Text(dueLabel(r.dueMs, widget.clock()), style: Leaf.caption),
                   if (!r.accepted)
                     TextButton(
-                      onPressed: busy ? null : () => change(accept: r),
-                      child: const Text('接受指派'),
+                      onPressed: busy
+                          ? null
+                          : () => r.planned > 0
+                                ? change(join: r)
+                                : change(accept: r),
+                      child: Text(r.planned > 0 ? '接受并加入采购单' : '接受指派'),
                     ),
                 ]),
             for (final item in items)
@@ -1090,15 +1168,18 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                   (r.senderMs != 0 || r.recipientMs != 0))
                 card([
                   ...past(r),
-                  ...history(
-                    '${r.title} · 来自 ${r.name}',
-                    '负责人 · 我',
-                    r.dueMs,
-                    r.recipientMs,
-                    r.senderMs,
-                    r.name,
-                  ),
-                  if (!r.hasNext) ...[
+                  if (r.planned > 0)
+                    purchaseHistory(r)
+                  else
+                    ...history(
+                      '${r.title} · 来自 ${r.name}',
+                      '负责人 · 我',
+                      r.dueMs,
+                      r.recipientMs,
+                      r.senderMs,
+                      r.name,
+                    ),
+                  if (!r.hasNext && r.planned == 0) ...[
                     const Text('下一轮只沿用标题，需对方重新确认。不会记账或下单。'),
                     TextButton(
                       onPressed: busy || pending.containsKey(r.requestId)
@@ -1128,6 +1209,8 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             const SizedBox(height: 22),
             Inventory(
               key: ValueKey(('inventory', widget.owner)),
+              board: board,
+              invite: busy ? null : (p) => change(purchase: p),
               repo: widget.repo,
               owner: widget.owner,
             ),
@@ -1201,4 +1284,54 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
               ),
           ],
         );
+}
+
+bool purchaseDiffers(int a, int b, int x, int y) =>
+    a > 0 && b > 0 && (a != b || (x > 0 && y > 0 && x != y));
+
+class PurchaseCheck extends StatefulWidget {
+  const PurchaseCheck({
+    super.key,
+    required this.label,
+    required this.planned,
+    required this.submit,
+  });
+  final String label;
+  final int planned;
+  final void Function(int, int)? submit;
+  @override
+  State<PurchaseCheck> createState() => _PurchaseCheckState();
+}
+
+class _PurchaseCheckState extends State<PurchaseCheck> {
+  String quantity = '', paid = '';
+  @override
+  Widget build(BuildContext context) {
+    final n = quantity.isEmpty ? widget.planned : itemQuantity(quantity);
+    final cents = paid.isEmpty ? -1 : unitCents(paid);
+    return Column(
+      children: [
+        Text('待买 · ${widget.label}'),
+        TextField(
+          key: const ValueKey('actual'),
+          decoration: InputDecoration(labelText: '实际数量（默认 ${widget.planned}）'),
+          onChanged: (v) => setState(() => quantity = v),
+        ),
+        TextField(
+          key: const ValueKey('paid'),
+          decoration: const InputDecoration(labelText: '实付元（选填，仅双方可见）'),
+          onChanged: (v) => setState(() => paid = v),
+        ),
+        if (n == null || cents == null) const Text('请输入正整数数量和最多两位小数的非负金额'),
+        CheckboxListTile(
+          value: false,
+          title: const Text('标记已购'),
+          subtitle: const Text('双方可见数量和填写的实付。不记账、不入库、不下单。'),
+          onChanged: widget.submit == null || n == null || cents == null
+              ? null
+              : (_) => widget.submit!(n, cents + 1),
+        ),
+      ],
+    );
+  }
 }

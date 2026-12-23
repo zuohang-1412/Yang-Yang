@@ -341,6 +341,16 @@
             "title": "Name",
             "type": "string"
           },
+          "planned": {
+            "default": 0,
+            "title": "Planned",
+            "type": "integer"
+          },
+          "recipientCount": {
+            "default": 0,
+            "title": "Recipientcount",
+            "type": "integer"
+          },
           "recipientMs": {
             "title": "Recipientms",
             "type": "integer"
@@ -348,6 +358,11 @@
           "recipientOperation": {
             "title": "Recipientoperation",
             "type": "string"
+          },
+          "recipientPaid": {
+            "default": 0,
+            "title": "Recipientpaid",
+            "type": "integer"
           },
           "requestId": {
             "format": "uuid",
@@ -362,6 +377,11 @@
             "title": "Rotated",
             "type": "boolean"
           },
+          "senderCount": {
+            "default": 0,
+            "title": "Sendercount",
+            "type": "integer"
+          },
           "senderMs": {
             "title": "Senderms",
             "type": "integer"
@@ -369,6 +389,11 @@
           "senderOperation": {
             "title": "Senderoperation",
             "type": "string"
+          },
+          "senderPaid": {
+            "default": 0,
+            "title": "Senderpaid",
+            "type": "integer"
           },
           "title": {
             "title": "Title",
@@ -1782,11 +1807,25 @@
       "CompleteTodo": {
         "additionalProperties": false,
         "properties": {
+          "count": {
+            "default": 0,
+            "maximum": 99999999.0,
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
           "operatedMs": {
             "default": 0,
             "maximum": 4102444800000.0,
             "minimum": 0.0,
             "title": "Operatedms",
+            "type": "integer"
+          },
+          "paid": {
+            "default": 0,
+            "maximum": 100000000000.0,
+            "minimum": 0.0,
+            "title": "Paid",
             "type": "integer"
           },
           "requestId": {
@@ -3926,6 +3965,33 @@
         "title": "JoinList",
         "type": "object"
       },
+      "JoinPurchase": {
+        "additionalProperties": false,
+        "properties": {
+          "local": {
+            "format": "uuid",
+            "title": "Local",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "local"
+        ],
+        "title": "JoinPurchase",
+        "type": "object"
+      },
       "JoinResult": {
         "additionalProperties": false,
         "properties": {
@@ -4913,6 +4979,11 @@
       "PastCompletion": {
         "additionalProperties": false,
         "properties": {
+          "recipientCount": {
+            "default": 0,
+            "title": "Recipientcount",
+            "type": "integer"
+          },
           "recipientMs": {
             "title": "Recipientms",
             "type": "integer"
@@ -4920,6 +4991,11 @@
           "recipientOperation": {
             "title": "Recipientoperation",
             "type": "string"
+          },
+          "recipientPaid": {
+            "default": 0,
+            "title": "Recipientpaid",
+            "type": "integer"
           },
           "reopenedBySender": {
             "title": "Reopenedbysender",
@@ -4933,6 +5009,11 @@
             "title": "Revision",
             "type": "integer"
           },
+          "senderCount": {
+            "default": 0,
+            "title": "Sendercount",
+            "type": "integer"
+          },
           "senderMs": {
             "title": "Senderms",
             "type": "integer"
@@ -4940,6 +5021,11 @@
           "senderOperation": {
             "title": "Senderoperation",
             "type": "string"
+          },
+          "senderPaid": {
+            "default": 0,
+            "title": "Senderpaid",
+            "type": "integer"
           }
         },
         "required": [
@@ -6945,6 +7031,13 @@
             "title": "Duems",
             "type": "integer"
           },
+          "planned": {
+            "default": 0,
+            "maximum": 99999999.0,
+            "minimum": 0.0,
+            "title": "Planned",
+            "type": "integer"
+          },
           "recipient": {
             "format": "uuid",
             "title": "Recipient",
@@ -8464,6 +8557,69 @@
           }
         ],
         "summary": "Edit"
+      }
+    },
+    "/v1/assignments/purchase/join": {
+      "post": {
+        "operationId": "joinPurchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinPurchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Join Purchase"
       }
     },
     "/v1/assignments/reopen": {

@@ -1,3 +1,4 @@
+import '../api/client.g.dart';
 import 'inventory_batch.dart';
 
 import 'package:uuid/uuid.dart';
@@ -26,7 +27,15 @@ int? itemQuantity(String text) =>
     : null;
 
 class Inventory extends StatefulWidget {
-  const Inventory({super.key, required this.owner, required this.repo});
+  const Inventory({
+    super.key,
+    required this.owner,
+    required this.repo,
+    this.board,
+    this.invite,
+  });
+  final TodoBoard? board;
+  final void Function(SendTodo)? invite;
   final String owner;
   final IdentityRepository repo;
   @override
@@ -72,6 +81,8 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> refresh({
+    String? renew,
+    ({String item, int floor})? reminder,
     StockUse? use,
     StockBatch? batch,
     bool? mask,
@@ -90,6 +101,8 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        renew: renew,
+        reminder: reminder,
         use: use,
         batch: batch,
         mask: mask,
@@ -433,9 +446,132 @@ class _InventoryState extends State<Inventory> {
               children: [
                 Text("${row['quantity']} ${row['unit']}"),
                 ...history(row),
+                StockRule(
+                  key: ValueKey((
+                    row['id'],
+                    row['minimum'],
+                    row['quantity'],
+                    row['proposal'],
+                  )),
+                  row: row,
+                  board: widget.board,
+                  invite: widget.invite,
+                  renew: busy ? null : () => refresh(renew: row["proposal"]),
+                  save: busy
+                      ? null
+                      : (n) => refresh(
+                          reminder: (item: row['id'] as String, floor: n),
+                        ),
+                ),
                 if (!hidden && row['photo'] != null) thumbnail(row['photo']),
               ],
             ),
+        ],
+      ],
+    );
+  }
+}
+
+class StockRule extends StatefulWidget {
+  const StockRule({
+    super.key,
+    required this.row,
+    required this.board,
+    required this.invite,
+    required this.renew,
+    required this.save,
+  });
+  final Map<String, dynamic> row;
+  final TodoBoard? board;
+  final void Function(SendTodo)? invite;
+  final VoidCallback? renew;
+  final ValueChanged<int>? save;
+  @override
+  State<StockRule> createState() => _StockRuleState();
+}
+
+class _StockRuleState extends State<StockRule> {
+  String minimum = '', amount = '';
+  String? selected;
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.row;
+    final floor = r['minimum'] as int? ?? 0;
+    final gap = floor - (r['quantity'] as int);
+    final count = amount.isEmpty ? gap : itemQuantity(amount);
+    final people = widget.board?.people ?? <Candidate>[];
+    final existing = widget.board?.items
+        .where((a) => !a.incoming && a.todo == r['proposal'])
+        .firstOrNull;
+    final closed = existing != null
+        ? (existing.senderMs != 0 || existing.recipientMs != 0)
+        : widget.board?.deleted.any((d) => d.todo == r['proposal']) == true;
+    final target = people.where((p) => p.ref == selected).firstOrNull;
+    final title = "采购 · ${r['name']} × $count ${r['unit']}";
+    return Column(
+      children: [
+        TextField(
+          key: const ValueKey('floor'),
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: floor == 0 ? '本机余量下限' : '本机余量下限 · $floor',
+          ),
+          onChanged: (v) => setState(() => minimum = v),
+        ),
+        TextButton(
+          onPressed: widget.save == null || itemQuantity(minimum) == null
+              ? null
+              : () => widget.save!(itemQuantity(minimum)!),
+          child: const Text('保存下限'),
+        ),
+        if (floor > 0)
+          TextButton(
+            onPressed: widget.save == null ? null : () => widget.save!(0),
+            child: const Text('关闭提醒（保留采购单）'),
+          ),
+        if (gap > 0 && closed)
+          TextButton(
+            onPressed: widget.renew,
+            child: const Text('上次采购已购或已删除，另建补货建议'),
+          )
+        else if (gap > 0 && existing != null)
+          const Text('已加入采购单，请在待办查看')
+        else if (gap > 0) ...[
+          Text("本机补货建议 · 核对上方批次，建议补 $gap ${r['unit']}"),
+          TextField(
+            key: const ValueKey('planned'),
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: '采购数量（留空采纳 $gap）'),
+            onChanged: (v) => setState(() {
+              amount = v;
+              selected = null;
+            }),
+          ),
+          if (people.isEmpty) const Text('请开启本次指派同步，核对可邀请的家人'),
+          if (count != null) ...[
+            for (final p in people)
+              TextButton(
+                onPressed: () => setState(() => selected = p.ref),
+                child: Text('选择 ${p.name}'),
+              ),
+            if (target != null) ...[
+              Text('$title\n仅向 ${target.name} 发送此标题和数量，不共享库存、位置和照片。接受后可共同勾选。'),
+              FilledButton(
+                onPressed: widget.invite == null
+                    ? null
+                    : () => widget.invite!(
+                        SendTodo(
+                          todo: r['proposal'],
+                          title: title,
+                          recipient: target.ref,
+                          planned: count,
+                        ),
+                      ),
+                child: const Text('确认邀请采购'),
+              ),
+            ],
+          ] else
+            const Text('请输入 1 至 99999999 的整数'),
         ],
       ],
     );

@@ -34,6 +34,7 @@ class Assignment(Base):
     recipient: Mapped[UUID] = mapped_column(
         ForeignKey("memberships.member_ref", ondelete="CASCADE")
     )
+    purchase: Mapped[dict] = mapped_column(JSON, server_default="{}")
     history: Mapped[list] = mapped_column(JSON, server_default="[]")
     completion_round: Mapped[int] = mapped_column(BigInteger, server_default="1")
     sender_ms: Mapped[int] = mapped_column(BigInteger, server_default="0")
@@ -51,6 +52,7 @@ class Candidate(Model):
 
 
 class SendTodo(Model):
+    planned: int = Field(default=0, ge=0, le=99999999, strict=True)
     due_ms: int = Field(default=0, ge=0, le=4134076800000, multiple_of=60000, strict=True)
     todo: UUID
     recipient: UUID
@@ -67,7 +69,14 @@ class ChangeDue(AcceptTodo):
     due_ms: int = Field(ge=0, le=4134076800000, multiple_of=60000, strict=True)
 
 
-class PastCompletion(Model):
+class PurchaseMarks(Model):
+    sender_count: int = 0
+    sender_paid: int = 0
+    recipient_count: int = 0
+    recipient_paid: int = 0
+
+
+class PastCompletion(PurchaseMarks):
     revision: int
     sender_operation: str
     recipient_operation: str
@@ -77,7 +86,8 @@ class PastCompletion(Model):
     reopened_ms: int
 
 
-class AssignedTodo(AcceptTodo):
+class AssignedTodo(AcceptTodo, PurchaseMarks):
+    planned: int = 0
     rotated: bool
     has_next: bool
     history: list[PastCompletion]
@@ -151,6 +161,7 @@ def board(current: Current, db: DB) -> TodoBoard:
             items.append(
                 AssignedTodo(
                     request_id=r.request_id,
+                    **{k: v for k, v in r.purchase.items() if not k.endswith("_local")},
                     rotated=r.previous_turn is not None,
                     has_next=r.request_id in predecessors,
                     history=r.history,
@@ -202,6 +213,7 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
             or old.due_ms != body.due_ms
             or old.sender != sender
             or old.recipient != body.recipient
+            or old.purchase.get("planned", 0) != body.planned
             or old.title != body.title
         ):
             raise HTTPException(404, "unavailable")
@@ -211,7 +223,8 @@ def send(body: SendTodo, current: Current, db: DB) -> TodoBoard:
                 revision=int(body.due_ms != 0),
                 author=current[2].person_id,
                 sender=sender,
-                **body.model_dump(),
+                purchase={"planned": body.planned} if body.planned else {},
+                **body.model_dump(exclude={"planned"}),
             )
         )
     db.commit()
@@ -224,6 +237,7 @@ def rotate(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
     previous = db.get(Assignment, body.request_id, with_for_update=True)
     if (
         not previous
+        or previous.purchase
         or previous.deleted_ms
         or previous.sender not in pairs
         or pairs[previous.sender][0] != previous.recipient
@@ -245,6 +259,33 @@ def rotate(body: AcceptTodo, current: Current, db: DB) -> TodoBoard:
                 title=previous.title,
             )
         )
+    db.commit()
+    return board(current, db)
+
+
+class JoinPurchase(AcceptTodo):
+    local: UUID
+
+
+@router.post("/purchase/join", operation_id="joinPurchase")
+def join_purchase(body: JoinPurchase, current: Current, db: DB) -> TodoBoard:
+    pairs = roster(db, current, True)
+    row = db.get(Assignment, body.request_id, with_for_update=True)
+    if not row or not row.purchase or row.deleted_ms or row.revision != body.revision:
+        raise HTTPException(404, "unavailable")
+    if row.recipient in pairs and pairs[row.recipient][0] == row.sender:
+        key = "sender_local"
+    elif row.sender in pairs and pairs[row.sender][0] == row.recipient:
+        key = "recipient_local"
+        row.accepted = True
+    else:
+        raise HTTPException(404, "unavailable")
+    # The invitation fixes both membership refs and the responsible person.
+    # Each participant can attach a local draft without creating another assignment.
+    if key not in row.purchase:
+        if row.sender_ms or row.recipient_ms:
+            raise HTTPException(409, "changed")
+        row.purchase = {**row.purchase, key: str(body.local)}
     db.commit()
     return board(current, db)
 
@@ -299,6 +340,7 @@ def update_content(body, current, db):
     row = db.get(Assignment, body.request_id, with_for_update=True)
     if (
         not row
+        or (row.purchase and isinstance(body, EditTodo))
         or (row.deleted_ms and not isinstance(body, TrashTodo))
         or row.recipient not in pairs
         or pairs[row.recipient][0] != row.sender
@@ -334,6 +376,9 @@ def update_content(body, current, db):
 
 
 class CompleteTodo(AcceptTodo):
+    count: int = Field(default=0, ge=0, le=99999999, strict=True)
+    # Zero means undisclosed. Positive values encode cents plus one.
+    paid: int = Field(default=0, ge=0, le=100000000000, strict=True)
     operated_ms: int = Field(default=0, ge=0, le=4102444800000, strict=True)
     seen_sender_ms: int = Field(default=0, ge=0, strict=True)
     seen_recipient_ms: int = Field(default=0, ge=0, strict=True)
@@ -375,6 +420,18 @@ def transition(body, current, db, undo):
         ):
             return board(current, db)
         raise HTTPException(404, "unavailable")
+    if row.purchase and not undo:
+        if not body.operated_ms or not body.count:
+            raise HTTPException(422, "purchase")
+        side = "sender" if sender else "recipient"
+        marks = {f"{side}_count": body.count, f"{side}_paid": body.paid}
+        if row.sender_ms if sender else row.recipient_ms:
+            if any(row.purchase.get(k) != v for k, v in marks.items()):
+                raise HTTPException(409, "changed")
+        else:
+            row.purchase = {**row.purchase, **marks}
+    elif body.count or body.paid:
+        raise HTTPException(422, "purchase")
     now = body.operated_ms or time_ns() // 1000000
     if undo:
         if (
@@ -392,6 +449,7 @@ def transition(body, current, db, undo):
         row.history = [
             *row.history,
             {
+                **{k: v for k, v in row.purchase.items() if k.endswith(("_count", "_paid"))},
                 "revision": row.revision,
                 "sender_operation": str(
                     uuid5(row.request_id, f"{row.completion_round}:{row.sender}")
@@ -409,6 +467,10 @@ def transition(body, current, db, undo):
                 "reopened_ms": now,
             },
         ]
+        if row.purchase:
+            row.purchase = {
+                k: v for k, v in row.purchase.items() if k == "planned" or k.endswith("_local")
+            }
         row.sender_ms = row.recipient_ms = 0
         row.revision += 1
         row.completion_round += 1

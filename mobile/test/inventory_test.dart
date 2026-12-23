@@ -1,3 +1,4 @@
+import 'package:yangyang/features/todo.dart' show purchaseDiffers;
 import 'package:yangyang/features/inventory_batch.dart';
 
 import 'dart:io';
@@ -9,6 +10,13 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  test('仅比较双方均填写的实付，同额和缺失不提示，零元不同于缺失', () {
+    expect(purchaseDiffers(2, 2, 3601, 3601), isFalse);
+    expect(purchaseDiffers(2, 2, 0, 3601), isFalse);
+    expect(purchaseDiffers(2, 2, 1, 3601), isTrue);
+    expect(purchaseDiffers(2, 3, 0, 0), isTrue);
+    expect(purchaseDiffers(2, 0, 3601, 0), isFalse);
+  });
   test('损耗按分精确计算', () {
     expect(stockLoss(null, 1), '成本未知');
     expect(stockLoss(0, 2), '损耗 ¥0.00');
@@ -70,6 +78,25 @@ void main() {
       add: {...row, 'id': 'two', 'location': '卧室', 'photo': null},
     );
     expect(result.items, hasLength(2));
+    Future<Map<String, dynamic>> rule(int n) async => (await localInventory(
+      '甲',
+      ok,
+      reminder: (item: 'one', floor: n),
+    )).items.last;
+    final initialRule = await rule(8);
+    final proposal = initialRule['proposal'] as String;
+    expect(initialRule['minimum'], 8);
+    expect((await rule(0))['proposal'], proposal);
+    expect((await rule(8))['proposal'], proposal);
+    final next = await localInventory('甲', ok, renew: proposal);
+    expect(next.items.last['proposal'], isNot(proposal));
+    expect(next.items.first['proposal'], isNull);
+    expect(
+      (await localInventory('甲', ok, renew: proposal)).items.last['proposal'],
+      next.items.last['proposal'],
+    );
+    expect(next.items.last['quantity'], 6);
+
     expect(result.items.first['location'], '卧室');
     await localInventory('甲', ok, mask: true);
     final masked = await localInventory('甲', ok);

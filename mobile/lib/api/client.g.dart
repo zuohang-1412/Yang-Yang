@@ -231,8 +231,13 @@ final class ArchiveText {
 
 final class AssignedTodo {
   const AssignedTodo({
+    this.senderCount = 0,
+    this.senderPaid = 0,
+    this.recipientCount = 0,
+    this.recipientPaid = 0,
     required this.revision,
     required this.requestId,
+    this.planned = 0,
     required this.rotated,
     required this.hasNext,
     required this.history,
@@ -247,8 +252,13 @@ final class AssignedTodo {
     required this.name,
     required this.accepted,
   });
+  final int senderCount;
+  final int senderPaid;
+  final int recipientCount;
+  final int recipientPaid;
   final int revision;
   final String requestId;
+  final int planned;
   final bool rotated;
   final bool hasNext;
   final List<PastCompletion> history;
@@ -263,8 +273,13 @@ final class AssignedTodo {
   final String name;
   final bool accepted;
   factory AssignedTodo.fromJson(Map<String, dynamic> data) => AssignedTodo(
+    senderCount: (data['senderCount'] ?? 0) as int,
+    senderPaid: (data['senderPaid'] ?? 0) as int,
+    recipientCount: (data['recipientCount'] ?? 0) as int,
+    recipientPaid: (data['recipientPaid'] ?? 0) as int,
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    planned: (data['planned'] ?? 0) as int,
     rotated: data['rotated'] as bool,
     hasNext: data['hasNext'] as bool,
     history: (data['history'] as List)
@@ -282,8 +297,13 @@ final class AssignedTodo {
     accepted: data['accepted'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'senderCount': senderCount,
+    'senderPaid': senderPaid,
+    'recipientCount': recipientCount,
+    'recipientPaid': recipientPaid,
     'revision': revision,
     'requestId': requestId,
+    'planned': planned,
     'rotated': rotated,
     'hasNext': hasNext,
     'history': history.map((item) => item.toJson()).toList(),
@@ -1300,18 +1320,24 @@ final class CompleteTodo {
   const CompleteTodo({
     required this.revision,
     required this.requestId,
+    this.count = 0,
+    this.paid = 0,
     this.operatedMs = 0,
     this.seenSenderMs = 0,
     this.seenRecipientMs = 0,
   });
   final int revision;
   final String requestId;
+  final int count;
+  final int paid;
   final int operatedMs;
   final int seenSenderMs;
   final int seenRecipientMs;
   factory CompleteTodo.fromJson(Map<String, dynamic> data) => CompleteTodo(
     revision: data['revision'] as int,
     requestId: data['requestId'] as String,
+    count: (data['count'] ?? 0) as int,
+    paid: (data['paid'] ?? 0) as int,
     operatedMs: (data['operatedMs'] ?? 0) as int,
     seenSenderMs: (data['seenSenderMs'] ?? 0) as int,
     seenRecipientMs: (data['seenRecipientMs'] ?? 0) as int,
@@ -1319,6 +1345,8 @@ final class CompleteTodo {
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'requestId': requestId,
+    'count': count,
+    'paid': paid,
     'operatedMs': operatedMs,
     'seenSenderMs': seenSenderMs,
     'seenRecipientMs': seenRecipientMs,
@@ -2818,6 +2846,27 @@ final class JoinList {
   };
 }
 
+final class JoinPurchase {
+  const JoinPurchase({
+    this.revision = 0,
+    required this.requestId,
+    required this.local,
+  });
+  final int revision;
+  final String requestId;
+  final String local;
+  factory JoinPurchase.fromJson(Map<String, dynamic> data) => JoinPurchase(
+    revision: (data['revision'] ?? 0) as int,
+    requestId: data['requestId'] as String,
+    local: data['local'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+    'local': local,
+  };
+}
+
 final class JoinResult {
   const JoinResult({required this.status});
   final String status;
@@ -3518,6 +3567,10 @@ final class PasswordProof {
 
 final class PastCompletion {
   const PastCompletion({
+    this.senderCount = 0,
+    this.senderPaid = 0,
+    this.recipientCount = 0,
+    this.recipientPaid = 0,
     required this.revision,
     required this.senderOperation,
     required this.recipientOperation,
@@ -3526,6 +3579,10 @@ final class PastCompletion {
     required this.reopenedBySender,
     required this.reopenedMs,
   });
+  final int senderCount;
+  final int senderPaid;
+  final int recipientCount;
+  final int recipientPaid;
   final int revision;
   final String senderOperation;
   final String recipientOperation;
@@ -3534,6 +3591,10 @@ final class PastCompletion {
   final bool reopenedBySender;
   final int reopenedMs;
   factory PastCompletion.fromJson(Map<String, dynamic> data) => PastCompletion(
+    senderCount: (data['senderCount'] ?? 0) as int,
+    senderPaid: (data['senderPaid'] ?? 0) as int,
+    recipientCount: (data['recipientCount'] ?? 0) as int,
+    recipientPaid: (data['recipientPaid'] ?? 0) as int,
     revision: data['revision'] as int,
     senderOperation: data['senderOperation'] as String,
     recipientOperation: data['recipientOperation'] as String,
@@ -3543,6 +3604,10 @@ final class PastCompletion {
     reopenedMs: data['reopenedMs'] as int,
   );
   Map<String, dynamic> toJson() => {
+    'senderCount': senderCount,
+    'senderPaid': senderPaid,
+    'recipientCount': recipientCount,
+    'recipientPaid': recipientPaid,
     'revision': revision,
     'senderOperation': senderOperation,
     'recipientOperation': recipientOperation,
@@ -4957,22 +5022,26 @@ final class Selection {
 
 final class SendTodo {
   const SendTodo({
+    this.planned = 0,
     this.dueMs = 0,
     required this.todo,
     required this.recipient,
     required this.title,
   });
+  final int planned;
   final int dueMs;
   final String todo;
   final String recipient;
   final String title;
   factory SendTodo.fromJson(Map<String, dynamic> data) => SendTodo(
+    planned: (data['planned'] ?? 0) as int,
     dueMs: (data['dueMs'] ?? 0) as int,
     todo: data['todo'] as String,
     recipient: data['recipient'] as String,
     title: data['title'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'planned': planned,
     'dueMs': dueMs,
     'todo': todo,
     'recipient': recipient,
@@ -6321,6 +6390,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/rotate',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TodoBoard> joinPurchase(JoinPurchase body, String token) async {
+    return TodoBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/purchase/join',
         body: body.toJson(),
         token: token,
       ),
