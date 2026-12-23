@@ -72,6 +72,13 @@ def test_couple(client, engine):
         return [e["kind"] for e in client.get("/v1/timeline", headers=bearer(b)).json()["items"]]
 
     assert kinds() == ["合影"]
+    household = {"familyId": x["family"]}
+    vote = household | {"relation": p["relation"], "revision": 0, "day": "2023-05-20"}
+    original = board(b, y)
+    assert post(a, "wedding/confirm", vote)["status"] == "waiting"
+    assert post(b, "wedding/confirm", vote)["status"] == "confirmed"
+    assert board(b, y) == original and kinds() == ["合影"]
+    post(c, "wedding", household, 404)
     post(a, change, p | {"access": "revoked", "version": 1, "data": ""})
     post(a, change, p, 409)
     post(a, change, retry, 409)
@@ -139,6 +146,8 @@ def test_couple(client, engine):
             {"new": new_id, "f": x["family"]},
         )
     assert board(a, x)["relation"] == str(new_id)
+    assert post(a, "wedding", household)["status"] == "empty"
+    post(b, "wedding/confirm", vote, 409)
     assert not board(b, y)["items"]
     post(b, read, r, 403)
     post(a, change, p | {"asset": str(uuid4())}, 403)

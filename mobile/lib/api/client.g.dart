@@ -5084,6 +5084,77 @@ final class VisibleAppointment {
   };
 }
 
+final class WeddingConfirmation {
+  const WeddingConfirmation({
+    required this.familyId,
+    required this.relation,
+    required this.revision,
+    required this.day,
+  });
+  final String familyId;
+  final String relation;
+  final int revision;
+  final String day;
+  factory WeddingConfirmation.fromJson(Map<String, dynamic> data) =>
+      WeddingConfirmation(
+        familyId: data['familyId'] as String,
+        relation: data['relation'] as String,
+        revision: data['revision'] as int,
+        day: data['day'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'relation': relation,
+    'revision': revision,
+    'day': day,
+  };
+}
+
+final class WeddingState {
+  const WeddingState({
+    required this.familyId,
+    required this.relation,
+    required this.revision,
+    required this.myDay,
+    required this.status,
+    required this.partnerId,
+    required this.partnerRef,
+    required this.rosterVersion,
+    required this.label,
+  });
+  final String familyId;
+  final String relation;
+  final int revision;
+  final String myDay;
+  final String status;
+  final String partnerId;
+  final String partnerRef;
+  final int rosterVersion;
+  final String label;
+  factory WeddingState.fromJson(Map<String, dynamic> data) => WeddingState(
+    familyId: data['familyId'] as String,
+    relation: data['relation'] as String,
+    revision: data['revision'] as int,
+    myDay: data['myDay'] as String,
+    status: data['status'] as String,
+    partnerId: data['partnerId'] as String,
+    partnerRef: data['partnerRef'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    label: data['label'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'relation': relation,
+    'revision': revision,
+    'myDay': myDay,
+    'status': status,
+    'partnerId': partnerId,
+    'partnerRef': partnerRef,
+    'rosterVersion': rosterVersion,
+    'label': label,
+  };
+}
+
 final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
@@ -6101,6 +6172,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/member-labels',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WeddingState> readWedding(
+    HouseholdSelection body,
+    String token,
+  ) async {
+    return WeddingState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/wedding',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WeddingState> confirmWedding(
+    WeddingConfirmation body,
+    String token,
+  ) async {
+    return WeddingState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/wedding/confirm',
         body: body.toJson(),
         token: token,
       ),
