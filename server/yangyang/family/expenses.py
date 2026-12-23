@@ -555,7 +555,7 @@ class BudgetAction(Model):
     month: int = Field(strict=True)
     category: str = Field(min_length=1, max_length=48, pattern=r"^[^\r\n\x00]+$")
     action: str = Field(
-        pattern="^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date)$"
+        pattern="^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date|transfer)$"
     )
     label: str = Field(max_length=48, pattern=r"^[^\r\n\x00]*$")
     cents: int = Field(strict=True, ge=0, le=MAX)
@@ -564,6 +564,9 @@ class BudgetAction(Model):
 
 
 class BudgetView(Model):
+    needs_date: bool
+    configured: bool
+    family_limit: int
     limit: int
     threshold: int
     spent: int
@@ -588,6 +591,7 @@ def category_total(book, month, category):
         key = f.original_author, f.original_operation
         refunds[key] = refunds.get(key, 0) + f.cents
     spent = 0
+    needs_date = False
     undated = []
     duplicates = set(links.values())
     for key, row in rows.items():
@@ -599,16 +603,20 @@ def category_total(book, month, category):
             period = rows[other].month
         if not period:
             undated.append(row)
-        elif period == month:
+        if not period or period == month:
             net = row.cents - refunds.get(key, 0) - refunds.get(other, 0)
             # 按累计占比取整，保证各项退款后合计精确到分。
             subtotal = 0
             for use in row.uses:
                 end = subtotal + use.cents
                 if use.label.strip() == category:
-                    spent += end * net // row.cents - subtotal * net // row.cents
+                    share = end * net // row.cents - subtotal * net // row.cents
+                    if period:
+                        spent += share
+                    elif share > 0:
+                        needs_date = True
                 subtotal = end
-    return spent, undated
+    return spent, undated, needs_date
 
 
 @router.post("/budget", operation_id="categoryBudget")
@@ -618,6 +626,17 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
         raise HTTPException(404, "expense_unavailable")
     if (
         not valid_month(body.month)
+        or (
+            body.action == "transfer"
+            and (
+                not body.cents
+                or not body.label
+                or body.label != body.label.strip()
+                or body.label == body.category
+                or body.target != body.relation
+                or body.creator != body.author
+            )
+        )
         or (body.action == "wish" and body.cents != 0)
         or not body.category.strip()
         or body.category.strip() != body.category
@@ -633,17 +652,24 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
             .order_by(BudgetEvent.id)
         )
     )
-    limit = threshold = 0
+    limits = {}
+    threshold = 0
     alerted = acknowledged = False
     deliveries = {}
     plans = {}
     for event in events:
         data = event.payload
-        if (data["category"], data["month"]) != (body.category, body.month):
+        if data["month"] != body.month:
+            continue
+        source = data["category"]
+        if data["action"] == "limit":
+            limits[source] = data["cents"]
+        elif data["action"] == "transfer":
+            limits[source] -= data["cents"]
+            limits[data["label"]] = limits.get(data["label"], 0) + data["cents"]
+        if source != body.category:
             continue
         match data["action"]:
-            case "limit":
-                limit = data["cents"]
             case "threshold" if event.author == me:
                 threshold = data["cents"]
             case "alert" if event.author == me:
@@ -662,7 +688,7 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
                     deliveries[original.author, original.operation] = original
 
     book = next(b for b in books(current, db).books if b.relation == body.relation)
-    spent, undated = category_total(book, body.month, body.category)
+    spent, undated, needs_date = category_total(book, body.month, body.category)
     old = db.scalar(
         select(BudgetEvent).where(BudgetEvent.author == me, BudgetEvent.operation == body.operation)
     )
@@ -672,7 +698,16 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
         key = body.creator, body.target
         match body.action:
             case "limit":
-                limit = body.cents
+                limits[body.category] = body.cents
+            case "transfer":
+                available = (
+                    limits.get(body.category, 0) - spent - sum(p.cents for p in plans.values())
+                )
+                destination = limits.get(body.label, 0) + body.cents
+                if needs_date or body.cents > available or destination > MAX:
+                    raise HTTPException(409, "expense_changed")
+                limits[body.category] -= body.cents
+                limits[body.label] = destination
             case "threshold":
                 threshold = body.cents
             case "ack":
@@ -698,7 +733,7 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
                 if not entry:
                     raise HTTPException(409, "expense_changed")
                 entry.month = body.month
-                spent, undated = category_total(book, body.month, body.category)
+                spent, undated, needs_date = category_total(book, body.month, body.category)
             case "cancel" | "paid":
                 plan = plans.pop(key, None)
                 if not plan:
@@ -738,7 +773,11 @@ def budget(body: BudgetAction, current: Current, db: DB) -> BudgetView:
             )
         )
     db.commit()
+    limit = limits.get(body.category, 0)
     return BudgetView(
+        needs_date=needs_date,
+        configured=body.category in limits,
+        family_limit=sum(limits.values()),
         limit=limit,
         threshold=threshold,
         spent=spent,

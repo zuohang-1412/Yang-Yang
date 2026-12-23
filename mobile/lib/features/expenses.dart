@@ -864,12 +864,30 @@ class _Budget extends StatefulWidget {
 class _BudgetState extends State<_Budget> {
   late String category = widget.last?.category ?? '日用品',
       month = (widget.last?.month ?? currentMonth()).toString();
-  String amount = '', label = '', error = '';
+  String label = '', error = '';
+  final amount = TextEditingController();
+  final destination = TextEditingController();
+
+  @override
+  void dispose() {
+    amount.dispose();
+    destination.dispose();
+    super.dispose();
+  }
+
+  void clearDraft() {
+    amount.clear();
+    destination.clear();
+    label = error = '';
+    checking = null;
+  }
+
   BudgetAction? checking;
   void send(String action, {BudgetAction? plan, ExpenseInput? entry}) {
     final period = int.tryParse(month) ?? 0;
-    final cents = ['paid', 'reserve', 'limit', 'threshold'].contains(action)
-        ? expenseCents(amount)
+    final cents =
+        ['transfer', 'paid', 'reserve', 'limit', 'threshold'].contains(action)
+        ? expenseCents(amount.text)
         : 0;
     if (!validExpenseLabel(category) ||
         period < 190001 ||
@@ -883,6 +901,17 @@ class _BudgetState extends State<_Budget> {
       setState(() => error = '请核对月份、分类、金额和预留名称');
       return;
     }
+    if (action == 'transfer') {
+      if (!validExpenseLabel(destination.text) ||
+          destination.text.trim() == category.trim()) {
+        setState(() => error = '请填写不同的调入分类');
+        return;
+      }
+      if (cents <= 0 || cents > widget.view!.available) {
+        setState(() => error = '调拨金额须大于零且不超过可安排金额');
+        return;
+      }
+    }
     final book = widget.book;
     widget.submit(
       BudgetAction(
@@ -892,7 +921,9 @@ class _BudgetState extends State<_Budget> {
         month: period,
         category: category.trim(),
         action: action,
-        label: ['reserve', 'wish'].contains(action)
+        label: action == 'transfer'
+            ? destination.text.trim()
+            : ['reserve', 'wish'].contains(action)
             ? (plan?.label ?? label.trim())
             : '',
         cents: cents,
@@ -917,7 +948,7 @@ class _BudgetState extends State<_Budget> {
           decoration: const InputDecoration(labelText: '预算月份（年月六位）'),
           onChanged: (x) => setState(() {
             month = x;
-            checking = null;
+            clearDraft();
           }),
         ),
         TextFormField(
@@ -925,16 +956,17 @@ class _BudgetState extends State<_Budget> {
           decoration: const InputDecoration(labelText: '用途分类'),
           onChanged: (x) => setState(() {
             category = x;
-            checking = null;
+            clearDraft();
           }),
         ),
         TextButton(onPressed: () => send('view'), child: const Text('核对本月预算')),
-        if (error.isNotEmpty) Text(error),
+        error.isEmpty ? const SizedBox.shrink() : Text(error),
         if (v != null && matches) ...[
-          Text(v.limit == 0 ? '未设置月预算' : '月预算 ${money(v.limit)} 元'),
+          Text('家庭月预算 ${money(v.familyLimit)} 元'),
+          Text(!v.configured ? '未设置月预算' : '月预算 ${money(v.limit)} 元'),
           Text('已花 ${money(v.spent)} 元'),
           Text('计划预留 ${money(v.reserved)} 元'),
-          Text('可安排 ${v.limit == 0 ? "待设预算" : "${money(v.available)} 元"}'),
+          Text('可安排 ${!v.configured ? "待设预算" : "${money(v.available)} 元"}'),
           if (v.alert)
             TextButton(
               onPressed: () => send('ack'),
@@ -955,9 +987,27 @@ class _BudgetState extends State<_Budget> {
             ),
           const Text('待购不自动预留，收货不扣款。实付按本人付款、双方受益记账。'),
           TextFormField(
+            controller: amount,
             decoration: const InputDecoration(labelText: '预算、提醒、预留或实付金额（元）'),
-            onChanged: (x) => amount = x,
+            onChanged: (x) => setState(() {
+              error = '';
+            }),
           ),
+          if (v.needsDate) const Text('调拨前请先核对涉及本分类的旧账月份'),
+          if (v.configured && v.available > 0 && !v.needsDate) ...[
+            TextFormField(
+              controller: destination,
+              decoration: const InputDecoration(labelText: '调入分类'),
+              onChanged: (x) => setState(() {
+                error = '';
+              }),
+            ),
+            const Text('按上方金额调拨本月额度，未设预算的分类从零起算。收支不变。'),
+            TextButton(
+              onPressed: () => send('transfer'),
+              child: const Text('调拨预算'),
+            ),
+          ],
           Wrap(
             children: [
               TextButton(
@@ -971,6 +1021,7 @@ class _BudgetState extends State<_Budget> {
             ],
           ),
           TextFormField(
+            initialValue: label,
             decoration: const InputDecoration(labelText: '预留名称'),
             onChanged: (x) => label = x,
           ),

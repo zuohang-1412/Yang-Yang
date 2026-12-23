@@ -590,7 +590,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "pattern": "^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date)$",
+            "pattern": "^(view|ack|wish|received|limit|threshold|reserve|cancel|paid|date|transfer)$",
             "title": "Action",
             "type": "string"
           },
@@ -669,6 +669,10 @@
             "title": "Available",
             "type": "integer"
           },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
           "deliveries": {
             "items": {
               "$ref": "#/components/schemas/BudgetAction"
@@ -676,9 +680,17 @@
             "title": "Deliveries",
             "type": "array"
           },
+          "familyLimit": {
+            "title": "Familylimit",
+            "type": "integer"
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
+          },
+          "needsDate": {
+            "title": "Needsdate",
+            "type": "boolean"
           },
           "plans": {
             "items": {
@@ -708,6 +720,9 @@
           }
         },
         "required": [
+          "needsDate",
+          "configured",
+          "familyLimit",
           "limit",
           "threshold",
           "spent",

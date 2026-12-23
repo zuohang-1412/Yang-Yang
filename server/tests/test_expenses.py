@@ -734,6 +734,9 @@ def test_category_budget(client, engine):
         },
     )
     assert submit()["available"] == 27000
+    post(client, a, path, data("transfer", 27001, label="旅行"), 409)
+    assert submit()["familyLimit"] == submit()["limit"] == 30000
+    assert not submit(category="旅行")["configured"]
     legacy = {
         "relation": rel,
         "author": one,
@@ -748,6 +751,11 @@ def test_category_budget(client, engine):
     post(client, a, URL, legacy)
     state = submit()
     assert len(state["undated"]) == 1 and state["spent"] == 3000
+    assert state["needsDate"]
+    post(client, a, path, data("transfer", 1, label="旅行"), 409)
+    submit("limit", 100, category="餐饮")
+    assert not submit("transfer", 100, category="餐饮", label="交通")["needsDate"]
+    assert submit(category="交通")["limit"] == 100
     assert submit("date", month=202611, target=legacy["operation"])["spent"] == 70
     assert submit(month=202611, category="旅行")["spent"] == 30
     post(client, a, URL, legacy)
@@ -781,3 +789,77 @@ def test_category_budget(client, engine):
     new = book(a)
     state = submit(author=new["owner"], relation=new["relation"])
     assert state["limit"] == state["spent"] == state["threshold"] == 0
+
+
+def test_transfer(client):
+    a, b, h = pair(client, 9980)
+    x = register(client, 9982)
+    path = URL + "/budget"
+
+    def book(user):
+        return client.get(URL, headers=bearer(user)).json()["books"][0]
+
+    def request(user, action="view", cents=0, category="日用品", label="", month=202612):
+        info = book(user)
+        return {
+            "author": info["owner"],
+            "relation": info["relation"],
+            "operation": str(uuid4()),
+            "month": month,
+            "category": category,
+            "action": action,
+            "label": label,
+            "cents": cents,
+            "creator": info["owner"],
+            "target": info["relation"],
+        }
+
+    def run(*args, **kwargs):
+        return post(client, a, path, request(a, *args, **kwargs))
+
+    assert not run()["configured"]
+    run("limit", 11000)
+    run("reserve", 3000, label="纸巾")
+    run("limit", 9999992000, "旅行")
+    before = book(a)
+    move = request(a, "transfer", 8000, label="旅行")
+    for changes in ({"label": "日用品"}, {"label": " 旅行"}, {"label": ""}, {"cents": 0}):
+        post(client, a, path, move | changes, 422)
+    post(client, x, path, move, 404)
+    post(client, a, path, move, 409)
+    assert run()["limit"] == 11000 and run(category="旅行")["limit"] == 9999992000
+    run("limit", 9999991999, "旅行")
+    post(client, a, path, move | {"month": 202701}, 409)
+    peer = request(b, "transfer", 8000, label="旅行")
+    with ThreadPoolExecutor(4) as pool:
+        results = list(
+            pool.map(
+                lambda u: client.post(path, json=u[1], headers=bearer(u[0])).status_code,
+                [(a, move), (b, peer)] * 2,
+            )
+        )
+    assert results in ([200, 409] * 2, [409, 200] * 2)
+    assert run()["available"] == 0 and run()["reserved"] == 3000
+    assert run()["familyLimit"] == 9999999999 + 3000
+    rejected = request(a, "transfer", 1, label="交通")
+    post(client, a, path, rejected, 409)
+    assert not run(category="交通")["configured"]
+    assert run(category="旅行")["limit"] == 9999999999
+    assert not run(category="旅行", month=202701)["configured"]
+    assert book(a) == before
+    run("limit", 8000, "旅行")
+    empty = request(a, "transfer", 8000, "旅行", "日用品")
+    for _ in range(2):
+        state = post(client, a, path, empty)
+        assert state["configured"] and state["limit"] == state["available"] == 0
+    assert run(category="旅行")["configured"] and run()["limit"] == 11000
+    post(client, a, path, empty | {"month": 202701}, 409)
+    post(
+        client,
+        a,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    post(client, a, path, empty, 404)
+    post(client, x, ACCEPT, send(client, a, x))
+    assert not run()["configured"] and not run(category="旅行")["configured"]

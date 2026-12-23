@@ -322,3 +322,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.7 查看分类预算
 
 在独立临时数据库和空测试设备运行 `flutter test integration_test/budget_test.dart -d <模拟器>`。测试账号由脚本建立。iOS 保留钥匙串时追加 `--dart-define=VERIFY_RESTART=true` 冷启复查已确认的提醒及收货结果。可在首次运行用 `--dart-define=STOP_AFTER_LOSS=true` 停在已提交但未收到回执的状态，保留设备存储后按原命令重试。服务地址仅限本地测试。
+
+## v0.11.8 调拨预算
+
+在新建的隔离模拟环境运行 `flutter test integration_test/budget_test.dart --dart-define=TRANSFER=true -d <模拟器>`。通过 YY_API_ORIGIN 指定本机模拟服务。追加 `--dart-define=STOP_TRANSFER=true` 在全部调出且注入丢回执后停止。保留原设备、应用存储和服务，第二次启动换为 `--dart-define=RESUME_TRANSFER=true`，核对重试、刷新后的零元额度及家庭合计。不同平台使用不同虚构家庭。

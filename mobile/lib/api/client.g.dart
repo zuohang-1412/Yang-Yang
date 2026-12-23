@@ -488,6 +488,9 @@ final class BudgetAction {
 
 final class BudgetView {
   const BudgetView({
+    required this.needsDate,
+    required this.configured,
+    required this.familyLimit,
     required this.limit,
     required this.threshold,
     required this.spent,
@@ -498,6 +501,9 @@ final class BudgetView {
     required this.plans,
     required this.undated,
   });
+  final bool needsDate;
+  final bool configured;
+  final int familyLimit;
   final int limit;
   final int threshold;
   final int spent;
@@ -508,6 +514,9 @@ final class BudgetView {
   final List<BudgetAction> plans;
   final List<ExpenseInput> undated;
   factory BudgetView.fromJson(Map<String, dynamic> data) => BudgetView(
+    needsDate: data['needsDate'] as bool,
+    configured: data['configured'] as bool,
+    familyLimit: data['familyLimit'] as int,
     limit: data['limit'] as int,
     threshold: data['threshold'] as int,
     spent: data['spent'] as int,
@@ -525,6 +534,9 @@ final class BudgetView {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'needsDate': needsDate,
+    'configured': configured,
+    'familyLimit': familyLimit,
     'limit': limit,
     'threshold': threshold,
     'spent': spent,
