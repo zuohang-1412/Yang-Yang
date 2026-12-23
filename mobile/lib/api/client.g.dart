@@ -1919,6 +1919,7 @@ final class ExpenseBook {
     required this.peer,
     required this.active,
     required this.entries,
+    required this.refunds,
   });
   final String relation;
   final String owner;
@@ -1926,6 +1927,7 @@ final class ExpenseBook {
   final String peer;
   final bool active;
   final List<ExpenseInput> entries;
+  final List<RefundReceipt> refunds;
   factory ExpenseBook.fromJson(Map<String, dynamic> data) => ExpenseBook(
     relation: data['relation'] as String,
     owner: data['owner'] as String,
@@ -1935,6 +1937,9 @@ final class ExpenseBook {
     entries: (data['entries'] as List)
         .map((item) => ExpenseInput.fromJson(item as Map<String, dynamic>))
         .toList(),
+    refunds: (data['refunds'] as List)
+        .map((item) => RefundReceipt.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'relation': relation,
@@ -1943,6 +1948,7 @@ final class ExpenseBook {
     'peer': peer,
     'active': active,
     'entries': entries.map((item) => item.toJson()).toList(),
+    'refunds': refunds.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -4018,6 +4024,76 @@ final class RecoveryPlan {
   };
 }
 
+final class RefundInput {
+  const RefundInput({
+    required this.author,
+    required this.relation,
+    required this.operation,
+    required this.originalAuthor,
+    required this.originalOperation,
+    required this.cents,
+  });
+  final String author;
+  final String relation;
+  final String operation;
+  final String originalAuthor;
+  final String originalOperation;
+  final int cents;
+  factory RefundInput.fromJson(Map<String, dynamic> data) => RefundInput(
+    author: data['author'] as String,
+    relation: data['relation'] as String,
+    operation: data['operation'] as String,
+    originalAuthor: data['originalAuthor'] as String,
+    originalOperation: data['originalOperation'] as String,
+    cents: data['cents'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'relation': relation,
+    'operation': operation,
+    'originalAuthor': originalAuthor,
+    'originalOperation': originalOperation,
+    'cents': cents,
+  };
+}
+
+final class RefundReceipt {
+  const RefundReceipt({
+    required this.author,
+    required this.relation,
+    required this.operation,
+    required this.originalAuthor,
+    required this.originalOperation,
+    required this.cents,
+    required this.recorded,
+  });
+  final String author;
+  final String relation;
+  final String operation;
+  final String originalAuthor;
+  final String originalOperation;
+  final int cents;
+  final String recorded;
+  factory RefundReceipt.fromJson(Map<String, dynamic> data) => RefundReceipt(
+    author: data['author'] as String,
+    relation: data['relation'] as String,
+    operation: data['operation'] as String,
+    originalAuthor: data['originalAuthor'] as String,
+    originalOperation: data['originalOperation'] as String,
+    cents: data['cents'] as int,
+    recorded: data['recorded'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'relation': relation,
+    'operation': operation,
+    'originalAuthor': originalAuthor,
+    'originalOperation': originalOperation,
+    'cents': cents,
+    'recorded': recorded,
+  };
+}
+
 final class Registration {
   const Registration({
     required this.password,
@@ -5941,6 +6017,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RefundReceipt> recordRefund(RefundInput body, String token) async {
+    return RefundReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/refunds',
         body: body.toJson(),
         token: token,
       ),

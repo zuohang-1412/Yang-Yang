@@ -1,8 +1,9 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field, model_validator
-from sqlalchemy import JSON, select
+from sqlalchemy import JSON, ForeignKeyConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -55,6 +56,34 @@ class ExpenseInput(ExpenseUse):
         return self
 
 
+class Refund(Base):
+    __tablename__ = "refunds"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["original_author", "original_operation"], ["expenses.author", "expenses.operation"]
+        ),
+    )
+    author: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    original_author: Mapped[UUID]
+    original_operation: Mapped[UUID]
+    payload: Mapped[dict] = mapped_column(JSON)
+    recorded: Mapped[str]
+
+
+class RefundInput(Model):
+    author: UUID
+    relation: UUID
+    operation: UUID
+    original_author: UUID
+    original_operation: UUID
+    cents: int = Field(strict=True, gt=0, le=MAX)
+
+
+class RefundReceipt(RefundInput):
+    recorded: str
+
+
 class ExpenseBook(Model):
     relation: UUID
     owner: UUID
@@ -62,6 +91,7 @@ class ExpenseBook(Model):
     peer: str
     active: bool
     entries: list[ExpenseInput]
+    refunds: list[RefundReceipt]
 
 
 class ExpenseBooks(Model):
@@ -85,6 +115,7 @@ def books(current: Current, db: DB) -> ExpenseBooks:
             peer=db.get(Person, other).nickname,
             active=True,
             entries=[],
+            refunds=[],
         )
     for r in db.scalars(
         select(Expense)
@@ -100,24 +131,24 @@ def books(current: Current, db: DB) -> ExpenseBooks:
                 peer=r.peer_name if own else r.author_name,
                 active=False,
                 entries=[],
+                refunds=[],
             )
         result[r.relation].entries.append(ExpenseInput.model_validate(r.payload))
+    for item in db.scalars(
+        select(Refund)
+        .join(Expense)
+        .where((Expense.author == me) | (Expense.peer == me))
+        .order_by(Refund.recorded)
+    ):
+        receipt = RefundReceipt.model_validate(item.payload | {"recorded": item.recorded})
+        if receipt.relation in result:
+            result[receipt.relation].refunds.append(receipt)
     return ExpenseBooks(books=list(result.values()))
 
 
 @router.post("", operation_id="recordExpense")
 def record(body: ExpenseInput, current: Current, db: DB) -> ExpenseInput:
-    me = current[2].person_id
-    if body.author != uuid5(body.relation, str(me)):
-        raise HTTPException(404, "expense_unavailable")
-    p = db.scalar(
-        select(Partnership)
-        .where(
-            Partnership.invitation_id == body.relation,
-            (Partnership.first_id == me) | (Partnership.second_id == me),
-        )
-        .with_for_update()
-    )
+    me, p = lock_relation(body, current, db)
     payload = body.model_dump(mode="json", by_alias=True)
     old = db.get(Expense, (me, body.operation))
     if old:
@@ -140,3 +171,71 @@ def record(body: ExpenseInput, current: Current, db: DB) -> ExpenseInput:
     )
     db.commit()
     return body
+
+
+def lock_relation(body, current, db):
+    me = current[2].person_id
+    if body.author != uuid5(body.relation, str(me)):
+        raise HTTPException(404, "expense_unavailable")
+    p = db.scalar(
+        select(Partnership)
+        .where(
+            Partnership.invitation_id == body.relation,
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+        .with_for_update()
+    )
+    return me, p
+
+
+@router.post("/refunds", operation_id="recordRefund")
+def refund(body: RefundInput, current: Current, db: DB) -> RefundReceipt:
+    me, p = lock_relation(body, current, db)
+    payload = body.model_dump(mode="json", by_alias=True)
+    old = db.get(Refund, (me, body.operation))
+    if old:
+        if old.payload != payload:
+            raise HTTPException(409, "expense_changed")
+        return RefundReceipt(**payload, recorded=old.recorded)
+    if not p or p.ended_at or p.first_stopped or p.second_stopped:
+        raise HTTPException(404, "expense_unavailable")
+    author = next(
+        (
+            person
+            for person in (p.first_id, p.second_id)
+            if uuid5(body.relation, str(person)) == body.original_author
+        ),
+        None,
+    )
+    original = db.scalar(
+        select(Expense)
+        .where(
+            Expense.author == author,
+            Expense.operation == body.original_operation,
+            Expense.relation == body.relation,
+        )
+        .with_for_update()
+    )
+    if original is None:
+        raise HTTPException(404, "expense_unavailable")
+    previous = db.scalars(
+        select(Refund).where(
+            Refund.original_author == original.author,
+            Refund.original_operation == original.operation,
+        )
+    )
+    if sum(r.payload["cents"] for r in previous) + body.cents > original.payload["cents"]:
+        raise HTTPException(409, "refund_exceeded")
+    recorded = datetime.now(UTC).isoformat()
+    db.add(
+        Refund(
+            author=me,
+            operation=body.operation,
+            original_author=author,
+            original_operation=original.operation,
+            payload=payload,
+            recorded=recorded,
+        )
+    )
+    db.commit()
+    return RefundReceipt(**payload, recorded=recorded)

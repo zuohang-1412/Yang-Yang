@@ -302,3 +302,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.11.2 登记家庭消费
 
 在全新隔离服务与测试设备运行 integration_test/expenses_test.dart。Android 小禾创建虚构家庭并登记车票，保留安装强停重开核对丢回执。再由 iOS 阿远登记双人拆单，保留安装强停重开补交。两端均从「待办」进入，网络故障由测试传输层注入。详见[验收](../docs/review.md#v0112-登记家庭消费)。
+
+### v0.11.3 关联分次退款
+
+在隔离的 0059 服务上使用 integration_test/refunds_test.dart。全新测试安装，先 Android 再 iOS，分别等待 REFUND pending 和测试通过。保留安装，先终止并重启 iOS，再终止并重启 Android。两端均需出现 REFUND verified 和测试通过。模拟断网与丢回执由传输层注入，两个进程实际重启。使用同一回环服务端口并为 Android 设置反向转发。

@@ -2698,6 +2698,13 @@
             "title": "Peer",
             "type": "string"
           },
+          "refunds": {
+            "items": {
+              "$ref": "#/components/schemas/RefundReceipt"
+            },
+            "title": "Refunds",
+            "type": "array"
+          },
           "relation": {
             "format": "uuid",
             "title": "Relation",
@@ -2710,7 +2717,8 @@
           "name",
           "peer",
           "active",
-          "entries"
+          "entries",
+          "refunds"
         ],
         "title": "ExpenseBook",
         "type": "object"
@@ -5628,6 +5636,103 @@
           "lines"
         ],
         "title": "RecoveryPlan",
+        "type": "object"
+      },
+      "RefundInput": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "originalAuthor": {
+            "format": "uuid",
+            "title": "Originalauthor",
+            "type": "string"
+          },
+          "originalOperation": {
+            "format": "uuid",
+            "title": "Originaloperation",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "relation",
+          "operation",
+          "originalAuthor",
+          "originalOperation",
+          "cents"
+        ],
+        "title": "RefundInput",
+        "type": "object"
+      },
+      "RefundReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "originalAuthor": {
+            "format": "uuid",
+            "title": "Originalauthor",
+            "type": "string"
+          },
+          "originalOperation": {
+            "format": "uuid",
+            "title": "Originaloperation",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "relation",
+          "operation",
+          "originalAuthor",
+          "originalOperation",
+          "cents",
+          "recorded"
+        ],
+        "title": "RefundReceipt",
         "type": "object"
       },
       "Registration": {
@@ -12028,6 +12133,79 @@
           }
         ],
         "summary": "Record"
+      }
+    },
+    "/v1/expenses/refunds": {
+      "post": {
+        "operationId": "recordRefund",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refund"
       }
     },
     "/v1/face-code": {

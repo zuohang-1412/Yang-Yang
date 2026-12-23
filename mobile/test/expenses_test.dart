@@ -26,6 +26,42 @@ class _Server extends Fake implements Transport {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('同操作编号按原作者和关系分别抵扣', () {
+    ExpenseInput ticket(String author) => ExpenseInput(
+      label: '车票',
+      author: author,
+      operation: 'shared',
+      relation: 'r',
+      cents: 30000,
+      ownPaid: 30000,
+      peerPaid: 0,
+      beneficiary: 'both',
+      uses: const [ExpenseUse(label: '旅行', cents: 30000)],
+    );
+    final book = ExpenseBook(
+      relation: 'r',
+      owner: 'a',
+      name: '甲',
+      peer: '乙',
+      active: false,
+      entries: [ticket('a'), ticket('b')],
+      refunds: [
+        for (final id in ['1', '2', '3'])
+          RefundReceipt(
+            author: 'b',
+            relation: id == '3' ? 'old' : 'r',
+            operation: id,
+            originalAuthor: 'a',
+            originalOperation: 'shared',
+            cents: 5000,
+            recorded: '2026-12-23T00:00:00Z',
+          ),
+      ],
+    );
+    expect(net(book, book.entries.first), 20000);
+    expect(net(book, book.entries.last), 30000);
+    expect(detail(book, book.entries.first), contains('甲 付款 300.00'));
+  });
   test('分与字符边界', () {
     expect(expenseCents('0.01'), 1);
     expect(expenseCents('99999999.99'), 9999999999);
@@ -77,5 +113,25 @@ void main() {
     server.error = '';
     await repo.saveExpense('a', row('2'));
     expect(server.sent, ['1', '1', '2']);
+    const refund = RefundInput(
+      author: 'a',
+      operation: '3',
+      relation: 'r',
+      originalAuthor: 'b',
+      originalOperation: '1',
+      cents: 1,
+    );
+    server.error = 'network';
+    await expectLater(repo.saveRefund('a', refund), failure);
+    await bind('b');
+    expect(await repo.pendingRefund('b'), isNull);
+    await expectLater(repo.saveRefund('a', refund), failure);
+    await bind('a');
+    expect((await repo.pendingRefund('a'))!.toJson(), refund.toJson());
+    await expectLater(repo.saveExpense('a', row('4')), failure);
+    server.error = 'refund_exceeded';
+    await expectLater(repo.saveRefund('a', refund), failure);
+    expect(await repo.pendingRefund('a'), isNull);
+    expect(server.sent.last, '3');
   });
 }
