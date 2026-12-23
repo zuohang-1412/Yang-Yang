@@ -146,13 +146,23 @@ def _new_reader(schema, user, code, expected):
     with TestClient(create_app(engine=engine)) as target:
         (info,) = target.get(URL, headers=bearer(user)).json()["entries"]
 
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from .support import sample_video
+
+        recovered = bytearray()
+
         def fetch(url, body=None):
             if body is None:
                 return target.get(url, headers=bearer(user)).json()
-            return post(target, user, url, body)
+            result = post(target, user, url, body)
+            block = base64.b64decode(result["data"])
+            recovered.extend(AESGCM(code).decrypt(block[:12], block[12:], None))
+            return result
 
         proof = verify(fetch, info["archive"], lambda: base64.urlsafe_b64encode(code), expected)
         assert proof["digest"] == info["digest"]
+        assert base64.b64decode(json.loads(recovered)["items"][0]["clip"]) == sample_video()
         assert not info.get("verifiedAt")
     engine.dispose()
 
@@ -177,7 +187,6 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
         {"password": login["password"], "code": pending["code"], "recover": False},
     )
     code = urandom(32)
-    nonce = urandom(12)
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
     data = {
         "owner": public(sender),
@@ -191,9 +200,22 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
             }
         ],
     }
-    raw = nonce + AESGCM(code).encrypt(nonce, json.dumps(data).encode(), None)
-    req = manifest(sender, raw)
-    post(client, sender, URL, req)
+    from .support import sample_video
+
+    clip = sample_video()
+    data["items"][0].update(
+        clip=base64.b64encode(clip).decode(),
+        video=hashlib.sha256(clip).hexdigest(),
+        videoBytes=len(clip),
+    )
+    plain = json.dumps(data).encode()
+    blocks = []
+    for start in range(0, len(plain), 250000):
+        nonce = urandom(12)
+        blocks.append(nonce + AESGCM(code).encrypt(nonce, plain[start : start + 250000], None))
+    req = manifest(sender, b"".join(blocks)) | {"total": len(blocks), "data": ""}
+    for part, block in enumerate(blocks):
+        post(client, sender, URL, dict(req, part=part, data=base64.b64encode(block).decode()))
     post(client, sender, URL, dict(req, action="commit", data=""))
     with engine.connect() as conn:
         schema = conn.scalar(text("select current_schema()"))
@@ -241,7 +263,30 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
         return client.get(URL, headers=bearer(sender)).json()["entries"][0]["verifiedAt"]
 
     assert verification_time() == 0
+    for patch in (
+        {"target": " FIXTUREA "},
+        {"target": "fixturea"},
+        {"target": "fixtureB", "sourceSession": proof["reader"]},
+        {"target": 123},
+    ):
+        placement.write_text(json.dumps({**policy, **patch}))
+        assert verification_time() == 0
     placement.write_text(json.dumps({**policy, "target": "fixtureB"}))
+    assert verification_time() == proof["at"]
+    # Historical evidence cannot keep an untrusted reader authorized.
+    with engine.begin() as conn:
+        conn.execute(
+            text("update device_sessions set trusted=false where scope_id=:id"),
+            {"id": proof["reader"]},
+        )
+    assert verification_time() == 0
+    assert client.get(URL, headers=bearer(user)).status_code == 409
+    assert client.post(URL, headers=bearer(user), json=req | {"action": "get"}).status_code == 403
+    with engine.begin() as conn:
+        conn.execute(
+            text("update device_sessions set trusted=true where scope_id=:id"),
+            {"id": proof["reader"]},
+        )
     assert verification_time() == proof["at"]
     legacy = {k: v for k, v in proof.items() if k != "manifestVersion"}
     legacy["signature"] = witness.sign(json.dumps(legacy, sort_keys=True).encode()).hex()

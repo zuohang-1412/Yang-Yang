@@ -1,3 +1,5 @@
+import 'originals.dart';
+
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -34,6 +36,7 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
   bool opened = false, busy = false;
   String result = '';
   RestoreReport? report;
+  List<String> videos = [];
   String? grant;
   List<String> refs = [];
   bool get personal => widget.info.scope == '个人';
@@ -64,6 +67,7 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
     setState(() {
       opened = false;
       busy = false;
+      videos = [];
       report = null;
       grant = null;
       refs = [];
@@ -93,7 +97,8 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
                 e.archive == info.archive &&
                 e.scope == info.scope &&
                 e.digest == info.digest &&
-                e.total == info.total,
+                e.total == info.total &&
+                (info.verifiedAt == 0 || e.verifiedAt == info.verifiedAt),
           );
     }
 
@@ -207,6 +212,12 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
           return;
         }
         if (!valid()) return;
+        videos = [
+          for (final (i, row) in items.indexed)
+            if (row['video'] != null &&
+                !checked.missing.any((line) => line.startsWith('第${i + 1}篇 ·')))
+              '第${i + 1}篇 · ${videoCode(owner, row)}',
+        ];
         report = checked;
       } else {
         final board = await repo.authenticated((a, t) => a.lifeBoard(t));
@@ -271,6 +282,14 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
               child: const Text('生成恢复清单'),
             ),
           ] else ...[
+            if (videos.isNotEmpty) ...[
+              Text(
+                widget.info.verifiedAt > 0
+                    ? '此包曾通过异机核验，请比对原机核对码。仍须核实当前版本和删除状态。'
+                    : '仅验证模拟副本，不能证明已异机备份。',
+              ),
+              for (final line in videos) SelectableText(line),
+            ],
             for (final (title, rows) in [
               ('本人原件', r.originals),
               ('获准引用', refs),

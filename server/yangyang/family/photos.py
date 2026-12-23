@@ -178,15 +178,29 @@ LIMIT = 400 * BLOCK
 async def video_change(request: Request, current: Current, db: DB) -> PhotoInfo:
     try:
         body = PhotoChange.model_validate_json(request.headers["x-grant"])
-        if body.data or (body.version == 0 and body.access != "original"):
+        if body.data or (body.version == 0 and body.access == "revoked"):
             raise ValueError
     except (KeyError, ValueError):
         raise HTTPException(422, "invalid_video") from None
     raw = bytearray()
+    cover = body.version == 0 and body.access == "preview"
+    limit = 262144 if cover else LIMIT
     async for chunk in request.stream():
-        if len(raw) + len(chunk) > LIMIT:
+        if len(raw) + len(chunk) > limit:
             raise HTTPException(413, "video_size")
         raw.extend(chunk)
+    if cover:
+        try:
+            with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
+                if (
+                    max(image.size) > 320
+                    or not raw.endswith(b"\xff\xd9")
+                    or sha256(raw).hexdigest() != body.digest
+                ):
+                    raise ValueError
+                image.load()
+        except (ValueError, OSError, Image.DecompressionBombError):
+            raise HTTPException(422, "invalid_cover") from None
     return media_change(body, request, current, db, VideoGrant, raw)
 
 
@@ -277,7 +291,12 @@ def media_change(body, request, current, db, grant, payload=None):
             nonce = os.urandom(12)
             return nonce + cipher(request).encrypt(nonce, data, aad(row, kind))
 
-        row.preview = seal("preview", video_preview(raw) if grant is VideoGrant else preview(raw))
+        row.preview = seal(
+            "preview",
+            video_preview(raw)
+            if grant is VideoGrant and body.access == "original"
+            else preview(raw),
+        )
         if body.access == "original":
             row.original = (
                 b"".join(

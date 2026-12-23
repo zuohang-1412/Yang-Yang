@@ -87,8 +87,14 @@ class Transport {
 Future<void> uploadVideo(
   String token,
   Map<String, dynamic> grant,
-  Uri? clip,
-) async {
+  Uri? clip, {
+  List<int>? cover,
+}) async {
+  final preview = grant['version'] == 0 && grant['access'] == 'preview';
+  if (preview != (cover != null) ||
+      (clip != null && grant['access'] != 'original')) {
+    throw const FormatException();
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
     final request = await client.postUrl(
@@ -97,7 +103,10 @@ Future<void> uploadVideo(
     request.followRedirects = false;
     request.headers.set('Authorization', 'Bearer $token');
     request.headers.set('X-Grant', jsonEncode(grant));
-    if (clip != null) {
+    if (cover != null) {
+      request.contentLength = cover.length;
+      request.add(cover);
+    } else if (clip != null) {
       if (clip.host != '127.0.0.1') throw const FormatException();
       final source = await client.getUrl(clip);
       source.followRedirects = false;

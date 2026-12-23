@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current
-from yangyang.identity.models import Account
+from yangyang.identity.models import Account, DeviceSession
 from yangyang.identity.schema import Model
 
 from .api import router
@@ -134,9 +135,11 @@ def witnessed(db, row, board, master):
         root = Path(directory)
         policy = json.loads((root / f"{row.id}.placement").read_text())
         if (
-            not policy["source"]
-            or not policy["target"]
-            or policy["source"] == policy["target"]
+            not all(
+                isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", v)
+                for v in (policy["source"], policy["target"])
+            )
+            or policy["source"].casefold() == policy["target"].casefold()
             or policy["sourceSession"] != str(row.session)
         ):
             return 0
@@ -158,7 +161,13 @@ def witnessed(db, row, board, master):
         ):
             return 0
         if not db.scalar(
-            select(Event.id).where(
+            select(Event.id)
+            .join(DeviceSession, DeviceSession.scope_id == Event.session)
+            .join(Account, Account.account_id == DeviceSession.account_id)
+            .where(
+                Account.public_id == row.owner,
+                DeviceSession.trusted,
+                DeviceSession.expires_at > func.clock_timestamp(),
                 Event.archive == row.id,
                 Event.session == reader,
                 Event.action == "get",
