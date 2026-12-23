@@ -7097,6 +7097,103 @@
         "title": "VisibleAppointment",
         "type": "object"
       },
+      "WeddingConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Day",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "relation",
+          "revision",
+          "day"
+        ],
+        "title": "WeddingConfirmation",
+        "type": "object"
+      },
+      "WeddingState": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "myDay": {
+            "title": "Myday",
+            "type": "string"
+          },
+          "partnerId": {
+            "title": "Partnerid",
+            "type": "string"
+          },
+          "partnerRef": {
+            "format": "uuid",
+            "title": "Partnerref",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "empty",
+              "waiting",
+              "requested",
+              "conflict",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "relation",
+          "revision",
+          "myDay",
+          "status",
+          "partnerId",
+          "partnerRef",
+          "rosterVersion",
+          "label"
+        ],
+        "title": "WeddingState",
+        "type": "object"
+      },
       "WithParentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -16100,6 +16197,152 @@
           }
         ],
         "summary": "Timeline"
+      }
+    },
+    "/v1/wedding": {
+      "post": {
+        "operationId": "readWedding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseholdSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Wedding"
+      }
+    },
+    "/v1/wedding/confirm": {
+      "post": {
+        "operationId": "confirmWedding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeddingConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Wedding"
       }
     }
   }

@@ -7,6 +7,7 @@ import '../../children/presentation/parent_actions.dart';
 import 'elder_invitation_card.dart';
 import '../../identity/presentation/profile_avatar.dart';
 import 'partnership.dart';
+import 'wedding.dart';
 import 'invitation_widgets.dart';
 
 class FamilyCard extends StatelessWidget {
@@ -49,7 +50,7 @@ class FamilyCard extends StatelessWidget {
             if (refresh != null)
               for (final m in home.members.where(
                 (m) => m.relation == 'partner',
-              ))
+              )) ...[
                 PartnershipPanel(
                   home.familyId,
                   m.profile.nickname,
@@ -57,6 +58,22 @@ class FamilyCard extends StatelessWidget {
                   key: ValueKey(home.familyId),
                   homeName: home.name,
                 ),
+                FamilyLink(
+                  Icons.calendar_today_outlined,
+                  '共同领证日',
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => WeddingPage(
+                        home.familyId,
+                        m.profile,
+                        home.rosterVersion,
+                      ),
+                    ),
+                  ),
+                  note: '与对方分别确认 · 设置对方称呼',
+                ),
+              ],
             FamilyLink(
               Icons.account_tree_outlined,
               '家庭关系',

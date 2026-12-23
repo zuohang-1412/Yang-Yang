@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from yangyang.children.models import ParentLink
@@ -14,7 +14,15 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
 from .elder_models import ElderLink
-from .models import ArchiveMark, CoupleGrant, Family, Invitation, Membership, Partnership
+from .models import (
+    ArchiveMark,
+    CoupleGrant,
+    Family,
+    Invitation,
+    Membership,
+    Partnership,
+    WeddingVote,
+)
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
 
@@ -465,6 +473,7 @@ def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> Par
         now = db.scalar(select(func.clock_timestamp()))
         if body.action == "end":
             pair.ended_at = now
+            db.execute(delete(WeddingVote).where(WeddingVote.relation == pair.invitation_id))
         elif first:
             pair.first_stopped = pair.first_stopped or now
         else:

@@ -1,4 +1,5 @@
 import unicodedata
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
 from .elder_models import ElderInvitation, ElderLink
-from .models import Family, Membership, Partnership, PersonalLabel
+from .models import Family, Membership, Partnership, PersonalLabel, WeddingVote
 
 router = APIRouter(prefix="/v1", responses={n: {"model": Problem} for n in (401, 404, 409, 422)})
 
@@ -213,3 +214,86 @@ def set_label(body: LabelChange, current: Current, db: DB) -> LabelResult:
         )
     db.commit()
     return LabelResult(label=body.label)
+
+
+class WeddingConfirmation(HouseholdSelection):
+    relation: UUID
+    revision: int = Field(ge=0)
+    day: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+    @field_validator("day")
+    @classmethod
+    def calendar_day(cls, value):
+        # 日期按设备所在地填写。服务端排除所有时区都还未到的日期。
+        latest = datetime.now(timezone(timedelta(hours=14))).date()
+        if date.fromisoformat(value) > latest:
+            raise ValueError("请核对领证日期")
+        return value
+
+
+class WeddingState(HouseholdSelection):
+    relation: UUID
+    revision: int
+    my_day: str
+    status: Literal["empty", "waiting", "requested", "conflict", "confirmed"]
+    partner_id: str
+    partner_ref: UUID
+    roster_version: int
+    label: str
+
+
+def wedding_state(body: HouseholdSelection, viewer: UUID, db: Session):
+    # 与解除关系采用相同锁序。另一方提交不会使本人的版本失效。
+    if isinstance(body, WeddingConfirmation):
+        db.get(Family, body.family_id, with_for_update=True)
+    home, pair = participant(db, viewer, body.family_id)
+    if not pair or pair.ended_at:
+        raise HTTPException(404, "partnership_unavailable")
+    other = pair.second_id if viewer == pair.first_id else pair.first_id
+    partner = db.get(Membership, (home.family_id, other))
+    if not partner or not db.get(Membership, (home.family_id, viewer)):
+        raise HTTPException(404, "partnership_unavailable")
+    relation = pair.invitation_id
+    mine = db.get(WeddingVote, (relation, viewer))
+    peer = db.get(WeddingVote, (relation, other))
+    revision = mine.revision if mine else 0
+    if isinstance(body, WeddingConfirmation):
+        if body.relation != relation:
+            raise HTTPException(409, "partnership_changed")
+        if not mine or mine.day != body.day:
+            if revision != body.revision or (mine and peer and mine.day == peer.day):
+                raise HTTPException(409, "wedding_changed")
+            if not mine:
+                mine = WeddingVote(relation=relation, voter=viewer)
+                db.add(mine)
+            mine.day = body.day
+            mine.revision = revision + 1
+    label = db.get(PersonalLabel, (home.family_id, viewer, other))
+    status = "requested" if peer else "empty"
+    if mine:
+        status = "waiting"
+        if peer:
+            status = "confirmed" if mine.day == peer.day else "conflict"
+    result = WeddingState(
+        family_id=home.family_id,
+        relation=relation,
+        revision=mine.revision if mine else 0,
+        my_day=mine.day if mine else "",
+        status=status,
+        partner_id=db.get(Account, db.get(Person, other).account_id).public_id,
+        partner_ref=partner.member_ref,
+        roster_version=home.roster_version,
+        label=label.label if label else "",
+    )
+    db.commit()
+    return result
+
+
+@router.post("/wedding", operation_id="readWedding")
+def read_wedding(body: HouseholdSelection, current: Current, db: DB) -> WeddingState:
+    return wedding_state(body, current[2].person_id, db)
+
+
+@router.post("/wedding/confirm", operation_id="confirmWedding")
+def confirm_wedding(body: WeddingConfirmation, current: Current, db: DB) -> WeddingState:
+    return wedding_state(body, current[2].person_id, db)

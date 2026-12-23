@@ -187,3 +187,15 @@ class GiftCopy(Base):
     byline: Mapped[str | None] = mapped_column(String(100))
     subjects: Mapped[list | None] = mapped_column(JSON)
     exporters: Mapped[list | None] = mapped_column(JSON)
+
+
+class WeddingVote(Base):
+    """每次邀请下双方各有一票，版本只跟随本人的修改。"""
+
+    __tablename__ = "wedding_votes"
+    relation: Mapped[UUID] = mapped_column(
+        ForeignKey("partner_invitations.invitation_id", ondelete="CASCADE"), primary_key=True
+    )
+    voter: Mapped[UUID] = mapped_column(primary_key=True)
+    day: Mapped[str] = mapped_column(String(10))
+    revision: Mapped[int]
