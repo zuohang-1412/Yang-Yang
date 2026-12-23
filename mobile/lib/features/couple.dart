@@ -183,6 +183,26 @@ class _CoupleState extends State<_Couple> with WidgetsBindingObserver {
     }
   }
 
+  Iterable<Widget> contactRows(List<AlbumContact> contacts) sync* {
+    const names = {
+      'maternal_grandmother': '外婆',
+      'maternal_grandfather': '外公',
+      'paternal_grandmother': '奶奶',
+      'paternal_grandfather': '爷爷',
+    };
+    final byMember = <String, List<AlbumContact>>{};
+    for (final c in contacts) {
+      (byMember[c.member] ??= []).add(c);
+    }
+    for (final group in byMember.values) {
+      final c = group.first;
+      final roles = group.map((r) => '${r.child}的${names[r.role]}').join('、');
+      yield Text(
+        '$roles · ${c.name} · ${c.member.substring(0, 8)} 已连接\n我发出的有效授权 ${c.sent} · 本机收到 ${c.received} · 已撤销 ${c.revoked}',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = board;
@@ -199,6 +219,8 @@ class _CoupleState extends State<_Couple> with WidgetsBindingObserver {
             ),
             if (message.isNotEmpty) Text(message),
             if (data != null) ...[
+              if (data.ended)
+                const Text('伴侣关系已解除，双方不能再互发照片、旧合影或视频。各自保留本人的日记、健康记录和影像原件。'),
               if (row != null && !sent) ...[
                 if (data.devices.isEmpty)
                   const Text('没有可分享的伴侣设备')
@@ -254,6 +276,13 @@ class _CoupleState extends State<_Couple> with WidgetsBindingObserver {
                     onPressed: working ? null : () => run(open: i),
                     child: const Text('打开伴侣合影'),
                   ),
+              if (row == null && (data.ended || data.relation.isNotEmpty)) ...[
+                const Text('独立授权历史 · 在同步照片、同步视频中查看或撤回。家庭连接不会自动授权。'),
+                if (data.contacts.isEmpty) const Text('本家暂无可核对的长辈连接'),
+                if (data.contacts.isNotEmpty)
+                  const Text('按本家成员统计照片和视频授权，同一人只计一次。'),
+                ...contactRows(data.contacts),
+              ],
             ],
             TextButton(
               onPressed: working ? null : () => run(),

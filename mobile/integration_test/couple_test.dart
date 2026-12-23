@@ -105,6 +105,17 @@ void main() {
     const run = String.fromEnvironment('PAIR_RUN', defaultValue: '1256');
     const marker = 'couple125.$run';
     if (await vault.read(key: marker) != null) {
+      final rows = await diaryRows((await repo.diaryOwner())!);
+      expect(
+        rows.singleWhere((r) => r['kind'] == '健康')['temperature'],
+        android ? 36.2 : 36.6,
+      );
+      final original =
+          rows.singleWhere((r) => r['photo'] != null)['photo'] as String;
+      expect(
+        sha256.convert(base64Decode(original)).toString(),
+        await vault.read(key: marker),
+      );
       await start();
       await hit('时光');
       expect(find.textContaining('虚构健康记录'), findsWidgets);
@@ -204,11 +215,36 @@ void main() {
       append: {
         'author': id,
         'journalFamily': h.familyId,
-        'kind': '时光日记',
+        'kind': '健康',
+        'temperature': android ? 36.2 : 36.6,
         'subject': '自己',
         'body': '虚构健康记录$who',
         'time': DateTime.now().toIso8601String(),
       },
+    );
+    final scope = PhotoScope(family: h.familyId, member: h.member);
+    final devices = await repo.authenticated((a, t) => a.photoBoard(scope, t));
+    final target = devices.devices.singleWhere((d) => d.member != h.member);
+    Future<PhotoInfo> give(String asset) => repo.authenticated(
+      (a, t) => a.changePhoto(
+        PhotoChange(
+          family: h.familyId,
+          member: h.member,
+          asset: asset,
+          target: target.target,
+          recipient: target.member,
+          version: 0,
+          access: 'original',
+          data: png,
+          digest: sha256.convert(base64Decode(png)).toString(),
+        ),
+        t,
+      ),
+    );
+    final own = await give(const Uuid().v4());
+    expect(
+      (await diaryRows(id)).singleWhere((r) => r['photo'] != null)['photo'],
+      png,
     );
     await start();
     await hit('切换家庭');
@@ -313,7 +349,36 @@ void main() {
     final rows = await diaryRows(id);
     expect(rows.singleWhere((r) => r['photo'] != null)['photo'], png);
     expect(rows.any((r) => r['body'].toString().contains(them)), isFalse);
-    await vault.write(key: marker, value: 'ok');
+    expect(
+      rows.singleWhere((r) => r['kind'] == '健康')['temperature'],
+      android ? 36.2 : 36.6,
+    );
+    final history = await repo.authenticated((a, t) => a.photoBoard(scope, t));
+    expect(history.devices.any((d) => d.member == target.member), isFalse);
+    final other = history.items.singleWhere((i) => i.recipient == scope.member);
+    final original = await repo.authenticated(
+      (a, t) => a.readPhotoFile(
+        PhotoRead(
+          family: h.familyId,
+          member: h.member,
+          asset: other.asset,
+          version: other.version,
+          kind: 'original',
+        ),
+        t,
+      ),
+    );
+    expect(
+      sha256.convert(base64Decode(original.data)).toString(),
+      other.digest,
+    );
+    expect(other.digest, isNot(own.digest));
+    expect((await give(own.asset)).asset, own.asset);
+    await expectLater(
+      give(const Uuid().v4()),
+      throwsA(isA<ApiFailure>().having((e) => e.code, 'code', 'unavailable')),
+    );
+    await vault.write(key: marker, value: own.digest);
     debugPrint('DONE125 $who');
   }, timeout: const Timeout(Duration(minutes: 8)));
 }

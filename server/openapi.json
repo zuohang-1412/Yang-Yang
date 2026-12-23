@@ -67,6 +67,51 @@
         "title": "AcceptTodo",
         "type": "object"
       },
+      "AlbumContact": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "title": "Child",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "received": {
+            "title": "Received",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "member",
+          "name",
+          "role",
+          "child",
+          "sent",
+          "received",
+          "revoked"
+        ],
+        "title": "AlbumContact",
+        "type": "object"
+      },
       "Appointment": {
         "additionalProperties": false,
         "properties": {
@@ -1810,12 +1855,23 @@
       "CoupleBoard": {
         "additionalProperties": false,
         "properties": {
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumContact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
           "devices": {
             "items": {
               "$ref": "#/components/schemas/PhotoTarget"
             },
             "title": "Devices",
             "type": "array"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
           },
           "here": {
             "format": "uuid",
@@ -1838,6 +1894,8 @@
           "here",
           "devices",
           "items",
+          "contacts",
+          "ended",
           "relation"
         ],
         "title": "CoupleBoard",

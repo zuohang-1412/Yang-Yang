@@ -239,3 +239,9 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ### 0052 伴侣合影
 
 本地测试服务的 /v1/photos/couple/list、change、read 独立于普通照片。仅受信设备按配对方向主动发送预览，禁止原图。撤回时保留失效编号，清除预览。回归用例见 tests/test_couple.py，使用 conftest 创建的随机测试 schema。
+
+### 相册历史回归
+
+在独立测试库运行 `python -m pytest -q tests/test_calendar.py::test_meal_invitation tests/test_profile.py tests/test_photos.py tests/test_couple.py`。测试夹具创建随机 schema，往返迁移后删除。普通媒体与伴侣预览复用家庭行锁，不需要新的迁移。
+
+移动端在两个模拟器分别运行 photo_sync_test、video_sync_test、share_history_test 的 `--dart-define=ALBUM_HISTORY=true` 分支。仅对本地临时 API 使用，照片用例需在虚构家长首次检查建档资格前提供一次模拟同意（同 tests/test_child_registration.py 的 permit）。四位长辈通过实际邀请和接受接口加入，第二个页面视角使用已登记的虚构受信会话。双端互访另用 couple_test，Android 先启动并输出本次虚构 ID，iOS 以相同 PAIR_RUN 和对应 ANDROID_ID 启动。仅在具备可中断的回环代理时为 Android 设置 CUT。

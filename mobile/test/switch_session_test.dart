@@ -43,6 +43,8 @@ class _Spaces extends Transport {
     if (path == '/v1/photos/couple/list') {
       return {
         'relation': 'relationship',
+        'contacts': [],
+        'ended': false,
         'here': 'this-device',
         'devices': [],
         'items': [
