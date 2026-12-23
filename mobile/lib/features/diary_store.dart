@@ -42,13 +42,15 @@ part 'restore_store.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
   Future<void> createUses() async {
-    await customStatement('''CREATE TABLE IF NOT EXISTS inventory_uses(
+    await customStatement(
+      '''CREATE TABLE IF NOT EXISTS inventory_uses(
       id TEXT PRIMARY KEY NOT NULL,item TEXT NOT NULL REFERENCES inventory(id),
       batch TEXT REFERENCES inventory_batches(id),
       quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99999999),
-      used_ms INTEGER NOT NULL)''');
+      used_ms INTEGER NOT NULL,discarded INTEGER NOT NULL DEFAULT 0 CHECK(discarded IN (0,1)))''',
+    );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS uses_source ON inventory_uses(item,batch)',
     );
@@ -183,6 +185,11 @@ class _Database extends GeneratedDatabase {
           await customStatement('DROP TABLE old_batches');
           await customStatement('DROP TABLE old_inventory');
         });
+      }
+      if (from == 16) {
+        await customStatement(
+          'ALTER TABLE inventory_uses ADD COLUMN discarded INTEGER NOT NULL DEFAULT 0 CHECK(discarded IN (0,1))',
+        );
       }
       await createUses();
     },
@@ -1899,7 +1906,8 @@ Future<void> _consume(_Database db, StockUse use) async {
       )
       .getSingleOrNull();
   if (old != null) {
-    if (old.data['item'] != use.item ||
+    if (old.data['discarded'] != (use.discard ? 1 : 0) ||
+        old.data['item'] != use.item ||
         old.data['batch'] != use.batch ||
         old.data['quantity'] != use.quantity) {
       throw StateError('use conflict');
@@ -1922,12 +1930,13 @@ Future<void> _consume(_Database db, StockUse use) async {
     ],
   );
   if (changed != 1) throw StateError('stock');
-  await db.customStatement('INSERT INTO inventory_uses VALUES(?,?,?,?,?)', [
+  await db.customStatement('INSERT INTO inventory_uses VALUES(?,?,?,?,?,?)', [
     use.id,
     use.item,
     use.batch,
     use.quantity,
     DateTime.now().millisecondsSinceEpoch,
+    use.discard ? 1 : 0,
   ]);
 }
 

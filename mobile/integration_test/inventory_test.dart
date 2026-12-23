@@ -128,14 +128,15 @@ void main() {
     Future<void> checkBatches({bool consumed = false}) async {
       if (consumed) {
         await see('第1批 · 2026-01-01 · 已领用 1 盒');
-        await see('第1批 · 2026-01-01 · 剩余 1 盒');
+        await see('第1批 · 2026-01-01 · 剩余 0 盒');
         await see('第2批 · 2026-01-02 · 剩余 1 盒');
-        expect(find.text('2 盒'), findsOneWidget);
+        await see('第1批 · 2026-01-01 · 已丢弃 1 盒 · 损耗 ¥6.00');
+        expect(find.text('1 盒'), findsOneWidget);
       } else {
         await see('3 盒');
       }
       await see('2026-01-01 购入 2 盒');
-      await see('单价 ¥3.50 · 2026-01-10 到期');
+      await see('单价 ¥6.00 · 2026-01-10 到期');
       await see('2026-01-02 购入 1 盒');
       await see('单价 ¥4.20 · 2026-01-12 到期');
       expect(find.textContaining('未分批'), findsNothing);
@@ -153,7 +154,7 @@ void main() {
       await type(3, name == '酸奶' ? '盒' : '包');
       if (location == '冷藏上层') {
         await hit('同时登记首批购入信息');
-        await fillBatch('01', '3.50', '10');
+        await fillBatch('01', '6.00', '10');
       }
       if (photo) {
         const channel = MethodChannel('yangyang/reminders');
@@ -198,6 +199,9 @@ void main() {
       await hit('遮挡私人物品缩略图');
       await hit('领用 1 盒 · 第1批 · 2026-01-01');
       await hit('确认领用');
+      await see('第1批 · 2026-01-01 · 剩余 1 盒');
+      await hit('丢弃 1 盒 · 第1批 · 2026-01-01');
+      await hit('确认丢弃');
       await checkBatches(consumed: true);
       link.offline = false;
       await hit('冷藏上层');

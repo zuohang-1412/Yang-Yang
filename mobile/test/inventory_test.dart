@@ -9,6 +9,11 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  test('损耗按分精确计算', () {
+    expect(stockLoss(null, 1), '成本未知');
+    expect(stockLoss(0, 2), '损耗 ¥0.00');
+    expect(stockLoss(9999999999, 99999999), '损耗 ¥9999999899000000.01');
+  });
   test('按分解析价格，校验自然日和先后顺序', () {
     expect(unitCents('0'), 0);
     expect(unitCents('3.5'), 350);
@@ -109,13 +114,23 @@ void main() {
       for (int i = 0; i < 2; i++)
         localInventory('丙', ok, add: row, batch: make('one', 6)),
     ]);
-    StockUse use(String id, String? batch, [int quantity = 1]) =>
-        (id: id, item: 'one', batch: batch, quantity: quantity);
+    StockUse use(
+      String id,
+      String? batch, [
+      int quantity = 1,
+      bool discard = false,
+    ]) => (
+      discard: discard,
+      id: id,
+      item: 'one',
+      batch: batch,
+      quantity: quantity,
+    );
     Future<void> take(StockUse u) async {
       await localInventory('甲', ok, use: u);
     }
 
-    final lost = use('lost-ack', 'a');
+    final lost = use('lost-ack', 'a', 1, true);
     Future<void> loseReceipt() async {
       await take(lost);
       throw const SocketException('模拟回执丢失');
@@ -125,9 +140,10 @@ void main() {
     await Future.wait([take(lost), take(lost)]);
     final retried = (await localInventory('甲', ok)).items.last;
     expect(retried['uses'], hasLength(1));
+    await expectLater(take(use('lost-ack', 'a')), throwsStateError);
     expect(retried['quantity'], 99999998);
     await submit('refill');
-    await expectLater(take(use('lost-ack', 'b')), throwsStateError);
+    await expectLater(take(use('lost-ack', 'b', 1, true)), throwsStateError);
     await expectLater(take(use('too-many', 'a')), throwsStateError);
     await expectLater(take(use('wrong', 'missing')), throwsStateError);
     await expectLater(take(use('zero', null, 0)), throwsArgumentError);
@@ -141,9 +157,10 @@ void main() {
     await take(use('unbatched', null, 6));
     await expectLater(take(use('over', null)), throwsStateError);
     await Future.wait([take(use('first', 'c')), take(use('second', 'c'))]);
+    await take(use('first', 'c'));
     Future<bool> race(String id) async {
       try {
-        await take(use(id, 'b'));
+        await take(use(id, 'b', 1, id == 'x'));
         return true;
       } on StateError {
         return false;
@@ -164,7 +181,7 @@ void main() {
     final empty = (await localInventory(
       '丙',
       ok,
-      use: use('empty', 'one', 6),
+      use: use('empty', 'one', 6, true),
     )).items.single;
     expect(empty['quantity'], 0);
     expect(empty['batches'].single['quantity'], 6);

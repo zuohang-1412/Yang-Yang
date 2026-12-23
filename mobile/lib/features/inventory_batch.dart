@@ -27,4 +27,16 @@ typedef StockBatch = ({
   String expires,
 });
 
-typedef StockUse = ({String id, String item, String? batch, int quantity});
+typedef StockUse = ({
+  bool discard,
+  String id,
+  String item,
+  String? batch,
+  int quantity,
+});
+
+String stockLoss(int? cents, int quantity) {
+  if (cents == null) return '成本未知';
+  final total = cents * quantity;
+  return '损耗 ¥${total ~/ 100}.${(total % 100).toString().padLeft(2, '0')}';
+}
