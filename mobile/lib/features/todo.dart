@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import 'inventory_batch.dart';
 import 'inventory.dart';
 import 'expenses.dart';
+import 'shared_review.dart';
 import 'task_week.dart';
 
 import 'dart:convert';
@@ -1389,6 +1390,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
               repo: widget.repo,
               owner: widget.owner,
             ),
+            ReviewLink(widget.repo),
             Expenses(
               key: ValueKey(widget.owner),
               repo: widget.repo,

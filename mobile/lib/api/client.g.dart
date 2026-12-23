@@ -4681,6 +4681,41 @@ final class ReviewAction {
   };
 }
 
+final class ReviewGroup {
+  const ReviewGroup({
+    required this.relation,
+    required this.family,
+    required this.ended,
+    required this.transferable,
+    required this.remaining,
+    required this.items,
+  });
+  final String relation;
+  final String family;
+  final bool ended;
+  final bool transferable;
+  final String remaining;
+  final List<ReviewItem> items;
+  factory ReviewGroup.fromJson(Map<String, dynamic> data) => ReviewGroup(
+    relation: data['relation'] as String,
+    family: data['family'] as String,
+    ended: data['ended'] as bool,
+    transferable: data['transferable'] as bool,
+    remaining: data['remaining'] as String,
+    items: (data['items'] as List)
+        .map((item) => ReviewItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'family': family,
+    'ended': ended,
+    'transferable': transferable,
+    'remaining': remaining,
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ReviewInput {
   const ReviewInput({
     required this.author,
@@ -4719,6 +4754,39 @@ final class ReviewInput {
     'same': same,
     'mineRefunded': mineRefunded,
     'peerRefunded': peerRefunded,
+  };
+}
+
+final class ReviewItem {
+  const ReviewItem({
+    required this.item,
+    required this.title,
+    required this.dueMs,
+    required this.received,
+    required this.state,
+    required this.revision,
+  });
+  final String item;
+  final String title;
+  final int dueMs;
+  final bool received;
+  final String state;
+  final int revision;
+  factory ReviewItem.fromJson(Map<String, dynamic> data) => ReviewItem(
+    item: data['item'] as String,
+    title: data['title'] as String,
+    dueMs: data['dueMs'] as int,
+    received: data['received'] as bool,
+    state: data['state'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'item': item,
+    'title': title,
+    'dueMs': dueMs,
+    'received': received,
+    'state': state,
+    'revision': revision,
   };
 }
 
@@ -5247,6 +5315,35 @@ final class ShareExpense {
   };
 }
 
+final class SharedDecision {
+  const SharedDecision({
+    required this.relation,
+    required this.item,
+    required this.action,
+    required this.revision,
+    this.count = 0,
+  });
+  final String relation;
+  final String item;
+  final String action;
+  final int revision;
+  final int count;
+  factory SharedDecision.fromJson(Map<String, dynamic> data) => SharedDecision(
+    relation: data['relation'] as String,
+    item: data['item'] as String,
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+    count: (data['count'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'item': item,
+    'action': action,
+    'revision': revision,
+    'count': count,
+  };
+}
+
 final class SharedPurchase {
   const SharedPurchase({
     required this.receipt,
@@ -5265,6 +5362,19 @@ final class SharedPurchase {
     'receipt': receipt,
     'sender': sender,
     'cents': cents,
+  };
+}
+
+final class SharedReview {
+  const SharedReview({required this.groups});
+  final List<ReviewGroup> groups;
+  factory SharedReview.fromJson(Map<String, dynamic> data) => SharedReview(
+    groups: (data['groups'] as List)
+        .map((item) => ReviewGroup.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'groups': groups.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -6596,6 +6706,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/purchase/receive',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SharedReview> sharedReview(String token) async {
+    return SharedReview.fromJson(
+      await transport.send('GET', '/v1/assignments/review', token: token),
+    );
+  }
+
+  Future<SharedReview> decideReview(SharedDecision body, String token) async {
+    return SharedReview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/review',
         body: body.toJson(),
         token: token,
       ),
