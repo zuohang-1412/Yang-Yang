@@ -336,3 +336,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## M09 v2.2.0 按位置找物品
 
 使用空模拟器和独立测试 schema 的本地服务。Android 先反向转发本机端口。用 flutter build apk --debug 或 flutter build ios --simulator --debug，加上 `-t integration_test/inventory_test.dart --dart-define=YY_API_ORIGIN=http://127.0.0.1:18746`。仅安装一次，启动后核对 ITEM_MASKED_READY 和测试通过，切换应用核验系统预览。结束进程后保留数据重新启动，核对 ITEM_COLD_SWITCH_OK 和测试通过。虚构 PNG 由照片通道注入，模拟离线后从重新连接、待办进入，换号使用测试仓库登录。不要在有个人数据的设备上运行。
+
+## v0.11.11 分批入库
+
+沿用上节双启动脚本，本次端口用 18747。首次从待办登记冷藏上层酸奶两盒，追加一盒，核对各批日期、价格及合计。下层未分批五盒，连续追加两笔相同资料和一笔不同资料，核对八盒与三条批次。保留同一安装重启后查上层，两批仍在。并发同编号重试与升级另见 inventory_test 和 diary_test 单元测试。

@@ -321,6 +321,7 @@ void main() {
     final beforeTodos = await todoRows('禾');
     final v13 = sqlite3.open(file.path);
     v13.execute("PRAGMA key = '${values[slot]}'");
+    v13.execute('DROP TABLE inventory_batches');
     v13.execute('DROP TABLE inventory');
     v13.execute('DROP TABLE inventory_mask');
     v13.execute('PRAGMA user_version=13');
@@ -330,16 +331,28 @@ void main() {
     expect(await todoRows('禾'), beforeTodos);
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 14);
-    expect(v3.select('SELECT count(assignee) AS n FROM todos').single['n'], 0);
-    v3.execute('DELETE FROM drafts');
-    v3.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
-    v3.execute('ALTER TABLE todos DROP COLUMN past');
-    v3.execute('ALTER TABLE todos DROP COLUMN mine');
-    v3.execute('ALTER TABLE todos DROP COLUMN peer');
-    v3.execute('ALTER TABLE todos DROP COLUMN due_ms');
-    v3.execute('PRAGMA user_version=4');
+    expect(v3.select('PRAGMA user_version').single['user_version'], 15);
+    v3.execute('DROP TABLE inventory_batches');
+    v3.execute("INSERT INTO inventory VALUES('old','酸奶','冰箱',2,'盒',NULL)");
+    v3.execute('PRAGMA user_version=14');
     v3.close();
+    final oldItem = (await localInventory('禾', () async => true)).items.single;
+    expect(oldItem['quantity'], 2);
+    expect(oldItem['batches'], isEmpty);
+    final reopened = sqlite3.open(file.path);
+    reopened.execute("PRAGMA key = '${values[slot]}'");
+    expect(
+      reopened.select('SELECT count(assignee) AS n FROM todos').single['n'],
+      0,
+    );
+    reopened.execute('DELETE FROM drafts');
+    reopened.execute('ALTER TABLE todos DROP COLUMN deleted_ms');
+    reopened.execute('ALTER TABLE todos DROP COLUMN past');
+    reopened.execute('ALTER TABLE todos DROP COLUMN mine');
+    reopened.execute('ALTER TABLE todos DROP COLUMN peer');
+    reopened.execute('ALTER TABLE todos DROP COLUMN due_ms');
+    reopened.execute('PRAGMA user_version=4');
+    reopened.close();
     final upgraded = await todoRows('禾');
     expect(upgraded.first.state, 'retry:ref');
     expect(upgraded.first.due, 0);
