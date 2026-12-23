@@ -268,6 +268,13 @@ class _DiaryState extends ConsumerState<Diary> {
       digest: row['photoHash'],
       active: active,
       original: expanded,
+      opened: () {
+        if (active() && owner != null) {
+          unawaited(
+            recordMediaOpen(owner!, row, true).catchError((Object _) {}),
+          );
+        }
+      },
       toggle: () {
         if (active()) setState(() => expandedStory = expanded ? null : id);
       },
@@ -1484,6 +1491,9 @@ class _DiaryState extends ConsumerState<Diary> {
         await save(clip: view, clipActive: () => !interrupted && here());
       } else {
         await readClip(account, row['id'], here, view);
+        if (here()) {
+          await recordMediaOpen(account, row, false).catchError((Object _) {});
+        }
       }
     } catch (e) {
       if (here() && row != null && mounted) {
@@ -2746,12 +2756,13 @@ class StoryPhoto extends StatefulWidget {
     required this.photo,
     required this.digest,
     this.original = false,
+    this.opened,
     this.toggle,
     required this.active,
   });
   final Object? photo, digest;
   final bool original;
-  final VoidCallback? toggle;
+  final VoidCallback? toggle, opened;
   final bool Function() active;
   @override
   State<StoryPhoto> createState() => _StoryPhotoState();
@@ -2801,6 +2812,7 @@ class _StoryPhotoState extends State<StoryPhoto> {
       image?.dispose();
       image = next;
       failed = image == null;
+      if (full && !failed) widget.opened?.call();
 
       loading = false;
       transform.value = Matrix4.identity();
@@ -3035,6 +3047,7 @@ Future<void> _videoViewer(
       );
       dialog = route;
       await Navigator.of(context, rootNavigator: true).push(route);
+      if (invalid || controller.value.hasError) throw StateError('video');
       invalid = true;
       await controller.pause();
       await route.completed;

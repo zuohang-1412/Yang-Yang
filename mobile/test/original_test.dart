@@ -19,6 +19,8 @@ void main() {
                 key: UniqueKey(),
                 photo: pair.$1,
                 digest: pair.$2,
+                original: true,
+                opened: () => fail('失败不能登记访问'),
                 active: () => true,
               ),
             ],
@@ -33,11 +35,15 @@ void main() {
   });
   testWidgets('旧图无需校验字段，访问失效隐藏原图', (t) async {
     var active = true;
+    int opens = 0;
+    bool original = false;
     Widget page() => MaterialApp(
       home: StoryPhoto(
         photo: old,
         digest: null,
-        original: true,
+        key: ValueKey(original),
+        original: original,
+        opened: () => opens++,
         active: () => active,
       ),
     );
@@ -46,6 +52,15 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await t.pump();
+    expect(find.byType(RawImage), findsOneWidget);
+    expect(opens, 0);
+    original = true;
+    await t.pumpWidget(page());
+    await t.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    expect(opens, 1);
     expect(t.widget<RawImage>(find.byType(RawImage)).image!.width, 64);
     active = false;
     await t.pumpWidget(page());

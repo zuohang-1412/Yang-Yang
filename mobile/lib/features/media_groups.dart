@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 class MediaRef {
@@ -55,4 +56,38 @@ List<MediaGroup> mediaGroups(List<MediaRef> files) {
     for (final photos in candidates)
       if (photos.length > 1) (similar: true, items: photos),
   ];
+}
+
+class ArchiveFile {
+  ArchiveFile(this.refs, this.last);
+  final List<MediaRef> refs;
+  final DateTime? last;
+  String get type => refs.first.photo ? '照片' : '视频';
+  int get size => refs.first.size;
+  bool idle(DateTime now) => last != null && now.difference(last!).inDays >= 90;
+}
+
+String usageKey(String id, bool photo, String hash) =>
+    jsonEncode([id, photo, hash]);
+
+List<ArchiveFile> archiveFiles(
+  List<MediaRef> files,
+  Map<String, DateTime> history,
+  DateTime now,
+) {
+  final groups = <(bool, int, String), Map<String, MediaRef>>{};
+  for (final f in files) {
+    (groups[(f.photo, f.size, f.hash)] ??= {})[f.id] = f;
+  }
+  return groups.values.map((items) {
+    DateTime? latest;
+    for (final f in items.values) {
+      final date = history[usageKey(f.id, f.photo, f.hash)];
+      if (date == null || date.isAfter(now)) {
+        return ArchiveFile(items.values.toList(), null);
+      }
+      if (latest == null || date.isAfter(latest)) latest = date;
+    }
+    return ArchiveFile(items.values.toList(), latest);
+  }).toList()..sort((a, b) => b.size.compareTo(a.size));
 }

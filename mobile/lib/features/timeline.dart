@@ -270,6 +270,12 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
                         open(MediaReview(widget.owner, widget.repo)),
                     child: const Text('重复与相似影像'),
                   ),
+                  TextButton(
+                    onPressed: () => open(
+                      MediaReview(widget.owner, widget.repo, archive: true),
+                    ),
+                    child: const Text('大文件与低频资料'),
+                  ),
                 ],
               ),
               Wrap(

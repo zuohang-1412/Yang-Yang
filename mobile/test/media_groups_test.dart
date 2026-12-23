@@ -43,4 +43,21 @@ void main() {
       'g',
     ]);
   });
+  test('同内容按最近访问，未知和未来时间不推断，按大小降序', () {
+    final now = DateTime.utc(2026, 12, 23);
+    final old = now.subtract(const Duration(days: 90));
+    final a = item('a', 'x'), b = item('b', 'x');
+    final history = {usageKey('a', false, 'x'): old};
+    ArchiveFile check() =>
+        archiveFiles([a, a, b, item('c', 'y', size: 2)], history, now).first;
+    expect(check().refs.length, 2);
+    expect(check().last, isNull);
+    final key = usageKey('b', false, 'x');
+    history[key] = old;
+    expect(check().idle(now), true);
+    history[key] = now;
+    expect(check().idle(now), false);
+    history[key] = now.add(const Duration(days: 1));
+    expect(check().last, isNull);
+  });
 }
