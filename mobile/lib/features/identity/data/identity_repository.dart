@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
+import '../../chat_vault.dart';
 import 'local_profile.dart';
 
 final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
@@ -182,7 +183,10 @@ class IdentityRepository {
     await _store.delete(key: sessionKey);
     sessionRevision.value++;
     await _store.delete(key: bindingKey);
-    if (owner != null) await _store.delete(key: _localKey(owner));
+    if (owner != null) {
+      await ChatVault.eraseFor(owner);
+      await _store.delete(key: _localKey(owner));
+    }
   });
 
   Future<Profile?> restore() async {

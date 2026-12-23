@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../app/design.dart';
 import 'identity/data/identity_repository.dart';
 import 'assistant_draft.dart';
+import 'chat_service.dart';
+import 'chat_settings.dart';
 import 'calendar.dart' show localMinute;
 import 'diary_store.dart';
 import 'task_week.dart';

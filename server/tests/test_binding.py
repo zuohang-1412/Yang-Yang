@@ -121,6 +121,12 @@ def test_binding(client, engine, monkeypatch):
     for user, allowed in ((child, False), (parent, True)):
         policy = client.get("/v1/preference-policy", headers=bearer(user)).json()
         assert policy == {"owner": user["profile"]["yangyangId"], "allowed": allowed}
+    # Chat eligibility is independent of the old preference test allowlist.
+    monkeypatch.delenv("YY_MOCK_ADULT_IDS")
+    for user, eligible in ((child, False), (parent, True)):
+        chat = client.get("/v1/me/chat-eligibility", headers=bearer(user))
+        assert chat.json() == {"owner": user["profile"]["yangyangId"], "eligible": eligible}
+    assert client.get("/v1/me/chat-eligibility").status_code == 401
     assert client.post("/v1/recover/review", json={"publicId": vote["target"]}).status_code == 404
     assert client.get("/v1/me", headers=bearer(parent)).json() == parent["profile"]
     # 模拟升级前已绑定原档案但没有手机号的儿童账号。

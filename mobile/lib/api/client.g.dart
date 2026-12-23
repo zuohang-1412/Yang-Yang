@@ -832,6 +832,18 @@ final class ChangeDue {
   };
 }
 
+final class ChatEligibility {
+  const ChatEligibility({required this.owner, required this.eligible});
+  final String owner;
+  final bool eligible;
+  factory ChatEligibility.fromJson(Map<String, dynamic> data) =>
+      ChatEligibility(
+        owner: data['owner'] as String,
+        eligible: data['eligible'] as bool,
+      );
+  Map<String, dynamic> toJson() => {'owner': owner, 'eligible': eligible};
+}
+
 final class CheckedChild {
   const CheckedChild({
     required this.childRef,
@@ -5804,6 +5816,12 @@ final class ApiClient {
   Future<LocalFamilies> localFamilies(String token) async {
     return LocalFamilies.fromJson(
       await transport.send('GET', '/v1/spaces', token: token),
+    );
+  }
+
+  Future<ChatEligibility> chatEligibility(String token) async {
+    return ChatEligibility.fromJson(
+      await transport.send('GET', '/v1/me/chat-eligibility', token: token),
     );
   }
 
