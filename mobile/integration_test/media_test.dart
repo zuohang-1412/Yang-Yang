@@ -13,6 +13,8 @@ import 'package:yangyang/features/archive_marks.dart';
 import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'package:yangyang/features/diary.dart';
+
 import 'accounts.dart';
 import 'backup_sample.dart';
 
@@ -77,7 +79,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    const marker = 'media.cold.131';
+    const marker = 'media.cold.132';
     final cold = await vault.read(key: marker) != null;
     final base = DateTime.now().millisecondsSinceEpoch % 1000000;
     String phone(int i) =>
@@ -92,7 +94,7 @@ void main() {
       messenger.setMockMethodCallHandler(clipChannel, (call) async {
         if (call.method != 'readVideo') return null;
         final start = pos;
-        pos = (pos + 131072).clamp(0, movie.length);
+        pos = (pos + 132072).clamp(0, movie.length);
         return movie.sublist(start, pos);
       });
       const photo =
@@ -135,6 +137,19 @@ void main() {
     }
     final before = await diaryRows(owner);
     expect(before.length, 12);
+    final videos = before
+        .where((r) => r['video'] != null && r['video'] != 'missing')
+        .toList();
+    if (!cold) {
+      for (final r in videos) {
+        await recordMediaOpen(
+          owner,
+          r,
+          false,
+          at: DateTime.now().subtract(const Duration(days: 100)),
+        );
+      }
+    }
     link.offline = cold;
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
@@ -202,15 +217,19 @@ void main() {
       isTrue,
     );
     expect(await diaryRows(owner), before);
-    for (final row in before.where(
-      (e) => e['video'] != null && e['video'] != 'missing',
-    )) {
-      final bytes = <int>[];
-      await backupClip(owner, row, (part) async {
-        bytes.addAll(part);
-      });
-      expect(base64Decode(ascii.decode(bytes)), movie);
+    Future<void> verifyBytes() async {
+      for (final row in before.where(
+        (e) => e['video'] != null && e['video'] != 'missing',
+      )) {
+        final bytes = <int>[];
+        await backupClip(owner, row, (part) async {
+          bytes.addAll(part);
+        });
+        expect(base64Decode(ascii.decode(bytes)), movie);
+      }
     }
+
+    await verifyBytes();
     final marks = ArchiveMarks(owner);
     final id = before.firstWhere((e) => e['backup'] == true)['id'];
     await marks.setLocal(id, true);
@@ -224,17 +243,89 @@ void main() {
     link.offline = false;
     await refresh();
     await wait('共 3 组 · 缺失或损坏 3 件');
+    Navigator.of(t.element(find.byTooltip('重新扫描'))).pop();
+    await t.pumpAndSettle();
+    await hit('大文件与低频资料');
+    await wait('共 4 项 · 全部缺失或损坏 3 件');
+    await hit('从大到小');
+    await hit('照片');
+    await wait('共 3 项 · 全部缺失或损坏 3 件');
+    await wait('访问历史未知');
+    await hit('视频');
+    await hit('低频建议');
+    await wait('共 1 项 · 全部缺失或损坏 3 件');
+    await hit('忽略');
+    await wait('本次已忽略，原件保留');
+    await refresh();
+    await hit('接受并预览');
+    await wait('迁移预览');
+    await wait('核验并移除本机原件后预计最多释放 ${movie.length} 字节');
+    await wait('异机未核验 · 当前释放 0 字节。未移动原件，未改引用。');
+    expect(await diaryRows(owner), before);
+    link.untrusted = true;
+    await refresh();
+    await wait('无法核对权限，请联网后重试');
+    expect(find.text('迁移预览'), findsNothing);
+    link.untrusted = false;
+    await marks.setLocal(videos.first['id'], true);
+    await refresh();
+    await wait('视频 · ${movie.length} 字节 · 1 处引用');
+    await marks.setLocal(videos.first['id'], false);
+    await verifyBytes();
     if (cold) {
+      final nav = Navigator.of(t.element(find.byTooltip('重新扫描')));
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Diary(initialView: DiaryView.history),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> reveal(String label) async {
+        for (int i = 0; i < 35 && !t.any(find.text(label)); i++) {
+          await t.drag(find.byType(ListView).last, const Offset(0, -260));
+          await t.pumpAndSettle();
+        }
+        await hit(label);
+      }
+
+      await reveal('播放本机视频');
+      await wait('播放');
+      await t.tap(find.text('播放'));
+      await t.pump(const Duration(milliseconds: 1200));
+      await hit('关闭');
+      await reveal('查看原图');
+      await wait('收起原图');
+      await t.pump(const Duration(milliseconds: 500));
+      final read = await scanMedia(owner, marks, () => true, archive: true);
+      expect(
+        read.files.where((f) => f.type == '照片' && f.last != null).length,
+        1,
+      );
+      expect(
+        read.files.where((f) => f.type == '视频').single.idle(DateTime.now()),
+        false,
+      );
+      nav.pop();
+      await t.pumpAndSettle();
+    }
+
+    await refresh();
+    await wait('共 ${cold ? 0 : 1} 项 · 全部缺失或损坏 3 件');
+    debugPrint('ARCHIVE132 verified');
+    if (cold) {
+      await hit('大文件排行');
+      final label = '视频 · ${movie.length} 字节 · 2 处引用';
+      await wait(label);
       await repo.signOut();
       await t.pumpAndSettle();
       await testAccount(repo, phone(2), '虚构雨滴');
-      expect(find.byType(CheckboxListTile, skipOffstage: false), findsNothing);
+      expect(find.text(label, skipOffstage: false), findsNothing);
       expect(await diaryRows((await repo.diaryOwner())!), isEmpty);
       await vault.delete(key: marker);
-      debugPrint('COLD131 OK');
+      debugPrint('COLD132 OK');
     } else {
       await vault.write(key: marker, value: 'yes');
-      debugPrint('WARM131 OK');
+      debugPrint('WARM132 OK');
     }
   });
 }

@@ -1,12 +1,17 @@
 part of 'diary_store.dart';
 
-typedef MediaReport = ({List<MediaGroup> groups, int missing});
+typedef MediaReport = ({
+  List<MediaGroup> groups,
+  int missing,
+  List<ArchiveFile> files,
+});
 
 // Keep only a bounded preview per photo. Never load a whole video.
 Future<MediaRef> _readPhoto(
   Map<String, dynamic> row,
   String id,
   String location,
+  bool archive,
 ) async {
   final raw = row['photo'];
   if (raw is! String ||
@@ -18,6 +23,16 @@ Future<MediaRef> _readPhoto(
   final bytes = base64Decode(raw);
   final image = await decodePhoto(bytes, preview: true, legacy: true);
   try {
+    if (archive) {
+      return MediaRef(
+        id,
+        location,
+        bytes.length,
+        sha256.convert(bytes).toString(),
+        row['backup'] == true,
+        Uint8List(0),
+      );
+    }
     final rgba = (await image.toByteData())!.buffer.asUint8List();
     final colors = Uint8List(192);
     final counts = List.filled(64, 0), sums = List.filled(192, 0);
@@ -51,8 +66,9 @@ Future<MediaRef> _readPhoto(
 Future<MediaReport> scanMedia(
   String owner,
   ArchiveMarks marks,
-  bool Function() active,
-) => _queued(owner, (db) async {
+  bool Function() active, {
+  bool archive = false,
+}) => _queued(owner, (db) async {
   if (owner != marks.owner) throw StateError('owner');
   final files = <MediaRef>[];
   int missing = 0;
@@ -82,7 +98,7 @@ Future<MediaReport> scanMedia(
     final location = '本机 · $date · ${row['kind']} · ${id.split('-').first}';
     if (row.containsKey('photo') || row.containsKey('photoHash')) {
       try {
-        files.add(await _readPhoto(row, id, location));
+        files.add(await _readPhoto(row, id, location, archive));
       } catch (_) {
         missing++;
       }
@@ -105,5 +121,45 @@ Future<MediaReport> scanMedia(
     }
   }
   if (!active()) throw StateError('session');
-  return (groups: mediaGroups(files), missing: missing);
+  final history = <String, DateTime>{};
+  if (archive) {
+    await _usageTable(db);
+    for (final r in await db.customSelect('SELECT * FROM media_usage').get()) {
+      history[r.read<String>('key')] = DateTime.fromMillisecondsSinceEpoch(
+        r.read<int>('opened'),
+      );
+    }
+  }
+  return (
+    groups: archive ? <MediaGroup>[] : mediaGroups(files),
+    missing: missing,
+    files: archive
+        ? archiveFiles(files, history, DateTime.now())
+        : <ArchiveFile>[],
+  );
 });
+
+Future<void> _usageTable(_Database db) => db.customStatement(
+  'CREATE TABLE IF NOT EXISTS media_usage (key TEXT PRIMARY KEY, opened INTEGER NOT NULL)',
+);
+
+Future<void> recordMediaOpen(
+  String owner,
+  Map<String, dynamic> row,
+  bool photo, {
+  DateTime? at,
+}) async {
+  if (!personalSource(row, owner)) return;
+  final hash = photo
+      ? sha256.convert(base64Decode(row['photo'])).toString()
+      : row['video'] as String;
+  final key = usageKey(row['id'], photo, hash);
+  final time = (at ?? DateTime.now()).millisecondsSinceEpoch;
+  await _queued(owner, (db) async {
+    await _usageTable(db);
+    await db.customStatement(
+      'INSERT OR REPLACE INTO media_usage VALUES (?,?)',
+      [key, time],
+    );
+  });
+}
