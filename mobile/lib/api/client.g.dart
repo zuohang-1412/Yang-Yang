@@ -385,6 +385,35 @@ final class Batch {
   };
 }
 
+final class BillChoice {
+  const BillChoice({
+    required this.bill,
+    required this.reference,
+    required this.label,
+    required this.cents,
+    required this.blocked,
+  });
+  final String bill;
+  final String reference;
+  final String label;
+  final int cents;
+  final bool blocked;
+  factory BillChoice.fromJson(Map<String, dynamic> data) => BillChoice(
+    bill: data['bill'] as String,
+    reference: data['reference'] as String,
+    label: data['label'] as String,
+    cents: data['cents'] as int,
+    blocked: data['blocked'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'bill': bill,
+    'reference': reference,
+    'label': label,
+    'cents': cents,
+    'blocked': blocked,
+  };
+}
+
 final class BindingItem {
   const BindingItem({
     required this.ref,
@@ -4155,6 +4184,81 @@ final class Receipt {
   Map<String, dynamic> toJson() => {'submitted': submitted, 'report': report};
 }
 
+final class ReceiptOptions {
+  const ReceiptOptions({
+    required this.choices,
+    required this.linked,
+    required this.status,
+    required this.taken,
+  });
+  final List<BillChoice> choices;
+  final List<BillChoice> linked;
+  final String status;
+  final String taken;
+  factory ReceiptOptions.fromJson(Map<String, dynamic> data) => ReceiptOptions(
+    choices: (data['choices'] as List)
+        .map((item) => BillChoice.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    linked: (data['linked'] as List)
+        .map((item) => BillChoice.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    status: data['status'] as String,
+    taken: data['taken'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'choices': choices.map((item) => item.toJson()).toList(),
+    'linked': linked.map((item) => item.toJson()).toList(),
+    'status': status,
+    'taken': taken,
+  };
+}
+
+final class ReceivePurchase {
+  const ReceivePurchase({
+    this.revision = 0,
+    required this.requestId,
+    required this.senderMs,
+    required this.recipientMs,
+    required this.bill,
+    required this.intent,
+    required this.side,
+    required this.split,
+    required this.applied,
+  });
+  final int revision;
+  final String requestId;
+  final int senderMs;
+  final int recipientMs;
+  final String bill;
+  final String intent;
+  final String side;
+  final bool split;
+  final bool applied;
+  factory ReceivePurchase.fromJson(Map<String, dynamic> data) =>
+      ReceivePurchase(
+        revision: (data['revision'] ?? 0) as int,
+        requestId: data['requestId'] as String,
+        senderMs: data['senderMs'] as int,
+        recipientMs: data['recipientMs'] as int,
+        bill: data['bill'] as String,
+        intent: data['intent'] as String,
+        side: data['side'] as String,
+        split: data['split'] as bool,
+        applied: data['applied'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'requestId': requestId,
+    'senderMs': senderMs,
+    'recipientMs': recipientMs,
+    'bill': bill,
+    'intent': intent,
+    'side': side,
+    'split': split,
+    'applied': applied,
+  };
+}
+
 final class RecordDelete {
   const RecordDelete({
     required this.familyId,
@@ -6467,6 +6571,31 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/assignments/reopen',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReceiptOptions> receiptOptions(AcceptTodo body, String token) async {
+    return ReceiptOptions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/purchase/options',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReceivePurchase> receivePurchase(
+    ReceivePurchase body,
+    String token,
+  ) async {
+    return ReceivePurchase.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assignments/purchase/receive',
         body: body.toJson(),
         token: token,
       ),

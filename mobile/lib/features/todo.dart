@@ -1,3 +1,5 @@
+import 'purchase_receipt.dart';
+
 import 'package:uuid/uuid.dart';
 
 import 'inventory_batch.dart';
@@ -689,6 +691,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
     );
   }
 
+  int receiptEpoch = 0;
   Widget purchaseHistory(AssignedTodo r) {
     String mark(String who, int ms, int count, int paid) =>
         '$who · ${time(ms)} · 数量 $count${paid == 0 ? '' : ' · 实付 ¥${((paid - 1) / 100).toStringAsFixed(2)}'}';
@@ -722,6 +725,21 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         ))
           const Text('数量或实付不同，请核对双方记录'),
         const Text('仅标记已购。收货与付款另行登记。'),
+        ReceiptPanel(
+          key: ValueKey((
+            widget.owner,
+            r.requestId,
+            r.revision,
+            r.senderMs,
+            r.recipientMs,
+            board,
+          )),
+          row: r,
+          owner: widget.owner,
+          repo: widget.repo,
+          verify: current,
+          refresh: () => setState(() => receiptEpoch++),
+        ),
       ],
     );
   }
@@ -1210,6 +1228,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             Inventory(
               key: ValueKey(('inventory', widget.owner)),
               board: board,
+              receiptEpoch: receiptEpoch,
               invite: busy ? null : (p) => change(purchase: p),
               repo: widget.repo,
               owner: widget.owner,

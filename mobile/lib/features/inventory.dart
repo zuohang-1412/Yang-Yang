@@ -32,8 +32,10 @@ class Inventory extends StatefulWidget {
     required this.owner,
     required this.repo,
     this.board,
+    this.receiptEpoch = 0,
     this.invite,
   });
+  final int receiptEpoch;
   final TodoBoard? board;
   final void Function(SendTodo)? invite;
   final String owner;
@@ -45,7 +47,7 @@ class Inventory extends StatefulWidget {
 class _InventoryState extends State<Inventory> {
   final details = List.generate(4, (_) => TextEditingController());
   String? selected;
-  bool first = false;
+  bool first = false, returning = false;
   final fields = List.generate(5, (_) => TextEditingController());
   final revision = IdentityRepository.sessionRevision.value;
   bool busy = false, hidden = true, ready = false;
@@ -59,6 +61,12 @@ class _InventoryState extends State<Inventory> {
   void initState() {
     super.initState();
     IdentityRepository.sessionRevision.addListener(invalidate);
+  }
+
+  @override
+  void didUpdateWidget(Inventory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.receiptEpoch != widget.receiptEpoch && ready) refresh();
   }
 
   void invalidate() {
@@ -104,6 +112,7 @@ class _InventoryState extends State<Inventory> {
         renew: renew,
         reminder: reminder,
         use: use,
+        returning: returning,
         batch: batch,
         mask: mask,
         add: add,
@@ -234,12 +243,16 @@ class _InventoryState extends State<Inventory> {
         pending!.item == row['id'] &&
         pending!.batch == batch;
     if (active) {
-      final action = pending!.discard ? '丢弃' : '领用';
+      final action = returning
+          ? '退货'
+          : pending!.discard
+          ? '丢弃'
+          : '领用';
       final cost = pending!.discard ? ' · ${stockLoss(cents, 1)}' : '';
       return Column(
         children: [
           Text(
-            "确认从${row['location']}的${row['name']}（$label）$action 1 ${row['unit']}？$cost · 不新增支出",
+            "确认从${row['location']}的${row['name']}（$label）$action 1 ${row['unit']}？$cost · 不新增支出，退款须另记",
           ),
           FilledButton(
             onPressed: busy ? null : () => refresh(use: pending),
@@ -254,7 +267,7 @@ class _InventoryState extends State<Inventory> {
     }
     return Wrap(
       children: [
-        for (final discard in [false, true])
+        for (final kind in [0, 1, if (batch != null) 2])
           TextButton(
             onPressed:
                 busy ||
@@ -264,15 +277,22 @@ class _InventoryState extends State<Inventory> {
                     first
                 ? null
                 : () => setState(() {
+                    returning = kind == 2;
                     pending = (
-                      discard: discard,
+                      discard: kind == 1,
                       id: const Uuid().v4(),
                       item: row['id'] as String,
                       batch: batch,
                       quantity: 1,
                     );
                   }),
-            child: Text("${discard ? '丢弃' : '领用'} 1 ${row['unit']} · $label"),
+            child: Text(
+              "${kind == 2
+                  ? '退货'
+                  : kind == 1
+                  ? '丢弃'
+                  : '领用'} 1 ${row['unit']} · $label",
+            ),
           ),
       ],
     );
@@ -298,6 +318,7 @@ class _InventoryState extends State<Inventory> {
       ],
 
       for (final b in batches) ...[
+        if (b['original'] != null) Text("收货原单 ${b['original']}"),
         ListTile(
           title: Text("${b['bought']} 购入 ${b['quantity']} $unit"),
           subtitle: Text(
@@ -309,7 +330,11 @@ class _InventoryState extends State<Inventory> {
       ],
       for (final u in uses)
         Text(
-          "${labels[u['batch']] ?? '未分批'} · 已${u['discarded'] == 1 ? '丢弃' : '领用'} ${u['quantity']} $unit${u['discarded'] == 1 ? ' · ${stockLoss(prices[u['batch']], u['quantity'])}' : ''} · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
+          "${labels[u['batch']] ?? '未分批'} · 已${u['returned'] == 1
+              ? '退货'
+              : u['discarded'] == 1
+              ? '丢弃'
+              : '领用'} ${u['quantity']} $unit${u['discarded'] == 1 ? ' · ${stockLoss(prices[u['batch']], u['quantity'])}' : ''} · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
         ),
       if (selected == row['id']) ...[
         ...inputs(true),

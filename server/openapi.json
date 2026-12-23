@@ -517,6 +517,42 @@
         "title": "Batch",
         "type": "object"
       },
+      "BillChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "bill": {
+            "format": "uuid",
+            "title": "Bill",
+            "type": "string"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reference": {
+            "format": "uuid",
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bill",
+          "reference",
+          "label",
+          "cents",
+          "blocked"
+        ],
+        "title": "BillChoice",
+        "type": "object"
+      },
       "BindingItem": {
         "additionalProperties": false,
         "properties": {
@@ -5797,6 +5833,100 @@
         "title": "Receipt",
         "type": "object"
       },
+      "ReceiptOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/BillChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "linked": {
+            "items": {
+              "$ref": "#/components/schemas/BillChoice"
+            },
+            "title": "Linked",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "taken": {
+            "title": "Taken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choices",
+          "linked",
+          "status",
+          "taken"
+        ],
+        "title": "ReceiptOptions",
+        "type": "object"
+      },
+      "ReceivePurchase": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "bill": {
+            "format": "uuid",
+            "title": "Bill",
+            "type": "string"
+          },
+          "intent": {
+            "format": "uuid",
+            "title": "Intent",
+            "type": "string"
+          },
+          "recipientMs": {
+            "title": "Recipientms",
+            "type": "integer"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "senderMs": {
+            "title": "Senderms",
+            "type": "integer"
+          },
+          "side": {
+            "pattern": "^(sender|recipient)$",
+            "title": "Side",
+            "type": "string"
+          },
+          "split": {
+            "title": "Split",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "senderMs",
+          "recipientMs",
+          "bill",
+          "intent",
+          "side",
+          "split",
+          "applied"
+        ],
+        "title": "ReceivePurchase",
+        "type": "object"
+      },
       "RecordDelete": {
         "additionalProperties": false,
         "properties": {
@@ -8620,6 +8750,132 @@
           }
         ],
         "summary": "Join Purchase"
+      }
+    },
+    "/v1/assignments/purchase/options": {
+      "post": {
+        "operationId": "receiptOptions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTodo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Options"
+      }
+    },
+    "/v1/assignments/purchase/receive": {
+      "post": {
+        "operationId": "receivePurchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceivePurchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivePurchase"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receive"
       }
     },
     "/v1/assignments/reopen": {

@@ -10,6 +10,76 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  testWidgets('收货事务失权回滚，重试一次入库，退货独立扣批次且不改订单', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    await localInventory(
+      '甲',
+      ok,
+      add: {
+        'id': 'one',
+        'name': '洗衣液',
+        'location': '阳台',
+        'quantity': 1,
+        'unit': '瓶',
+        'photo': null,
+      },
+    );
+    final data = {
+      'intent': 'batch',
+      'bill': 'ref',
+      'item': 'one',
+      'bought': '2025-01-01',
+      'expires': '2035-01-01',
+      'count': 2,
+      'cost': 3601,
+    };
+    await stockReceipt('甲', ok, 'r', prepare: data);
+    expect(await stockReceipt('乙', ok, 'r'), isNull);
+    expect(await stockReceipt('甲', ok, 'r'), data);
+    var calls = 0;
+    await expectLater(
+      stockReceipt('甲', () async => ++calls == 1, 'r', apply: 'batch'),
+      throwsStateError,
+    );
+    expect((await localInventory('甲', ok)).items.single['quantity'], 1);
+    await Future.wait([
+      for (var i = 0; i < 4; i++) stockReceipt('甲', ok, 'r', apply: 'batch'),
+    ]);
+    final stock = (await localInventory('甲', ok)).items.single;
+    expect(stock['quantity'], 3);
+    expect((stock['batches'] as List).map((b) => b['cents']), [1800, 1801]);
+    const back = (
+      discard: false,
+      id: 'return',
+      item: 'one',
+      batch: 'batch',
+      quantity: 1,
+    );
+    for (var i = 0; i < 2; i++) {
+      final after = (await localInventory(
+        '甲',
+        ok,
+        use: back,
+        returning: true,
+      )).items.single;
+      expect(after['uses'].single['returned'], 1);
+      expect(after['quantity'], 2);
+      expect(after['batches'].first['remaining'], 0);
+    }
+    await stockReceipt('甲', ok, 'r', apply: 'batch');
+    expect((await localInventory('甲', ok)).items.single['quantity'], 2);
+    await expectLater(localInventory('甲', ok, use: back), throwsStateError);
+    await stockReceipt('甲', ok, 'r', finish: 'batch');
+    expect(await stockReceipt('甲', ok, 'r'), isNull);
+  });
+
   test('仅比较双方均填写的实付，同额和缺失不提示，零元不同于缺失', () {
     expect(purchaseDiffers(2, 2, 3601, 3601), isFalse);
     expect(purchaseDiffers(2, 2, 0, 3601), isFalse);
