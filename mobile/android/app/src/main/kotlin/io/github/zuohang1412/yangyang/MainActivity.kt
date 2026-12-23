@@ -85,6 +85,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        DailyJob.attach(applicationContext, flutterEngine)
         val manager = getSystemService(NotificationManager::class.java)
         val channel = "reminders"
         if (Build.VERSION.SDK_INT >= 26) {

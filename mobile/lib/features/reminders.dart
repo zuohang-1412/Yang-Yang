@@ -40,7 +40,14 @@ import 'calendar.dart';
 import '../api/client.g.dart' show CalendarSearch;
 import 'identity/data/identity_repository.dart';
 
+import '../api/transport.dart' show ApiFailure, Transport;
+import '../api/client.g.dart' show ApiClient;
+import 'backup_copy.dart'
+    show transferArchive, ResumeFile, recoveryCode, ArchiveTooLarge;
+
 part 'conditional_page.dart';
+part 'daily_backup.dart';
+part 'daily_controls.dart';
 
 const categories = ['活动变更', '到期', '交接'];
 const alerts = MethodChannel('yangyang/reminders');
@@ -1071,10 +1078,18 @@ class _QuotaPageState extends State<_QuotaPage> {
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
       final index = await widget.repo.authenticated((a, t) => a.backupIndex(t));
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      final prefix = await _dailyKey(widget.repo, owner);
+      final checked = {
+        for (final e in index.entries)
+          e.archive: await vault.read(key: '$prefix.checked.${e.archive}'),
+      };
+      if (!active || await _dailyKey(widget.repo, owner) != prefix || !active) {
+        return;
+      }
       archives = index.entries;
       copies = [
         for (final e in index.entries)
-          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '异机已备份 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}',
+          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '异机已备份 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}${checked[e.archive] == null ? '' : ' · 最近自动读回一致 ${checked[e.archive]}'}',
       ];
       choices
         ..clear()
@@ -1117,101 +1132,16 @@ class _QuotaPageState extends State<_QuotaPage> {
           throw StateError('scope');
         }
         final fresh = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
-        final manifest = SourceManifest();
-        final items = <Map<String, dynamic>>[];
-        if (grant != null) {
-          for (final item in familyTexts(owner, grant, fresh)) {
-            final version = fresh.items
-                .where(
-                  (e) =>
-                      !e.incoming && e.family == label && e.record == item.id,
-                )
-                .map((e) => e.version)
-                .reduce((a, b) => a > b ? a : b);
-            manifest.family(item.id, item.body, version);
-            items.add({'id': item.id, 'body': item.body, 'version': version});
-          }
-        } else {
-          final missing = <String>[];
-          for (final r in await diaryRows(owner, checkpoint: true)) {
-            if (!personalEligible(owner, r)) continue;
-            try {
-              r['version'] ??= 0;
-              manifest.personal(r);
-            } on FormatException {
-              missing.add('第${items.length + 1}篇 · 记录或原件清单不完整');
-              continue;
-            }
-            final item = {
-              for (final k in [
-                'id',
-                'kind',
-                'body',
-                'time',
-                'occurredAt',
-                'subject',
-                'date',
-                'shopping',
-                'temperature',
-                'cents',
-                'starts',
-                'version',
-                'videoBytes',
-                'video',
-                'photoHash',
-              ])
-                if (r.containsKey(k)) k: r[k],
-            };
-            if (r['photo'] != null ||
-                r['photoHash'] != null ||
-                r['kind'] == '影像') {
-              if (mediaDestination(choices, '照片') != '云') {
-                missing.add('第${items.length + 1}篇 · 照片未选择模拟云，未上传');
-              } else {
-                try {
-                  final photo = r['photo'];
-                  if (photo is! String ||
-                      r['photoHash'] != null &&
-                          sha256.convert(utf8.encode(photo)).toString() !=
-                              r['photoHash']) {
-                    throw const FormatException();
-                  }
-                  (await decodePhoto(
-                    base64Decode(photo),
-                    preview: true,
-                  )).dispose();
-                  item['photo'] = photo;
-                  item['photoHash'] = sha256
-                      .convert(utf8.encode(photo))
-                      .toString();
-                } catch (_) {
-                  missing.add('第${items.length + 1}篇 · 照片缺失、损坏或摘要不符');
-                }
-              }
-            }
-            if (r['video'] != null || r['videoBytes'] != null) {
-              if (mediaDestination(choices, '视频') != '云') {
-                missing.add('第${items.length + 1}篇 · 视频未选择模拟云，未上传');
-              }
-            }
-            items.add(item);
-          }
-          if (missing.isNotEmpty) throw MissingOriginals(missing);
-        }
-        if (items.isEmpty ||
-            !active ||
-            board != source ||
-            await widget.repo.diaryOwner() != owner) {
-          throw StateError('scope');
-        }
-        return (
-          manifest: manifest,
-          plan: BackupPlan(
-            owner,
-            label,
-            items,
-            (row, emit) => backupClip(owner, row, emit),
-          ),
+        return buildBackup(
+          owner,
+          label,
+          grant,
+          fresh,
+          choices,
+          () async =>
+              active &&
+              board == source &&
+              await widget.repo.diaryOwner() == owner,
         );
       },
     );
@@ -1339,6 +1269,13 @@ class _QuotaPageState extends State<_QuotaPage> {
                 OutlinedButton(
                   onPressed: busy ? null : () => refreshScope(),
                   child: const Text('核对同步和备份内容'),
+                ),
+                DailyControls(
+                  key: ValueKey(q.owner),
+                  repo: widget.repo,
+                  owner: q.owner,
+                  board: board,
+                  choices: choices,
                 ),
                 if (board case final data?) ...scopeControls(data),
                 const Text('原件存放偏好（模拟试存）'),

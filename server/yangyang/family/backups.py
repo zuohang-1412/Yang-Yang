@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, Request
 from pydantic import Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -63,7 +63,7 @@ class CopyRequest(Model):
     archive: UUID
     owner: str
     scope: str = Field(max_length=48)
-    action: str = Field(pattern="^(put|commit|get|cancel)$")
+    action: str = Field(pattern="^(put|commit|get|cancel|status)$")
     part: int = Field(ge=0, lt=PERSONAL_BLOCKS)
     total: int = Field(ge=1, le=PERSONAL_BLOCKS)
     digest: str = Field(pattern="^[0-9a-f]{64}$")
@@ -195,6 +195,8 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
     if not device.trusted or body.owner != account.public_id or body.part >= body.total:
         raise HTTPException(403)
     now = int(datetime.now(UTC).timestamp())
+    # Serialize first writes too, before there is a row to lock.
+    db.execute(select(func.pg_advisory_xact_lock(body.archive.int >> 65)))
     row = db.get(Archive, body.archive, with_for_update=True)
     if row and (row.owner, row.scope, row.digest, row.total) != (
         body.owner,
@@ -233,10 +235,8 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
         .where(Archive.owner == body.owner, Archive.ready.is_(False), Archive.created < now - 3600)
         .with_for_update(skip_locked=True)
     ):
-        erase(old)
-        if old is row:
-            db.commit()
-            raise HTTPException(409)
+        if old is not row:
+            erase(old)
     personal = body.scope == "个人"
     if not personal:
         try:
@@ -251,6 +251,13 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
         board = life_board(current, db)
         if not any(s.enabled and s.family == family for s in board.scopes):
             raise HTTPException(403)
+    if body.action == "status":
+        stored = set(db.scalars(select(Block.part).where(Block.archive == body.archive)))
+        if row and not row.ready:
+            row.created = now
+        return finish(
+            "".join("1" if i in stored else "0" for i in range(body.total)), bool(row and row.ready)
+        )
     if not row:
         if body.action != "put" or body.part != 0:
             raise HTTPException(409)
@@ -276,6 +283,11 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
             raise HTTPException(413, "backup_capacity")
         if not raw or row.ready:
             raise HTTPException(409)
+        if db.get(Block, (row.id, body.part)):
+            if read(body.part) != raw:
+                raise HTTPException(409)
+            return CopyReceipt(data="", created=row.created, ready=False)
+        row.created = now
         nonce = os.urandom(12)
         db.merge(
             Block(
@@ -302,7 +314,11 @@ def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) 
             raise HTTPException(409)
         if not personal:
             check_family(content, board, row)
-        row.ready = True
+        if not row.ready:
+            row.created = now
+            row.ready = True
+        elif body.action == "commit":
+            return CopyReceipt(data="", created=row.created, ready=True)
     if body.action == "get":
         return finish(base64.b64encode(read(body.part)).decode(), True)
     return finish(ready=True)

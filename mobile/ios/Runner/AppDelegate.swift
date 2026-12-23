@@ -1,3 +1,5 @@
+import BackgroundTasks
+import Network
 import UniformTypeIdentifiers
 import PhotosUI
 import Flutter
@@ -61,6 +63,13 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    monitor.pathUpdateHandler = { [weak self] path in
+      if path.status == .satisfied { self?.dailyUI?.invokeMethod("check", arguments: nil) }
+    }
+    monitor.start(queue: .main)
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: dailyID, using: .main) { [weak self] task in
+      self?.refresh(task)
+    }
     UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -73,6 +82,7 @@ import UserNotifications
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    dailyUI = dailyChannel(engineBridge.applicationRegistrar.messenger())
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let center = UNUserNotificationCenter.current()
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
@@ -199,8 +209,92 @@ import UserNotifications
         }
       }
     SceneDelegate.privacy = FlutterMethodChannel(name: "yangyang/privacy", binaryMessenger: engineBridge.applicationRegistrar.messenger())
-    let channel = FlutterMethodChannel(
-      name: "yangyang/epoch", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    epochChannel(engineBridge.applicationRegistrar.messenger())
+  }
+
+  private let monitor = NWPathMonitor()
+  private let dailyID = "io.github.zuohang1412.yangyang.daily"
+  private var dailyUI: FlutterMethodChannel?
+  private var worker: FlutterEngine?
+  private var holder: UUID?
+
+  private func scheduleDaily(_ delay: TimeInterval) throws {
+    let request = BGAppRefreshTaskRequest(identifier: dailyID)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: delay)
+    try BGTaskScheduler.shared.submit(request)
+  }
+
+  private func refresh(_ task: BGTask?, simulated: ((Bool) -> Void)? = nil) {
+    guard worker == nil else {
+      task?.setTaskCompleted(success: false)
+      simulated?(false)
+      return
+    }
+    try? scheduleDaily(86400)
+    let engine = FlutterEngine(name: "daily", project: nil, allowHeadlessExecution: true)
+    worker = engine
+    let token = UUID()
+    let complete: (Bool) -> Void = { [weak self, weak engine] ok in
+      guard let self, let engine, self.worker === engine else { return }
+      self.worker = nil
+      if self.holder == token { self.holder = nil }
+      if !ok { try? self.scheduleDaily(1800) }
+      task?.expirationHandler = nil
+      task?.setTaskCompleted(success: ok)
+      simulated?(ok)
+      engine.destroyContext()
+    }
+    task?.expirationHandler = { DispatchQueue.main.async { complete(false) } }
+    guard engine.run(withEntrypoint: "dailyMain") else { complete(false); return }
+    GeneratedPluginRegistrant.register(with: engine)
+    epochChannel(engine.binaryMessenger)
+    _ = dailyChannel(engine.binaryMessenger, token: token, finish: complete)
+  }
+
+  private func dailyChannel(_ messenger: FlutterBinaryMessenger, token: UUID = UUID(),
+                            finish: ((Bool) -> Void)? = nil) -> FlutterMethodChannel {
+    let channel = FlutterMethodChannel(name: "yangyang/daily", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(false) }
+      switch call.method {
+      #if targetEnvironment(simulator)
+      case "simulateDaily":
+        self.refresh(nil) { result($0) }
+      #endif
+      case "claim":
+        let free = self.holder == nil
+        if free { self.holder = token }
+        result(free)
+      case "release":
+        if self.holder == token { self.holder = nil }
+        result(nil)
+      case "network":
+        let path = self.monitor.currentPath
+        let wifi = path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.cellular)
+        result(path.status == .satisfied ? (wifi ? "wifi" : "other") : "offline")
+      case "pending":
+        BGTaskScheduler.shared.getPendingTaskRequests { requests in
+          DispatchQueue.main.async { result(requests.contains { $0.identifier == self.dailyID }) }
+        }
+      case "schedule":
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: self.dailyID)
+        do {
+          if call.arguments as? Bool == true { try self.scheduleDaily(86400) }
+          result(nil)
+        } catch {
+          result(FlutterError(code: "schedule", message: nil, details: nil))
+        }
+      case "finish":
+        result(nil)
+        DispatchQueue.main.async { finish?(call.arguments as? Bool == true) }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    return channel
+  }
+
+  private func epochChannel(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "yangyang/epoch", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       if call.method == "diaryDirectory" {
         do {
