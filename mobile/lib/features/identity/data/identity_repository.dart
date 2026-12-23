@@ -41,7 +41,8 @@ class IdentityRepository {
 
   Future<void> saveExpense(String owner, ExpenseInput row) => _change(() async {
     final pending = await pendingExpense(owner);
-    if (await pendingReview(owner) != null ||
+    if (await pendingSplit(owner) != null ||
+        await pendingReview(owner) != null ||
         await pendingRefund(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -76,7 +77,8 @@ class IdentityRepository {
 
   Future<void> saveRefund(String owner, RefundInput row) => _change(() async {
     final pending = await pendingRefund(owner);
-    if (await pendingReview(owner) != null ||
+    if (await pendingSplit(owner) != null ||
+        await pendingReview(owner) != null ||
         await pendingExpense(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -112,7 +114,8 @@ class IdentityRepository {
 
   Future<void> saveReview(String owner, ReviewInput row) => _change(() async {
     final pending = await pendingReview(owner);
-    if (await pendingRefund(owner) != null ||
+    if (await pendingSplit(owner) != null ||
+        await pendingRefund(owner) != null ||
         await pendingExpense(owner) != null ||
         (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
@@ -124,6 +127,43 @@ class IdentityRepository {
     try {
       await authenticated(
         (api, token) => api.recordReview(pending ?? row, token),
+      );
+    } on ApiFailure catch (e) {
+      if (e.code == 'refund_exceeded' ||
+          e.code == 'invalid_input' ||
+          e.code == 'expense_unavailable' ||
+          e.code == 'expense_changed') {
+        await _store.delete(key: key);
+      }
+      rethrow;
+    }
+    await _store.delete(key: key);
+  });
+
+  Future<SplitInput?> pendingSplit(String owner) async {
+    final revision = sessionRevision.value;
+    final raw = await _store.read(key: '$_scope.split.$owner');
+    await _verifyOwner(owner, revision);
+    return raw == null
+        ? null
+        : SplitInput.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<void> saveSplit(String owner, SplitInput row) => _change(() async {
+    final pending = await pendingSplit(owner);
+    if (await pendingReview(owner) != null ||
+        await pendingRefund(owner) != null ||
+        await pendingExpense(owner) != null ||
+        (pending != null && pending.operation != row.operation)) {
+      throw const ApiFailure('expense_pending');
+    }
+    final key = '$_scope.split.$owner';
+    if (pending == null) {
+      await _store.write(key: key, value: jsonEncode(row.toJson()));
+    }
+    try {
+      await authenticated(
+        (api, token) => api.recordSplit(pending ?? row, token),
       );
     } on ApiFailure catch (e) {
       if (e.code == 'refund_exceeded' ||

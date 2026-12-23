@@ -324,3 +324,129 @@ def test_review_race_and_separate_balances(client):
             conflict.update(mineRefunded=16800, peerRefunded=16800)
             post(client, a, path, conflict, 409)
     assert len(book(b)["reviews"]) == 3
+
+
+def test_splits(client):
+    a, b, h = pair(client, 9930)
+    x = register(client, 9932)
+
+    def book(user):
+        return client.get(URL, headers=bearer(user)).json()["books"][0]
+
+    one, two = book(a)["owner"], book(b)["owner"]
+    rel = book(a)["relation"]
+    path = URL + "/splits"
+
+    def uid():
+        return str(uuid4())
+
+    op, other = uid(), uid()
+    ticket = {
+        "author": one,
+        "relation": rel,
+        "operation": op,
+        "label": "旅行",
+        "cents": 12000,
+        "ownPaid": 7000,
+        "peerPaid": 5000,
+        "beneficiary": "both",
+        "uses": [{"label": "餐", "cents": 8000}, {"label": "车", "cents": 4000}],
+    }
+    post(client, a, URL, ticket)
+    post(
+        client,
+        b,
+        URL,
+        ticket | {"author": two, "operation": other, "ownPaid": 12000, "peerPaid": 0},
+    )
+    d = {
+        "author": two,
+        "relation": rel,
+        "operation": uid(),
+        "originalAuthor": one,
+        "originalOperation": op,
+        "linked": False,
+        "net": 12000,
+        "ownReturned": 0,
+        "mode": "ratio",
+        "first": 1,
+        "second": 1,
+        "tailFirst": True,
+        "firstShare": 6000,
+        "secondShare": 6000,
+    }
+    for patch in [
+        {"firstShare": 6001},
+        {"mode": "amount"},
+        {"first": True},
+        {"first": 0, "second": 0},
+    ]:
+        post(client, b, path, d | patch, 422)
+    for user in (x, a):
+        post(client, user, path, d, 404)
+
+    def submit(item):
+        return client.post(path, json=item, headers=bearer(b)).status_code
+
+    with ThreadPoolExecutor(3) as pool:
+        assert list(pool.map(submit, [d] * 3)) == [200] * 3
+    post(client, b, path, d | {"operation": uid()}, 409)
+    post(client, b, path, d | {"mode": "units"}, 409)
+    post(
+        client,
+        a,
+        URL + "/reviews",
+        {
+            "author": one,
+            "operation": uid(),
+            "relation": rel,
+            "mine": op,
+            "peer": other,
+            "same": True,
+            "mineRefunded": 0,
+            "peerRefunded": 0,
+        },
+    )
+    post(client, b, path, d)
+    post(client, b, path, d | {"operation": uid()}, 409)
+    joined = d | {"operation": uid(), "linked": True}
+    post(client, b, path, joined | {"originalAuthor": two, "originalOperation": other}, 409)
+    post(client, b, path, joined)
+    post(
+        client,
+        b,
+        URL + "/refunds",
+        {
+            "author": two,
+            "operation": uid(),
+            "relation": rel,
+            "originalAuthor": two,
+            "originalOperation": other,
+            "cents": 1,
+        },
+    )
+    post(client, b, path, joined)
+    post(client, b, path, joined | {"operation": uid()}, 409)
+    current = joined | {"operation": uid(), "net": 11999, "secondShare": 5999, "mode": "units"}
+    post(client, b, path, current | {"ownReturned": 2}, 409)
+    post(client, b, path, current | {"tailFirst": False}, 422)
+    other_request = current | {"author": one, "operation": uid()}
+    with ThreadPoolExecutor(2) as pool:
+        pending = pool.submit(submit, current)
+        code = client.post(path, json=other_request, headers=bearer(a)).status_code
+        assert sorted([pending.result(), code]) == [200, 409]
+    for user in (a, b):
+        data = book(user)
+        assert len(data["entries"]) == 2 and len(data["splits"]) == 3
+        active = [s for s in data["splits"] if s["linked"] and s["net"] == 11999]
+        assert active in [[current], [other_request]]
+    post(
+        client,
+        a,
+        "/v1/partnership",
+        {"familyId": h["familyId"], "action": "end", "rosterVersion": 1},
+    )
+    post(client, b, path, d)
+    post(client, b, path, current | {"operation": uid()}, 404)
+    post(client, x, ACCEPT, send(client, a, x))
+    assert not book(x)["splits"] and not book(a)["splits"]

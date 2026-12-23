@@ -39,6 +39,7 @@ void main() {
       uses: const [ExpenseUse(label: '旅行', cents: 30000)],
     );
     final book = ExpenseBook(
+      splits: [],
       relation: 'r',
       owner: 'a',
       name: '甲',
@@ -95,6 +96,7 @@ void main() {
     for (final owner in ['a', 'b']) {
       for (final same in [false, true]) {
         final b = ExpenseBook(
+          splits: [],
           relation: 'r',
           owner: owner,
           name: '甲',
@@ -125,6 +127,108 @@ void main() {
         expect(candidates(b).length, same ? 0 : 1);
         expect(net(b, b.entries.last), 16800);
       }
+    }
+  });
+  test('分摊方式、尾分、多人净差额', () {
+    expect(shares(12000, 'amount', 7000, 4999, true), isNull);
+    expect(shares(12000, 'amount', 7000, 5000, true), (7000, 5000));
+    for (final m in ['units', 'ratio']) {
+      expect(shares(11999, m, 1, 1, true), (6000, 5999));
+      expect(shares(11999, m, 1, 1, false), (5999, 6000));
+      expect(shares(11999, m, 0, 0, false), isNull);
+    }
+    expect(balance('小禾', 7000, 6000), contains('待收 10.00'));
+    expect(balance('阿远', 5000, 6000), contains('待还 10.00'));
+  });
+  test('双方看到同一记账人方向，关联及退款使旧回执失效', () {
+    for (final owner in ['a', 'b']) {
+      ExpenseInput entry(String id) => ExpenseInput(
+        label: '旅行',
+        author: id,
+        operation: id,
+        relation: 'r',
+        cents: 12000,
+        ownPaid: 12000,
+        peerPaid: 0,
+        beneficiary: 'both',
+        uses: const [ExpenseUse(label: '车', cents: 12000)],
+      );
+      final row = entry('a'), other = entry('b');
+      final b = ExpenseBook(
+        owner: owner,
+        relation: 'r',
+        name: owner == 'a' ? '小禾' : '阿远',
+        peer: owner == 'a' ? '阿远' : '小禾',
+        active: true,
+        entries: [row, other],
+        reviews: [],
+        refunds: [],
+        splits: [],
+      );
+      SplitInput receipt(bool linked) => SplitInput(
+        author: 'b',
+        operation: linked ? '2' : '1',
+        relation: 'r',
+        originalAuthor: 'a',
+        originalOperation: 'a',
+        linked: linked,
+        net: 12000,
+        ownReturned: 0,
+        mode: 'amount',
+        first: 7000,
+        second: 5000,
+        tailFirst: true,
+        firstShare: 7000,
+        secondShare: 5000,
+      );
+      b.splits.add(receipt(false));
+      final saved = activeSplit(b, row)!;
+      expect(
+        balance(
+          row.author == owner ? b.name : b.peer,
+          row.ownPaid,
+          saved.firstShare,
+        ),
+        contains('小禾待收 50.00'),
+      );
+      expect(
+        balance(
+          row.author == owner ? b.peer : b.name,
+          row.peerPaid,
+          saved.secondShare,
+        ),
+        contains('阿远待还 50.00'),
+      );
+      b.reviews.add(
+        const ReviewInput(
+          author: 'a',
+          operation: 'op',
+          relation: 'r',
+          mine: 'a',
+          peer: 'b',
+          same: true,
+          mineRefunded: 0,
+          peerRefunded: 0,
+        ),
+      );
+      expect(activeSplit(b, row), isNull);
+      b.splits.add(receipt(true));
+      expect(activeSplit(b, row)!.operation, '2');
+      expect(activeSplit(b, other), isNull);
+      b.refunds.add(
+        const RefundReceipt(
+          author: 'a',
+          relation: 'r',
+          operation: 'f',
+          originalAuthor: 'b',
+          originalOperation: 'b',
+          cents: 100,
+          recorded: '2026-12-23T00:00:00Z',
+        ),
+      );
+      b.splits.addAll([receipt(false), receipt(true)]);
+      expect(activeSplit(b, row), isNull);
+      expect(totalNet(b), 11900);
     }
   });
   test('分与字符边界', () {
@@ -220,5 +324,32 @@ void main() {
     server.error = 'expense_changed';
     await expectLater(repo.saveReview('a', review), failure);
     expect(await repo.pendingReview('a'), isNull);
+    const split = SplitInput(
+      author: 'a',
+      operation: 's',
+      relation: 'r',
+      originalAuthor: 'b',
+      originalOperation: '1',
+      linked: false,
+      net: 12000,
+      ownReturned: 0,
+      mode: 'amount',
+      first: 7000,
+      second: 5000,
+      tailFirst: true,
+      firstShare: 7000,
+      secondShare: 5000,
+    );
+    server.error = 'network';
+    await expectLater(repo.saveSplit('a', split), failure);
+    await bind('b');
+    expect(await repo.pendingSplit('b'), isNull);
+    await expectLater(repo.saveSplit('a', split), failure);
+    await bind('a');
+    expect((await repo.pendingSplit('a'))!.toJson(), split.toJson());
+    await expectLater(repo.saveReview('a', review), failure);
+    server.error = '';
+    await repo.saveSplit('a', split);
+    expect(await repo.pendingSplit('a'), isNull);
   });
 }

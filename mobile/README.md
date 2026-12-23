@@ -310,3 +310,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.11.4 核对疑似重复
 
 在全新的临时 0060 回环服务上为 Android 反向转发 18742。使用只读 Android 和默认设备集的临时 iPhone。每台连续运行两次 `flutter test --no-pub --no-uninstall -d 设备标识 integration_test/duplicates_test.dart`，首次 REVIEW pending 后终止进程，重新运行应见 REVIEW verified。保留安装以恢复安全存储。每端独立虚构家庭，API 预置对方原单，当前用户从待办入口记账并核对。Android 注入回执丢失，iOS 注入提交前断网。
+
+## v0.11.5 AA 分摊
+
+在隔离模拟服务和空白模拟器安装 integration_test/splits_test.dart 调试包。Android 按金额、iOS 按份数，均先试比例。看到 SPLIT pending 后保留安装，结束进程并重开，检查 SPLIT verified 和测试结果。账本夹具经接口建立，离线和丢回执由传输层注入。

@@ -105,7 +105,9 @@ class _ExpensesState extends State<Expenses> {
   ExpenseInput? pending;
   RefundInput? retry;
   ReviewInput? decision;
-  bool get canAdd => decision == null && pending == null && retry == null;
+  SplitInput? split;
+  bool get canAdd =>
+      split == null && decision == null && pending == null && retry == null;
   final revision = IdentityRepository.sessionRevision.value;
   bool get current =>
       mounted && revision == IdentityRepository.sessionRevision.value;
@@ -114,6 +116,7 @@ class _ExpensesState extends State<Expenses> {
     ExpenseInput? row,
     RefundInput? refund,
     ReviewInput? review,
+    SplitInput? allocation,
   ]) async {
     if (busy || !current) return;
     setState(() {
@@ -127,6 +130,8 @@ class _ExpensesState extends State<Expenses> {
       if (row != null) await repo.saveExpense(widget.owner, row);
       if (refund != null) await repo.saveRefund(widget.owner, refund);
       if (review != null) await repo.saveReview(widget.owner, review);
+      if (allocation != null) await repo.saveSplit(widget.owner, allocation);
+      split = await repo.pendingSplit(widget.owner);
       decision = await repo.pendingReview(widget.owner);
       retry = await repo.pendingRefund(widget.owner);
       final saved = await repo.pendingExpense(widget.owner);
@@ -139,6 +144,7 @@ class _ExpensesState extends State<Expenses> {
     } catch (e) {
       if (!current) return;
       try {
+        split = await widget.repo.pendingSplit(widget.owner);
         decision = await widget.repo.pendingReview(widget.owner);
         retry = await widget.repo.pendingRefund(widget.owner);
         pending = await widget.repo.pendingExpense(widget.owner);
@@ -179,6 +185,15 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
+              if (split case final d?) ...[
+                Text(
+                  '分摊待核对 · 原单 ${d.originalOperation} · 承担 ${money(d.firstShare)} / ${money(d.secondShare)}',
+                ),
+                FilledButton(
+                  onPressed: busy ? null : () => load(null, null, null, d),
+                  child: const Text('重试分摊'),
+                ),
+              ],
               if (decision case final d?) ...[
                 Text('待核对 · 我的原单 ${d.mine} · 对方原单 ${d.peer}'),
                 FilledButton(
@@ -222,6 +237,17 @@ class _ExpensesState extends State<Expenses> {
                           key: ValueKey((r.author, r.operation)),
                           children: [
                             ListTile(title: Text(detail(b, r))),
+                            if (linkFor(b, r) == null ||
+                                linkFor(b, r)!.author == r.author)
+                              _Split(
+                                b,
+                                r,
+                                b.active && canAdd
+                                    ? (d) => load(null, null, null, d)
+                                    : null,
+                              )
+                            else
+                              const Text("关联后按确认关联者的原单核对 AA"),
                             if (b.active && canAdd && net(b, r) > 0)
                               _Refund(
                                 book: b,
@@ -459,6 +485,164 @@ class _Comparison extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+(int, int)? shares(int net, String mode, int a, int b, bool tailFirst) {
+  if (net <= 0 || a < 0 || b < 0) return null;
+  if (mode == 'amount') return a + b == net ? (a, b) : null;
+  final sum = a + b;
+  if (sum <= 0 || sum > 1000000 || !['ratio', 'units'].contains(mode)) {
+    return null;
+  }
+  final x = net * a ~/ sum, y = net * b ~/ sum;
+  return tailFirst ? (net - y, y) : (x, net - x);
+}
+
+String balance(String who, int paid, int share) {
+  final delta = paid - share;
+  return '$who 净付 ${money(paid)} · 承担 ${money(share)}\n$who${delta == 0
+      ? "无需补差"
+      : delta > 0
+      ? "待收 ${money(delta)} 元"
+      : "待还 ${money(-delta)} 元"}';
+}
+
+SplitInput? activeSplit(ExpenseBook b, ExpenseInput r) {
+  final link = linkFor(b, r);
+  if (link != null && link.author != r.author) return null;
+  final amount = net(b, r);
+  return b.splits
+      .where(
+        (d) =>
+            d.relation == b.relation &&
+            d.originalAuthor == r.author &&
+            d.originalOperation == r.operation &&
+            d.linked == (link != null) &&
+            d.net == amount,
+      )
+      .firstOrNull;
+}
+
+class _Split extends StatefulWidget {
+  const _Split(this.book, this.row, this.save);
+  final ExpenseBook book;
+  final ExpenseInput row;
+  final ValueChanged<SplitInput>? save;
+  @override
+  State<_Split> createState() => _SplitState();
+}
+
+class _SplitState extends State<_Split> {
+  String mode = 'amount', first = '', second = '', returned = '';
+  bool tailFirst = true;
+  static const modes = {'amount': '金额', 'ratio': '比例', 'units': '份数'};
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.book,
+        r = widget.row,
+        n = net(b, r),
+        linked = linkFor(b, r) != null;
+    final mine = r.author == b.owner;
+    final a = mine ? b.name : b.peer, c = mine ? b.peer : b.name;
+    final history = b.splits.where(
+      (d) => d.originalAuthor == r.author && d.originalOperation == r.operation,
+    );
+    final saved = activeSplit(b, r);
+    String result(int back, int x, int y) => [
+      balance(a, r.ownPaid - back, x),
+      balance(c, r.peerPaid - (r.cents - n - back), y),
+    ].join('\n');
+    if (n == 0) return const Text('已全额退款，无需分摊');
+    if (saved != null) {
+      return Text(
+        'AA 已确认 · 采用 $a 的原单 ${r.operation}\n按${modes[saved.mode]}${saved.mode == "amount" ? "" : " ${saved.first} : ${saved.second} · 尾差归${saved.tailFirst ? a : c}"}\n${result(saved.ownReturned, saved.firstShare, saved.secondShare)}',
+      );
+    }
+    if (widget.save == null) return const SizedBox.shrink();
+    int parse(String v) => mode == 'amount'
+        ? expenseCents(v) ?? -1
+        : RegExp(r'^\d{1,7}$').hasMatch(v)
+        ? int.parse(v)
+        : -1;
+    final x = parse(first),
+        y = parse(second),
+        parts = shares(n, mode, x, y, tailFirst);
+    final back = n == r.cents ? 0 : expenseCents(returned) ?? -1;
+    final other = r.cents - n - back;
+    final valid =
+        back >= 0 && back <= r.ownPaid && other >= 0 && other <= r.peerPaid;
+    Widget field(String key, String label, ValueChanged<String> change) =>
+        TextField(
+          key: ValueKey(key),
+          decoration: InputDecoration(labelText: label),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (v) => setState(() => change(v)),
+        );
+    return ExpansionTile(
+      maintainState: true,
+      title: const Text('AA 分摊'),
+      children: [
+        if (history.isNotEmpty) const Text('退款或关联已变化，旧分摊失效，请重新核对'),
+        Text(
+          '采用 $a 记录的原单 ${r.operation}\n$a 实付 ${money(r.ownPaid)}，$c 实付 ${money(r.peerPaid)}\n${r.uses.map((u) => "${u.label} ${money(u.cents)}").join("、")}\n净支出 ${money(n)} 元，仅记账',
+        ),
+        if (n != r.cents) ...[
+          field('到账', '$a 收到退款（元）', (v) => returned = v),
+          Text(valid ? '$c 收到退款 ${money(other)} 元' : '请核对到账金额，不超过各自实付'),
+        ],
+        Wrap(
+          children: [
+            for (final m in modes.entries)
+              ChoiceChip(
+                label: Text(m.value),
+                selected: mode == m.key,
+                onSelected: (_) => setState(() {
+                  if (mode == m.key) return;
+                  mode = m.key;
+                  first = second = '';
+                }),
+              ),
+          ],
+        ),
+        if (mode != 'amount') const Text('输入整数权重，合计 1 至 1000000'),
+        field('${mode}A', '$a 承担${modes[mode]}', (v) => first = v),
+        field('${mode}B', '$c 承担${modes[mode]}', (v) => second = v),
+        if (mode != 'amount')
+          SwitchListTile(
+            title: Text('不足一分向下取整，余分归${tailFirst ? a : c}'),
+            value: tailFirst,
+            onChanged: (v) => setState(() => tailFirst = v),
+          ),
+        if (parts == null)
+          const Text('承担合计须等于净支出，请核对金额或权重')
+        else if (valid)
+          Text(result(back, parts.$1, parts.$2)),
+        FilledButton(
+          onPressed: parts == null || !valid
+              ? null
+              : () => widget.save!(
+                  SplitInput(
+                    author: b.owner,
+                    operation: const Uuid().v4(),
+                    relation: b.relation,
+                    originalAuthor: r.author,
+                    originalOperation: r.operation,
+                    linked: linked,
+                    net: n,
+                    ownReturned: back,
+                    mode: mode,
+                    first: x,
+                    second: y,
+                    tailFirst: tailFirst,
+                    firstShare: parts.$1,
+                    secondShare: parts.$2,
+                  ),
+                ),
+          child: const Text('确认分摊'),
+        ),
+      ],
     );
   }
 }

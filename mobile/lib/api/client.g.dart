@@ -1913,6 +1913,7 @@ final class EraseRecord {
 
 final class ExpenseBook {
   const ExpenseBook({
+    required this.splits,
     required this.relation,
     required this.owner,
     required this.name,
@@ -1922,6 +1923,7 @@ final class ExpenseBook {
     required this.reviews,
     required this.refunds,
   });
+  final List<SplitInput> splits;
   final String relation;
   final String owner;
   final String name;
@@ -1931,6 +1933,9 @@ final class ExpenseBook {
   final List<ReviewInput> reviews;
   final List<RefundReceipt> refunds;
   factory ExpenseBook.fromJson(Map<String, dynamic> data) => ExpenseBook(
+    splits: (data['splits'] as List)
+        .map((item) => SplitInput.fromJson(item as Map<String, dynamic>))
+        .toList(),
     relation: data['relation'] as String,
     owner: data['owner'] as String,
     name: data['name'] as String,
@@ -1947,6 +1952,7 @@ final class ExpenseBook {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'splits': splits.map((item) => item.toJson()).toList(),
     'relation': relation,
     'owner': owner,
     'name': name,
@@ -4932,6 +4938,71 @@ final class SoloParentItem {
   };
 }
 
+final class SplitInput {
+  const SplitInput({
+    required this.author,
+    required this.operation,
+    required this.relation,
+    required this.originalAuthor,
+    required this.originalOperation,
+    required this.linked,
+    required this.net,
+    required this.ownReturned,
+    required this.mode,
+    required this.first,
+    required this.second,
+    required this.tailFirst,
+    required this.firstShare,
+    required this.secondShare,
+  });
+  final String author;
+  final String operation;
+  final String relation;
+  final String originalAuthor;
+  final String originalOperation;
+  final bool linked;
+  final int net;
+  final int ownReturned;
+  final String mode;
+  final int first;
+  final int second;
+  final bool tailFirst;
+  final int firstShare;
+  final int secondShare;
+  factory SplitInput.fromJson(Map<String, dynamic> data) => SplitInput(
+    author: data['author'] as String,
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    originalAuthor: data['originalAuthor'] as String,
+    originalOperation: data['originalOperation'] as String,
+    linked: data['linked'] as bool,
+    net: data['net'] as int,
+    ownReturned: data['ownReturned'] as int,
+    mode: data['mode'] as String,
+    first: data['first'] as int,
+    second: data['second'] as int,
+    tailFirst: data['tailFirst'] as bool,
+    firstShare: data['firstShare'] as int,
+    secondShare: data['secondShare'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'operation': operation,
+    'relation': relation,
+    'originalAuthor': originalAuthor,
+    'originalOperation': originalOperation,
+    'linked': linked,
+    'net': net,
+    'ownReturned': ownReturned,
+    'mode': mode,
+    'first': first,
+    'second': second,
+    'tailFirst': tailFirst,
+    'firstShare': firstShare,
+    'secondShare': secondShare,
+  };
+}
+
 final class StartBinding {
   const StartBinding({required this.authorization});
   final String authorization;
@@ -6086,6 +6157,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/reviews',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SplitInput> recordSplit(SplitInput body, String token) async {
+    return SplitInput.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/splits',
         body: body.toJson(),
         token: token,
       ),

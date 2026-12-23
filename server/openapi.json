@@ -2716,9 +2716,17 @@
             },
             "title": "Reviews",
             "type": "array"
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitInput"
+            },
+            "title": "Splits",
+            "type": "array"
           }
         },
         "required": [
+          "splits",
           "relation",
           "owner",
           "name",
@@ -6911,6 +6919,103 @@
           "notice"
         ],
         "title": "SoloParentItem",
+        "type": "object"
+      },
+      "SplitInput": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "format": "uuid",
+            "title": "Author",
+            "type": "string"
+          },
+          "first": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "First",
+            "type": "integer"
+          },
+          "firstShare": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Firstshare",
+            "type": "integer"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "mode": {
+            "pattern": "^(amount|ratio|units)$",
+            "title": "Mode",
+            "type": "string"
+          },
+          "net": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9999999999.0,
+            "title": "Net",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "originalAuthor": {
+            "format": "uuid",
+            "title": "Originalauthor",
+            "type": "string"
+          },
+          "originalOperation": {
+            "format": "uuid",
+            "title": "Originaloperation",
+            "type": "string"
+          },
+          "ownReturned": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Ownreturned",
+            "type": "integer"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "second": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Second",
+            "type": "integer"
+          },
+          "secondShare": {
+            "maximum": 9999999999.0,
+            "minimum": 0.0,
+            "title": "Secondshare",
+            "type": "integer"
+          },
+          "tailFirst": {
+            "title": "Tailfirst",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "author",
+          "operation",
+          "relation",
+          "originalAuthor",
+          "originalOperation",
+          "linked",
+          "net",
+          "ownReturned",
+          "mode",
+          "first",
+          "second",
+          "tailFirst",
+          "firstShare",
+          "secondShare"
+        ],
+        "title": "SplitInput",
         "type": "object"
       },
       "StartBinding": {
@@ -12345,6 +12450,79 @@
           }
         ],
         "summary": "Review"
+      }
+    },
+    "/v1/expenses/splits": {
+      "post": {
+        "operationId": "recordSplit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitInput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Split Expense"
       }
     },
     "/v1/face-code": {
