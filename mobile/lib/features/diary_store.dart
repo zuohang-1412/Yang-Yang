@@ -1,3 +1,5 @@
+import 'dart:typed_data' show BytesBuilder;
+
 import 'backup_copy.dart' show EmitBytes;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;

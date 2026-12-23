@@ -201,22 +201,30 @@ final class ArchiveText {
     required this.copyId,
     required this.title,
     required this.byline,
+    required this.body,
+    required this.accepted,
     required this.missing,
   });
   final String copyId;
   final String title;
   final String byline;
+  final String body;
+  final String accepted;
   final bool missing;
   factory ArchiveText.fromJson(Map<String, dynamic> data) => ArchiveText(
     copyId: data['copyId'] as String,
     title: data['title'] as String,
     byline: data['byline'] as String,
+    body: data['body'] as String,
+    accepted: data['accepted'] as String,
     missing: data['missing'] as bool,
   );
   Map<String, dynamic> toJson() => {
     'copyId': copyId,
     'title': title,
     'byline': byline,
+    'body': body,
+    'accepted': accepted,
     'missing': missing,
   };
 }

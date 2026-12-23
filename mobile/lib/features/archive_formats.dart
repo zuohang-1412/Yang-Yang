@@ -1,10 +1,20 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
+import 'package:share_plus/share_plus.dart';
+
+import 'archive_package.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'archive_marks.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
+
+@visibleForTesting
+Future<void> Function(File)? archiveDelivery;
 
 enum ArchiveFormat {
   originals('原始影像'),
@@ -39,6 +49,7 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
   String? cover;
   String message = '正在核对…';
   bool verified = false, busy = false, paused = false;
+  bool exporting = false;
   int generation = 0;
   bool get active =>
       mounted &&
@@ -56,6 +67,7 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
   void clear() {
     generation++;
     setState(() {
+      exporting = false;
       busy = false;
       items = [];
       verified = false;
@@ -79,40 +91,131 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> refresh() async {
-    if (!active || busy) return;
-    final visit = ++generation;
-    bool valid() => active && visit == generation;
+  Future<List<ArchiveEntry>> scan(
+    bool Function() valid, {
+    Set<String>? selected,
+    Map<String, Uint8List>? media,
+  }) async {
     final owner = widget.owner, repo = widget.repo;
     setState(() {
       busy = true;
     });
+
+    await archiveRecovery;
+    if (!valid()) throw StateError("cancel");
+    if (await repo.diaryOwner() != owner) throw StateError('session');
+    final marks = ArchiveMarks(owner);
+    await marks.load();
+    await marks.sync(repo);
+    if (!valid()) throw StateError('cancel');
+    final local = await archiveSources(
+      owner,
+      marks,
+      valid,
+      selected: selected,
+      media: media,
+    );
+    final board = await repo.authenticated((api, t) => api.archiveTexts(t));
+    if (board.owner != owner || await repo.diaryOwner() != owner) {
+      throw StateError('owner');
+    }
+    await marks.load();
+    if (!valid()) throw StateError('cancel');
+    return [
+      for (final e in local)
+        if (!marks.contains(e.id.split('/').first)) e,
+      for (final gift in board.texts)
+        (
+          id: 'gift/${gift.copyId}',
+          label: '${gift.title} · ${gift.byline}',
+          kind: ArchiveKind.gift,
+          missing: gift.missing || gift.body.trim().isEmpty,
+          stamp: gift.copyId,
+          author: gift.byline,
+          date: '',
+          accepted: gift.accepted,
+          body: gift.body,
+        ),
+    ];
+  }
+
+  Future<void> export() async {
+    final visit = ++generation;
+    bool valid() => active && generation == visit;
+    final chosen = items
+        .where((e) => format.accepts(e.kind) && !excluded.contains(e.id))
+        .toList();
+    final ids = chosen.map((e) => e.id).toSet();
+    final selectedCover = cover;
+    final type = format.name;
+    setState(() {
+      busy = true;
+      exporting = true;
+      message = '正在核对来源与文件…';
+    });
     try {
-      if (await repo.diaryOwner() != owner) throw StateError('session');
-      final marks = ArchiveMarks(owner);
-      await marks.load();
-      await marks.sync(repo);
-      if (!valid()) return;
-      final local = await archiveSources(owner, marks, valid);
-      final board = await repo.authenticated((api, t) => api.archiveTexts(t));
-      if (board.owner != owner || await repo.diaryOwner() != owner) {
-        throw StateError('owner');
+      Future<bool> matches([Map<String, Uint8List>? media]) async {
+        final fresh = await scan(
+          valid,
+          selected: media == null ? null : ids,
+          media: media,
+        );
+        return valid() &&
+            listEquals(chosen, fresh.where((e) => ids.contains(e.id)).toList());
       }
-      await marks.load();
+
+      final media = <String, Uint8List>{};
+      if (!await matches(media)) throw StateError('changed');
+      final bytes = await packageBytes(type, chosen, media, selectedCover);
+      if (!valid()) return;
+      await publishPackage(bytes, () => matches(), (file) async {
+        if (!valid()) throw StateError('cancel');
+        if (archiveDelivery != null) return archiveDelivery!(file);
+        final box = context.findRenderObject() as RenderBox;
+        await shareArchive(
+          file,
+          () => SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(file.path)],
+              sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+            ),
+          ),
+        );
+      }, sources: chosen);
+      if (valid()) {
+        setState(() {
+          busy = false;
+          exporting = false;
+          message = '已试读核对，保存结果请在目标位置确认';
+        });
+      }
+    } on RangeError {
+      if (valid()) {
+        clear();
+        setState(() {
+          message = '内容过大，请刷新后分批导出';
+        });
+      }
+    } catch (_) {
+      if (valid()) {
+        clear();
+        setState(() {
+          message = '未导出，请联网刷新并重新选择';
+        });
+      }
+    }
+  }
+
+  Future<void> refresh() async {
+    if (!active || busy) return;
+    final visit = ++generation;
+    bool valid() => active && visit == generation;
+    try {
+      final fresh = await scan(valid);
       if (!valid()) return;
       setState(() {
         verified = true;
-        items = [
-          for (final e in local)
-            if (!marks.contains(e.id.split('/').first)) e,
-          for (final gift in board.texts)
-            (
-              id: 'gift/${gift.copyId}',
-              label: '${gift.title} · ${gift.byline}',
-              kind: ArchiveKind.gift,
-              missing: gift.missing,
-            ),
-        ];
+        items = fresh;
         if (!items.any((e) => e.id == cover && !e.missing)) cover = null;
         message = '只列已获导出权的素材。查看、下载和转交各需单独授权。';
         busy = false;
@@ -161,15 +264,19 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
                   ChoiceChip(
                     label: Text(f.label),
                     selected: f == format,
-                    onSelected: (_) => setState(() {
-                      format = f;
-                      cover = null;
-                    }),
+                    onSelected: busy
+                        ? null
+                        : (_) => setState(() {
+                            format = f;
+                            cover = null;
+                          }),
                   ),
               ],
             ),
             Text(message),
             if (busy) const LinearProgressIndicator(),
+            if (exporting)
+              TextButton(onPressed: clear, child: const Text('取消导出')),
             if (active && !busy && verified) ...[
               Text(
                 '已选实有 $count 件 · 缺件 $missing 件',
@@ -179,6 +286,9 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
                 Text(cover == null ? '纯文字封面' : '已选照片封面'),
               if (format == ArchiveFormat.data)
                 const Text('JSON 记录与影像索引，按来源计件'),
+              if (count > 0) const Text('试读通过后将打开系统分享。只有一个接收应用时，系统可能直接交给该应用。'),
+              if (count > 0)
+                FilledButton(onPressed: export, child: const Text('生成并试读导出包')),
               if (rows.isEmpty) const Text('没有符合条件的素材'),
               for (final e in rows)
                 if (e.missing)

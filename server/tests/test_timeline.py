@@ -50,6 +50,8 @@ def test_gift_copy_is_independent(client, engine):
     with engine.begin() as conn:
         conn.execute(text("update gift_copies set body='虚构正文' where title='本人副本'"))
     assert not preview(b)[0]["missing"]
+    assert preview(b)[0]["body"] == "虚构正文"
+    assert preview(b)[0]["accepted"]
     assert [v["title"] for v in preview(b)] == ["本人副本"]
     with engine.begin() as conn:
         conn.execute(text("update gift_copies set exporters=null where title='本人副本'"))
