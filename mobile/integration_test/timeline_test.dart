@@ -215,6 +215,14 @@ void main() {
     await wait('本机回收站为空');
     final old = (await diaryRows(owner))
         .singleWhere((r) => r['body'] == '虚构旧信');
+    final details = find.descendant(
+      of: find.byKey(ValueKey(('record', old['id']))),
+      matching: find.text('记录详情与编辑'),
+    );
+    await t.ensureVisible(details);
+    await t.pumpAndSettle();
+    await t.tap(details);
+    await t.pumpAndSettle();
     final remove = find.byKey(ValueKey("remove-${old['id']}"));
     await t.ensureVisible(remove);
     await t.pumpAndSettle();
