@@ -18,6 +18,7 @@ from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
+from .elder_models import ElderInvitation, ElderLink
 from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
 
 router = APIRouter(
@@ -115,6 +116,17 @@ def videos(body: PhotoScope, current: Current, db: DB) -> PhotoBoard:
     return media_board(body, current, db, VideoGrant)
 
 
+def former_peers(db, family, me):
+    pairs = db.scalars(
+        select(Partnership).where(
+            Partnership.family_id == family,
+            Partnership.ended_at.is_not(None),
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+    )
+    return {p.second_id if p.first_id == me else p.first_id for p in pairs}
+
+
 def media_board(body, current, db, grant):
     people = check(body, current, db)
     rows = db.scalars(
@@ -124,9 +136,10 @@ def media_board(body, current, db, grant):
             grant.access != "revoked",
         )
     )
+    blocked = former_peers(db, body.family, people[body.member])
     return PhotoBoard(
         here=current[0].scope_id,
-        devices=list(targets(db, people)),
+        devices=list(targets(db, {k: v for k, v in people.items() if v not in blocked})),
         items=[
             info(r)
             for r in rows
@@ -260,6 +273,10 @@ def media_change(body, request, current, db, grant, payload=None):
         if body.access == "revoked":
             row.preview = b""
     else:
+        if body.recipient not in people or people[body.recipient] in former_peers(
+            db, body.family, people[body.member]
+        ):
+            raise HTTPException(403, "unavailable")
         if not any(
             t.member == body.recipient and t.target == body.target for t in targets(db, people)
         ):
@@ -382,7 +399,79 @@ def media_read(body, request, current, db, grant):
     )
 
 
+class AlbumContact(Model):
+    member: UUID
+    name: str
+    role: str
+    child: str
+    sent: int
+    received: int
+    revoked: int
+
+
+def contacts(db, body, people, here):
+    refs = {pid: ref for ref, pid in people.items()}
+    links = db.execute(
+        select(ElderLink, ElderInvitation.role)
+        .join(ElderInvitation, ElderInvitation.invitation_id == ElderLink.invitation_id)
+        .where(
+            ElderLink.family_id == body.family,
+            ElderInvitation.status == "accepted",
+            ElderInvitation.family_id == body.family,
+            ElderInvitation.child_id == ElderLink.child_id,
+        )
+        .order_by(ElderLink.child_id, ElderInvitation.role, ElderLink.elder_id)
+    )
+    valid = set(
+        db.execute(
+            select(Person.person_id, DeviceSession.scope_id)
+            .join(DeviceSession, DeviceSession.account_id == Person.account_id)
+            .where(
+                Person.person_id.in_(refs),
+                DeviceSession.trusted,
+                DeviceSession.expires_at > func.clock_timestamp(),
+            )
+        )
+    )
+    totals = {ref: [0, 0, 0] for ref in people}
+    for g in (PhotoGrant, VideoGrant):
+        for sender, recipient, access, target, count in db.execute(
+            select(g.sender, g.recipient, g.access, g.target, func.count())
+            .where(
+                g.family == body.family,
+                (g.sender == body.member) | ((g.recipient == body.member) & (g.target == here)),
+            )
+            .group_by(g.sender, g.recipient, g.access, g.target)
+        ):
+            outgoing = sender == body.member
+            ref = recipient if outgoing else sender
+            if ref not in totals:
+                continue
+            if access == "revoked":
+                totals[ref][2] += count
+            elif not outgoing:
+                totals[ref][1] += count
+            elif (people[ref], target) in valid:
+                totals[ref][0] += count
+    for link, role in links:
+        ref = refs.get(link.elder_id)
+        if not ref or ref == body.member:
+            continue
+        sent, received, revoked = totals[ref]
+        yield AlbumContact(
+            member=ref,
+            name=db.get(Person, link.elder_id).nickname,
+            role=role,
+            child=db.get(Person, link.child_id).nickname,
+            sent=sent,
+            received=received,
+            revoked=revoked,
+        )
+
+
 class CoupleBoard(PhotoBoard):
+    contacts: list[AlbumContact]
+    ended: bool
     relation: str
 
 
@@ -432,7 +521,10 @@ def couple_board(body: PhotoScope, current: Current, db: DB) -> CoupleBoard:
             )
         )
         items = [info(r) for r in rows if directions.get(r.sender) == r.recipient]
+    ended = bool(former_peers(db, body.family, people[body.member]))
     return CoupleBoard(
+        ended=ended,
+        contacts=list(contacts(db, body, people, current[0].scope_id)) if pair or ended else [],
         here=current[0].scope_id,
         devices=devices,
         items=items,

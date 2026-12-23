@@ -14,8 +14,10 @@ from .test_child_registration import pair
 
 
 @pytest.mark.parametrize("video", [False, True])
-def test_photos(client, engine, video):
-    a, b, _ = pair(client, 9643 if video else 9641)
+@pytest.mark.parametrize("ended", [False, True])
+def test_photos(client, engine, video, ended):
+    first = (8571 if ended else 9641) + (2 if video else 0)
+    a, b, _ = pair(client, first)
 
     def scope(user):
         h = client.get("/v1/spaces", headers=bearer(user)).json()["items"][0]
@@ -142,11 +144,24 @@ def test_photos(client, engine, video):
                 {"id": upload["asset"]},
             )
         )
+    if ended:
+        assert (
+            client.post(
+                "/v1/partnership",
+                headers=bearer(a),
+                json={"familyId": src["family"], "action": "end", "rosterVersion": 1},
+            ).status_code
+            == 200
+        )
+        assert not any(d["member"] == dst["member"] for d in call(a, "list", src)["devices"])
+        call(a, "change", upload | {"asset": str(uuid4())}, 403)
+        call(a, "change", upload)
     read = dst | {"asset": upload["asset"], "version": 1, "kind": "original"}
     call(a, "read", read, 403)
     call(b, "read", read | {"family": str(uuid4())}, 403)
     other = client.post(
-        "/v1/sessions", json=credentials(9644 if video else 9642) | {"device": "android"}
+        "/v1/sessions",
+        json=credentials(first + 1) | {"device": "android"},
     ).json()
     call(other, "read", read, 403)
     code = client.get("/v1/devices", headers=bearer(other)).json()["here"]["code"]
@@ -156,7 +171,7 @@ def test_photos(client, engine, video):
             headers=bearer(b),
             json={
                 "code": code,
-                "password": credentials(9644 if video else 9642)["password"],
+                "password": credentials(first + 1)["password"],
                 "recover": False,
             },
         ).status_code
@@ -197,6 +212,9 @@ def test_photos(client, engine, video):
     assert not call(b, "list", dst)["items"]
     call(a, "change", upload, 409)
 
+    if ended:
+        return
+
     # Simulate a new membership in the same family for the same account.
     new_asset = str(uuid4())
     call(a, "change", upload | {"asset": new_asset})
@@ -219,4 +237,5 @@ def test_photos(client, engine, video):
         end(client, b)
         change(client, b, "leave", preview(client, b)["target"])
         call(a, "change", pending, 403)
+        call(a, "change", pending | {"access": "revoked", "data": "", "version": 1}, 403)
         call(b, "list", new_scope, 403)

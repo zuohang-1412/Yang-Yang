@@ -506,6 +506,48 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
       _videoViewer(context, url, () => valid, test, () async => valid);
   Future<void> play(PhotoInfo item) async {
     setState(() => busy = true);
+    // The normal refresh pauses while the player owns the current route.
+    var watching = true;
+    var denied = false;
+    var checking = false;
+    Future<bool> authorized() async {
+      if (!valid || !watching) return false;
+      try {
+        final latest = await widget.repo.authenticated(
+          (a, t) => a.videoBoard(scope!, t),
+        );
+        if (latest.items.any(
+          (i) =>
+              i.asset == item.asset &&
+              i.version == item.version &&
+              i.access == 'original' &&
+              i.target == latest.here &&
+              i.recipient == scope!.member,
+        )) {
+          return valid && watching;
+        }
+      } on ApiFailure catch (e) {
+        // Existing offline leases are bounded by expiry, never extended here.
+        if (e.code == 'network') return valid && watching;
+      } catch (_) {
+        // An unreadable response cannot prove access.
+      }
+      if (watching && valid) {
+        denied = true;
+        lock();
+      }
+      return false;
+    }
+
+    final watch = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (checking || !valid) return;
+      checking = true;
+      try {
+        await authorized();
+      } finally {
+        checking = false;
+      }
+    });
     try {
       await playSynced(
         cacheKey!,
@@ -513,12 +555,31 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
         item.size,
         item.digest,
         () => valid,
-        (url) => probe(url, false),
+        (url) => _videoViewer(context, url, () => valid, false, authorized),
       );
     } catch (_) {
       originals.remove(item.asset);
       message = '无法播放，请联网重新下载';
     } finally {
+      watching = false;
+      watch.cancel();
+      if (denied) {
+        originals.remove(item.asset);
+        final key = cacheKey!;
+        try {
+          final saved = await vault.read(key: key);
+          if (saved != null && active) {
+            final data = jsonDecode(saved);
+            data['originals'].remove(item.asset);
+            data['files'].remove(item.asset);
+            data['board']['items'].removeWhere((i) => i['asset'] == item.asset);
+            await vault.write(key: key, value: jsonEncode(data));
+          }
+          await pruneVideos(key, originals);
+        } catch (_) {
+          await vault.delete(key: key);
+        }
+      }
       if (mounted) {
         setState(() => busy = false);
         if (!valid && foreground) unawaited(run());
@@ -658,7 +719,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
             children: [
               if (video)
                 Text(
-                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。" : "只发送本机提取的静态封面，不含声音和定位，不能恢复原片。"}删除故事不会撤回授权，已另存文件无法收回。',
+                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。" : "只发送本机提取的静态封面，不含声音和定位，不能恢复原片。"}删除故事不会撤回授权，已另存文件无法收回。',
                 )
               else ...[
                 StoryPhoto(
@@ -667,7 +728,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                   active: widget.active,
                 ),
                 Text(
-                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
+                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
                 ),
               ],
             ],
@@ -770,7 +831,9 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                   for (final d in board!.devices.where(
                     (d) => d.target != board!.here,
                   )) ...[
-                    Text('${d.name} · ${d.device} ${d.target.substring(0, 8)}'),
+                    Text(
+                      '${d.name} · ${d.member.substring(0, 8)} · ${d.device} ${d.target.substring(0, 8)}',
+                    ),
                     Wrap(
                       children: [
                         TextButton(
@@ -787,7 +850,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                 for (final i in board!.items) ...[
                   const Divider(),
                   Text(
-                    '${i.asset.substring(0, 8)} → ${i.target.substring(0, 8)} · ${i.access == "original" ? (video ? "允许原片" : "允许原图") : "仅预览"}',
+                    '${i.sender.substring(0, 8)} → ${i.recipient.substring(0, 8)} · ${i.asset.substring(0, 8)} → ${i.target.substring(0, 8)} · ${i.access == "original" ? (video ? "允许原片" : "允许原图") : "仅预览"}',
                   ),
                   if (i.sender == scope!.member && online)
                     Wrap(

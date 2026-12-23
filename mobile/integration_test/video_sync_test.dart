@@ -315,6 +315,23 @@ void main() {
     await hit('下载原片 / 重试');
     await waitFor('播放同步原片');
     expect(await syncedBlockCount(key), 3);
+    if (const bool.fromEnvironment('ALBUM_HISTORY')) {
+      await api.managePartnership(
+        PartnershipAction(
+          familyId: h.familyId,
+          action: 'end',
+          rosterVersion: 1,
+        ),
+        author.token,
+      );
+      final old = asset;
+      asset = const Uuid().v4();
+      await expectLater(change('original', 0), throwsA(isA<ApiFailure>()));
+      asset = old;
+      await hit('联网核对 / 重试');
+      await waitFor('播放同步原片');
+      debugPrint('VIDEO126 retained');
+    }
     if (cold) {
       await vault.write(key: marker, value: 'ready');
       debugPrint('COLD118 READY');
@@ -344,11 +361,28 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await t.pumpAndSettle();
     expect(find.byType(VideoPlayer), findsNothing);
-    await change('preview', 1);
-    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    if (const bool.fromEnvironment('ALBUM_HISTORY')) {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await waitFor('播放同步原片');
+      await hit('播放同步原片');
+      await waitFor('播放');
+      final player = t.widget<VideoPlayer>(find.byType(VideoPlayer)).controller;
+      await t.tap(find.text('播放'));
+      for (var i = 0; i < 30 && player.value.position == Duration.zero; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(player.value.isPlaying, isTrue);
+      expect(player.value.position, greaterThan(Duration.zero));
+      await change('preview', 1);
+      debugPrint('VIDEO126 downgraded during playback');
+    } else {
+      await change('preview', 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
     await t.pump();
     await waitFor('查看预览');
     expect(find.text('播放同步原片'), findsNothing);
+    expect(find.byType(VideoPlayer), findsNothing);
     expect(await syncedBlockCount(key), 0);
     await change('revoked', 2);
     await hit('联网核对 / 重试');

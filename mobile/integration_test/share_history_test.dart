@@ -255,6 +255,36 @@ void main() {
       await hit('仅发预览');
       await hit('下一张');
       await hit('下一张');
+      if (const bool.fromEnvironment('ALBUM_HISTORY')) {
+        await api.managePartnership(
+          PartnershipAction(
+            familyId: h.familyId,
+            action: 'end',
+            rosterVersion: 1,
+          ),
+          author.token,
+        );
+        await hit('确认发送');
+        await hit('联网核对 / 重试');
+        expect(find.text('仅发预览'), findsNothing);
+        final after = (await api.photoBoard(scope, author.token)).items;
+        expect(after.length, 5);
+        for (final item in after) {
+          final file = await api.readPhotoFile(
+            PhotoRead(
+              family: h.familyId,
+              member: peer.member,
+              asset: item.asset,
+              version: item.version,
+              kind: item.access,
+            ),
+            author.token,
+          );
+          if (item.access == 'original') expect(photos, contains(file.data));
+        }
+        debugPrint('OLD126 retained');
+        return;
+      }
       final old = (await diaryRows(id))
           .firstWhere((r) => r['photo'] == photos.first);
       await diaryRows(

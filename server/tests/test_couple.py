@@ -135,3 +135,94 @@ def test_couple(client, engine):
     assert not board(b, y)["items"]
     post(b, read, r, 403)
     post(a, change, p | {"asset": str(uuid4())}, 403)
+
+
+def test_album_contacts_and_racing_close(client, engine):
+    from .test_elder_invitations import KINDS, draft, register, respond, send_elder
+    from .test_leave import end
+    from .test_parent_invitations import post, setup
+
+    a, b, _ = setup(client, engine, 9721, combined=False)
+    strangers = [register(client, n) for n in range(9723, 9727)]
+    for user, role in zip(strangers, KINDS, strict=True):
+        respond(client, user, send_elder(client, a, draft(client, a, user, role)))
+
+    def scope(user):
+        h = client.get("/v1/spaces", headers=bearer(user)).json()["items"][0]
+        return {"family": h["familyId"], "member": h["member"]}
+
+    def review(user):
+        return post(client, user, "/v1/photos/couple/list", scope(user))
+
+    def board(user):
+        return post(client, user, "/v1/photos/list", scope(user))
+
+    x = scope(a)
+    out = io.BytesIO()
+    Image.new("RGB", (3, 3), "blue").save(out, "PNG")
+    data = out.getvalue()
+
+    def grant(user):
+        return x | {
+            "recipient": scope(user)["member"],
+            "target": board(user)["here"],
+            "asset": str(uuid4()),
+            "version": 0,
+            "access": "original",
+            "digest": sha256(data).hexdigest(),
+            "data": base64.b64encode(data).decode(),
+        }
+
+    url = "/v1/photos/change"
+    assert not review(a)["ended"]
+    first, second, third = map(grant, strangers[:3])
+    for request in (first, second, third):
+        post(client, a, url, request)
+    post(client, a, url, third | {"version": 1, "access": "revoked", "data": ""})
+    late = grant(b)
+    with ThreadPoolExecutor(2) as pool:
+        close = pool.submit(end, client, b)
+        race = client.post(url, json=late, headers=bearer(a))
+        close.result()
+    assert race.status_code in (200, 403)
+    post(client, a, url, late | {"asset": str(uuid4())}, 403)
+    assert len(board(b)["items"]) == int(race.status_code == 200)
+    assert review(a)["ended"]
+
+    def counts(user):
+        return {
+            c["role"]: (c["sent"], c["received"], c["revoked"]) for c in review(user)["contacts"]
+        }
+
+    assert counts(a) == dict(zip(KINDS, [(1, 0, 0), (1, 0, 0), (0, 0, 1), (0, 0, 0)], strict=True))
+    assert set(counts(b).values()) == {(0, 0, 0)}
+    post(client, a, url, first | {"version": 1, "access": "revoked", "data": ""})
+    post(client, a, url, first, 409)
+    assert not board(strangers[0])["items"]
+    read = {"asset": second["asset"], "kind": "original", "version": 1}
+    for u in (strangers[0], b, strangers[3]):
+        post(client, u, "/v1/photos/read", scope(u) | read, 403)
+    assert (
+        post(client, strangers[1], "/v1/photos/read", scope(strangers[1]) | read)["data"]
+        == second["data"]
+    )
+
+    # Same elder, same display names, separate home and membership.
+    elder = strangers[1]
+    other, _, _ = setup(client, engine, 8575, combined=False)
+    respond(client, elder, send_elder(client, other, draft(client, other, elder, KINDS[1])))
+    homes = client.get("/v1/spaces", headers=bearer(elder)).json()["items"]
+    assert len(homes) == 2 and homes[0]["name"] == homes[1]["name"]
+    other_scope = scope(other)
+    ref = next(h["member"] for h in homes if h["familyId"] == other_scope["family"])
+    alt = {"family": other_scope["family"], "member": ref}
+    post(client, elder, "/v1/photos/read", alt | read, 403)
+    separate = second | other_scope | {"asset": str(uuid4()), "recipient": ref}
+    post(client, other, url, separate)
+    post(client, a, url, second | {"version": 1, "access": "revoked", "data": ""})
+    assert (
+        post(client, elder, "/v1/photos/read", alt | read | {"asset": separate["asset"]})["data"]
+        == second["data"]
+    )
+    assert counts(a)[KINDS[1]] == (0, 0, 1)
+    assert counts(other)[KINDS[1]] == (1, 0, 0)

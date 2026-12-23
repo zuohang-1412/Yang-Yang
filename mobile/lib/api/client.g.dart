@@ -48,6 +48,43 @@ final class AcceptTodo {
   };
 }
 
+final class AlbumContact {
+  const AlbumContact({
+    required this.member,
+    required this.name,
+    required this.role,
+    required this.child,
+    required this.sent,
+    required this.received,
+    required this.revoked,
+  });
+  final String member;
+  final String name;
+  final String role;
+  final String child;
+  final int sent;
+  final int received;
+  final int revoked;
+  factory AlbumContact.fromJson(Map<String, dynamic> data) => AlbumContact(
+    member: data['member'] as String,
+    name: data['name'] as String,
+    role: data['role'] as String,
+    child: data['child'] as String,
+    sent: data['sent'] as int,
+    received: data['received'] as int,
+    revoked: data['revoked'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'member': member,
+    'name': name,
+    'role': role,
+    'child': child,
+    'sent': sent,
+    'received': received,
+    'revoked': revoked,
+  };
+}
+
 final class Appointment {
   const Appointment({
     required this.key,
@@ -1297,11 +1334,15 @@ final class CoupleBoard {
     required this.here,
     required this.devices,
     required this.items,
+    required this.contacts,
+    required this.ended,
     required this.relation,
   });
   final String here;
   final List<PhotoTarget> devices;
   final List<PhotoInfo> items;
+  final List<AlbumContact> contacts;
+  final bool ended;
   final String relation;
   factory CoupleBoard.fromJson(Map<String, dynamic> data) => CoupleBoard(
     here: data['here'] as String,
@@ -1311,12 +1352,18 @@ final class CoupleBoard {
     items: (data['items'] as List)
         .map((item) => PhotoInfo.fromJson(item as Map<String, dynamic>))
         .toList(),
+    contacts: (data['contacts'] as List)
+        .map((item) => AlbumContact.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    ended: data['ended'] as bool,
     relation: data['relation'] as String,
   );
   Map<String, dynamic> toJson() => {
     'here': here,
     'devices': devices.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
+    'contacts': contacts.map((item) => item.toJson()).toList(),
+    'ended': ended,
     'relation': relation,
   };
 }
