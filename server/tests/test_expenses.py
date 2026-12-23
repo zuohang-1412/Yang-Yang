@@ -327,8 +327,8 @@ def test_review_race_and_separate_balances(client):
 
 
 def test_splits(client):
-    a, b, h = pair(client, 9860)
-    x = register(client, 9862)
+    a, b, h = pair(client, 9930)
+    x = register(client, 9932)
 
     def book(user):
         return client.get(URL, headers=bearer(user)).json()["books"][0]
