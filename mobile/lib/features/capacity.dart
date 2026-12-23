@@ -88,6 +88,12 @@ class _CapacityPanelState extends State<CapacityPanel> {
                 : '刷新模拟账单',
           ),
         ),
+        FamilySpace(
+          widget.repo,
+          widget.owner,
+          widget.refresh,
+          key: ValueKey((widget.owner, s)),
+        ),
         if (note.isNotEmpty) Text(note),
         if (s != null && s.number > 0)
           Text(
@@ -116,7 +122,7 @@ class _CapacityPanelState extends State<CapacityPanel> {
             ),
         if (d != null && !busy) ...[
           Text(
-            '${widget.owner} · ${d.extra == 50 ? "个人" : "可家庭共享（本版仅本人，暂不分配或转移）"}\n免费 5 GB + 暂估 ${d.extra} GB，虚构示例 ¥${d.cents ~/ 100} / ${d.months} 个月。仅模拟，不扣款。',
+            '${widget.owner} · ${d.extra == 50 ? "个人" : "家庭共享（含本人，共用一池）"}\n免费 5 GB + 暂估 ${d.extra} GB，虚构示例 ¥${d.cents ~/ 100} / ${d.months} 个月。仅模拟，不扣款。',
           ),
           const Text(
             '确认起按 UTC 自然月或年计算，月底无对应日取月末。当期有效，到期降至 5 GB。不自动续购或扩容，不按超额收费。超额暂停新增，给 90 天迁移宽限，期间及之后均可按原权限查看、导出，模拟不删文件。全部功能免费，内容权限不变。',
@@ -130,6 +136,151 @@ class _CapacityPanelState extends State<CapacityPanel> {
               onPressed: () => setState(() => draft = null),
               child: const Text('取消购买'),
             ),
+        ],
+      ],
+    );
+  }
+}
+
+class FamilySpace extends StatefulWidget {
+  const FamilySpace(this.repo, this.owner, this.refresh, {super.key});
+  final IdentityRepository repo;
+  final String owner;
+  final VoidCallback refresh;
+  @override
+  State<FamilySpace> createState() => _FamilySpaceState();
+}
+
+class _FamilySpaceState extends State<FamilySpace> {
+  final revision = IdentityRepository.sessionRevision.value;
+  bool get valid =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
+  PoolView? view;
+  bool busy = false, failed = false;
+  Future<void> load([PoolSlot? slot, String action = '', int gb = 0]) async {
+    if (!valid || busy) return;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      final result = await widget.repo.authenticated((a, t) {
+        if (!valid) throw StateError('会话变化');
+        return slot == null
+            ? a.familyPool(t)
+            : a.changePool(
+                PoolChange(
+                  owner: widget.owner,
+                  key: slot.key,
+                  version: slot.version,
+                  action: action,
+                  gb: gb,
+                ),
+                t,
+              );
+      });
+      if (!valid || result.owner != widget.owner) return;
+      view = result;
+      widget.refresh();
+    } catch (_) {
+      failed = true;
+      view = null;
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  Future<void> edit(PoolSlot slot) async {
+    int? value;
+    final gb = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(slot.label),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('上限不预占空间。低于已用量时保留原件，暂停新增。'),
+              TextField(
+                key: const ValueKey('pool-limit'),
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '上限（1 至 200 GB）'),
+                onChanged: (s) =>
+                    update(() => value = int.tryParse(s, radix: 10)),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: (value ?? 0) >= 1 && value! <= 200
+                  ? () => Navigator.pop(context, value)
+                  : null,
+              child: const Text('确认上限'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (gb != null && valid) await load(slot, 'offer', gb);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = view;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          onPressed: busy ? null : () => load(),
+          child: Text(v == null ? '家庭共享空间' : '刷新共享空间'),
+        ),
+        if (failed) const Text('未能核对，请刷新。个人扩容与加入共享池不可同时使用，已有超额也需足够余量。'),
+        if (v != null) ...[
+          Text('个人已用 ${v.personal} / 5000 字节 · 模拟 1000 字节代表 1 GB'),
+          if (v.enabled)
+            Text('全家共用 200 GB · 剩余 ${v.remaining} 字节\n本人共享用量 ${v.shared} 字节'),
+          if (!v.enabled && v.slots.isEmpty)
+            const Text('暂无共享邀请。购买模拟家庭档后可邀请家人。'),
+          const Text('先用本人 5 GB。接受后，超出部分计入共享池，付费人仅能查看共享用量。退出或到期保留个人额度和原有导出权。'),
+          for (final slot in v.slots) ...[
+            const Divider(),
+            Text(slot.label),
+            Text(switch (slot.status) {
+              'active' => '共享中 · 上限 ${slot.gb} GB · 已用 ${slot.used} 字节',
+              'pending' => '待接受 · 上限 ${slot.gb} GB',
+              _ => '未共享',
+            }),
+            if (slot.manager) ...[
+              TextButton(
+                onPressed: busy ? null : () => edit(slot),
+                child: Text(
+                  ['active', 'pending'].contains(slot.status) ? '调整上限' : '设限邀请',
+                ),
+              ),
+              if (['active', 'pending'].contains(slot.status))
+                TextButton(
+                  onPressed: busy ? null : () => load(slot, 'revoke'),
+                  child: const Text('撤销共享'),
+                ),
+            ] else if (slot.status == 'pending') ...[
+              FilledButton(
+                onPressed: busy ? null : () => load(slot, 'accept'),
+                child: const Text('接受共享'),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => load(slot, 'decline'),
+                child: const Text('拒绝共享'),
+              ),
+            ] else
+              TextButton(
+                onPressed: busy ? null : () => load(slot, 'leave'),
+                child: const Text('退出共享'),
+              ),
+          ],
         ],
       ],
     );

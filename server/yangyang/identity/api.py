@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from .capacity import CapacityRequest, CapacityState, capacity
 from .models import Account, Challenge, CloudSample, DeviceSession, Person
 from .passwords import hash_password, verify_password
+from .pool import PoolChange, PoolView, pool
 from .quota import personal_grants
 from .schema import (
     Model,
@@ -434,8 +435,7 @@ def cloud_owner(current):
 def sample_usage(db: Session, current, body: QuotaUpload | None = None) -> Usage:
     account = cloud_owner(current)
     # Local simulation only: each GB of entitlement supplies 1000 test bytes.
-    state = capacity(db, account)
-    limit = (free_quota(current, db).free_gb + (state.extra if state.active else 0)) * 1000
+    _, limit = pool(db, account)
     return account_usage(db, account, limit, body)
 
 
@@ -512,10 +512,26 @@ def capacity_status(current: Current, db: DB) -> CapacityState:
 
 @router.post("/me/quota/capacity", operation_id="confirmCapacity")
 def confirm_capacity(body: CapacityRequest, current: Current, db: DB) -> CapacityState:
-    result = capacity(db, cloud_owner(current), body)
+    account = cloud_owner(current)
+    view, _ = pool(db, account)
+    if any(not s.manager and s.status == "active" for s in view.slots):
+        raise HTTPException(409, "leave_pool_first")
+    result = capacity(db, account, body)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "receipt_conflict") from exc
     return result
+
+
+@router.get("/me/quota/pool", operation_id="familyPool")
+def family_pool(current: Current, db: DB) -> PoolView:
+    return pool(db, cloud_owner(current))[0]
+
+
+@router.post("/me/quota/pool", operation_id="changePool")
+def change_pool(body: PoolChange, current: Current, db: DB) -> PoolView:
+    view, _ = pool(db, cloud_owner(current), body)
+    db.commit()
+    return view

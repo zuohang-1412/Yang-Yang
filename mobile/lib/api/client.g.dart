@@ -4069,6 +4069,107 @@ final class PhotoTarget {
   };
 }
 
+final class PoolChange {
+  const PoolChange({
+    required this.owner,
+    required this.key,
+    required this.version,
+    required this.action,
+    required this.gb,
+  });
+  final String owner;
+  final String key;
+  final String version;
+  final String action;
+  final int gb;
+  factory PoolChange.fromJson(Map<String, dynamic> data) => PoolChange(
+    owner: data['owner'] as String,
+    key: data['key'] as String,
+    version: data['version'] as String,
+    action: data['action'] as String,
+    gb: data['gb'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'key': key,
+    'version': version,
+    'action': action,
+    'gb': gb,
+  };
+}
+
+final class PoolSlot {
+  const PoolSlot({
+    required this.key,
+    required this.version,
+    required this.label,
+    required this.manager,
+    required this.status,
+    required this.gb,
+    required this.used,
+  });
+  final String key;
+  final String version;
+  final String label;
+  final bool manager;
+  final String status;
+  final int gb;
+  final int used;
+  factory PoolSlot.fromJson(Map<String, dynamic> data) => PoolSlot(
+    key: data['key'] as String,
+    version: data['version'] as String,
+    label: data['label'] as String,
+    manager: data['manager'] as bool,
+    status: data['status'] as String,
+    gb: data['gb'] as int,
+    used: data['used'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'version': version,
+    'label': label,
+    'manager': manager,
+    'status': status,
+    'gb': gb,
+    'used': used,
+  };
+}
+
+final class PoolView {
+  const PoolView({
+    required this.owner,
+    required this.personal,
+    required this.shared,
+    required this.enabled,
+    required this.remaining,
+    required this.slots,
+  });
+  final String owner;
+  final int personal;
+  final int shared;
+  final bool enabled;
+  final int remaining;
+  final List<PoolSlot> slots;
+  factory PoolView.fromJson(Map<String, dynamic> data) => PoolView(
+    owner: data['owner'] as String,
+    personal: data['personal'] as int,
+    shared: data['shared'] as int,
+    enabled: data['enabled'] as bool,
+    remaining: data['remaining'] as int,
+    slots: (data['slots'] as List)
+        .map((item) => PoolSlot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'personal': personal,
+    'shared': shared,
+    'enabled': enabled,
+    'remaining': remaining,
+    'slots': slots.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class PreferencePolicy {
   const PreferencePolicy({required this.owner, required this.allowed});
   final String owner;
@@ -6282,6 +6383,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/quota/capacity',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PoolView> familyPool(String token) async {
+    return PoolView.fromJson(
+      await transport.send('GET', '/v1/me/quota/pool', token: token),
+    );
+  }
+
+  Future<PoolView> changePool(PoolChange body, String token) async {
+    return PoolView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/quota/pool',
         body: body.toJson(),
         token: token,
       ),

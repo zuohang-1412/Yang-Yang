@@ -1,0 +1,169 @@
+"""Small local billing simulation. Only sum byte counts across accounts."""
+
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import Field
+from sqlalchemy import func, select
+
+from . import capacity
+from .models import Account, CapacityOrder, CloudSample, Person
+from .schema import Model
+
+
+class PoolChange(Model):
+    owner: str
+    key: str
+    version: str
+    action: str
+    gb: int = Field(ge=0, le=200, strict=True)
+
+
+class PoolSlot(Model):
+    key: str
+    version: str
+    label: str
+    manager: bool
+    status: str
+    gb: int
+    used: int
+
+
+class PoolView(Model):
+    owner: str
+    personal: int
+    shared: int
+    enabled: bool
+    remaining: int
+    slots: list[PoolSlot]
+
+
+def usage(db, owner):
+    return (
+        db.scalar(select(func.sum(CloudSample.size_bytes)).where(CloudSample.owner == owner)) or 0
+    )
+
+
+def change_slot(order, slot, change, occupied, available, demand):
+    def reject():
+        raise HTTPException(409, "refresh_pool")
+
+    if change.version != slot.version:
+        reject()
+    action = change.action
+    if slot.manager:
+        if action == "offer" and change.gb:
+            status = "active" if slot.status == "active" else "pending"
+        elif action == "revoke" and slot.status in ("pending", "active"):
+            status = "closed"
+        else:
+            reject()
+    elif action == "accept" and slot.status == "pending":
+        if occupied or demand > min(available, slot.gb * 1000):
+            reject()
+        status = "active"
+    elif (action, slot.status) in (("decline", "pending"), ("leave", "active")):
+        status = "closed"
+    else:
+        reject()
+    entry = {
+        "status": status,
+        "gb": change.gb if slot.manager else slot.gb,
+        "version": str(uuid4()),
+    }
+    order.shares = {**order.shares, slot.key: entry}
+
+
+def pool(db, account, change=None):
+    from ..family.assign import roster
+    from ..family.models import Membership
+
+    me = account.account_id
+    slots = []
+    limit = 5000
+    shared = remaining = 0
+    enabled = occupied = False
+    target = None
+    homes = select(Membership.family_id).join(Person).where(Person.account_id == me)
+    peers = select(Person.account_id).join(Membership).where(Membership.family_id.in_(homes))
+    # Lock potential payers and the caller in stable order before reading balances.
+    db.execute(
+        select(Account.account_id)
+        .where((Account.account_id == me) | Account.account_id.in_(peers))
+        .order_by(Account.account_id)
+        .with_for_update()
+    ).all()
+    total = usage(db, me)
+    orders = db.scalars(
+        select(CapacityOrder).where(
+            (CapacityOrder.owner == me) | CapacityOrder.owner.in_(peers),
+            CapacityOrder.expires > capacity.clock(),
+        )
+    ).all()
+    for order in orders:
+        manager = order.owner == me
+        if order.extra == 50:
+            if manager:
+                occupied = True
+                limit = 55000
+            continue
+        payer = db.get(Account, order.owner)
+        if not payer.active:
+            continue
+        person = db.scalar(select(Person).where(Person.account_id == order.owner))
+        pairs = roster(db, (None, payer, person), lock=True)
+        payer_used = max(0, usage(db, order.owner) - 5000)
+        consumed = payer_used
+        mine = None
+        candidates = []
+        for ref, (source, label) in pairs.items():
+            member = db.scalar(select(Membership).where(Membership.member_ref == ref))
+            user = db.get(Person, member.person_id).account_id
+            key = f"{order.number}/{source}/{ref}"
+            entry = order.shares.get(key, {})
+            status = entry.get("status", "none")
+            used = 0
+            if status == "active":
+                used = max(0, usage(db, user) - 5000)
+                consumed += used
+                if user == me:
+                    mine = (used, entry["gb"])
+            if not manager and (user != me or status not in ("pending", "active")):
+                continue
+            slot = PoolSlot(
+                key=key,
+                version=entry.get("version", ""),
+                manager=manager,
+                label=label
+                if manager
+                else f"{person.nickname} · {payer.public_id} · {label.split(' · ')[-1]}",
+                gb=entry.get("gb", 0),
+                status=status,
+                used=used,
+            )
+            slots.append(slot)
+            if change and slot.key == change.key:
+                candidates.append(slot)
+        available = max(0, 200000 - consumed)
+        if manager or mine:
+            occupied = True
+            enabled = True
+            shared, cap = (payer_used, 200) if manager else mine
+            remaining = available
+            limit = 5000 + min(cap * 1000, shared + available)
+        for slot in candidates:
+            target = order, slot, available
+    if change:
+        if not target or change.owner != account.public_id:
+            raise HTTPException(409, "refresh_pool")
+        order, slot, available = target
+        change_slot(order, slot, change, occupied, available, max(0, total - 5000))
+        return pool(db, account)
+    return PoolView(
+        owner=account.public_id,
+        personal=min(total, 5000),
+        shared=shared,
+        enabled=enabled,
+        remaining=remaining,
+        slots=slots,
+    ), limit

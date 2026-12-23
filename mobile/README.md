@@ -398,3 +398,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 测试接口注册，启动离线与提交成功后丢回执由驱动注入。界面重新连接、打开提醒与免打扰和免费额度、取消、确认、重新启动后查单与用量读回走实际应用。确认前不写订单，丢回执后不自动重试。
+
+## v0.11.21 分配家庭共享空间
+
+在一次性 schema 创建禾甲、禾乙、禾丙（虚构号码 13900148990 至 13900148992，使用 accounts.dart 的测试口令），注入同家三条成年成员关系，预置信任测试登录会话。只启动回环服务，Android 反向转发同端口。按 0 至 4 顺序串行运行，偶数 Android，奇数 iOS，保留同一安装与库。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18761 --dart-define=POOL_PHASE="$PHASE" integration_test/pool_test.dart
+```
+
+依次由禾甲模拟购买并设限、禾乙接受并通过接口试存、禾甲冷启核对余额与导出隔离、禾乙冷启退出后导出、Android 换禾丙拒绝。通过驱动登录和断网，重新连接后经提醒与免打扰、免费额度进入共享面板。

@@ -23,6 +23,16 @@ class _Repo extends Fake implements IdentityRepository, Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/pool')) {
+      return const PoolView(
+        owner: 'A',
+        personal: 5000,
+        shared: 1234,
+        enabled: true,
+        remaining: 198766,
+        slots: [],
+      ).toJson();
+    }
     if (method == 'POST') {
       writes++;
       if (fail) throw const ApiFailure('network');
@@ -52,6 +62,19 @@ class _Repo extends Fake implements IdentityRepository, Transport {
 }
 
 void main() {
+  testWidgets('换号期间的共享用量不进入新会话', (t) async {
+    final repo = _Repo()..change = true;
+    var refreshes = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: FamilySpace(repo, 'A', () => refreshes++)),
+      ),
+    );
+    await t.tap(find.text('家庭共享空间'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('1234'), findsNothing);
+    expect(refreshes, 0);
+  });
   testWidgets('失败查无原单，重试沿用相同回执', (t) async {
     final repo = _Repo()..fail = true;
     await t.pumpWidget(

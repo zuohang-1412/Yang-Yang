@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, text
+from sqlalchemy import JSON, DateTime, ForeignKey, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -65,6 +65,7 @@ class CloudSample(Base):
 
 class CapacityOrder(Base):
     __tablename__ = "capacity_orders"
+    shares: Mapped[dict] = mapped_column(JSON, server_default="{}")
 
     owner: Mapped[UUID] = mapped_column(
         ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
