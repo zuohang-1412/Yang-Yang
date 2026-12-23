@@ -1,5 +1,15 @@
 part of 'diary.dart';
 
+Future<Uint8List> videoCover(Uri url) async {
+  final data = await clipChannel
+      .invokeMethod<Uint8List>('videoCover', url.toString())
+      .timeout(const Duration(seconds: 15));
+  if (data == null || data.isEmpty || data.length > 262144) {
+    throw const FormatException();
+  }
+  return data;
+}
+
 String photoDigest(Uint8List bytes) => sha256.convert(bytes).toString();
 
 Future<Uint8List> syncPreview(Uint8List raw) async {
@@ -290,12 +300,28 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
         if (change != null) {
           if (video) {
             if (change.version == 0) {
-              await readClip(
-                widget.owner,
-                widget.row!['id'],
-                () => valid,
-                (url) => uploadVideo(token, change.toJson(), url),
-              );
+              if (change.access == 'preview') {
+                late Uint8List bytes;
+                await readClip(widget.owner, widget.row!['id'], () => valid, (
+                  url,
+                ) async {
+                  bytes = await videoCover(url);
+                });
+                if (!valid) return;
+                await uploadVideo(
+                  token,
+                  {...change.toJson(), 'digest': photoDigest(bytes)},
+                  null,
+                  cover: bytes,
+                );
+              } else {
+                await readClip(
+                  widget.owner,
+                  widget.row!['id'],
+                  () => valid,
+                  (url) => uploadVideo(token, change.toJson(), url),
+                );
+              }
             } else {
               await uploadVideo(token, change.toJson(), null);
             }
@@ -436,10 +462,14 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
         await purge();
         message = '设备、身份或授权失效，请重新核对';
       }
-    } catch (_) {
+    } catch (error) {
       files.clear();
       originals.clear();
-      message = '校验或保存失败，请重试';
+      message = error is PlatformException && error.code == 'cover_size'
+          ? '此设备仅支持尺寸已知且不超过 1080p 的视频封面，未发送。'
+          : video && change?.access == 'preview' && change?.version == 0
+          ? '封面提取或发送失败，请重试。未发送原片。'
+          : '校验或保存失败，请重试';
     } finally {
       if (active) {
         setState(() {
@@ -628,7 +658,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
             children: [
               if (video)
                 Text(
-                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。删除故事不会撤回授权，已另存文件无法收回。',
+                  '${widget.home!.name} · ${device.name} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。" : "只发送本机提取的静态封面，不含声音和定位，不能恢复原片。"}删除故事不会撤回授权，已另存文件无法收回。',
                 )
               else ...[
                 StoryPhoto(
@@ -665,11 +695,11 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
             target: device.target,
             recipient: device.member,
             asset: operations.putIfAbsent(
-              device.target,
+              '${device.target}.$full',
               () => const Uuid().v4(),
             ),
             version: 0,
-            access: 'original',
+            access: full ? 'original' : 'preview',
             data: '',
             digest: row['video'],
           ),
@@ -724,7 +754,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
         children: [
           if (widget.active() && foreground) ...[
             Text(message),
-            Text(video ? '同步和封面均不算备份。默认仅本机。' : '预览不算异机备份。默认仅本机。'),
+            Text(video ? '同步和封面均不算备份。默认仅本机。仅预览时换机缺少视频原件。' : '预览不算异机备份。默认仅本机。'),
             if (!busy && !reviewing) ...[
               TextButton(
                 onPressed: () => run(),
@@ -743,11 +773,10 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                     Text('${d.name} · ${d.device} ${d.target.substring(0, 8)}'),
                     Wrap(
                       children: [
-                        if (!video)
-                          TextButton(
-                            onPressed: () => send(d, false),
-                            child: const Text('仅发预览'),
-                          ),
+                        TextButton(
+                          onPressed: () => send(d, false),
+                          child: const Text('仅发预览'),
+                        ),
                         TextButton(
                           onPressed: () => send(d, true),
                           child: Text(video ? '允许原片' : '允许原图'),

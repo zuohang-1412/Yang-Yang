@@ -1,3 +1,4 @@
+import 'originals.dart';
 import 'backup_button.dart';
 import 'restore_button.dart';
 import 'backup_manifest.dart';
@@ -1089,7 +1090,7 @@ class _QuotaPageState extends State<_QuotaPage> {
       archives = index.entries;
       copies = [
         for (final e in index.entries)
-          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '异机已备份 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}${checked[e.archive] == null ? '' : ' · 最近自动读回一致 ${checked[e.archive]}'}',
+          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '历史包异机核验通过 · 仅限当时版本 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}${checked[e.archive] == null ? '' : ' · 最近自动读回一致 ${checked[e.archive]}'}',
       ];
       choices
         ..clear()
@@ -1265,6 +1266,11 @@ class _QuotaPageState extends State<_QuotaPage> {
                   child: const Text('刷新本机空间（应用数据和缓存，不含安装包）'),
                 ),
                 const Text('原件仅在手机，手机丢失或卸载可能无法找回。空间不足时可改选自有设备，确认副本前请保留原件。'),
+                OriginalList(
+                  key: ValueKey('originals-${q.owner}'),
+                  owner: q.owner,
+                  active: () => active && quota?.owner == q.owner,
+                ),
                 if (lowSpace) const Text('手机空间不足，请另选位置。模拟试存也需要手机空间。'),
                 OutlinedButton(
                   onPressed: busy ? null : () => refreshScope(),

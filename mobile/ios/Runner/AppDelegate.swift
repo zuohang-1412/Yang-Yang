@@ -1,3 +1,4 @@
+import AVFoundation
 import BackgroundTasks
 import Network
 import UniformTypeIdentifiers
@@ -135,6 +136,23 @@ import UserNotifications
           try? self.stream?.close()
           self.stream = nil
           result(nil)
+        case "videoCover":
+          guard let value = call.arguments as? String, let url = URL(string: value),
+                url.scheme == "http", url.host == "127.0.0.1" else {
+            result(FlutterError(code: "cover", message: nil, details: nil))
+            return
+          }
+          DispatchQueue.global(qos: .userInitiated).async {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 320, height: 320)
+            guard let frame = try? generator.copyCGImage(at: .zero, actualTime: nil),
+                  let bytes = UIImage(cgImage: frame).jpegData(compressionQuality: 0.75) else {
+              DispatchQueue.main.async { result(FlutterError(code: "cover", message: nil, details: nil)) }
+              return
+            }
+            DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: bytes)) }
+          }
         case "readVideo":
           guard let file = self.stream else { result(FlutterError(code: "read", message: nil, details: nil)); return }
           DispatchQueue.global(qos: .userInitiated).async {

@@ -63,7 +63,47 @@ def test_photos(client, engine, video):
         "access": "original",
     }
     if video:
-        call(a, "change", upload | {"access": "preview"}, 422)
+        from .support import sample_video
+
+        clip = sample_video()
+        cover = upload | {
+            "access": "preview",
+            "asset": str(uuid4()),
+            "data": base64.b64encode(clip).decode(),
+            "digest": sha256(clip).hexdigest(),
+        }
+        call(a, "change", cover, 413)
+        call(
+            a,
+            "change",
+            cover
+            | {
+                "data": base64.b64encode(raw[:-262144]).decode(),
+                "digest": sha256(raw[:-262144]).hexdigest(),
+            },
+            422,
+        )
+        out = io.BytesIO()
+        img.save(out, "JPEG")
+        cover.update(
+            data=base64.b64encode(out.getvalue()).decode(),
+            digest=sha256(out.getvalue()).hexdigest(),
+        )
+        call(a, "change", cover)
+        call(a, "change", cover)
+        request = dst | {"asset": cover["asset"], "version": 1, "kind": "preview"}
+        assert call(b, "read", request)["data"]
+        call(b, "read", request | {"kind": "original"}, 403)
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("select length(original) from video_grants where asset=:id"),
+                    {"id": cover["asset"]},
+                )
+                == 0
+            )
+        call(a, "change", cover | {"access": "revoked", "version": 1, "data": ""})
+        call(b, "read", request, 403)
         limit = 50 * 1024 * 1024
         padded = raw.ljust(limit, b"\0")
         large = upload | {"asset": str(uuid4()), "data": "", "digest": sha256(padded).hexdigest()}

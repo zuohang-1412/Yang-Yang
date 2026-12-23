@@ -1,3 +1,4 @@
+import 'package:yangyang/features/originals.dart';
 import 'package:yangyang/features/reminders.dart'
     show DailyRunner, dailyChannel;
 import 'package:yangyang/main.dart' as app;
@@ -47,6 +48,12 @@ Future<void> dailyMain() => app.dailyMain();
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // A standalone iOS launch can attach the system semantics owner after main.
+  // Let the platform settle before the test binding records its baseline.
+  if (Platform.isIOS &&
+      const String.fromEnvironment('RESTORE_COLD_RUN').isNotEmpty) {
+    setUpAll(() => Future<void>.delayed(const Duration(seconds: 2)));
+  }
   testWidgets('个人密钥确认和本机读回', (t) async {
     final c = ProviderContainer();
     addTearDown(c.dispose);
@@ -78,10 +85,17 @@ void main() {
       );
       final restored = await diaryRows(current);
       expect(restored, hasLength(2));
+      final output = BytesBuilder();
       await backupClip(
         current,
         restored.singleWhere((r) => r['video'] != null),
-        (_) async {},
+        (bytes) async {
+          output.add(bytes);
+        },
+      );
+      expect(
+        base64Decode(ascii.decode(output.takeBytes())),
+        orderedEquals(sampleVideo()),
       );
       expect(restored.singleWhere((r) => r['photo'] != null)['body'], '虚构日记');
       debugPrint('RESTORE_OFFLINE_OK');
@@ -195,6 +209,19 @@ void main() {
 
     await hit(find.byTooltip('提醒与免打扰'));
     await hit(find.byTooltip('免费额度'));
+    final localVideo = (await diaryRows(owner))
+        .singleWhere((r) => r['video'] != null);
+    final savedCode = videoCode(owner, localVideo);
+    await hit(find.text('换机核对视频原件'));
+    await hit(find.text('核对本机原件 / 重试'));
+    await t.pump(const Duration(seconds: 1));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SelectableText && (w.data ?? '').contains(savedCode),
+      ),
+      findsOneWidget,
+    );
+    await hit(find.text('换机核对视频原件'));
     await hit(find.text('核对同步和备份内容'));
     await hit(find.text('个人备份 · 私人日记'));
     if (daily.isNotEmpty) {
@@ -480,6 +507,7 @@ void main() {
     );
     expect(text.contains(personalReference), isFalse);
     final video = items.singleWhere((r) => r['clip'] != null);
+    expect(videoCode(owner, video), savedCode);
     expect(video['clip'] == base64Encode(raw), isTrue);
     expect(video['video'], sha256.convert(raw).toString());
 
@@ -542,6 +570,23 @@ void main() {
     addTearDown(() async {
       if (await moved.exists()) await moved.delete();
     });
+    await hit(find.text('换机核对视频原件'));
+    await t.enterText(
+      find.descendant(
+        of: find.byType(OriginalList),
+        matching: find.byType(TextField),
+      ),
+      savedCode,
+    );
+    await hit(find.text('核对本机原件 / 重试'));
+    await t.pump(const Duration(seconds: 1));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SelectableText && (w.data ?? '').contains('视频原件缺失'),
+      ),
+      findsOneWidget,
+    );
+    await hit(find.text('换机核对视频原件'));
     final originals = items.cast<Map<String, dynamic>>();
     Future<bool> yes() async => true;
     final legacy = await restorePersonal(owner, [
@@ -593,7 +638,14 @@ void main() {
       restored.every((r) => r['backup'] == false && !r.containsKey('apiKey')),
       isTrue,
     );
-    await backupClip(owner, video, (data) async {});
+    final recovered = BytesBuilder();
+    await backupClip(owner, video, (data) async {
+      recovered.add(data);
+    });
+    expect(
+      base64Decode(ascii.decode(recovered.takeBytes())),
+      orderedEquals(raw),
+    );
     if (cold.isNotEmpty) {
       await secure.write(key: 'restore-run-$cold', value: 'ready');
       debugPrint('RESTORE_COLD_READY');
