@@ -41,7 +41,8 @@ class IdentityRepository {
 
   Future<void> saveExpense(String owner, ExpenseInput row) => _change(() async {
     final pending = await pendingExpense(owner);
-    if (pending != null && pending.operation != row.operation) {
+    if (await pendingRefund(owner) != null ||
+        (pending != null && pending.operation != row.operation)) {
       throw const ApiFailure('expense_pending');
     }
     final key = '$_scope.expense.$owner';
@@ -54,6 +55,41 @@ class IdentityRepository {
       );
     } on ApiFailure catch (e) {
       if (e.code == 'invalid_input' ||
+          e.code == 'expense_unavailable' ||
+          e.code == 'expense_changed') {
+        await _store.delete(key: key);
+      }
+      rethrow;
+    }
+    await _store.delete(key: key);
+  });
+
+  Future<RefundInput?> pendingRefund(String owner) async {
+    final revision = sessionRevision.value;
+    final raw = await _store.read(key: '$_scope.refund.$owner');
+    await _verifyOwner(owner, revision);
+    return raw == null
+        ? null
+        : RefundInput.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<void> saveRefund(String owner, RefundInput row) => _change(() async {
+    final pending = await pendingRefund(owner);
+    if (await pendingExpense(owner) != null ||
+        (pending != null && pending.operation != row.operation)) {
+      throw const ApiFailure('expense_pending');
+    }
+    final key = '$_scope.refund.$owner';
+    if (pending == null) {
+      await _store.write(key: key, value: jsonEncode(row.toJson()));
+    }
+    try {
+      await authenticated(
+        (api, token) => api.recordRefund(pending ?? row, token),
+      );
+    } on ApiFailure catch (e) {
+      if (e.code == 'refund_exceeded' ||
+          e.code == 'invalid_input' ||
           e.code == 'expense_unavailable' ||
           e.code == 'expense_changed') {
         await _store.delete(key: key);

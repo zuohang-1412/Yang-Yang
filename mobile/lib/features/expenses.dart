@@ -21,6 +21,17 @@ int? expenseCents(String raw) {
 String money(int n) =>
     "${n < 0 ? '-' : ''}${n.abs() ~/ 100}.${(n.abs() % 100).toString().padLeft(2, '0')}";
 
+Iterable<RefundReceipt> refundsFor(ExpenseBook b, ExpenseInput row) =>
+    b.refunds.where(
+      (r) =>
+          r.relation == row.relation &&
+          r.originalAuthor == row.author &&
+          r.originalOperation == row.operation,
+    );
+
+int net(ExpenseBook b, ExpenseInput row) =>
+    refundsFor(b, row).fold(row.cents, (n, r) => n - r.cents);
+
 String detail(ExpenseBook book, ExpenseInput row) {
   final mine = row.author == book.owner;
   final a = mine ? book.name : book.peer, b = mine ? book.peer : book.name;
@@ -34,7 +45,11 @@ String detail(ExpenseBook book, ExpenseInput row) {
     '记账人 $a · 受益人 $who',
     if (row.ownPaid > 0) '$a 付款 ${money(row.ownPaid)}',
     if (row.peerPaid > 0) '$b 付款 ${money(row.peerPaid)}',
+    '原单 ${row.operation}',
     for (final u in row.uses) '${u.label} ${money(u.cents)}',
+    for (final r in refundsFor(book, row))
+      '退款 ${money(r.cents)} 元 · ${r.author == book.owner ? book.name : book.peer} · ${DateTime.parse(r.recorded).toLocal()}\n退款编号 ${r.operation}',
+    '净支出 ${money(net(book, row))} 元',
   ].join('\n');
 }
 
@@ -51,11 +66,13 @@ class _ExpensesState extends State<Expenses> {
   bool busy = false;
   String status = '', query = '';
   ExpenseInput? pending;
+  RefundInput? retry;
+  bool get canAdd => pending == null && retry == null;
   final revision = IdentityRepository.sessionRevision.value;
   bool get current =>
       mounted && revision == IdentityRepository.sessionRevision.value;
 
-  Future<void> load([ExpenseInput? row]) async {
+  Future<void> load([ExpenseInput? row, RefundInput? refund]) async {
     if (busy || !current) return;
     setState(() {
       busy = true;
@@ -66,21 +83,26 @@ class _ExpensesState extends State<Expenses> {
     try {
       final repo = widget.repo;
       if (row != null) await repo.saveExpense(widget.owner, row);
+      if (refund != null) await repo.saveRefund(widget.owner, refund);
+      retry = await repo.pendingRefund(widget.owner);
       final saved = await repo.pendingExpense(widget.owner);
       if (!current) return;
       pending = saved;
       final result = await repo.authenticated((api, t) => api.expenseBooks(t));
       if (!current || await repo.diaryOwner() != widget.owner) return;
       books = result.books;
-      status = books.isEmpty ? '暂无共同账本，确认伴侣关系后可登记' : '只记账，不发起支付';
+      status = books.isEmpty ? '暂无共同账本，确认伴侣关系后可登记' : '只记账，不发起支付或退款';
     } catch (e) {
       if (!current) return;
       try {
+        retry = await widget.repo.pendingRefund(widget.owner);
         pending = await widget.repo.pendingExpense(widget.owner);
       } catch (_) {
         pending = null;
       }
-      status = e is ApiFailure && e.code == 'invalid_input'
+      status = e is ApiFailure && e.code == 'refund_exceeded'
+          ? '退款超过原单剩余金额，未入账，请刷新'
+          : e is ApiFailure && e.code == 'invalid_input'
           ? '内容不符合要求，未入账，请刷新后重新填写'
           : e is ApiFailure &&
                 ['expense_unavailable', 'expense_changed'].contains(e.code)
@@ -112,6 +134,13 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
+              if (retry case final r?) ...[
+                Text('退款待核对 · 原单 ${r.originalOperation}'),
+                FilledButton(
+                  onPressed: busy ? null : () => load(null, r),
+                  child: Text('核对并重试退款 · ${money(r.cents)}'),
+                ),
+              ],
               if (pending case final row?)
                 FilledButton(
                   onPressed: busy ? null : () => load(row),
@@ -132,14 +161,24 @@ class _ExpensesState extends State<Expenses> {
                   initiallyExpanded: b.active,
                   children: [
                     Text(
-                      '${b.active ? "家庭" : "历史"}合计 ${money(b.entries.fold<int>(0, (n, r) => n + r.cents))} 元',
+                      '${b.active ? "家庭" : "历史"}合计 ${money(b.entries.fold<int>(0, (n, r) => n + net(b, r)))} 元',
                     ),
                     for (final r in b.entries)
                       if (detail(b, r).contains(query))
-                        ListTile(title: Text(detail(b, r))),
+                        Column(
+                          key: ValueKey((r.author, r.operation)),
+                          children: [
+                            ListTile(title: Text(detail(b, r))),
+                            if (b.active && canAdd && net(b, r) > 0)
+                              _Refund(
+                                book: b,
+                                row: r,
+                                save: (item) => load(null, item),
+                              ),
+                          ],
+                        ),
                     if (!b.active) const Text('仅可查阅，已停止新增'),
-                    if (b.active && pending == null)
-                      _Entry(book: b, save: load),
+                    if (b.active && canAdd) _Entry(book: b, save: load),
                   ],
                 ),
             ],
@@ -256,6 +295,59 @@ class _EntryState extends State<_Entry> {
                   ),
                 ),
           child: const Text('确认记账'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Refund extends StatefulWidget {
+  const _Refund({required this.book, required this.row, required this.save});
+  final ExpenseBook book;
+  final ExpenseInput row;
+  final ValueChanged<RefundInput> save;
+  @override
+  State<_Refund> createState() => _RefundState();
+}
+
+class _RefundState extends State<_Refund> {
+  String raw = '';
+  @override
+  Widget build(BuildContext context) {
+    final row = widget.row;
+    final limit = net(widget.book, row);
+    final cents = expenseCents(raw);
+    final valid = cents != null && cents > 0 && cents <= limit;
+    return ExpansionTile(
+      maintainState: true,
+      title: const Text('登记退款'),
+      subtitle: Text('最多可记 ${money(limit)} 元'),
+      children: [
+        TextField(
+          key: const ValueKey('本次退款'),
+          decoration: InputDecoration(
+            labelText: '本次退款（元）',
+            errorText: raw.isEmpty || valid
+                ? null
+                : '请填写 0.01 至 ${money(limit)} 元，最多两位小数',
+          ),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (v) => setState(() => raw = v),
+        ),
+        FilledButton(
+          onPressed: !valid
+              ? null
+              : () => widget.save(
+                  RefundInput(
+                    author: widget.book.owner,
+                    relation: row.relation,
+                    operation: const Uuid().v4(),
+                    originalAuthor: row.author,
+                    originalOperation: row.operation,
+                    cents: cents,
+                  ),
+                ),
+          child: const Text('确认记录退款'),
         ),
       ],
     );
