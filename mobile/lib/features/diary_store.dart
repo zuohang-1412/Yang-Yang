@@ -1,3 +1,7 @@
+import 'dart:ui' as ui;
+
+import 'media_groups.dart';
+
 import 'dart:typed_data' show BytesBuilder;
 
 import 'backup_copy.dart' show EmitBytes;
@@ -27,6 +31,7 @@ import 'archive_marks.dart';
 
 part 'story_export.dart';
 part 'archive_source.dart';
+part 'media_scan.dart';
 part 'restore_store.dart';
 
 class _Database extends GeneratedDatabase {
