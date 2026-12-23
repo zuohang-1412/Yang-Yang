@@ -1766,3 +1766,36 @@ Future<List<Map<String, dynamic>>> timelineRows(String owner) =>
           )
           .toList();
     });
+
+// Release the account queue between chunks so revocations can take effect.
+Future<void> sendNasClip(
+  String owner,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) async {
+  var sent = 0;
+  for (int part = 0; sent < row['videoBytes']; part++) {
+    final data = await _queued(owner, (db) async {
+      final result = await db
+          .customSelect(
+            'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+            variables: [Variable.withString(row['id']), Variable.withInt(part)],
+          )
+          .getSingle();
+      return result.read<Uint8List>('bytes');
+    });
+    sent += data.length;
+    if (data.isEmpty || sent > row['videoBytes']) throw const FormatException();
+    await emit(data);
+  }
+}
+
+Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
+    (await diaryRows(owner, recordId: row['id'])).any(
+      (r) =>
+          personalEligible(owner, r) &&
+          r['version'] == row['version'] &&
+          r['photo'] == row['photo'] &&
+          r['video'] == row['video'] &&
+          r['videoBytes'] == row['videoBytes'],
+    );

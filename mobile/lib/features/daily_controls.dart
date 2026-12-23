@@ -141,7 +141,7 @@ class _DailyControlsState extends State<DailyControls>
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const Text('自动备份 · 每日检查一次，系统可能延后。仅上传选中的授权内容，含未选云端原件的记录整篇跳过。自有设备待连接。'),
+      const Text('自动备份 · 每日检查一次，系统可能延后。仅上传选中的授权内容，含未选云端原件的记录整篇跳过。自有设备仅手动复制。'),
       if (jobs.isNotEmpty)
         Text(scheduled ? '已开启 · 系统任务已登记' : '已开启 · 系统任务未登记，仅前台补查'),
       for (final scope in jobs.keys) ...[

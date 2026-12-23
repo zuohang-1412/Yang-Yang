@@ -1,4 +1,8 @@
 import 'originals.dart';
+import 'nas_store.dart';
+
+import 'dart:ui' as ui;
+
 import 'backup_button.dart';
 import 'restore_button.dart';
 import 'backup_manifest.dart';
@@ -6,7 +10,7 @@ import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
 import 'diary.dart'
-    show lettersDue, letterChanges, letterClock, Diary, DiaryView;
+    show videoCover, lettersDue, letterChanges, letterClock, Diary, DiaryView;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 
@@ -43,6 +47,7 @@ import 'backup_copy.dart'
 part 'conditional_page.dart';
 part 'daily_backup.dart';
 part 'daily_controls.dart';
+part 'nas_controls.dart';
 
 const categories = ['活动变更', '到期', '交接'];
 const alerts = MethodChannel('yangyang/reminders');
@@ -1109,6 +1114,18 @@ class _QuotaPageState extends State<_QuotaPage> {
   Widget copyButton(LifeBoard source, String? grant, String label) {
     final owner = quota!.owner;
     final option = grant ?? '个人';
+    Future<bool> matches() async {
+      if (await vault.read(key: key(option)) != '1') return false;
+      if (grant == null) {
+        for (final kind in ['照片', '视频']) {
+          if ((await vault.read(key: key(kind)) ?? '') != choices[kind]) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
     return BackupButton(
       key: ObjectKey(
         grant == null
@@ -1121,6 +1138,7 @@ class _QuotaPageState extends State<_QuotaPage> {
         if (request.action != 'cancel' &&
             (!active ||
                 board != source ||
+                !await matches() ||
                 await widget.repo.diaryOwner() != owner)) {
           throw StateError('scope');
         }
@@ -1131,7 +1149,7 @@ class _QuotaPageState extends State<_QuotaPage> {
         if (!active ||
             board != source ||
             await widget.repo.diaryOwner() != owner ||
-            await vault.read(key: key(option)) != '1') {
+            !await matches()) {
           throw StateError('scope');
         }
         final fresh = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
@@ -1152,7 +1170,7 @@ class _QuotaPageState extends State<_QuotaPage> {
 
   List<Widget> scopeControls(LifeBoard data) => [
     const Text(
-      '账号、档案、关系、权限与协作按授权同步。选择范围后单独创建副本。个人原件需选择云（本地模拟），家庭只含本人已获授权的共享文字。排除密钥、凭据、草稿和助手记忆。',
+      '账号、档案、关系、权限与协作按授权同步。选择范围后单独创建副本。云副本仅含选择云（本地模拟）的记录，家庭只含本人已获授权的共享文字。排除密钥、凭据、草稿和助手记忆。',
     ),
     if (copies.isNotEmpty) ...[
       const Text('隔离服务副本 · 恢复前需重新核对'),
@@ -1179,6 +1197,17 @@ class _QuotaPageState extends State<_QuotaPage> {
             ),
         ],
       ),
+    ],
+    if (choices.containsValue('自有设备')) ...[
+      const Text('自有设备需另行连接 NAS。仅手动复制勾选的私人原件，本机原件保留。'),
+      if (choices['个人'] == '1')
+        TextButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => _NasPage(this, data)),
+          ),
+          child: const Text('连接 NAS 与查看预览'),
+        ),
     ],
     SwitchListTile(
       title: const Text('个人备份 · 私人日记'),
@@ -1302,7 +1331,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                   child: const Text('试存并读回虚构样例'),
                 ),
                 const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
-                const Text('仅在本机记住选择。当前原件仍保存在本机，尚未连接自有设备或上传云端。'),
+                const Text('此项仅用于额度试存。分媒体备份请在同步和备份内容中设置。'),
               ],
               if (busy) const LinearProgressIndicator(),
               Text(status),
