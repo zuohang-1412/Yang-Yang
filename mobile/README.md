@@ -314,3 +314,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.5 AA 分摊
 
 在隔离模拟服务和空白模拟器安装 integration_test/splits_test.dart 调试包。Android 按金额、iOS 按份数，均先试比例。看到 SPLIT pending 后保留安装，结束进程并重开，检查 SPLIT verified 和测试结果。账本夹具经接口建立，离线和丢回执由传输层注入。
+
+## v0.11.6 结清垫款
+
+在全新临时 0062 服务、空白只读 Android 和默认设备集临时 iPhone 运行 `flutter test --no-pub --no-uninstall -d 设备标识 integration_test/settlement_test.dart`。Android 反向转发 18742。按 Android、Android、iOS、iOS、Android、iOS、Android 顺序，轮间终止进程并保留安装。两端共用虚构家庭。账号、原单、分摊和最后的全退由 API 预置，断网和丢回执由传输层注入。还款、收款、重试、全退差额核对均从待办进入。末轮检查 reversal settled。

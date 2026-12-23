@@ -1913,6 +1913,7 @@ final class EraseRecord {
 
 final class ExpenseBook {
   const ExpenseBook({
+    required this.settlements,
     required this.splits,
     required this.relation,
     required this.owner,
@@ -1923,6 +1924,7 @@ final class ExpenseBook {
     required this.reviews,
     required this.refunds,
   });
+  final List<SettlementInput> settlements;
   final List<SplitInput> splits;
   final String relation;
   final String owner;
@@ -1933,6 +1935,9 @@ final class ExpenseBook {
   final List<ReviewInput> reviews;
   final List<RefundReceipt> refunds;
   factory ExpenseBook.fromJson(Map<String, dynamic> data) => ExpenseBook(
+    settlements: (data['settlements'] as List)
+        .map((item) => SettlementInput.fromJson(item as Map<String, dynamic>))
+        .toList(),
     splits: (data['splits'] as List)
         .map((item) => SplitInput.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -1952,6 +1957,7 @@ final class ExpenseBook {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'settlements': settlements.map((item) => item.toJson()).toList(),
     'splits': splits.map((item) => item.toJson()).toList(),
     'relation': relation,
     'owner': owner,
@@ -4826,6 +4832,44 @@ final class SentMatch {
   };
 }
 
+final class SettlementInput {
+  const SettlementInput({
+    required this.author,
+    required this.operation,
+    required this.relation,
+    required this.splitAuthor,
+    required this.splitOperation,
+    required this.paying,
+    required this.cents,
+  });
+  final String author;
+  final String operation;
+  final String relation;
+  final String splitAuthor;
+  final String splitOperation;
+  final bool paying;
+  final int cents;
+  factory SettlementInput.fromJson(Map<String, dynamic> data) =>
+      SettlementInput(
+        author: data['author'] as String,
+        operation: data['operation'] as String,
+        relation: data['relation'] as String,
+        splitAuthor: data['splitAuthor'] as String,
+        splitOperation: data['splitOperation'] as String,
+        paying: data['paying'] as bool,
+        cents: data['cents'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'operation': operation,
+    'relation': relation,
+    'splitAuthor': splitAuthor,
+    'splitOperation': splitOperation,
+    'paying': paying,
+    'cents': cents,
+  };
+}
+
 final class SignIn {
   const SignIn({
     required this.token,
@@ -6168,6 +6212,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/splits',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SettlementInput> recordSettlement(
+    SettlementInput body,
+    String token,
+  ) async {
+    return SettlementInput.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/settlements',
         body: body.toJson(),
         token: token,
       ),

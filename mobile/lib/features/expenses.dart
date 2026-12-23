@@ -105,9 +105,14 @@ class _ExpensesState extends State<Expenses> {
   ExpenseInput? pending;
   RefundInput? retry;
   ReviewInput? decision;
+  SettlementInput? settlement;
   SplitInput? split;
   bool get canAdd =>
-      split == null && decision == null && pending == null && retry == null;
+      settlement == null &&
+      split == null &&
+      decision == null &&
+      pending == null &&
+      retry == null;
   final revision = IdentityRepository.sessionRevision.value;
   bool get current =>
       mounted && revision == IdentityRepository.sessionRevision.value;
@@ -117,6 +122,7 @@ class _ExpensesState extends State<Expenses> {
     RefundInput? refund,
     ReviewInput? review,
     SplitInput? allocation,
+    SettlementInput? receipt,
   ]) async {
     if (busy || !current) return;
     setState(() {
@@ -131,6 +137,8 @@ class _ExpensesState extends State<Expenses> {
       if (refund != null) await repo.saveRefund(widget.owner, refund);
       if (review != null) await repo.saveReview(widget.owner, review);
       if (allocation != null) await repo.saveSplit(widget.owner, allocation);
+      if (receipt != null) await repo.saveSettlement(widget.owner, receipt);
+      settlement = await repo.pendingSettlement(widget.owner);
       split = await repo.pendingSplit(widget.owner);
       decision = await repo.pendingReview(widget.owner);
       retry = await repo.pendingRefund(widget.owner);
@@ -144,6 +152,7 @@ class _ExpensesState extends State<Expenses> {
     } catch (e) {
       if (!current) return;
       try {
+        settlement = await widget.repo.pendingSettlement(widget.owner);
         split = await widget.repo.pendingSplit(widget.owner);
         decision = await widget.repo.pendingReview(widget.owner);
         retry = await widget.repo.pendingRefund(widget.owner);
@@ -185,6 +194,17 @@ class _ExpensesState extends State<Expenses> {
                 onPressed: busy ? null : () => load(),
                 child: const Text('刷新账本'),
               ),
+              if (settlement case final d?) ...[
+                Text(
+                  '结清待核对 · ${d.paying ? "还款" : "收款"} ${money(d.cents)} 元 · 分摊 ${d.splitOperation}',
+                ),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => load(null, null, null, null, d),
+                  child: const Text('重试结清'),
+                ),
+              ],
               if (split case final d?) ...[
                 Text(
                   '分摊待核对 · 原单 ${d.originalOperation} · 承担 ${money(d.firstShare)} / ${money(d.secondShare)}',
@@ -248,6 +268,15 @@ class _ExpensesState extends State<Expenses> {
                               )
                             else
                               const Text("关联后按确认关联者的原单核对 AA"),
+                            if (linkFor(b, r) == null ||
+                                linkFor(b, r)!.author == r.author)
+                              settlementPanel(
+                                b,
+                                r,
+                                b.active && canAdd
+                                    ? (d) => load(null, null, null, null, d)
+                                    : null,
+                              ),
                             if (b.active && canAdd && net(b, r) > 0)
                               _Refund(
                                 book: b,
@@ -500,8 +529,8 @@ class _Comparison extends StatelessWidget {
   return tailFirst ? (net - y, y) : (x, net - x);
 }
 
-String balance(String who, int paid, int share) {
-  final delta = paid - share;
+String balance(String who, int paid, int share, [int adjustment = 0]) {
+  final delta = paid - share + adjustment;
   return '$who 净付 ${money(paid)} · 承担 ${money(share)}\n$who${delta == 0
       ? "无需补差"
       : delta > 0
@@ -550,14 +579,46 @@ class _SplitState extends State<_Split> {
       (d) => d.originalAuthor == r.author && d.originalOperation == r.operation,
     );
     final saved = activeSplit(b, r);
+    final adjustment = transferAdjustment(b, r);
     String result(int back, int x, int y) => [
-      balance(a, r.ownPaid - back, x),
-      balance(c, r.peerPaid - (r.cents - n - back), y),
+      balance(a, r.ownPaid - back, x, adjustment),
+      balance(c, r.peerPaid - (r.cents - n - back), y, -adjustment),
     ].join('\n');
-    if (n == 0) return const Text('已全额退款，无需分摊');
+    if (n == 0 && saved == null) {
+      if (adjustment == 0) return const Text('已全额退款，无需分摊');
+      return Column(
+        children: [
+          Text(
+            '已全额退款 · 原付款各自退回后，${adjustment < 0 ? a : c}应返还 ${money(adjustment.abs())} 元',
+          ),
+          if (widget.save != null)
+            FilledButton(
+              onPressed: () => widget.save!(
+                SplitInput(
+                  author: b.owner,
+                  operation: const Uuid().v4(),
+                  relation: b.relation,
+                  originalAuthor: r.author,
+                  originalOperation: r.operation,
+                  linked: linked,
+                  net: 0,
+                  ownReturned: r.ownPaid,
+                  mode: 'amount',
+                  first: 0,
+                  second: 0,
+                  tailFirst: true,
+                  firstShare: 0,
+                  secondShare: 0,
+                ),
+              ),
+              child: const Text('核对全退后差额'),
+            ),
+        ],
+      );
+    }
     if (saved != null) {
       return Text(
-        'AA 已确认 · 采用 $a 的原单 ${r.operation}\n按${modes[saved.mode]}${saved.mode == "amount" ? "" : " ${saved.first} : ${saved.second} · 尾差归${saved.tailFirst ? a : c}"}\n${result(saved.ownReturned, saved.firstShare, saved.secondShare)}',
+        'AA 已确认 · 采用 $a 的原单 ${r.operation}\n按${modes[saved.mode]}${saved.mode == "amount" ? "" : " ${saved.first} : ${saved.second} · 尾差归${saved.tailFirst ? a : c}"}\n承担 ${money(saved.firstShare)} / ${money(saved.secondShare)} 元',
       );
     }
     if (widget.save == null) return const SizedBox.shrink();
@@ -645,4 +706,114 @@ class _SplitState extends State<_Split> {
       ],
     );
   }
+}
+
+Widget settlementPanel(
+  ExpenseBook b,
+  ExpenseInput row,
+  ValueChanged<SettlementInput>? send,
+) {
+  final active = activeSplit(b, row);
+  final first = row.author == b.owner ? b.name : b.peer,
+      second = row.author == b.owner ? b.peer : b.name;
+  final due =
+      transferAdjustment(b, row) +
+      row.ownPaid -
+      (active?.ownReturned ?? 0) -
+      (active?.firstShare ?? 0);
+  final lines = <Widget>[];
+  bool waiting = false;
+  for (final (d, events) in settlementHistory(b, row)) {
+    if (events.isEmpty) continue;
+    final e = events.first;
+    final who = e.author == b.owner ? b.name : b.peer;
+    if (events.length == 2) {
+      final payer = events.firstWhere((r) => r.paying);
+
+      lines.add(
+        Text(
+          '${payer.author == b.owner ? b.name : b.peer}已还 ${money(payer.cents)} 元 · 双方已确认',
+        ),
+      );
+    } else {
+      waiting = waiting || d == active && e.author == b.owner;
+      lines.add(
+        Text(
+          '$who已确认${e.paying ? "还款" : "收款"} ${money(e.cents)} 元 · ${d == active ? (e.paying ? "待确认收款" : "待确认还款") : "旧分摊失效，未抵扣，请核对实际往来"}',
+        ),
+      );
+    }
+  }
+  if (active != null) {
+    final paying = (due < 0) == (row.author == b.owner);
+    final amount = money(due.abs());
+    lines.add(
+      Text(
+        due == 0
+            ? '双方待结 0.00 元'
+            : '${due > 0 ? first : second}待收 $amount 元\n${due > 0 ? second : first}待还 $amount 元',
+      ),
+    );
+    if (due != 0 && !waiting && send != null) {
+      lines.add(const Text('结清垫款 · 仅记录已发生的款项，双方确认后抵扣'));
+      lines.add(
+        FilledButton(
+          onPressed: () => send(
+            SettlementInput(
+              author: b.owner,
+              operation: const Uuid().v4(),
+              relation: b.relation,
+              splitAuthor: active.author,
+              splitOperation: active.operation,
+              paying: paying,
+              cents: due.abs(),
+            ),
+          ),
+          child: Text(paying ? '确认已还 $amount 元' : '确认已收 $amount 元'),
+        ),
+      );
+    }
+  }
+  return Column(children: lines);
+}
+
+Iterable<(SplitInput, List<SettlementInput>)> settlementHistory(
+  ExpenseBook b,
+  ExpenseInput row,
+) sync* {
+  final link = linkFor(b, row);
+  final seen = <(String, String)>{};
+  for (final d in b.splits) {
+    if (d.relation != b.relation ||
+        !(link == null
+            ? d.originalAuthor == row.author &&
+                  d.originalOperation == row.operation
+            : b.entries.any(
+                (r) =>
+                    involves(link, r) &&
+                    r.author == d.originalAuthor &&
+                    r.operation == d.originalOperation,
+              ))) {
+      continue;
+    }
+    if (!seen.add((d.author, d.operation))) continue;
+    final events = b.settlements.where(
+      (e) =>
+          e.relation == b.relation &&
+          e.splitAuthor == d.author &&
+          e.splitOperation == d.operation,
+    );
+
+    yield (d, {for (final e in events) e.author: e}.values.toList());
+  }
+}
+
+int transferAdjustment(ExpenseBook b, ExpenseInput row) {
+  int sum = 0;
+  for (final (_, events) in settlementHistory(b, row)) {
+    if (events.length != 2) continue;
+    final payer = events.firstWhere((r) => r.paying);
+    sum += payer.author == row.author ? payer.cents : -payer.cents;
+  }
+  return sum;
 }
