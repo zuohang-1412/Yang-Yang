@@ -56,3 +56,25 @@ String mediaDestination(Map<String, String> prefs, String kind) {
   }
   return '仅本机';
 }
+
+bool personalEligible(String owner, Map<String, dynamic> row) =>
+    row['author'] == owner &&
+    row['backup'] == true &&
+    row['id'] is String &&
+    row['body'] is String &&
+    !row.containsKey('trashedAt') &&
+    row['draft'] != true &&
+    !row.containsKey('revoked') &&
+    row['journalFamily'] == null &&
+    row['viewOnly'] != true &&
+    !row.containsKey('expiresAt') &&
+    row['memberKey'] == null &&
+    row['recipients'] == null;
+
+bool dailyMediaAllowed(Map<String, dynamic> r, Map<String, String> choices) {
+  final photo =
+      r['photo'] != null || r['photoHash'] != null || r['kind'] == '影像';
+  final video = r['video'] != null || r['videoBytes'] != null;
+  return (!photo || mediaDestination(choices, '照片') == '云') &&
+      (!video || mediaDestination(choices, '视频') == '云');
+}

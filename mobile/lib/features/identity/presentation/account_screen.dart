@@ -10,6 +10,7 @@ import '../../../api/transport.dart';
 import '../../../app/design.dart';
 import '../../../app/privacy.dart';
 import '../../diary.dart';
+import '../../timeline.dart';
 import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
 import 'home.dart';
@@ -18,6 +19,11 @@ import 'closure_screen.dart';
 import 'devices.dart';
 import 'independent_screen.dart';
 import 'primary_screen.dart';
+import 'profile_avatar.dart';
+import '../data/local_profile.dart';
+part 'personal_space.dart';
+part 'profile_editor.dart';
+part 'account_security.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key, this.showStartup = false});
@@ -174,12 +180,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         appBar: profile == null
             ? null
             : AppBar(
-                leading: BackButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _personal = false),
-                ),
-                title: const Text('个人空间'),
+                automaticallyImplyLeading: false,
+                centerTitle: false,
+                titleSpacing: 20,
+                title: const _Title('个人空间'),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 18),
+                    child: IconButton.filled(
+                      tooltip: '返回首页',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Leaf.ink,
+                      ),
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _personal = false),
+                      icon: const Icon(Icons.home_outlined, size: 22),
+                    ),
+                  ),
+                ],
               ),
         body: SafeArea(
           top: profile == null,
@@ -257,6 +277,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         if (!_busy)
                           Wrap(
                             children: [
+                              TextButton(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => LifeTimeline(owner, repo),
+                                  ),
+                                ),
+                                child: const Text('人生档案库'),
+                              ),
                               for (final page in const [
                                 ('已下载家庭资料', ContentScreen()),
                                 ('照护草稿', CareScreen()),
@@ -274,7 +302,21 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         const Text('已在这台设备登录过，可以离线查看本机记录。', style: _hint),
                       ],
                     ] else if (profile != null)
-                      ..._signedIn(profile)
+                      _PersonalSpace(
+                        repo: repo,
+                        profile: profile,
+                        busy: _busy,
+                        onSaved: (updated) {
+                          if (mounted) setState(() => _profile = updated);
+                        },
+                        onClosed: () {
+                          if (mounted) setState(_leaveAccount);
+                        },
+                        signOut: () => _run((repository) async {
+                          await repository.signOut();
+                          _leaveAccount();
+                        }),
+                      )
                     else
                       ..._form(),
                     if (_restoring || profile != null) ..._status(),
@@ -413,101 +455,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       child: Text(_register ? '返回登录' : '注册新账号'),
     ),
   ];
-
-  List<Widget> _signedIn(Profile profile) => [
-    Landscape(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _Title(profile.nickname),
-          const SizedBox(height: 12),
-          const Text('我的秧秧 ID', style: _hint),
-          SelectableText(profile.yangyangId, style: Leaf.title),
-        ],
-      ),
-    ),
-    const SizedBox(height: 12),
-    const Text('把秧秧 ID 告诉家人，他们就可以向你发出邀请。', style: _hint),
-    const SizedBox(height: 14),
-    FilledButton.icon(
-      icon: const Icon(Icons.edit_outlined),
-      onPressed: () =>
-          Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => const Diary())),
-      label: const Text('写私人日记'),
-    ),
-    const SizedBox(height: 14),
-    const Surface(padding: 2, child: AppLockTile()),
-    const Section('登录与资料'),
-    ProfileEditor(
-      key: ValueKey('edit-${profile.yangyangId}'),
-      onSaved: (updated) => setState(() => _profile = updated),
-    ),
-    const SizedBox(height: 8),
-    const Section('档案管理'),
-    Surface(
-      padding: 2,
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.supervisor_account_outlined),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            title: const Text('移交主要代管权'),
-            onTap: _busy
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const PrimaryScreen(),
-                    ),
-                  ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.verified_user_outlined),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            title: const Text('我的设备'),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute<void>(builder: (_) => const Devices())),
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            title: const Text('独立管理档案'),
-            onTap: _busy
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const IndependentScreen(),
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    ),
-    const SizedBox(height: 24),
-    OutlinedButton.icon(
-      icon: const Icon(Icons.logout_rounded),
-      onPressed: _busy
-          ? null
-          : () => _run((repository) async {
-              await repository.signOut();
-              _leaveAccount();
-            }),
-      label: const Text('退出此设备'),
-    ),
-    const SizedBox(height: 12),
-    TextButton(
-      style: TextButton.styleFrom(foregroundColor: Leaf.clay),
-      onPressed: _busy
-          ? null
-          : () async {
-              final submitted = await Navigator.of(context).push<bool>(
-                MaterialPageRoute(builder: (_) => const ClosureScreen()),
-              );
-              if (submitted == true && mounted) setState(_leaveAccount);
-            },
-      child: const Text('申请注销'),
-    ),
-  ];
 }
 
 const _hint = Leaf.caption;
@@ -526,130 +473,5 @@ class _Title extends StatelessWidget {
         height: 1.35,
       ),
     ),
-  );
-}
-
-class ProfileEditor extends ConsumerStatefulWidget {
-  const ProfileEditor({super.key, required this.onSaved});
-  final ValueChanged<Profile> onSaved;
-  @override
-  ConsumerState<ProfileEditor> createState() => _ProfileEditorState();
-}
-
-class _ProfileEditorState extends ConsumerState<ProfileEditor> {
-  final name = TextEditingController(),
-      phone = TextEditingController(),
-      password = TextEditingController();
-  bool busy = false;
-  String message = '';
-  @override
-  void dispose() {
-    name.dispose();
-    password.dispose();
-    phone.dispose();
-    super.dispose();
-  }
-
-  Future<void> run(Future<String> Function(IdentityRepository) action) async {
-    if (busy) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      busy = true;
-      message = '';
-    });
-    try {
-      message = await action(ref.read(identityProvider));
-    } on ApiFailure catch (e) {
-      message = switch (e.code) {
-        'login_limited' => '尝试次数过多，请 5 分钟后再试。',
-        'phone_unavailable' => '号码已绑定，请换一个号码。',
-        'binding_required' => '请由监护人从原档案发起绑定。',
-        'invalid_login' => '当前密码有误。',
-        'invalid_input' => '请检查新手机号和当前密码。',
-        'sign_in_required' => '请重新登录。',
-        _ => '未能确认结果，请检查输入和连接后重试。',
-      };
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ExpansionTile(
-    leading: const Icon(Icons.badge_outlined),
-    title: const Text('本人资料与换绑'),
-    children: [
-      TextField(
-        controller: name,
-        enabled: !busy,
-        maxLength: 24,
-        decoration: const InputDecoration(labelText: '新昵称'),
-      ),
-      TextButton(
-        onPressed: busy
-            ? null
-            : () => run((repo) async {
-                if (name.text.trim().isEmpty) return '请输入昵称';
-                final result = await repo.authenticated(
-                  (api, t) =>
-                      api.renameSelf(Nickname(nickname: name.text.trim()), t),
-                );
-                if (mounted) {
-                  widget.onSaved(result);
-                  name.clear();
-                }
-                return '昵称已更新';
-              }),
-        child: const Text('保存昵称'),
-      ),
-      const Divider(),
-      const Note(
-        Icons.info_outline_rounded,
-        '新手机号将用作登录名，密码不变。换绑后其他设备将退出，档案和家庭关系不变。',
-        tone: Leaf.ochre,
-        tint: Leaf.cream,
-      ),
-      TextField(
-        controller: phone,
-        enabled: !busy,
-        keyboardType: TextInputType.phone,
-        onChanged: (_) => setState(() {
-          password.clear();
-          message = '';
-        }),
-        decoration: const InputDecoration(labelText: '新手机号'),
-      ),
-      TextField(
-        controller: password,
-        enabled: !busy,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        decoration: const InputDecoration(labelText: '当前密码'),
-      ),
-      FilledButton(
-        onPressed: busy
-            ? null
-            : () => run((repo) async {
-                final result = await repo.authenticated(
-                  (api, t) => api.changePhone(
-                    PhonePassword(
-                      phone: phone.text.trim(),
-                      password: password.text,
-                    ),
-                    t,
-                  ),
-                );
-                if (mounted) {
-                  widget.onSaved(result);
-                  phone.clear();
-                  password.clear();
-                }
-                return '已换绑，今后请用新号登录';
-              }),
-        child: const Text('确认换绑'),
-      ),
-      if (message.isNotEmpty) Text(message),
-    ],
   );
 }

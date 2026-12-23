@@ -18,7 +18,8 @@ from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
-from .models import Family, PhotoGrant, VideoGrant
+from .elder_models import ElderInvitation, ElderLink
+from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
 
 router = APIRouter(
     prefix="/v1/photos", responses={n: {"model": Problem} for n in (401, 403, 409, 422)}
@@ -115,6 +116,17 @@ def videos(body: PhotoScope, current: Current, db: DB) -> PhotoBoard:
     return media_board(body, current, db, VideoGrant)
 
 
+def former_peers(db, family, me):
+    pairs = db.scalars(
+        select(Partnership).where(
+            Partnership.family_id == family,
+            Partnership.ended_at.is_not(None),
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+    )
+    return {p.second_id if p.first_id == me else p.first_id for p in pairs}
+
+
 def media_board(body, current, db, grant):
     people = check(body, current, db)
     rows = db.scalars(
@@ -124,9 +136,10 @@ def media_board(body, current, db, grant):
             grant.access != "revoked",
         )
     )
+    blocked = former_peers(db, body.family, people[body.member])
     return PhotoBoard(
         here=current[0].scope_id,
-        devices=list(targets(db, people)),
+        devices=list(targets(db, {k: v for k, v in people.items() if v not in blocked})),
         items=[
             info(r)
             for r in rows
@@ -160,6 +173,8 @@ def cipher(request):
 
 
 def aad(row, kind):
+    if isinstance(row, CoupleGrant):
+        kind = f"couple/{row.relation}/{row.target}/{kind}"
     return (
         b"video/" if isinstance(row, VideoGrant) else b""
     ) + f"{row.family}/{row.sender}/{row.recipient}/{row.asset}/{kind}/{row.digest}".encode()
@@ -178,15 +193,29 @@ LIMIT = 400 * BLOCK
 async def video_change(request: Request, current: Current, db: DB) -> PhotoInfo:
     try:
         body = PhotoChange.model_validate_json(request.headers["x-grant"])
-        if body.data or (body.version == 0 and body.access != "original"):
+        if body.data or (body.version == 0 and body.access == "revoked"):
             raise ValueError
     except (KeyError, ValueError):
         raise HTTPException(422, "invalid_video") from None
     raw = bytearray()
+    cover = body.version == 0 and body.access == "preview"
+    limit = 262144 if cover else LIMIT
     async for chunk in request.stream():
-        if len(raw) + len(chunk) > LIMIT:
+        if len(raw) + len(chunk) > limit:
             raise HTTPException(413, "video_size")
         raw.extend(chunk)
+    if cover:
+        try:
+            with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
+                if (
+                    max(image.size) > 320
+                    or not raw.endswith(b"\xff\xd9")
+                    or sha256(raw).hexdigest() != body.digest
+                ):
+                    raise ValueError
+                image.load()
+        except (ValueError, OSError, Image.DecompressionBombError):
+            raise HTTPException(422, "invalid_cover") from None
     return media_change(body, request, current, db, VideoGrant, raw)
 
 
@@ -244,6 +273,10 @@ def media_change(body, request, current, db, grant, payload=None):
         if body.access == "revoked":
             row.preview = b""
     else:
+        if body.recipient not in people or people[body.recipient] in former_peers(
+            db, body.family, people[body.member]
+        ):
+            raise HTTPException(403, "unavailable")
         if not any(
             t.member == body.recipient and t.target == body.target for t in targets(db, people)
         ):
@@ -259,6 +292,24 @@ def media_change(body, request, current, db, grant, payload=None):
             or sha256(raw).hexdigest() != body.digest
         ):
             raise HTTPException(422, "invalid_photo")
+        # Family lock serializes retries across page changes and process restarts.
+        if grant is CoupleGrant:
+            existing = db.scalar(
+                select(grant).where(
+                    grant.family == body.family,
+                    grant.relation == body.relation,
+                    grant.sender == body.member,
+                    grant.recipient == body.recipient,
+                    grant.target == body.target,
+                    grant.digest == body.digest,
+                    grant.access == "preview",
+                )
+            )
+            if existing:
+                result = info(existing)
+                db.add(CoupleRetry(request_id=body.asset, asset=existing.asset))
+                db.commit()
+                return result
         row = grant(
             asset=body.asset,
             family=body.family,
@@ -273,11 +324,19 @@ def media_change(body, request, current, db, grant, payload=None):
             original=b"",
         )
 
+        if grant is CoupleGrant:
+            row.relation = body.relation
+
         def seal(kind, data):
             nonce = os.urandom(12)
             return nonce + cipher(request).encrypt(nonce, data, aad(row, kind))
 
-        row.preview = seal("preview", video_preview(raw) if grant is VideoGrant else preview(raw))
+        row.preview = seal(
+            "preview",
+            video_preview(raw)
+            if grant is VideoGrant and body.access == "original"
+            else preview(raw),
+        )
         if body.access == "original":
             row.original = (
                 b"".join(
@@ -338,3 +397,171 @@ def media_read(body, request, current, db, grant):
     return PhotoFile(
         data=base64.b64encode(raw).decode(), size=len(raw), digest=sha256(raw).hexdigest()
     )
+
+
+class AlbumContact(Model):
+    member: UUID
+    name: str
+    role: str
+    child: str
+    sent: int
+    received: int
+    revoked: int
+
+
+def contacts(db, body, people, here):
+    refs = {pid: ref for ref, pid in people.items()}
+    links = db.execute(
+        select(ElderLink, ElderInvitation.role)
+        .join(ElderInvitation, ElderInvitation.invitation_id == ElderLink.invitation_id)
+        .where(
+            ElderLink.family_id == body.family,
+            ElderInvitation.status == "accepted",
+            ElderInvitation.family_id == body.family,
+            ElderInvitation.child_id == ElderLink.child_id,
+        )
+        .order_by(ElderLink.child_id, ElderInvitation.role, ElderLink.elder_id)
+    )
+    valid = set(
+        db.execute(
+            select(Person.person_id, DeviceSession.scope_id)
+            .join(DeviceSession, DeviceSession.account_id == Person.account_id)
+            .where(
+                Person.person_id.in_(refs),
+                DeviceSession.trusted,
+                DeviceSession.expires_at > func.clock_timestamp(),
+            )
+        )
+    )
+    totals = {ref: [0, 0, 0] for ref in people}
+    for g in (PhotoGrant, VideoGrant):
+        for sender, recipient, access, target, count in db.execute(
+            select(g.sender, g.recipient, g.access, g.target, func.count())
+            .where(
+                g.family == body.family,
+                (g.sender == body.member) | ((g.recipient == body.member) & (g.target == here)),
+            )
+            .group_by(g.sender, g.recipient, g.access, g.target)
+        ):
+            outgoing = sender == body.member
+            ref = recipient if outgoing else sender
+            if ref not in totals:
+                continue
+            if access == "revoked":
+                totals[ref][2] += count
+            elif not outgoing:
+                totals[ref][1] += count
+            elif (people[ref], target) in valid:
+                totals[ref][0] += count
+    for link, role in links:
+        ref = refs.get(link.elder_id)
+        if not ref or ref == body.member:
+            continue
+        sent, received, revoked = totals[ref]
+        yield AlbumContact(
+            member=ref,
+            name=db.get(Person, link.elder_id).nickname,
+            role=role,
+            child=db.get(Person, link.child_id).nickname,
+            sent=sent,
+            received=received,
+            revoked=revoked,
+        )
+
+
+class CoupleBoard(PhotoBoard):
+    contacts: list[AlbumContact]
+    ended: bool
+    relation: str
+
+
+class CoupleChange(PhotoChange):
+    relation: UUID
+
+
+def couple_scope(body, current, db):
+    people = check(body, current, db)
+    me = people[body.member]
+    pair = db.scalar(
+        select(Partnership).where(
+            Partnership.family_id == body.family,
+            Partnership.ended_at.is_(None),
+            (Partnership.first_id == me) | (Partnership.second_id == me),
+        )
+    )
+    directions = {}
+    if pair:
+        refs = {v: k for k, v in people.items()}
+        a, b = refs.get(pair.first_id), refs.get(pair.second_id)
+        if a and b:
+            if not pair.first_stopped:
+                directions[a] = b
+            if not pair.second_stopped:
+                directions[b] = a
+    return people, pair, directions
+
+
+@router.post("/couple/list", operation_id="coupleBoard")
+def couple_board(body: PhotoScope, current: Current, db: DB) -> CoupleBoard:
+    people, pair, directions = couple_scope(body, current, db)
+    peer = directions.get(body.member)
+    devices = list(targets(db, {peer: people[peer]})) if peer else []
+    items = []
+    if pair:
+        rows = db.scalars(
+            select(CoupleGrant).where(
+                CoupleGrant.family == body.family,
+                CoupleGrant.relation == pair.invitation_id,
+                CoupleGrant.access == "preview",
+                (CoupleGrant.sender == body.member)
+                | (
+                    (CoupleGrant.recipient == body.member)
+                    & (CoupleGrant.target == current[0].scope_id)
+                ),
+            )
+        )
+        items = [info(r) for r in rows if directions.get(r.sender) == r.recipient]
+    ended = bool(former_peers(db, body.family, people[body.member]))
+    return CoupleBoard(
+        ended=ended,
+        contacts=list(contacts(db, body, people, current[0].scope_id)) if pair or ended else [],
+        here=current[0].scope_id,
+        devices=devices,
+        items=items,
+        relation=str(pair.invitation_id) if pair else "",
+    )
+
+
+@router.post("/couple/change", operation_id="changeCouple")
+def couple_change(body: CoupleChange, request: Request, current: Current, db: DB) -> PhotoInfo:
+    _, pair, directions = couple_scope(body, current, db)
+    retry = db.get(CoupleRetry, body.asset)
+    if retry:
+        if body.version or body.access != "preview":
+            raise HTTPException(409, "stale_photo")
+        body = body.model_copy(update={"asset": retry.asset})
+    row = db.get(CoupleGrant, body.asset)
+    if (
+        not pair
+        or pair.invitation_id != body.relation
+        or directions.get(body.member) != body.recipient
+        or body.access == "original"
+        or (row and row.relation != body.relation)
+    ):
+        raise HTTPException(403, "unavailable")
+    return media_change(body, request, current, db, CoupleGrant)
+
+
+@router.post("/couple/read", operation_id="readCouple")
+def couple_read(body: PhotoRead, request: Request, current: Current, db: DB) -> PhotoFile:
+    _, pair, directions = couple_scope(body, current, db)
+    row = db.get(CoupleGrant, body.asset)
+    if (
+        not pair
+        or not row
+        or row.relation != pair.invitation_id
+        or directions.get(row.sender) != body.member
+        or body.kind != "preview"
+    ):
+        raise HTTPException(403, "unavailable")
+    return media_read(body, request, current, db, CoupleGrant)

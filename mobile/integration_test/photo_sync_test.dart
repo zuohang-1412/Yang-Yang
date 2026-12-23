@@ -1,3 +1,4 @@
+import 'album_history.dart';
 import 'accounts.dart';
 
 import 'package:uuid/uuid.dart';
@@ -72,6 +73,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    const history = bool.fromEnvironment('ALBUM_HISTORY');
     const cold = bool.fromEnvironment('PHOTO_COLD');
     const marker = 'test.photo117';
     if (cold && await vault.read(key: marker) != null) {
@@ -83,7 +85,9 @@ void main() {
       await hit('私人日记');
       await hit('时光');
       expect(find.textContaining('虚构故事115'), findsWidgets);
-      await t.tap(find.byTooltip('同步照片'));
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
+      await hit('同步照片');
       await t.pumpAndSettle();
       for (int i = 0; i < 80 && find.text('原图已同步').evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -145,12 +149,9 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await t.pumpAndSettle();
-    await hit('私人日记');
-
-    await hit('切换家庭');
-    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('时光');
     await hit('选择照片同步权限');
+    await hit('${h.name} · ${h.familyId.substring(0, 8)}');
     await hit('仅发预览');
     await hit('确认发送');
     await hit('撤回照片');
@@ -196,6 +197,33 @@ void main() {
     }
     await hit('下载原图');
     await waitFor('原图已同步');
+    if (history) {
+      await endAlbum(api, author, scope, suffix, png, digest, receiver);
+      await hit('联网核对 / 重试');
+      await waitFor('清除本机同步副本');
+      expect(find.textContaining('虚构小雨'), findsNothing);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
+      await hit('同步照片');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
+      await waitFor('原图已同步');
+      final mine = await repo.authenticated(
+        (a, t) =>
+            a.coupleBoard(PhotoScope(family: h.familyId, member: h.member), t),
+      );
+      expect(mine.contacts.length, 4);
+      expect(
+        mine.contacts.every((e) => e.sent + e.received + e.revoked == 0),
+        isTrue,
+      );
+      expect(
+        (await diaryRows(id)).singleWhere((r) => r['photo'] != null)['photo'],
+        png,
+      );
+      debugPrint('ALBUM126 retained');
+    }
     if (cold) {
       await vault.write(key: marker, value: 'ready');
       debugPrint('COLD117 READY');
@@ -204,7 +232,9 @@ void main() {
     link.offline = true;
     Navigator.pop(t.element(find.text('原图已同步')));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('同步照片'));
+    await t.tap(find.byTooltip('更多时光选项'));
+    await t.pumpAndSettle();
+    await hit('同步照片');
     await t.pumpAndSettle();
     await waitFor('原图已同步');
     expect(find.textContaining('权限可能变化'), findsOneWidget);
@@ -247,10 +277,81 @@ void main() {
     await hit('联网核对 / 重试');
     await waitFor('清除本机同步副本');
 
+    Future<void> checkContacts(CoupleBoard data) async {
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
+      await hit('两个人的合影');
+      await hit('${h.name} · ${h.familyId.substring(0, 8)}');
+      for (final row in data.contacts) {
+        final role = const {
+          'maternal_grandmother': '外婆',
+          'maternal_grandfather': '外公',
+          'paternal_grandmother': '奶奶',
+          'paternal_grandfather': '爷爷',
+        }[row.role];
+        final text =
+            '小禾的$role · 同名长辈 · ${row.member.substring(0, 8)} 已连接\n我发出的有效授权 ${row.sent} · 本机收到 0 · 已撤销 ${row.revoked}';
+        for (var i = 0; i < 20 && find.text(text).evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        if (find.text(text).evaluate().isEmpty) {
+          await t.scrollUntilVisible(
+            find.text(text),
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+            maxScrolls: 8,
+          );
+        }
+        expect(find.text(text), findsOneWidget);
+      }
+      debugPrint('CONTACT126 ${data.contacts.map((e) => e.sent).join()}');
+    }
+
+    if (history) {
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await checkContacts(
+        await repo.authenticated(
+          (a, t) => a.coupleBoard(
+            PhotoScope(family: h.familyId, member: h.member),
+            t,
+          ),
+        ),
+      );
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+    }
     await repo.signOut();
     expect(
       (await vault.readAll()).keys.where((k) => k.startsWith(prefix)),
       isEmpty,
     );
+    if (history) {
+      // Simulate opening the other already authenticated test device.
+      await vault.write(
+        key: IdentityRepository.sessionKey,
+        value: author.token,
+      );
+      await repo.restore();
+      final second = ProviderContainer(
+        overrides: [identityProvider.overrideWithValue(repo)],
+      );
+      addTearDown(second.dispose);
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: second,
+          child: const YangYangApp(),
+        ),
+      );
+      await t.pumpAndSettle();
+      await hit('时光');
+      expect(find.textContaining('虚构故事115'), findsNothing);
+      await checkContacts(await api.coupleBoard(scope, author.token));
+    }
   });
 }

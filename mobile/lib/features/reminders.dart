@@ -1,11 +1,21 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
+import 'dart:typed_data' show BytesBuilder;
+
+import 'migration.dart';
+import 'originals.dart';
+import 'nas_store.dart';
+
+import 'dart:ui' as ui;
+
+import 'backup_button.dart';
+import 'restore_button.dart';
+import 'backup_manifest.dart';
+import 'backup_copy.dart' show MissingOriginals, BackupPlan;
+import 'offline_record.dart' show decodePhoto;
+
 import 'diary.dart'
-    show
-        lettersDue,
-        personalLetters,
-        letterChanges,
-        letterClock,
-        Diary,
-        DiaryView;
+    show videoCover, lettersDue, letterChanges, letterClock, Diary, DiaryView;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 
@@ -18,7 +28,7 @@ import 'dart:io';
 import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
 import 'family_space.dart';
 import 'backup_scope.dart';
-import '../api/client.g.dart' show LifeBoard;
+import '../api/client.g.dart' show LifeBoard, BackupInfo;
 import 'retention.dart';
 
 import 'dart:async';
@@ -34,7 +44,16 @@ import 'calendar.dart';
 import '../api/client.g.dart' show CalendarSearch;
 import 'identity/data/identity_repository.dart';
 
+import '../api/transport.dart' show ApiFailure, Transport;
+import '../api/client.g.dart' show ApiClient;
+import 'backup_copy.dart'
+    show transferArchive, ResumeFile, recoveryCode, ArchiveTooLarge;
+
 part 'conditional_page.dart';
+part 'daily_backup.dart';
+part 'daily_controls.dart';
+part 'nas_controls.dart';
+part 'migration_controls.dart';
 
 const categories = ['活动变更', '到期', '交接'];
 const alerts = MethodChannel('yangyang/reminders');
@@ -354,7 +373,16 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     ];
   }
 
+  Future<bool> verifyDates(
+    Set<String> fresh,
+    Future<Set<String>> Function() tokens,
+  ) async {
+    await checkArchive(widget.repo, widget.owner);
+    return await verifyOwner() && (await tokens()).containsAll(fresh);
+  }
+
   Future<void> checkAnniversaries() async {
+    await checkArchive(widget.repo, widget.owner);
     final rule = rules[1];
     bool allowed() {
       final now = DateTime.now();
@@ -380,9 +408,9 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
           allowed() &&
           await widget.repo.diaryOwner() == widget.owner &&
           await alerts.invokeMethod<bool>('authorized') == true &&
-          (await tokens()).containsAll(fresh),
+          await verifyDates(fresh, tokens),
       allowed: allowed,
-      show: () async => await alerts.invokeMethod<bool>('show') == true,
+      show: () async => await alerts.invokeMethod<bool>('showDate') == true,
     );
   }
 
@@ -519,14 +547,13 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         listen: false,
       ).read(letterClock)();
       found =
-          personalLetters(owner) &&
           await lettersDue(owner, now) &&
           await widget.repo.diaryOwner() == owner;
     } catch (_) {
       found = false;
     }
     if (active && ticket == checkId && owner == widget.owner) {
-      setState(() => hasLetter = found && personalLetters(owner));
+      setState(() => hasLetter = found);
       changed?.call();
     }
   }
@@ -631,7 +658,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     onPressed: ready && valid ? open : null,
     icon: Badge(
       isLabelVisible:
-          (valid && hasLetter && personalLetters(widget.owner)) ||
+          (valid && hasLetter) ||
           pendingDrafts.isNotEmpty ||
           counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
@@ -800,7 +827,7 @@ class _SettingsState extends State<_Settings> {
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (b.hasLetter && personalLetters(b.widget.owner))
+              if (b.hasLetter)
                 TextButton(
                   onPressed: () async {
                     await Navigator.push(
@@ -903,7 +930,7 @@ class _QuotaPageState extends State<_QuotaPage> {
 
   String backupStatus(String owner, int id) {
     if (usage == null) return '样例 $id · 备份待核对';
-    return '样例 $id · ${verified(owner, id) ? "模拟已备份" : "未备份"}';
+    return '样例 $id · ${verified(owner, id) ? "模拟试存校验一致，未备份" : "未备份"}';
   }
 
   bool verified(String owner, int id) {
@@ -1029,6 +1056,8 @@ class _QuotaPageState extends State<_QuotaPage> {
     update();
   }
 
+  List<String> copies = [];
+  List<BackupInfo> archives = [];
   LifeBoard? board;
   final choices = <String, String>{};
   int count = 0;
@@ -1045,7 +1074,13 @@ class _QuotaPageState extends State<_QuotaPage> {
     final owner = quota!.owner;
     try {
       if (await widget.repo.diaryOwner() != owner || !active) return;
-      if (item != null) await vault.write(key: key(item), value: value);
+      if (item != null) {
+        await vault.write(
+          key: key('迁移授权'),
+          value: DateTime.now().microsecondsSinceEpoch.toString(),
+        );
+        await vault.write(key: key(item), value: value);
+      }
       final latest = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
       if (!active || latest.scopes.any((s) => s.account != owner)) return;
       final prefs = <String, String>{};
@@ -1061,10 +1096,25 @@ class _QuotaPageState extends State<_QuotaPage> {
           ? await diaryRows(owner)
           : <Map<String, dynamic>>[];
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      final index = await widget.repo.authenticated((a, t) => a.backupIndex(t));
+      if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      final prefix = await _dailyKey(widget.repo, owner);
+      final checked = {
+        for (final e in index.entries)
+          e.archive: await vault.read(key: '$prefix.checked.${e.archive}'),
+      };
+      if (!active || await _dailyKey(widget.repo, owner) != prefix || !active) {
+        return;
+      }
+      archives = index.entries;
+      copies = [
+        for (final e in index.entries)
+          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '历史包异机核验通过 · 仅限当时版本 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}${checked[e.archive] == null ? '' : ' · 最近自动读回一致 ${checked[e.archive]}'}',
+      ];
       choices
         ..clear()
         ..addAll(prefs);
-      count = personalTexts(owner, prefs['个人'] == '1', rows).length;
+      count = rows.where((r) => personalEligible(owner, r)).length;
       board = latest;
     } catch (_) {
       status = '范围待核对，请联网重试';
@@ -1073,10 +1123,80 @@ class _QuotaPageState extends State<_QuotaPage> {
     }
   }
 
+  Widget copyButton(LifeBoard source, String? grant, String label) {
+    final owner = quota!.owner;
+    final option = grant ?? '个人';
+    Future<bool> matches() async {
+      if (await vault.read(key: key(option)) != '1') return false;
+      if (grant == null) {
+        for (final kind in ['照片', '视频']) {
+          if ((await vault.read(key: key(kind)) ?? '') != choices[kind]) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    return BackupButton(
+      key: ObjectKey(
+        grant == null
+            ? source
+            : source.scopes.firstWhere((s) => grantKey(s) == grant),
+      ),
+      scope: label,
+      owner: owner,
+      send: (request) async {
+        if (request.action != 'cancel' &&
+            (!active ||
+                board != source ||
+                !await matches() ||
+                await widget.repo.diaryOwner() != owner)) {
+          throw StateError('scope');
+        }
+        return widget.repo.authenticated((a, t) => a.backupBlock(request, t));
+      },
+      personal: grant == null,
+      snapshot: () async {
+        if (!active ||
+            board != source ||
+            await widget.repo.diaryOwner() != owner ||
+            !await matches()) {
+          throw StateError('scope');
+        }
+        final fresh = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
+        return buildBackup(
+          owner,
+          label,
+          grant,
+          fresh,
+          choices,
+          () async =>
+              active &&
+              board == source &&
+              await widget.repo.diaryOwner() == owner,
+        );
+      },
+    );
+  }
+
   List<Widget> scopeControls(LifeBoard data) => [
     const Text(
-      '账号、档案、关系、权限与协作按授权同步。本次核对仅筛选范围，不上传。影像原件保留在手机，异机副本待核验。密钥和助手记忆始终排除。',
+      '账号、档案、关系、权限与协作按授权同步。选择范围后单独创建副本。云副本仅含选择云（本地模拟）的记录，家庭只含本人已获授权的共享文字。排除密钥、凭据、草稿和助手记忆。',
     ),
+    if (copies.isNotEmpty) ...[
+      const Text('隔离服务副本 · 恢复前需重新核对'),
+      for (final (i, copy) in copies.indexed) ...[
+        Text(copy),
+        RestoreButton(
+          key: ObjectKey(archives[i]),
+          info: archives[i],
+          owner: quota!.owner,
+          repo: widget.repo,
+          active: () => active && board == data,
+        ),
+      ],
+    ],
     for (final kind in ['照片', '视频']) ...[
       Text('$kind · ${mediaDestination(choices, kind)}'),
       Wrap(
@@ -1089,6 +1209,17 @@ class _QuotaPageState extends State<_QuotaPage> {
             ),
         ],
       ),
+    ],
+    if (choices.containsValue('自有设备')) ...[
+      const Text('自有设备需另行连接 NAS。仅手动复制勾选的私人原件，本机原件保留。'),
+      if (choices['个人'] == '1')
+        TextButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => _NasPage(this, data)),
+          ),
+          child: const Text('连接 NAS 与查看预览'),
+        ),
     ],
     SwitchListTile(
       title: const Text('个人备份 · 私人日记'),
@@ -1110,6 +1241,11 @@ class _QuotaPageState extends State<_QuotaPage> {
             ? null
             : (v) => refreshScope(grantKey(s), v ? '1' : '0'),
       ),
+    if (choices['个人'] == '1') copyButton(data, null, '个人'),
+
+    for (final s in data.scopes)
+      if (s.enabled && choices[grantKey(s)] == '1')
+        copyButton(data, grantKey(s), s.family),
   ];
 
   Future<void> update([bool? own]) async {
@@ -1158,7 +1294,6 @@ class _QuotaPageState extends State<_QuotaPage> {
                   free == null ? '个人云空间 · 待联网核对' : '个人云空间 · $free GB',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                Text('秧秧 ID · ${q.owner}'),
                 const SizedBox(height: 12),
                 const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
                 const Divider(height: 36),
@@ -1173,10 +1308,22 @@ class _QuotaPageState extends State<_QuotaPage> {
                   child: const Text('刷新本机空间（应用数据和缓存，不含安装包）'),
                 ),
                 const Text('原件仅在手机，手机丢失或卸载可能无法找回。空间不足时可改选自有设备，确认副本前请保留原件。'),
+                OriginalList(
+                  key: ValueKey('originals-${q.owner}'),
+                  owner: q.owner,
+                  active: () => active && quota?.owner == q.owner,
+                ),
                 if (lowSpace) const Text('手机空间不足，请另选位置。模拟试存也需要手机空间。'),
                 OutlinedButton(
                   onPressed: busy ? null : () => refreshScope(),
                   child: const Text('核对同步和备份内容'),
+                ),
+                DailyControls(
+                  key: ValueKey(q.owner),
+                  repo: widget.repo,
+                  owner: q.owner,
+                  board: board,
+                  choices: choices,
                 ),
                 if (board case final data?) ...scopeControls(data),
                 const Text('原件存放偏好（模拟试存）'),
@@ -1196,7 +1343,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                   child: const Text('试存并读回虚构样例'),
                 ),
                 const Text('试存使用本机隔离目录模拟目标，读回后清理。'),
-                const Text('仅在本机记住选择。当前原件仍保存在本机，尚未连接自有设备或上传云端。'),
+                const Text('此项仅用于额度试存。分媒体备份请在同步和备份内容中设置。'),
               ],
               if (busy) const LinearProgressIndicator(),
               Text(status),
@@ -1207,7 +1354,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                       ? '模拟同步进度待核对'
                       : '模拟同步进度 ${sizes.keys.where((id) => verified(q.owner, id)).length}/4',
                 ),
-                Text('本机最近备份成功（模拟样例） · ${last ?? "暂无记录"}'),
+                Text('最近试存时间（模拟样例） · ${last ?? "暂无记录"}'),
                 if (timeError) const Text('无法读写本机时间记录'),
                 const Text('模拟云空间 · 每 GB 缩为 1000 字节，仅上传虚构样例'),
                 Text(

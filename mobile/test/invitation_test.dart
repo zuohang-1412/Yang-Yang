@@ -37,6 +37,8 @@ void main() {
           throw StateError('unexpected request');
       }
     });
+    expect(find.byType(TextField), findsNothing);
+    await tapText(tester, '邀请伴侣');
     await tester.enterText(find.byType(TextField), 'YY000');
     await tapText(tester, '核对身份');
     expect(lookups, 0);
@@ -51,8 +53,10 @@ void main() {
     await tapText(tester, '核对身份');
     await tapText(tester, '确认发送');
     expect(sends, 1);
-    expect(find.text('查看邀请'), findsNothing);
+    expect(find.text('查看邀请'), findsOneWidget);
+    await tapText(tester, '查看邀请');
     expect(find.text('接受并建家'), findsNothing);
-    expect(find.text('等待对方确认'), findsOneWidget);
+    expect(find.text('等待B确认'), findsOneWidget);
+    expect(find.text('撤回邀请'), findsOneWidget);
   });
 }

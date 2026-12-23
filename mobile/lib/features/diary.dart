@@ -23,8 +23,10 @@ import '../api/transport.dart';
 import '../app/design.dart';
 import 'todo.dart';
 import 'anniversary.dart';
+import 'archive_marks.dart';
 import 'visibility.dart';
 import 'delete_dialog.dart';
+import 'nas_store.dart';
 import 'diary_store.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,8 +36,11 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 part 'foreground.dart';
+part 'archive_view.dart';
 part 'photo_sync.dart';
+part 'couple.dart';
 part 'future_letter.dart';
+part 'diary_original.dart';
 
 DateTime? recordDay(Map<String, dynamic> row) =>
     DateTime.tryParse((row['occurredAt'] ?? row['time']).toString())?.toLocal();
@@ -153,14 +158,23 @@ final photoPickerProvider = Provider<Future<XFile?> Function()>(
       ),
 );
 
+class DiaryLeaveGuard {
+  Future<bool> Function()? check;
+}
+
 class Diary extends ConsumerStatefulWidget {
   const Diary({
-    this.pickFamily = false,
+    this.embedded = false,
+    this.guard,
     this.initialView = DiaryView.write,
+    this.archive = false,
+    this.trash = false,
     super.key,
   });
-  final bool pickFamily;
+  final bool embedded;
+  final DiaryLeaveGuard? guard;
   final DiaryView initialView;
+  final bool archive, trash;
   @override
   ConsumerState<Diary> createState() => _DiaryState();
 }
@@ -175,57 +189,19 @@ class _DiaryState extends ConsumerState<Diary> {
   MapEntry<String, String>? selection;
   String? get filter => selection?.key;
   final members = <String, String>{};
-  final chosen = <Audience>{};
-  final audienceOptions = <Audience, String>{};
-  void resetScope() {
-    audienceOptions.clear();
-    chosen.clear();
-  }
-
-  LocalFamily? home, verified;
-  static final visits = FamilyVisits();
-  late int visit = visits.ticket;
-  Future<void> verifyHome() async {
-    final stillHere = captureVisit();
-
-    verified = null;
-    final expected = home;
-    if (expected == null) return;
-    final result = await ref
-        .read(identityProvider)
-        .authenticated((a, t) => a.localFamilies(t));
-    if (!stillHere()) throw StateError('expired');
-    verified = result.items.singleWhere(
-      (h) => h.familyId == expected.familyId && h.member == expected.member,
-    );
-  }
-
-  static ({int revision, String owner, LocalFamily family})? current;
-
-  String? get family => home?.familyId ?? selected?.split(':')[1];
-  Future<Map<Audience, String>> loadScope() => ref
+  String? get family => selected?.split(':')[1];
+  LocalFamily? exportHome;
+  Future<List<LocalFamily>> _homes() => ref
       .read(identityProvider)
-      .authenticated((api, token) => recipients(api, token, owner!, family));
-  Future<void> chooseScope() async {
-    final stillHere = captureVisit();
+      .authenticated((api, t) async => (await api.localFamilies(t)).items);
 
-    setState(() {
-      busy = true;
-      resetScope();
-      status = '正在核对接收人…';
-    });
-    try {
-      await verifyHome();
-      if (!stillHere()) return;
-      final result = await loadScope();
-      if (!stillHere()) return;
-      audienceOptions.addAll(result);
-      status = result.isEmpty ? '暂无已确认的接收人' : '请选择同一小家内的接收人';
-    } catch (_) {
-      if (stillHere()) status = '无法核对接收人，仍可仅自己保存';
-    } finally {
-      if (stillHere()) setState(() => busy = false);
+  Future<LocalFamily> _fresh(String id, [LocalFamily? prior]) async {
+    final found = (await _homes()).singleWhere((h) => h.familyId == id);
+    if (prior != null &&
+        (prior.member != found.member || prior.name != found.name)) {
+      throw StateError('membership');
     }
+    return found;
   }
 
   Future<void> chooseMembers() async {
@@ -234,7 +210,6 @@ class _DiaryState extends ConsumerState<Diary> {
     setState(() {
       busy = true;
       members.clear();
-      resetScope();
       status = '正在读取家庭名单…';
     });
     try {
@@ -243,11 +218,6 @@ class _DiaryState extends ConsumerState<Diary> {
           .authenticated((api, token) => api.myRosters(token));
       if (!stillHere()) return;
       for (final home in homes.items) {
-        if (this.home != null &&
-            (this.home!.familyId != home.familyId ||
-                !home.people.any((p) => p.ref == this.home!.member))) {
-          continue;
-        }
         for (final person in home.people) {
           members[memberKey(home.familyId, person.ref)] =
               '${person.name} · ${home.name} · ${person.ref.substring(0, 8)}';
@@ -266,7 +236,6 @@ class _DiaryState extends ConsumerState<Diary> {
   void select(Map<String, dynamic>? row) {
     setState(() {
       event = null;
-      resetScope();
       view = DiaryView.write;
       clearDetails();
       editing = row;
@@ -301,6 +270,20 @@ class _DiaryState extends ConsumerState<Diary> {
       digest: row['photoHash'],
       active: active,
       original: expanded,
+      loadBytes: owner == null || row['author'] != owner
+          ? null
+          : (full) async {
+              final account = owner!;
+              if (!full) return (await originalFor(account, row, '照片'))?.thumb;
+              return preferred(account, row, '照片', active);
+            },
+      opened: () {
+        if (active() && owner != null) {
+          unawaited(
+            recordMediaOpen(owner!, row, true).catchError((Object _) {}),
+          );
+        }
+      },
       toggle: () {
         if (active()) setState(() => expandedStory = expanded ? null : id);
       },
@@ -386,10 +369,7 @@ class _DiaryState extends ConsumerState<Diary> {
         .authenticated((a, t) => a.myRosters(t));
     return journalLabels({
       for (final h in homes.items)
-        if ((home == null ||
-                home!.familyId == h.familyId &&
-                    h.people.any((p) => p.ref == home!.member)) &&
-            canTagInFamily(row, h.familyId))
+        if (canTagInFamily(row, h.familyId))
           for (final p in h.people)
             memberKey(h.familyId, p.ref): '${p.name} · ${h.name}',
     });
@@ -433,16 +413,136 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  bool journalOnly = false;
+  ArchiveMarks? marks;
+  void archiveRedraw(VoidCallback update) => setState(update);
+  late bool showArchive = widget.archive;
+  bool refreshingArchive = false;
+  void closeArchive() {
+    if (!active || !showArchive) return;
+    setState(() {
+      showArchive = false;
+      selection = null;
+      day = null;
+      expandedStory = null;
+      clearExport();
+      closeTags();
+    });
+  }
+
+  Future<void> refreshArchive() async {
+    final data = marks;
+    if (!active || busy || refreshingArchive || data == null) return;
+    final here = captureVisit();
+    refreshingArchive = true;
+    try {
+      final before = data.remote;
+      await data.sync(ref.read(identityProvider));
+      if (here() &&
+          data == marks &&
+          (before.length != data.remote.length ||
+              !before.containsAll(data.remote))) {
+        setState(() {
+          clearExport();
+          selection = null;
+          day = null;
+          expandedStory = null;
+          closeTags();
+        });
+        await refreshDerivatives(data.owner);
+      }
+    } catch (_) {
+      // Explicit browsing keeps the local snapshot. No suggestions offline.
+    } finally {
+      refreshingArchive = false;
+    }
+  }
+
+  bool journalOnly = false, album = false, syncOptions = false;
+  String search = '';
+  final todoKey = GlobalKey<TodosState>();
+  Future<bool> _leave() async {
+    if (busy) return false;
+    if (body.text.isEmpty &&
+        !date &&
+        event == null &&
+        !backup &&
+        subject.text.isEmpty &&
+        detail.text.isEmpty &&
+        photo == null &&
+        editing == null &&
+        !(todoKey.currentState?.hasDraft ?? false)) {
+      return true;
+    }
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('放弃未保存的修改？'),
+            content: const Text('离开后，本次未保存的输入会丢失。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('继续编辑'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('放弃修改'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _search() async {
+    var query = search;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('搜索当前时光'),
+        content: TextFormField(
+          initialValue: query,
+          autofocus: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          onChanged: (v) => query = v,
+          onFieldSubmitted: (v) => Navigator.pop(ctx, v),
+          decoration: const InputDecoration(hintText: '输入正文或记录对象'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, query),
+            child: const Text('搜索'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && owner != null && result != null) {
+      setState(() => search = result.trim());
+    }
+  }
+
+  void _show(DiaryView next) {
+    FocusScope.of(context).unfocus();
+    if (scroll.hasClients) scroll.jumpTo(0);
+    closeArchive();
+    unawaited(refreshArchive());
+    setState(() {
+      view = next;
+      syncOptions = false;
+    });
+  }
+
   String kind = '日记';
   bool date = false, backup = false, busy = false;
-  List<Map<String, dynamic>> allEntries = [];
-  List<Map<String, dynamic>> get entries =>
-      allEntries.where((r) => inFamily(r, home?.familyId)).toList();
-  set entries(List<Map<String, dynamic>> rows) => allEntries = rows;
+  List<Map<String, dynamic>> entries = [];
   @override
   void initState() {
     super.initState();
+    widget.guard?.check = _leave;
     updates.attached = this;
     IdentityRepository.sessionRevision.addListener(lock);
     load();
@@ -532,125 +632,23 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  Future<void> switchHome({bool personal = false}) async {
-    if (!active || (busy && !readingBoard) || owner == null) return;
-    if (editing != null ||
-        detail.text.isNotEmpty ||
-        photo != null ||
-        body.text.isNotEmpty ||
-        subject.text.isNotEmpty ||
-        chosen.isNotEmpty ||
-        event != null ||
-        selected != null ||
-        date ||
-        backup) {
-      setState(() => status = '请先保存或清空当前日记再切换家庭');
-      return;
-    }
-    setState(() {
-      busy = true;
-      readingBoard = false;
-      updates.epoch++;
-      visit = visits.advance();
-      clearExport();
-      expandedStory = null;
-      closeTags();
-      verified = null;
-      members.clear();
-      resetScope();
-      selection = null;
-      day = null;
-      reception = '';
-      syncStatus.clear();
-      status = '正在核对家庭…';
-    });
-
-    final stillHere = captureVisit();
-    final repo = ref.read(identityProvider);
-    Future<List<LocalFamily>> fetch() => repo.authenticated(
-      (api, t) async => (await api.localFamilies(t)).items,
-    );
-    try {
-      if (personal) {
-        await vault.delete(key: updates.key(owner!));
-        if (!stillHere()) return;
-        updates.invalidate();
-        home = null;
-        current = null;
-        journalOnly = true;
-        status = '';
-        return;
-      }
-      final list = await fetch();
-      if (!mounted || !stillHere()) return;
-      final pick = await showDialog<LocalFamily>(
-        context: context,
-        builder: (c) {
-          familyDialog = ModalRoute.of<LocalFamily>(c);
-          return SimpleDialog(
-            title: Text(list.isEmpty ? '暂无可切换家庭' : '切换家庭'),
-            children: [
-              for (final h in list)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(c, h),
-                  child: Text('${h.name} · ${h.familyId.substring(0, 8)}'),
-                ),
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('取消'),
-              ),
-            ],
-          );
-        },
-      );
-      if (!stillHere()) return;
-      final target = pick ?? home;
-      if (target == null) {
-        status = '';
-        return;
-      }
-      final fresh = (await fetch()).singleWhere(
-        (h) => h.familyId == target.familyId,
-      );
-      if (!stillHere()) return;
-
-      if (fresh.member != target.member) {
-        throw StateError('membership');
-      }
-      await openAttachments(owner!, fresh.familyId, fresh.member);
-      if (!stillHere()) return;
-      if (updates.scope != null &&
-          (updates.scope!.family != fresh.familyId ||
-              updates.scope!.member != fresh.member)) {
-        await vault.delete(key: updates.key(owner!));
-        if (!stillHere()) return;
-        updates.invalidate();
-      }
-      home = verified = fresh;
-      view = DiaryView.write;
-      current = (revision: revision, owner: owner!, family: fresh);
-      status = '';
-    } catch (_) {
-      if (stillHere()) {
-        status = '无法核对家庭，请重试';
-      }
-    } finally {
-      familyDialog = null;
-      if (stillHere()) setState(() => busy = false);
-    }
-  }
-
   ModalRoute<LocalFamily>? familyDialog;
   void lock() {
+    syncOptions = false;
+    search = '';
+    album = false;
     clearExport();
     closeTags();
+    final audience = audienceDialog;
+    if (audience != null && audience.isActive) {
+      audience.navigator?.removeRoute(audience);
+    }
     final picker = familyDialog;
     if (picker != null && picker.isActive) {
       picker.navigator?.removeRoute(picker);
     }
     updates.invalidate();
-    home = verified = null;
-    current = null;
+    exportHome = null;
     reception = '';
     final preview = syncDialog;
     if (preview != null && preview.isActive) {
@@ -666,13 +664,14 @@ class _DiaryState extends ConsumerState<Diary> {
     selection = null;
     selected = null;
     members.clear();
-    resetScope();
     clearDetails();
     body.clear();
     subject.clear();
     event = null;
     setState(() {
       owner = null;
+      showArchive = false;
+      marks = null;
       editing = null;
       entries = [];
       status = '账号已变化，请重新打开';
@@ -681,6 +680,7 @@ class _DiaryState extends ConsumerState<Diary> {
 
   @override
   void dispose() {
+    if (widget.guard?.check == _leave) widget.guard?.check = null;
     if (updates.attached == this) updates.attached = null;
     IdentityRepository.sessionRevision.removeListener(lock);
     scroll.dispose();
@@ -694,8 +694,9 @@ class _DiaryState extends ConsumerState<Diary> {
   List<Map<String, dynamic>> activePhotos() => onDay(entries, null)
       .where(
         (r) =>
+            (marks?.contains(r['id']) ?? false) == showArchive &&
             selectedPhotos.contains(r['id']) &&
-            eligiblePhoto(r, owner!, home!.familyId),
+            eligiblePhoto(r, owner!, null),
       )
       .toList();
   final exportIds = <String>{};
@@ -703,6 +704,7 @@ class _DiaryState extends ConsumerState<Diary> {
   int generation = 0;
   void clearExport() {
     generation++;
+    exportHome = null;
     selectedPhotos.clear();
     exportIds.clear();
     preview = null;
@@ -712,21 +714,35 @@ class _DiaryState extends ConsumerState<Diary> {
     final id = owner!;
     final here = captureVisit();
     final ticket = ++generation;
-    final scope = home;
-    bool valid() =>
-        here() && owner == id && ticket == generation && home == scope;
+    bool valid() => here() && owner == id && ticket == generation;
+    final groups = entries
+        .where((r) => exportIds.contains(r['id']))
+        .map((r) => r['journalFamily'] as String?)
+        .toSet();
+    if (groups.length != 1) {
+      setState(() => status = '请把个人记录和各家的旧记录分开导出。');
+      return;
+    }
+    final group = groups.single;
     Future<bool> verify() async {
       if (!valid() ||
           await ref.read(identityProvider).diaryOwner() != id ||
           !valid()) {
         return false;
       }
-      await verifyHome();
+      if (group != null) await _fresh(group, exportHome);
       return valid();
     }
 
     setState(() => busy = true);
     try {
+      if (group != null) {
+        final h = await _fresh(group, confirmed == null ? null : exportHome);
+        if (!valid()) return;
+        exportHome = h;
+      } else {
+        exportHome = null;
+      }
       if (confirmed != null) {
         final picked = await clipChannel.invokeMethod<bool>('pickStories');
         if (picked != true) return;
@@ -737,8 +753,8 @@ class _DiaryState extends ConsumerState<Diary> {
       }
       final result = await exportStories(
         id,
-        scope?.familyId,
-        scope?.member,
+        exportHome?.familyId,
+        exportHome?.member,
         exportIds,
         verify,
         valid,
@@ -752,7 +768,7 @@ class _DiaryState extends ConsumerState<Diary> {
         status = '已导出到所选文件夹 · ${result.count} 篇';
       }
     } catch (_) {
-      if (here() && owner == id && home == scope) {
+      if (here() && owner == id) {
         clearExport();
         status = '导出未完成，请检查所选文件夹有无残留，再核对权限和空间';
       }
@@ -761,39 +777,111 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
-  void photos([
-    Map<String, dynamic>? row,
+  // The selected household exists only for this media operation.
+  Future<void> photos(
+    Map<String, dynamic>? row, {
     bool video = false,
     bool history = false,
-  ]) {
+    bool couple = false,
+  }) async {
+    final account = owner;
+    if (!active || busy || account == null) return;
     final here = captureVisit();
-    final h = home;
     final snapshot = history ? activePhotos() : null;
-    final account = owner!;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _Photos(
-          video,
-          account,
-          ref.read(identityProvider),
-          h,
-          row,
-          () => here() && home == h,
-          snapshot,
+    if (history &&
+        (snapshot!.isEmpty || snapshot.length != selectedPhotos.length)) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      status = '';
+    });
+    try {
+      final repo = ref.read(identityProvider);
+      List<LocalFamily> available;
+      try {
+        available = await _homes();
+      } on ApiFailure catch (e) {
+        // A read-only visit may reuse the previous offline lease. A new
+        // share always needs a current roster and an explicit destination.
+        if (e.code != 'network' || row != null || history || couple) rethrow;
+        if (await repo.diaryOwner() != account || !mounted || !here()) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                _Photos(video, account, repo, null, null, here, null),
+          ),
+        );
+        return;
+      }
+      final homes = available
+          .where(
+            (h) =>
+                (row == null || canShareIn(row, h.familyId)) &&
+                (snapshot == null ||
+                    snapshot.every(
+                      (r) => eligiblePhoto(r, account, h.familyId),
+                    )),
+          )
+          .toList();
+      if (!mounted || !here()) return;
+      if (homes.isEmpty) {
+        status = '暂无可分享的家庭，请先在「家人」核对关系。';
+        return;
+      }
+      final target = await showDialog<LocalFamily>(
+        context: context,
+        builder: (c) {
+          familyDialog = ModalRoute.of<LocalFamily>(c);
+          return SimpleDialog(
+            title: Text(row == null ? '查看哪一家的共享内容？' : '选择本次分享的家庭'),
+            children: [
+              for (final h in homes)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c, h),
+                  child: Text('${h.name} · ${h.familyId.substring(0, 8)}'),
+                ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+            ],
+          );
+        },
+      );
+      familyDialog = null;
+      if (target == null || !here()) return;
+      final h = await _fresh(target.familyId, target);
+      if (!here() ||
+          await ref.read(identityProvider).diaryOwner() != account ||
+          !mounted ||
+          !here()) {
+        return;
+      }
+      if (!couple) {
+        await openAttachments(account, h.familyId, h.member);
+      }
+      if (!here() || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => couple
+              ? _Couple(repo, h, row, here)
+              : _Photos(video, account, repo, h, row, here, snapshot),
         ),
-      ),
-    );
+      );
+      if (here()) selectedPhotos.clear();
+    } catch (_) {
+      if (here()) status = '无法核对本次分享的家庭，请联网重试。';
+    } finally {
+      familyDialog = null;
+      if (here()) setState(() => busy = false);
+    }
   }
 
-  bool Function() captureVisit() {
-    final issued = visit;
-    return () => active && issued == visit;
-  }
-
+  bool Function() captureVisit() =>
+      () => active;
   bool get active =>
-      mounted &&
-      visits.accepts(visit) &&
-      revision == IdentityRepository.sessionRevision.value;
+      mounted && revision == IdentityRepository.sessionRevision.value;
   Future<void> load({bool reloading = false}) async {
     final stillHere = captureVisit();
 
@@ -803,19 +891,18 @@ class _DiaryState extends ConsumerState<Diary> {
         if (stillHere()) setState(() => status = '请先联网登录或进入账号核验身份');
         return;
       }
+      final archive = ArchiveMarks(id);
+      await archive.load();
       final rows = await diaryRows(id, includeTrash: true);
       await flushStops(id);
       if (stillHere()) {
         setState(() {
           owner = id;
-          final last = current;
-          if (last != null && last.revision == revision && last.owner == id) {
-            home = last.family;
-          }
+          marks = archive;
           entries = rows;
           status = '';
         });
-        if (!reloading && widget.pickFamily) await switchHome();
+        unawaited(refreshArchive());
         if (active) await updates.restore();
       }
     } catch (_) {
@@ -974,15 +1061,12 @@ class _DiaryState extends ConsumerState<Diary> {
       reception = '';
     });
     try {
-      await verifyHome();
       if (!stillHere()) return;
       final data = await ref
           .read(identityProvider)
           .authenticated((api, t) => api.memberGrants(t));
       if (!mounted || !stillHere()) return;
-      final rows = data.items
-          .where((g) => home == null || g.family == home!.familyId)
-          .toList();
+      final rows = data.items;
       const roles = {'partner': '伴侣', 'parent': '家长', 'elder': '长辈'};
       await showDialog<bool>(
         context: context,
@@ -1037,24 +1121,62 @@ class _DiaryState extends ConsumerState<Diary> {
     try {
       await flushStops(id);
       if (!stillHere()) return;
-      verified = null;
-      await verifyHome();
-      if (!stillHere()) return;
       setState(() => readingBoard = true);
       final board = await ref
           .read(identityProvider)
           .authenticated((api, t) => api.lifeBoard(t));
       if (!mounted || !stillHere()) return;
       readingBoard = false;
-      final scopes = board.scopes.where(
-        (s) =>
-            home == null ||
-            (s.family == home!.familyId && s.member == home!.member),
-      );
+      final scopes = board.scopes.where((s) => s.account == id);
       final items = board.items.where(
         (i) => scopes.any((s) => s.enabled && s.family == i.family),
       );
       LifeScope? selected;
+      // Keep an open view tied to a fresh online grant, including restored text.
+      bool checking = false;
+      final watch = items.isEmpty
+          ? null
+          : Timer.periodic(const Duration(seconds: 3), (timer) async {
+              final route = syncDialog;
+              if (checking ||
+                  route == null ||
+                  !route.isActive ||
+                  !stillHere()) {
+                return;
+              }
+              checking = true;
+              try {
+                final next = await ref
+                    .read(identityProvider)
+                    .authenticated((api, t) => api.lifeBoard(t))
+                    .timeout(const Duration(seconds: 4));
+                final activeScopes = next.scopes
+                    .map((s) => jsonEncode(s.toJson()))
+                    .toSet();
+                final activeItems = next.items
+                    .map((i) => jsonEncode(i.toJson()))
+                    .toSet();
+                if (scopes.every(
+                      (s) => activeScopes.contains(jsonEncode(s.toJson())),
+                    ) &&
+                    items.every(
+                      (i) => activeItems.contains(jsonEncode(i.toJson())),
+                    )) {
+                  return;
+                }
+              } catch (_) {
+                // Failed checks close the view just like revoked access.
+              } finally {
+                checking = false;
+              }
+              if (timer.isActive &&
+                  stillHere() &&
+                  route.isActive &&
+                  syncDialog == route) {
+                route.navigator?.removeRoute(route);
+                setState(() => reception = '同步内容或授权待核对，请联网重试');
+              }
+            });
       await showDialog<bool>(
         context: context,
         builder: (c) {
@@ -1072,7 +1194,7 @@ class _DiaryState extends ConsumerState<Diary> {
                       '本人 ${scope.account} · 本机 ${scope.device}（${scope.session.substring(0, 8)}）',
                     ),
                     const Text(
-                      '仅接收确认后本家新共享给我或由我发出的生活文字。旧分享、私人日记和附件不会带入。停止后本机不再显示本家同步文字。',
+                      '仅接收确认后本家新共享给我或由我发出的生活文字。旧分享默认不带入，主动恢复家庭备份可找回仍获准的本人分享。私人日记和附件不带入。停止后本机不再显示本家同步文字。',
                     ),
                     TextButton(
                       onPressed: () {
@@ -1100,7 +1222,7 @@ class _DiaryState extends ConsumerState<Diary> {
             ],
           );
         },
-      );
+      ).whenComplete(() => watch?.cancel());
       syncDialog = null;
       final scope = selected;
       if (!stillHere() || scope == null || scope.account != id) return;
@@ -1130,6 +1252,73 @@ class _DiaryState extends ConsumerState<Diary> {
     }
   }
 
+  ModalRoute<Set<Audience>>? audienceDialog;
+  Future<Set<Audience>?> pickRecipients(Map<Audience, String> options) async {
+    if (options.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('暂时没有可分享的家人，记录仍仅自己可见。')));
+      return null;
+    }
+    final picked = <Audience>{};
+    try {
+      return await showDialog<Set<Audience>>(
+        context: context,
+        builder: (c) {
+          audienceDialog = ModalRoute.of<Set<Audience>>(c);
+          return StatefulBuilder(
+            builder: (_, update) => AlertDialog(
+              scrollable: true,
+              title: const Text('分享给家人'),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('选择同一家庭中的接收人，下一步核对要分享的文字。', style: Leaf.caption),
+                  for (final household in options.values.toSet()) ...[
+                    const SizedBox(height: 15),
+                    Text(household, style: Leaf.caption),
+                    for (final p in options.keys.where(
+                      (p) => options[p] == household,
+                    ))
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(p.name),
+                        subtitle: Text(p.id),
+                        value: picked.contains(p),
+                        onChanged:
+                            picked.isNotEmpty && picked.first.family != p.family
+                            ? null
+                            : (yes) => update(() {
+                                if (yes == true) {
+                                  picked.add(p);
+                                } else {
+                                  picked.remove(p);
+                                }
+                              }),
+                      ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: picked.isEmpty
+                      ? null
+                      : () => Navigator.pop(c, picked),
+                  child: const Text('预览分享'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    } finally {
+      audienceDialog = null;
+    }
+  }
+
   ModalRoute<bool>? syncDialog;
   final syncStatus = <String, String>{};
   Future<void> syncEntry(Map<String, dynamic> row) async {
@@ -1142,14 +1331,26 @@ class _DiaryState extends ConsumerState<Diary> {
     final repo = ref.read(identityProvider);
     setState(() => busy = true);
     try {
-      final people = {
-        for (final p in row['recipients'] as List)
-          Audience(p['family'], p['version'], p['id'], p['name']),
-      };
-      final target = people.first;
-      if (this.home != null && target.family != this.home!.familyId) {
-        throw StateError('family');
+      final fixed =
+          row['journalFamily'] as String? ??
+          row['memberKey']?.toString().split(':')[1];
+      final options = await repo.authenticated(
+        (api, t) => recipients(api, t, id, fixed),
+      );
+      if (!stillHere() || !mounted) return;
+      final firstShare = (row['recipients'] as List?)?.isNotEmpty != true;
+      final people = firstShare
+          ? await pickRecipients(options)
+          : {
+              for (final p in row['recipients'] as List)
+                Audience(p['family'], p['version'], p['id'], p['name']),
+            };
+      if (people == null || !stillHere()) return;
+      if (!allowed(people, options.keys.toSet(), fixed)) {
+        throw StateError('scope');
       }
+      final target = people.first;
+      final home = options[target]!;
       Future<void> check() async {
         final options = await repo.authenticated(
           (api, t) => recipients(api, t, id, target.family),
@@ -1162,23 +1363,17 @@ class _DiaryState extends ConsumerState<Diary> {
             )) {
           throw StateError('scope');
         }
-        final local = this.home;
-        if (local != null &&
-            options[target] !=
-                '${local.name} · ${target.family.substring(0, 8)}') {
-          throw StateError('changed');
-        }
+        if (options[target] != home) throw StateError('changed');
       }
 
       final permit = updates.permit(target.family);
-      final home = this.home?.name ?? target.family;
       if (!mounted || !stillHere()) return;
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) {
           syncDialog = ModalRoute.of<bool>(c);
           return AlertDialog(
-            title: const Text('开启生活内容同步'),
+            title: const Text('分享这条文字？'),
             content: SingleChildScrollView(
               child: Text(
                 '家庭 · $home\n接收人 · ${people.map((p) => "${p.name}（${p.id}）").join("、")}\n本次发送 1 条文字给 ${people.length} 人。附件 0 件。${permit == null ? '离线时留在本机，联网后需再次确认。' : '本次确认后允许前台自动重试此版本。'}接收人可查看。不自动发送其他记录或备份原件。账号、档案、关系和权限按授权独立同步。\n\n${sharedText(row)}',
@@ -1191,7 +1386,7 @@ class _DiaryState extends ConsumerState<Diary> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('确认同步'),
+                child: const Text('确认分享'),
               ),
             ],
           );
@@ -1200,7 +1395,23 @@ class _DiaryState extends ConsumerState<Diary> {
       syncDialog = null;
       if (!stillHere() || ok != true) return;
       if (permit != updates.permit(target.family)) return;
-      await markTextPending(id, row, true, approval: permit);
+      await check();
+      if (!stillHere() ||
+          await repo.diaryOwner() != id ||
+          !stillHere() ||
+          permit != updates.permit(target.family)) {
+        return;
+      }
+      final selection = firstShare ? [for (final a in people) a.json] : null;
+      await markTextPending(
+        id,
+        row,
+        true,
+        approval: permit,
+        selection: selection,
+        active: stillHere,
+      );
+      if (selection != null) row['recipients'] = selection;
       row['approval'] = permit;
       row['textPending'] = true;
       if (!stillHere()) return;
@@ -1209,9 +1420,6 @@ class _DiaryState extends ConsumerState<Diary> {
         updates.runAfterManual = true;
         return;
       }
-      await verifyHome();
-      if (!stillHere()) return;
-      await check();
       if (!stillHere() || await repo.diaryOwner() != id || !stillHere()) {
         throw StateError('changed');
       }
@@ -1278,8 +1486,7 @@ class _DiaryState extends ConsumerState<Diary> {
         }
         if (selected != true ||
             !here() ||
-            chosen.isNotEmpty ||
-            backup ||
+            (backup && family != null) ||
             editing != null ||
             kind != '时光日记') {
           return;
@@ -1292,13 +1499,22 @@ class _DiaryState extends ConsumerState<Diary> {
         );
         await save(clip: view, clipActive: () => !interrupted && here());
       } else {
-        await readClip(account, row['id'], here, view);
+        final remote = await preferred(account, row, '视频', here);
+        if (!here()) return;
+        if (remote != null) {
+          await viewRemoteClip(remote, here, view);
+        } else {
+          await readClip(account, row['id'], here, view);
+        }
+        if (here()) {
+          await recordMediaOpen(account, row, false).catchError((Object _) {});
+        }
       }
     } catch (e) {
       if (here() && row != null && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('无法播放本机视频，请检查文件和设备支持的编码')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('原件暂不可用，请检查 NAS、权限、文件与设备编码支持')),
+        );
       } else if (here()) {
         setState(
           () => videoStatus = e is PlatformException && e.code == 'size'
@@ -1336,18 +1552,14 @@ class _DiaryState extends ConsumerState<Diary> {
     }
     final now = DateTime.now();
     final journal = kind == '时光日记';
-    final journalFamily =
-        family ?? (chosen.isEmpty ? null : chosen.first.family);
     final entry = <String, dynamic>{
       'author': id,
       '_clip': ?clip,
-      if (chosen.isNotEmpty) 'recipients': [for (final a in chosen) a.json],
       if (selected != null) 'memberKey': selected,
       'subject': subject.text.trim().isEmpty ? '自己' : subject.text.trim(),
       'date': date,
       'body': body.text.trim(),
       'backup': backup,
-      if (journal && journalFamily != null) 'journalFamily': journalFamily,
       if (event != null || journal)
         'occurredAt': (event ?? now).toIso8601String(),
       'time': now.toIso8601String(),
@@ -1357,24 +1569,6 @@ class _DiaryState extends ConsumerState<Diary> {
       if (await ref.read(identityProvider).diaryOwner() != id || !stillHere()) {
         if (stillHere()) lock();
         return;
-      }
-      if (chosen.isNotEmpty) {
-        try {
-          await verifyHome();
-          if (!stillHere()) return;
-          final current = await loadScope();
-          if (!stillHere()) return;
-          if (!allowed(chosen, current.keys.toSet(), family)) {
-            setState(() {
-              resetScope();
-              status = '名单或授权有变化，尚未保存，请重新选择';
-            });
-            return;
-          }
-        } on ApiFailure catch (error) {
-          if (error.code != 'network' || !stillHere()) rethrow;
-          if (!allowed(chosen, audienceOptions.keys.toSet(), family)) rethrow;
-        }
       }
       final old = editing;
       if (old == null) {
@@ -1402,6 +1596,13 @@ class _DiaryState extends ConsumerState<Diary> {
           entries = next;
           if (old != null) syncStatus.remove(old['id']);
           if (event != null) day = DateUtils.dateOnly(event!);
+          if (widget.embedded) {
+            view = DiaryView.history;
+            search = '';
+            album = false;
+            day = null;
+            selection = null;
+          }
           if (old == null) {
             journalOnly = journal;
             if (journal) {
@@ -1416,7 +1617,6 @@ class _DiaryState extends ConsumerState<Diary> {
           subject.clear();
           selected = null;
           members.clear();
-          resetScope();
           event = null;
           date = false;
           kind = '日记';
@@ -1446,11 +1646,30 @@ class _DiaryState extends ConsumerState<Diary> {
 
   @override
   Widget build(BuildContext context) {
+    final page = _page(context);
+    if (widget.embedded) return page;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || !await _leave() || !mounted) return;
+        if (ModalRoute.of(this.context)?.isCurrent == true) {
+          Navigator.of(this.context).pop();
+        }
+      },
+      child: page,
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final stillHere = captureVisit();
     final locked = busy || editing != null;
-    final history = journalOnly
-        ? entries.where((r) => r['kind'] == '时光日记').toList()
-        : entries;
+    final history = entries
+        .where(
+          (r) =>
+              (marks?.contains(r['id']) ?? false) == showArchive &&
+              (!journalOnly || r['kind'] == '时光日记'),
+        )
+        .toList();
     final active = onDay(history, null);
     final month = albumMonth;
     final years = journalOnly
@@ -1462,11 +1681,24 @@ class _DiaryState extends ConsumerState<Diary> {
               .toList()
         : <int>[];
     years.sort((a, b) => b.compareTo(a));
-    final visible = onDay(
-      month == null ? active : inMonth(active, month),
-      day,
-      filter,
-    );
+    final visible =
+        onDay(month == null ? active : inMonth(active, month), day, filter)
+            .where(
+              (row) =>
+                  (!album ||
+                      row['photo'] != null ||
+                      row['photoHash'] != null ||
+                      row['video'] != null) &&
+                  (search.isEmpty ||
+                      [row['body'], row['subject']].any(
+                        (v) =>
+                            v?.toString().toLowerCase().contains(
+                              search.toLowerCase(),
+                            ) ??
+                            false,
+                      )),
+            )
+            .toList();
     final options = <String, String>{
       if (selection != null) selection!.key: selection!.value,
     };
@@ -1481,119 +1713,271 @@ class _DiaryState extends ConsumerState<Diary> {
             : row['subject'],
       );
     }
+    final historyPage = view == DiaryView.history;
+    final tasks = view == DiaryView.todos;
+    final composing = view == DiaryView.write;
     return Scaffold(
       appBar: AppBar(
-        actions: [
-          if (owner != null && view == DiaryView.history)
-            IconButton(
-              tooltip: '同步视频',
-              onPressed: busy ? null : () => photos(null, true),
-              icon: const Icon(Icons.video_library_outlined),
-            ),
-          if (owner != null && view == DiaryView.history)
-            IconButton(
-              tooltip: '同步照片',
-              onPressed: busy ? null : () => photos(),
-              icon: const Icon(Icons.photo_library_outlined),
-            ),
-          if (owner != null)
-            TextButton(
-              onPressed: busy && !readingBoard ? null : switchHome,
-              child: Text(
-                home == null
-                    ? '切换家庭'
-                    : '切换家庭 · ${home!.familyId.substring(0, 6)}',
-              ),
-            ),
-        ],
+        automaticallyImplyLeading: !widget.embedded,
+        centerTitle: false,
+        titleSpacing: widget.embedded ? 20 : null,
         title: Text(switch (view) {
           DiaryView.write => '私人日记',
-          DiaryView.history => '我的时光',
-          DiaryView.todos => '待办清单',
+          DiaryView.history => '时光',
+          DiaryView.todos => '待办',
           DiaryView.anniversaries => '纪念日历',
-        }),
+        }, style: Leaf.title.copyWith(fontSize: widget.embedded ? 28 : 19)),
+        actions: owner == null
+            ? null
+            : [
+                if (tasks) ...[
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (!await _leave() || !mounted) return;
+                            _show(DiaryView.anniversaries);
+                          },
+                    child: const Text('纪念日'),
+                  ),
+                  IconButton(
+                    tooltip: '新建待办',
+                    onPressed: () => todoKey.currentState?.createTask(),
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                  ),
+                ] else if (view == DiaryView.anniversaries)
+                  TextButton(
+                    onPressed: busy ? null : () => _show(DiaryView.todos),
+                    child: const Text('返回待办'),
+                  )
+                else ...[
+                  if (historyPage)
+                    IconButton(
+                      tooltip: '搜索时光',
+                      onPressed: locked ? null : _search,
+                      icon: const Icon(Icons.search_rounded),
+                    ),
+                  if (historyPage)
+                    IconButton(
+                      tooltip: '写日记',
+                      onPressed: busy ? null : () => _show(DiaryView.write),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  if (composing)
+                    TextButton(
+                      onPressed: busy ? null : () => _show(DiaryView.history),
+                      child: const Text('时光'),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: '更多时光选项',
+                    enabled: !busy || readingBoard,
+                    onSelected: (action) {
+                      switch (action) {
+                        case 'couple':
+                          photos(null, couple: true);
+                        case 'photo':
+                          photos(null);
+                        case 'video':
+                          photos(null, video: true);
+                        case 'updates':
+                          setState(() => syncOptions = !syncOptions);
+                          if (scroll.hasClients) scroll.jumpTo(0);
+                        case 'life':
+                          showLife();
+                        case 'grants':
+                          showGrants();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (historyPage) ...[
+                        const PopupMenuItem(
+                          value: 'couple',
+                          child: Text('两个人的合影'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'photo',
+                          child: Text('同步照片'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'video',
+                          child: Text('同步视频'),
+                        ),
+                      ],
+                      PopupMenuItem(
+                        value: 'updates',
+                        child: Text(syncOptions ? '收起自动更新设置' : '前台自动更新设置'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'life',
+                        child: Text('联网核对同步文字'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'grants',
+                        child: Text('联网核对成员授权'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
       ),
       body: SafeArea(
         top: false,
         child: Column(
           children: [
-            if (verified != null && !busy)
-              Text(
-                '当前家庭 · ${verified!.name} · ${verified!.names}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            if (owner != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-                child: Surface(
-                  padding: 4,
-                  child: Row(
-                    children: [
-                      for (final item in const [
-                        (DiaryView.write, '写日记'),
-                        (DiaryView.history, '时光'),
-                        (DiaryView.todos, '待办'),
-                        (DiaryView.anniversaries, '纪念日'),
-                      ])
-                        Expanded(
-                          child: Semantics(
-                            selected: view == item.$1,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                  vertical: 8,
-                                ),
-                                foregroundColor: view == item.$1
-                                    ? Colors.white
-                                    : Leaf.soft,
-                                backgroundColor: view == item.$1
-                                    ? Leaf.green
-                                    : null,
-                              ),
-                              onPressed: busy
-                                  ? null
-                                  : () {
-                                      FocusScope.of(context).unfocus();
-                                      scroll.jumpTo(0);
-                                      setState(() => view = item.$1);
-                                    },
-                              child: Text(item.$2, textAlign: TextAlign.center),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
             Expanded(
               child: ListView(
                 scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (widget.trash &&
+                      owner != null &&
+                      !entries.any((r) => r['trashedAt'] != null))
+                    const Text('本机回收站为空'),
+                  if (historyPage && entries.any((r) => r['trashedAt'] != null))
+                    ExpansionTile(
+                      initiallyExpanded: widget.trash,
+                      title: const Text('本机回收站'),
+                      children: [
+                        for (final r in entries.where(
+                          (r) => r['trashedAt'] != null,
+                        ))
+                          TrashTile(
+                            key: ValueKey(r['id']),
+                            end: DateTime.parse(r['expiresAt']),
+                            title: r['kind'] == '时光日记'
+                                ? storyLabel(r)
+                                : r['body'],
+                            preview: previewOf(r, stillHere),
+                            subtitle: trashTiming(
+                              r['trashedAt'],
+                              r['expiresAt'],
+                            ),
+                            restore: '恢复',
+                            expired: () => load(reloading: true),
+                            onAction: busy
+                                ? null
+                                : (reason) => recover(r, reason),
+                          ),
+                      ],
+                    ),
                   if (owner != null) ...[
                     if (view == DiaryView.write ||
                         view == DiaryView.history) ...[
                       if (reception.isNotEmpty)
                         Semantics(liveRegion: true, child: Text(reception)),
-                      ...updates.controls(this),
+                      if (syncOptions)
+                        Surface(
+                          child: Column(
+                            children: [
+                              ...updates.controls(this),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => syncOptions = false),
+                                child: const Text('收起设置'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (updates.message.isNotEmpty)
+                        Text(updates.message, style: Leaf.caption),
                       if (pendingStop)
                         const Text('停止共享待同步，对方可能仍可查看。联网后点下方按钮重试。'),
-                      TextButton(
-                        onPressed: busy ? null : showLife,
-                        child: const Text('联网核对同步文字'),
-                      ),
-                      TextButton(
-                        onPressed: busy ? null : showGrants,
-                        child: const Text('联网核对成员授权'),
-                      ),
+                      if (historyPage) ...[
+                        if (showArchive) const Text('仅显示本人保留的往事。独立分享仍按原授权处理。'),
+                        if (entries.isNotEmpty ||
+                            showArchive ||
+                            album ||
+                            search.isNotEmpty ||
+                            journalOnly)
+                          Wrap(
+                            spacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (marks != null)
+                                FilterChip(
+                                  label: const Text('往事归档'),
+                                  selected: showArchive,
+                                  onSelected: locked
+                                      ? null
+                                      : (v) => setState(() {
+                                          clearExport();
+                                          selection = null;
+                                          day = null;
+                                          expandedStory = null;
+                                          closeTags();
+                                          journalOnly = false;
+                                          selectedPhotos.clear();
+                                          showArchive = v;
+                                        }),
+                                ),
+                              if (showArchive)
+                                TextButton(
+                                  onPressed: locked
+                                      ? null
+                                      : () => archiveAction(),
+                                  child: const Text('联网核对归档'),
+                                ),
+                              FilterChip(
+                                avatar: const Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('相册'),
+                                selected: album,
+                                onSelected: locked
+                                    ? null
+                                    : (yes) => setState(() {
+                                        clearExport();
+                                        album = yes;
+                                      }),
+                              ),
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.date_range_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('按日期'),
+                                onPressed: locked ? null : pickDay,
+                              ),
+                              if (journalOnly ||
+                                  entries.any((row) => row['kind'] == '时光日记'))
+                                FilterChip(
+                                  label: const Text('只看时光日记'),
+                                  selected: journalOnly,
+                                  onSelected: locked
+                                      ? null
+                                      : (value) => setState(() {
+                                          clearExport();
+                                          journalOnly = value;
+                                          selection = null;
+                                          day = null;
+                                        }),
+                                ),
+                              if (search.isNotEmpty)
+                                InputChip(
+                                  label: Text(
+                                    search,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onDeleted: () => setState(() => search = ''),
+                                ),
+                            ],
+                          ),
+                        if ((search.isNotEmpty || album) && visible.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(22),
+                            child: Text(
+                              '当前范围没有匹配的记录',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                      ],
                     ],
                     if (view == DiaryView.todos)
                       Todos(
                         repo: ref.read(identityProvider),
-                        key: ValueKey('todo.$owner'),
+                        key: todoKey,
                         owner: owner!,
                         verify: () async {
                           final id = await ref
@@ -1605,7 +1989,8 @@ class _DiaryState extends ConsumerState<Diary> {
                       ),
                     if (view == DiaryView.anniversaries)
                       Anniversaries(
-                        key: ValueKey(owner),
+                        repo: ref.read(identityProvider),
+                        key: ValueKey((owner, revision)),
                         owner: owner!,
                         verify: () async {
                           final id = await ref
@@ -1628,149 +2013,23 @@ class _DiaryState extends ConsumerState<Diary> {
                               ),
                               const SizedBox(width: 7),
                               Expanded(
-                                child: Text('作者 · $owner', style: Leaf.caption),
+                                child: const Text('我的记录', style: Leaf.caption),
                               ),
                             ],
                           ),
                           const SizedBox(height: 5),
                           const Text(
-                            '仅本人可见，本机加密保存。助手不会记住正文。',
+                            '仅自己可见，保存后可在时光里选择分享。',
                             style: Leaf.caption,
                           ),
                           const SizedBox(height: 18),
-                          if (editing == null && !date) ...[
-                            DropdownButton<String>(
-                              value: kind,
-                              items: [
-                                for (final k in recordKinds)
-                                  DropdownMenuItem(value: k, child: Text(k)),
-                              ],
-                              onChanged: busy
-                                  ? null
-                                  : (v) => setState(() {
-                                      clearDetails();
-                                      kind = v!;
-                                    }),
-                            ),
-                            if (kind == '影像' || kind == '时光日记') ...[
-                              TextButton(
-                                onPressed: busy ? null : pickPhoto,
-                                child: Text(
-                                  kind == '影像' ? '选择本机图片' : '从相册加入一张照片',
-                                ),
-                              ),
-                              if (kind == '时光日记' &&
-                                  photo == null &&
-                                  chosen.isEmpty &&
-                                  !backup)
-                                TextButton(
-                                  onPressed: locked ? null : () => clipAction(),
-                                  child: const Text('选短视频并保存到本机'),
-                                ),
-                              if (kind == '时光日记' && videoStatus.isNotEmpty)
-                                Semantics(
-                                  liveRegion: true,
-                                  child: Text(videoStatus),
-                                ),
-                              if (kind == '时光日记' && photo != null)
-                                TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => setState(() {
-                                          photo = null;
-                                          status = '';
-                                        }),
-                                  child: const Text('移除所选照片'),
-                                ),
-                              if (photo != null)
-                                StoryPhoto(
-                                  key: ObjectKey(photo),
-                                  photo: photo,
-                                  digest: null,
-                                  active: stillHere,
-                                ),
-                              if (kind == '时光日记')
-                                const Text(
-                                  'PNG 或 JPEG，最多 4 MB。原图仅保存在本机。MP4 或 MOV 视频最多 50 MiB，选中即加密保存，仅自己可见。',
-                                )
-                              else
-                                const Text('图片随记录加密保存，仅同步文字说明。'),
-                            ],
-                          ],
-                          if (editing == null && prompts.containsKey(kind))
-                            TextField(
-                              key: const ValueKey('entryDetail'),
-                              controller: detail,
-                              enabled: !busy,
-                              maxLines: kind == '购物清单' ? 4 : 1,
-                              decoration: InputDecoration(
-                                labelText: prompts[kind],
-                              ),
-                            ),
-                          if (kind != '时光日记')
-                            SegmentedButton<bool>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(
-                                  value: false,
-                                  icon: Icon(Icons.edit_note_rounded),
-                                  label: Text('记事'),
-                                ),
-                                ButtonSegment(
-                                  value: true,
-                                  icon: Icon(Icons.favorite_border_rounded),
-                                  label: Text('约会'),
-                                ),
-                              ],
-                              selected: {date},
-                              onSelectionChanged: editing != null || busy
-                                  ? null
-                                  : (s) => setState(() {
-                                      date = s.single;
-                                      clearDetails();
-                                    }),
-                            ),
-                          TextButton(
-                            onPressed: locked
-                                ? null
-                                : selected == null
-                                ? chooseMembers
-                                : () => setState(() {
-                                    resetScope();
-                                    selected = null;
-                                    subject.clear();
-                                  }),
-                            child: Text(selected == null ? '选择家庭成员' : '取消成员选择'),
-                          ),
-                          if (!locked)
-                            for (final item in members.entries)
-                              ChoiceChip(
-                                label: Text(item.value),
-                                selected: selected == item.key,
-                                onSelected: (yes) => setState(() {
-                                  resetScope();
-                                  selected = yes ? item.key : null;
-                                  subject.text = yes ? item.value : '';
-                                }),
-                              ),
-                          TextField(
-                            controller: subject,
-                            readOnly: selected != null,
-                            enabled: !busy && editing == null,
-                            enableSuggestions: false,
-                            autocorrect: false,
-                            maxLength: selected == null ? 40 : null,
-                            decoration: const InputDecoration(
-                              labelText: '记录对象（留空为自己）',
-                            ),
-                          ),
                           TextField(
                             key: const ValueKey('entryBody'),
                             controller: body,
                             enabled: !busy,
                             enableSuggestions: false,
                             autocorrect: false,
-                            minLines: 4,
+                            minLines: 6,
                             maxLines: 6,
                             maxLength: 500,
                             decoration: const InputDecoration(
@@ -1779,79 +2038,213 @@ class _DiaryState extends ConsumerState<Diary> {
                               hintText: '今天有哪些想留下的小事？',
                             ),
                           ),
-                          if (editing == null) ...[
-                            Text(
-                              chosen.isEmpty
-                                  ? '可见范围 · 仅自己'
-                                  : '可见范围 · 已选 ${chosen.length} 人',
-                            ),
-                            const Text(
-                              '同步未启用，仅在本机保存选择，不会发送。',
-                              style: Leaf.caption,
-                            ),
-                            TextButton(
-                              onPressed: busy ? null : chooseScope,
-                              child: const Text('选择接收人'),
-                            ),
-                            if (audienceOptions.isNotEmpty)
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => setState(resetScope),
-                                child: const Text('仅自己'),
+                          const SizedBox(height: 8),
+                          Surface(
+                            padding: 4,
+                            child: ExpansionTile(
+                              title: const Text('记录选项'),
+                              subtitle: Text(
+                                '$kind · ${subject.text.trim().isEmpty ? '自己' : subject.text.trim()} · 仅自己',
+                                style: Leaf.caption,
                               ),
-                            for (final a in audienceOptions.keys)
-                              CheckboxListTile(
-                                title: Text('接收人 · ${a.name} · ${a.id}'),
-                                subtitle: Text(audienceOptions[a]!),
-                                value: chosen.contains(a),
-                                onChanged:
-                                    busy ||
-                                        (chosen.isNotEmpty &&
-                                            chosen.first.family != a.family)
-                                    ? null
-                                    : (v) => setState(() {
-                                        if (v == true) {
-                                          chosen.add(a);
-                                        } else {
-                                          chosen.remove(a);
-                                        }
-                                      }),
+                              childrenPadding: const EdgeInsets.fromLTRB(
+                                12,
+                                0,
+                                12,
+                                10,
                               ),
-                          ] else
-                            Text(scopeLabel(editing!)),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('本篇加入个人备份'),
-                            subtitle: const Text('仅记录选择，尚未上传。卸载前请留意数据丢失风险。'),
-                            value: backup,
-                            onChanged: editing != null || busy
-                                ? null
-                                : (v) => setState(() => backup = v!),
-                          ),
-                          if (editing == null)
-                            Wrap(
                               children: [
+                                if (editing == null && !date) ...[
+                                  DropdownButton<String>(
+                                    value: kind,
+                                    items: [
+                                      for (final k in recordKinds)
+                                        DropdownMenuItem(
+                                          value: k,
+                                          child: Text(k),
+                                        ),
+                                    ],
+                                    onChanged: busy
+                                        ? null
+                                        : (v) => setState(() {
+                                            clearDetails();
+                                            kind = v!;
+                                          }),
+                                  ),
+                                  if (kind == '影像' || kind == '时光日记') ...[
+                                    TextButton(
+                                      onPressed: busy ? null : pickPhoto,
+                                      child: Text(
+                                        kind == '影像' ? '选择本机图片' : '从相册加入一张照片',
+                                      ),
+                                    ),
+                                    if (kind == '时光日记' &&
+                                        photo == null &&
+                                        (!backup || family == null))
+                                      TextButton(
+                                        onPressed: locked
+                                            ? null
+                                            : () => clipAction(),
+                                        child: const Text('选短视频并保存到本机'),
+                                      ),
+                                    if (kind == '时光日记' &&
+                                        videoStatus.isNotEmpty)
+                                      Semantics(
+                                        liveRegion: true,
+                                        child: Text(videoStatus),
+                                      ),
+                                    if (kind == '时光日记' && photo != null)
+                                      TextButton(
+                                        onPressed: busy
+                                            ? null
+                                            : () => setState(() {
+                                                photo = null;
+                                                status = '';
+                                              }),
+                                        child: const Text('移除所选照片'),
+                                      ),
+                                    if (photo != null)
+                                      StoryPhoto(
+                                        key: ObjectKey(photo),
+                                        photo: photo,
+                                        digest: null,
+                                        active: stillHere,
+                                      ),
+                                    if (kind == '时光日记')
+                                      const Text(
+                                        'PNG 或 JPEG，最多 4 MB。原图仅保存在本机。MP4 或 MOV 视频最多 50 MiB，选中即加密保存，仅自己可见。',
+                                      )
+                                    else
+                                      const Text('图片随记录加密保存，仅同步文字说明。'),
+                                  ],
+                                ],
+                                if (editing == null &&
+                                    prompts.containsKey(kind))
+                                  TextField(
+                                    key: const ValueKey('entryDetail'),
+                                    controller: detail,
+                                    enabled: !busy,
+                                    maxLines: kind == '购物清单' ? 4 : 1,
+                                    decoration: InputDecoration(
+                                      labelText: prompts[kind],
+                                    ),
+                                  ),
+                                if (kind != '时光日记')
+                                  SegmentedButton<bool>(
+                                    showSelectedIcon: false,
+                                    segments: const [
+                                      ButtonSegment(
+                                        value: false,
+                                        icon: Icon(Icons.edit_note_rounded),
+                                        label: Text('记事'),
+                                      ),
+                                      ButtonSegment(
+                                        value: true,
+                                        icon: Icon(
+                                          Icons.favorite_border_rounded,
+                                        ),
+                                        label: Text('约会'),
+                                      ),
+                                    ],
+                                    selected: {date},
+                                    onSelectionChanged: editing != null || busy
+                                        ? null
+                                        : (s) => setState(() {
+                                            date = s.single;
+                                            clearDetails();
+                                          }),
+                                  ),
                                 TextButton(
-                                  onPressed: busy ? null : pickEvent,
+                                  onPressed: locked
+                                      ? null
+                                      : selected == null
+                                      ? chooseMembers
+                                      : () => setState(() {
+                                          selected = null;
+                                          subject.clear();
+                                        }),
                                   child: Text(
-                                    event == null
-                                        ? '补记发生时间'
-                                        : '发生于 ${minuteLabel(event!)}',
+                                    selected == null ? '标记记录对象（不分享）' : '取消成员选择',
                                   ),
                                 ),
-                                if (event != null)
-                                  TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () => setState(() => event = null),
-                                    child: const Text('取消补记'),
+                                if (!locked)
+                                  for (final item in members.entries)
+                                    ChoiceChip(
+                                      label: Text(item.value),
+                                      selected: selected == item.key,
+                                      onSelected: (yes) => setState(() {
+                                        selected = yes ? item.key : null;
+                                        subject.text = yes ? item.value : '';
+                                      }),
+                                    ),
+                                TextField(
+                                  controller: subject,
+                                  readOnly: selected != null,
+                                  enabled: !busy && editing == null,
+                                  enableSuggestions: false,
+                                  autocorrect: false,
+                                  maxLength: selected == null ? 40 : null,
+                                  decoration: const InputDecoration(
+                                    labelText: '记录对象（留空为自己）',
+                                  ),
+                                ),
+                                if (editing != null) Text(scopeLabel(editing!)),
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text('本篇加入个人备份'),
+                                  subtitle: const Text(
+                                    '个人内容需到免费额度页确认密钥并创建副本。家庭时光不随个人上传。',
+                                  ),
+                                  value: backup,
+                                  onChanged: editing != null || busy
+                                      ? null
+                                      : (v) => setState(() => backup = v!),
+                                ),
+                                if (editing == null)
+                                  Wrap(
+                                    children: [
+                                      TextButton(
+                                        onPressed: busy ? null : pickEvent,
+                                        child: Text(
+                                          event == null
+                                              ? '补记发生时间'
+                                              : '发生于 ${minuteLabel(event!)}',
+                                        ),
+                                      ),
+                                      if (event != null)
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => setState(
+                                                  () => event = null,
+                                                ),
+                                          child: const Text('取消补记'),
+                                        ),
+                                    ],
                                   ),
                               ],
                             ),
+                          ),
+                          if (photo != null ||
+                              kind != '日记' ||
+                              event != null ||
+                              backup)
+                            Text(
+                              [
+                                kind,
+                                if (photo != null) '有图片',
+                                if (event != null) minuteLabel(event!),
+                                if (backup) '加入个人备份',
+                              ].join(' · '),
+                              style: Leaf.caption,
+                            ),
                           const SizedBox(height: 12),
                           if (editing == null)
-                            const Text('原件仅存本机，手机丢失或卸载可能无法找回。'),
+                            const Text(
+                              '原件仅存本机，手机丢失或卸载可能无法找回。',
+                              style: Leaf.caption,
+                            ),
+                          const SizedBox(height: 10),
                           FilledButton(
                             onPressed: busy ? null : save,
                             child: Text(editing == null ? '保存到本机' : '保存修改'),
@@ -1869,34 +2262,7 @@ class _DiaryState extends ConsumerState<Diary> {
                       padding: const EdgeInsets.only(top: 12),
                       child: Semantics(liveRegion: true, child: Text(status)),
                     ),
-                  if (owner != null &&
-                      (view == DiaryView.write ||
-                          view == DiaryView.history)) ...[
-                    if (home != null && view == DiaryView.history)
-                      TextButton(
-                        onPressed: locked
-                            ? null
-                            : () => switchHome(personal: true),
-                        child: const Text('回到个人时光（停止本机前台重试）'),
-                      ),
-                    if (owner != null && home == null && stillHere())
-                      FutureLetters(
-                        key: ValueKey((owner, visit)),
-                        owner: owner!,
-                        current: stillHere,
-                      ),
-                    FilterChip(
-                      label: const Text('只看时光日记'),
-                      selected: journalOnly,
-                      onSelected: locked
-                          ? null
-                          : (value) => setState(() {
-                              clearExport();
-                              journalOnly = value;
-                              selection = null;
-                              day = null;
-                            }),
-                    ),
+                  if (owner != null && historyPage) ...[
                     if (journalOnly && exportIds.isNotEmpty) ...[
                       if (preview case final plan?) ...[
                         Text(plan.summary),
@@ -1919,7 +2285,7 @@ class _DiaryState extends ConsumerState<Diary> {
                     ],
                     if (years.isNotEmpty || month != null)
                       Wrap(
-                        key: ValueKey((owner, visit)),
+                        key: ValueKey(owner),
                         spacing: 12,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
@@ -1977,6 +2343,8 @@ class _DiaryState extends ConsumerState<Diary> {
                         filter == null)
                       const Text('还没有时光日记。在「写日记」中选「时光日记」，写下文字即可。'),
                     if (!journalOnly &&
+                        !album &&
+                        search.isEmpty &&
                         view == DiaryView.history &&
                         visible.isEmpty &&
                         filter == null &&
@@ -1992,69 +2360,89 @@ class _DiaryState extends ConsumerState<Diary> {
                       ),
                       const SizedBox(height: 14),
                       const Center(child: Text('还没有日记', style: Leaf.title)),
-                      TextButton(
-                        onPressed: () => setState(() => view = DiaryView.write),
-                        child: const Text('写下第一篇'),
+                      const SizedBox(height: 6),
+                      const Center(
+                        child: Text('点右上角的笔，写下今天的小事。', style: Leaf.caption),
                       ),
+                      const SizedBox(height: 16),
                     ],
-                    const Section('回看日记'),
-
-                    Wrap(
-                      children: [
-                        TextButton(
-                          onPressed: locked
-                              ? null
-                              : () => setState(() => day = null),
-                          child: const Text('全部'),
-                        ),
-                        TextButton(
-                          onPressed: locked
-                              ? null
-                              : () {
-                                  final now = DateTime.now();
-                                  setState(
-                                    () => day = DateTime(
-                                      now.year,
-                                      now.month,
-                                      now.day - 1,
-                                    ),
-                                  );
-                                },
-                          child: const Text('昨天'),
-                        ),
-                        TextButton(
-                          onPressed: locked
-                              ? null
-                              : () => setState(
-                                  () =>
-                                      day = DateUtils.dateOnly(DateTime.now()),
-                                ),
-                          child: const Text('今天'),
-                        ),
-                        TextButton(
-                          onPressed: locked ? null : pickDay,
-                          child: const Text('具体日期'),
-                        ),
-                      ],
-                    ),
-                    if (options.isNotEmpty || filter != null)
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('全部对象'),
-                            selected: filter == null,
-                            onSelected: locked
-                                ? null
-                                : (_) => setState(() => selection = null),
+                    if (owner != null && stillHere())
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 8),
+                        child: Surface(
+                          padding: 6,
+                          child: FutureLetters(
+                            key: ValueKey(owner),
+                            owner: owner!,
+                            current: stillHere,
                           ),
-                          for (final item in options.entries)
-                            ChoiceChip(
-                              label: Text(item.value),
-                              selected: filter == item.key,
-                              onSelected: locked
-                                  ? null
-                                  : (yes) => setState(() => selection = item),
+                        ),
+                      ),
+                    if (active.isNotEmpty)
+                      ExpansionTile(
+                        title: const Text('按日期和对象筛选'),
+                        initiallyExpanded: filter != null || day != null,
+                        children: [
+                          Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: locked
+                                    ? null
+                                    : () => setState(() => day = null),
+                                child: const Text('全部'),
+                              ),
+                              TextButton(
+                                onPressed: locked
+                                    ? null
+                                    : () {
+                                        final now = DateTime.now();
+                                        setState(
+                                          () => day = DateTime(
+                                            now.year,
+                                            now.month,
+                                            now.day - 1,
+                                          ),
+                                        );
+                                      },
+                                child: const Text('昨天'),
+                              ),
+                              TextButton(
+                                onPressed: locked
+                                    ? null
+                                    : () => setState(
+                                        () => day = DateUtils.dateOnly(
+                                          DateTime.now(),
+                                        ),
+                                      ),
+                                child: const Text('今天'),
+                              ),
+                              TextButton(
+                                onPressed: locked ? null : pickDay,
+                                child: const Text('具体日期'),
+                              ),
+                            ],
+                          ),
+                          if (options.isNotEmpty || filter != null)
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('全部对象'),
+                                  selected: filter == null,
+                                  onSelected: locked
+                                      ? null
+                                      : (_) => setState(() => selection = null),
+                                ),
+                                for (final item in options.entries)
+                                  ChoiceChip(
+                                    label: Text(item.value),
+                                    selected: filter == item.key,
+                                    onSelected: locked
+                                        ? null
+                                        : (yes) =>
+                                              setState(() => selection = item),
+                                  ),
+                              ],
                             ),
                         ],
                       ),
@@ -2065,7 +2453,7 @@ class _DiaryState extends ConsumerState<Diary> {
                     if (filter == null && day != null && visible.isEmpty)
                       const Text('这一天还没有记录'),
                   ],
-                  if (view == DiaryView.write || view == DiaryView.history)
+                  if (historyPage)
                     for (final row in visible)
                       Card(
                         child: Padding(
@@ -2094,6 +2482,22 @@ class _DiaryState extends ConsumerState<Diary> {
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              if (marks != null &&
+                                  row['author'] == owner &&
+                                  [
+                                    null,
+                                    '日记',
+                                    '时光日记',
+                                    '影像',
+                                  ].contains(row['kind']))
+                                TextButton(
+                                  onPressed: locked
+                                      ? null
+                                      : () => archiveAction(row),
+                                  child: Text(
+                                    showArchive ? '移出往事归档' : '收入往事归档',
+                                  ),
+                                ),
                               if (row['kind'] == '时光日记') ...[
                                 if (journalOnly)
                                   CheckboxListTile(
@@ -2137,7 +2541,7 @@ class _DiaryState extends ConsumerState<Diary> {
                                 ),
                                 if (tagging == row['id']) ...[
                                   Text(
-                                    roster.isEmpty ? '暂无可标记成员' : '点选即保存。首次标记会将故事归入该家庭，取消标记仍保留故事。不会授权或发送。',
+                                    roster.isEmpty ? '暂无可标记成员' : '标记只用于整理，原件仍归你，不会自动分享。首次标记后，只能在这个家庭内选择对象。',
                                   ),
                                   Wrap(
                                     children: [
@@ -2173,24 +2577,29 @@ class _DiaryState extends ConsumerState<Diary> {
                                   onPressed: locked
                                       ? null
                                       : () => clipAction(row),
-                                  child: const Text('播放本机视频'),
+                                  child: FutureBuilder(
+                                    future: originalFor(owner!, row, '视频'),
+                                    builder: (_, snapshot) => Text(
+                                      snapshot.connectionState !=
+                                                  ConnectionState.done ||
+                                              snapshot.hasError
+                                          ? '播放视频'
+                                          : snapshot.hasData
+                                          ? '播放 NAS 视频'
+                                          : '播放本机视频',
+                                    ),
+                                  ),
                                 ),
                               Text(scopeLabel(row), style: Leaf.caption),
                               if (row['video'] != null &&
-                                  home != null &&
-                                  inFamily(row, home!.familyId))
+                                  row['author'] == owner)
                                 TextButton(
                                   onPressed: locked
                                       ? null
-                                      : () => photos(row, true),
+                                      : () => photos(row, video: true),
                                   child: const Text('选择视频同步权限'),
                                 ),
-                              if (home != null &&
-                                  eligiblePhoto(
-                                    row,
-                                    owner!,
-                                    home!.familyId,
-                                  )) ...[
+                              if (eligiblePhoto(row, owner!, null)) ...[
                                 CheckboxListTile(
                                   key: ValueKey('share-${row['id']}'),
                                   title: const Text('选入旧合影'),
@@ -2212,18 +2621,27 @@ class _DiaryState extends ConsumerState<Diary> {
                                             activePhotos().length !=
                                                 selectedPhotos.length
                                         ? null
-                                        : () => photos(row, false, true),
+                                        : () => photos(row, history: true),
                                     child: Text(
                                       '主动分享旧记录（${selectedPhotos.length} 张）',
                                     ),
                                   ),
                               ],
                               if (row['photo'] is String &&
-                                  home != null &&
-                                  inFamily(row, home!.familyId))
+                                  row['author'] == owner)
                                 TextButton(
                                   onPressed: busy ? null : () => photos(row),
                                   child: const Text('选择照片同步权限'),
+                                ),
+                              if (row['photo'] is String &&
+                                  row['author'] == owner &&
+                                  row['kind'] == '时光日记' &&
+                                  row['trashedAt'] == null)
+                                TextButton(
+                                  onPressed: locked
+                                      ? null
+                                      : () => photos(row, couple: true),
+                                  child: const Text('分享为伴侣合影'),
                                 ),
                               if (photoOnly(row))
                                 Text(
@@ -2231,13 +2649,20 @@ class _DiaryState extends ConsumerState<Diary> {
                                       ? '视频仅保存在本机'
                                       : '照片默认仅本机，添加正文后可单独发送文字',
                                 )
-                              else if ((row['recipients'] as List?)
-                                          ?.isNotEmpty ==
-                                      true &&
-                                  editing == null) ...[
-                                TextButton(
+                              else if (row['author'] == owner &&
+                                  editing == null &&
+                                  row['draft'] == null) ...[
+                                TextButton.icon(
                                   onPressed: busy ? null : () => syncEntry(row),
-                                  child: const Text('预览生活内容同步'),
+                                  icon: const Icon(
+                                    Icons.ios_share_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(
+                                    row['recipients'] == null
+                                        ? '分享给家人'
+                                        : '预览生活内容同步',
+                                  ),
                                 ),
                                 if (row['textPending'] == true)
                                   if (row['approval'] != null &&
@@ -2248,115 +2673,101 @@ class _DiaryState extends ConsumerState<Diary> {
                                 if (syncStatus.containsKey(row['id']))
                                   Text(syncStatus[row['id']]!),
                               ],
-                              Text(
-                                "作者 ${row['author']} · ${row['backup'] == true
-                                    ? '个人备份待处理'
-                                    : row['recipients'] == null
-                                    ? '仅本机'
-                                    : '原记录留在本机'}",
-                                style: Leaf.caption,
-                              ),
-                              if (editing == null)
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    TextButton(
-                                      key: ValueKey('remove-${row['id']}'),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: Leaf.clay,
-                                      ),
-                                      onPressed: busy
-                                          ? null
-                                          : () => remove(row),
-                                      child: const Text("删除记录"),
-                                    ),
-                                    TextButton(
-                                      key: ValueKey(row['id']),
-                                      onPressed: busy
-                                          ? null
-                                          : () async {
-                                              if (detail.text.isNotEmpty ||
-                                                  photo != null ||
-                                                  body.text.isNotEmpty ||
-                                                  event != null ||
-                                                  subject.text.isNotEmpty ||
-                                                  date ||
-                                                  backup) {
-                                                final ok = await showDialog<bool>(
-                                                  context: context,
-                                                  builder: (c) => AlertDialog(
-                                                    title: const Text(
-                                                      '放弃未保存的新记录？',
-                                                    ),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () =>
-                                                            Navigator.pop(
-                                                              c,
-                                                              false,
-                                                            ),
-                                                        child: const Text(
-                                                          '继续填写',
-                                                        ),
-                                                      ),
-                                                      TextButton(
-                                                        onPressed: () =>
-                                                            Navigator.pop(
-                                                              c,
-                                                              true,
-                                                            ),
-                                                        child: const Text('放弃'),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                if (ok != true ||
-                                                    !stillHere() ||
-                                                    busy) {
-                                                  return;
-                                                }
-                                              }
-                                              select(row);
-                                            },
-                                      child: Text(
-                                        row['draft'] == null
-                                            ? '修改记录'
-                                            : '核对私密草稿',
-                                      ),
-                                    ),
-                                  ],
+                              ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                key: ValueKey(('record', row['id'])),
+                                title: Text(
+                                  row['draft'] != null ? '有私密草稿待核对' : '记录详情与编辑',
+                                  style: Leaf.caption,
                                 ),
+                                initiallyExpanded: row['draft'] != null,
+                                children: [
+                                  Text(
+                                    "本人记录 · ${row['backup'] == true
+                                        ? '个人备份待处理'
+                                        : row['recipients'] == null
+                                        ? '仅本机'
+                                        : '原记录留在本机'}",
+                                    style: Leaf.caption,
+                                  ),
+                                  if (editing == null)
+                                    Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        TextButton(
+                                          key: ValueKey('remove-${row['id']}'),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: Leaf.clay,
+                                          ),
+                                          onPressed: busy
+                                              ? null
+                                              : () => remove(row),
+                                          child: const Text("删除记录"),
+                                        ),
+                                        TextButton(
+                                          key: ValueKey(row['id']),
+                                          onPressed: busy
+                                              ? null
+                                              : () async {
+                                                  if (detail.text.isNotEmpty ||
+                                                      photo != null ||
+                                                      body.text.isNotEmpty ||
+                                                      event != null ||
+                                                      subject.text.isNotEmpty ||
+                                                      date ||
+                                                      backup) {
+                                                    final ok = await showDialog<bool>(
+                                                      context: context,
+                                                      builder: (c) => AlertDialog(
+                                                        title: const Text(
+                                                          '放弃未保存的新记录？',
+                                                        ),
+                                                        actions: [
+                                                          TextButton(
+                                                            onPressed: () =>
+                                                                Navigator.pop(
+                                                                  c,
+                                                                  false,
+                                                                ),
+                                                            child: const Text(
+                                                              '继续填写',
+                                                            ),
+                                                          ),
+                                                          TextButton(
+                                                            onPressed: () =>
+                                                                Navigator.pop(
+                                                                  c,
+                                                                  true,
+                                                                ),
+                                                            child: const Text(
+                                                              '放弃',
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    );
+                                                    if (ok != true ||
+                                                        !stillHere() ||
+                                                        busy) {
+                                                      return;
+                                                    }
+                                                  }
+                                                  select(row);
+                                                },
+                                          child: Text(
+                                            row['draft'] == null
+                                                ? '修改记录'
+                                                : '核对私密草稿',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
                       ),
-                  if ((view == DiaryView.write || view == DiaryView.history) &&
-                      entries.any((r) => r['trashedAt'] != null))
-                    ExpansionTile(
-                      title: const Text('本机回收站'),
-                      children: [
-                        for (final r in entries.where(
-                          (r) => r['trashedAt'] != null,
-                        ))
-                          TrashTile(
-                            key: ValueKey(r['id']),
-                            end: DateTime.parse(r['expiresAt']),
-                            title: r['kind'] == '时光日记'
-                                ? storyLabel(r)
-                                : r['body'],
-                            preview: previewOf(r, stillHere),
-                            subtitle: trashTiming(
-                              r['trashedAt'],
-                              r['expiresAt'],
-                            ),
-                            restore: '恢复',
-                            expired: () => load(reloading: true),
-                            onAction: busy
-                                ? null
-                                : (reason) => recover(r, reason),
-                          ),
-                      ],
-                    ),
                 ],
               ),
             ),
@@ -2374,12 +2785,15 @@ class StoryPhoto extends StatefulWidget {
     required this.photo,
     required this.digest,
     this.original = false,
+    this.loadBytes,
+    this.opened,
     this.toggle,
     required this.active,
   });
+  final Future<Uint8List?> Function(bool)? loadBytes;
   final Object? photo, digest;
   final bool original;
-  final VoidCallback? toggle;
+  final VoidCallback? toggle, opened;
   final bool Function() active;
   @override
   State<StoryPhoto> createState() => _StoryPhotoState();
@@ -2407,17 +2821,22 @@ class _StoryPhotoState extends State<StoryPhoto> {
   Future<void> load(bool full) async {
     ui.Image? next;
     try {
-      final data = widget.photo as String;
-      if (data.length > 5592408 ||
-          widget.digest != null &&
-              sha256.convert(utf8.encode(data)).toString() != widget.digest) {
-        throw const FormatException();
+      final remote = await widget.loadBytes?.call(full);
+      if (remote != null) {
+        next = await decodePhoto(remote, preview: !full);
+      } else {
+        final data = widget.photo as String;
+        if (data.length > 5592408 ||
+            widget.digest != null &&
+                sha256.convert(utf8.encode(data)).toString() != widget.digest) {
+          throw const FormatException();
+        }
+        next = await decodePhoto(
+          base64Decode(data),
+          preview: !full,
+          legacy: widget.digest == null,
+        );
       }
-      next = await decodePhoto(
-        base64Decode(data),
-        preview: !full,
-        legacy: widget.digest == null,
-      );
     } catch (_) {
       next = null;
     }
@@ -2429,6 +2848,7 @@ class _StoryPhotoState extends State<StoryPhoto> {
       image?.dispose();
       image = next;
       failed = image == null;
+      if (full && !failed) widget.opened?.call();
 
       loading = false;
       transform.value = Matrix4.identity();
@@ -2443,7 +2863,7 @@ class _StoryPhotoState extends State<StoryPhoto> {
       if (failed) {
         return Column(
           children: [
-            const Text('原图缺失、损坏或尺寸过大，故事仍保留'),
+            const Text('原图缺失、损坏或暂不可用，请检查 NAS、权限或文件，故事仍保留'),
             if (original)
               TextButton(onPressed: widget.toggle, child: const Text('收起原图')),
           ],
@@ -2663,6 +3083,7 @@ Future<void> _videoViewer(
       );
       dialog = route;
       await Navigator.of(context, rootNavigator: true).push(route);
+      if (invalid || controller.value.hasError) throw StateError('video');
       invalid = true;
       await controller.pause();
       await route.completed;

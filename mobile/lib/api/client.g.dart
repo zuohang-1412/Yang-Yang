@@ -48,6 +48,43 @@ final class AcceptTodo {
   };
 }
 
+final class AlbumContact {
+  const AlbumContact({
+    required this.member,
+    required this.name,
+    required this.role,
+    required this.child,
+    required this.sent,
+    required this.received,
+    required this.revoked,
+  });
+  final String member;
+  final String name;
+  final String role;
+  final String child;
+  final int sent;
+  final int received;
+  final int revoked;
+  factory AlbumContact.fromJson(Map<String, dynamic> data) => AlbumContact(
+    member: data['member'] as String,
+    name: data['name'] as String,
+    role: data['role'] as String,
+    child: data['child'] as String,
+    sent: data['sent'] as int,
+    received: data['received'] as int,
+    revoked: data['revoked'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'member': member,
+    'name': name,
+    'role': role,
+    'child': child,
+    'sent': sent,
+    'received': received,
+    'revoked': revoked,
+  };
+}
+
 final class Appointment {
   const Appointment({
     required this.key,
@@ -105,6 +142,91 @@ final class Archive {
   factory Archive.fromJson(Map<String, dynamic> data) =>
       Archive(data: data['data'] as String);
   Map<String, dynamic> toJson() => {'data': data};
+}
+
+final class ArchiveBoard {
+  const ArchiveBoard({required this.owner, required this.texts});
+  final String owner;
+  final List<ArchiveText> texts;
+  factory ArchiveBoard.fromJson(Map<String, dynamic> data) => ArchiveBoard(
+    owner: data['owner'] as String,
+    texts: (data['texts'] as List)
+        .map((item) => ArchiveText.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'texts': texts.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ArchiveChange {
+  const ArchiveChange({
+    required this.story,
+    required this.archived,
+    required this.version,
+    required this.owner,
+  });
+  final String story;
+  final bool archived;
+  final int version;
+  final String owner;
+  factory ArchiveChange.fromJson(Map<String, dynamic> data) => ArchiveChange(
+    story: data['story'] as String,
+    archived: data['archived'] as bool,
+    version: data['version'] as int,
+    owner: data['owner'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'story': story,
+    'archived': archived,
+    'version': version,
+    'owner': owner,
+  };
+}
+
+final class ArchivePair {
+  const ArchivePair({required this.family, required this.relation});
+  final String family;
+  final String relation;
+  factory ArchivePair.fromJson(Map<String, dynamic> data) => ArchivePair(
+    family: data['family'] as String,
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {'family': family, 'relation': relation};
+}
+
+final class ArchiveText {
+  const ArchiveText({
+    required this.copyId,
+    required this.title,
+    required this.byline,
+    required this.body,
+    required this.accepted,
+    required this.missing,
+  });
+  final String copyId;
+  final String title;
+  final String byline;
+  final String body;
+  final String accepted;
+  final bool missing;
+  factory ArchiveText.fromJson(Map<String, dynamic> data) => ArchiveText(
+    copyId: data['copyId'] as String,
+    title: data['title'] as String,
+    byline: data['byline'] as String,
+    body: data['body'] as String,
+    accepted: data['accepted'] as String,
+    missing: data['missing'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'copyId': copyId,
+    'title': title,
+    'byline': byline,
+    'body': body,
+    'accepted': accepted,
+    'missing': missing,
+  };
 }
 
 final class AssignedTodo {
@@ -167,6 +289,52 @@ final class AssignedTodo {
     'incoming': incoming,
     'name': name,
     'accepted': accepted,
+  };
+}
+
+final class BackupIndex {
+  const BackupIndex({required this.entries});
+  final List<BackupInfo> entries;
+  factory BackupIndex.fromJson(Map<String, dynamic> data) => BackupIndex(
+    entries: (data['entries'] as List)
+        .map((item) => BackupInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class BackupInfo {
+  const BackupInfo({
+    this.verifiedAt = 0,
+    required this.archive,
+    required this.scope,
+    required this.digest,
+    required this.total,
+    required this.created,
+  });
+  final int verifiedAt;
+  final String archive;
+  final String scope;
+  final String digest;
+  final int total;
+  final int created;
+  factory BackupInfo.fromJson(Map<String, dynamic> data) => BackupInfo(
+    verifiedAt: (data['verifiedAt'] ?? 0) as int,
+    archive: data['archive'] as String,
+    scope: data['scope'] as String,
+    digest: data['digest'] as String,
+    total: data['total'] as int,
+    created: data['created'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'verifiedAt': verifiedAt,
+    'archive': archive,
+    'scope': scope,
+    'digest': digest,
+    'total': total,
+    'created': created,
   };
 }
 
@@ -670,6 +838,18 @@ final class ChangeDue {
     'requestId': requestId,
     'dueMs': dueMs,
   };
+}
+
+final class ChatEligibility {
+  const ChatEligibility({required this.owner, required this.eligible});
+  final String owner;
+  final bool eligible;
+  factory ChatEligibility.fromJson(Map<String, dynamic> data) =>
+      ChatEligibility(
+        owner: data['owner'] as String,
+        eligible: data['eligible'] as bool,
+      );
+  Map<String, dynamic> toJson() => {'owner': owner, 'eligible': eligible};
 }
 
 final class CheckedChild {
@@ -1184,6 +1364,156 @@ final class ContentRow {
   };
 }
 
+final class CopyReceipt {
+  const CopyReceipt({
+    required this.data,
+    required this.created,
+    required this.ready,
+  });
+  final String data;
+  final int created;
+  final bool ready;
+  factory CopyReceipt.fromJson(Map<String, dynamic> data) => CopyReceipt(
+    data: data['data'] as String,
+    created: data['created'] as int,
+    ready: data['ready'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'data': data,
+    'created': created,
+    'ready': ready,
+  };
+}
+
+final class CopyRequest {
+  const CopyRequest({
+    required this.archive,
+    required this.owner,
+    required this.scope,
+    required this.action,
+    required this.part,
+    required this.total,
+    required this.digest,
+    required this.data,
+  });
+  final String archive;
+  final String owner;
+  final String scope;
+  final String action;
+  final int part;
+  final int total;
+  final String digest;
+  final String data;
+  factory CopyRequest.fromJson(Map<String, dynamic> data) => CopyRequest(
+    archive: data['archive'] as String,
+    owner: data['owner'] as String,
+    scope: data['scope'] as String,
+    action: data['action'] as String,
+    part: data['part'] as int,
+    total: data['total'] as int,
+    digest: data['digest'] as String,
+    data: data['data'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'owner': owner,
+    'scope': scope,
+    'action': action,
+    'part': part,
+    'total': total,
+    'digest': digest,
+    'data': data,
+  };
+}
+
+final class CoupleBoard {
+  const CoupleBoard({
+    required this.here,
+    required this.devices,
+    required this.items,
+    required this.contacts,
+    required this.ended,
+    required this.relation,
+  });
+  final String here;
+  final List<PhotoTarget> devices;
+  final List<PhotoInfo> items;
+  final List<AlbumContact> contacts;
+  final bool ended;
+  final String relation;
+  factory CoupleBoard.fromJson(Map<String, dynamic> data) => CoupleBoard(
+    here: data['here'] as String,
+    devices: (data['devices'] as List)
+        .map((item) => PhotoTarget.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => PhotoInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    contacts: (data['contacts'] as List)
+        .map((item) => AlbumContact.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    ended: data['ended'] as bool,
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'here': here,
+    'devices': devices.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+    'contacts': contacts.map((item) => item.toJson()).toList(),
+    'ended': ended,
+    'relation': relation,
+  };
+}
+
+final class CoupleChange {
+  const CoupleChange({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.target,
+    required this.recipient,
+    required this.version,
+    required this.access,
+    required this.data,
+    required this.digest,
+    required this.relation,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final String target;
+  final String recipient;
+  final int version;
+  final String access;
+  final String data;
+  final String digest;
+  final String relation;
+  factory CoupleChange.fromJson(Map<String, dynamic> data) => CoupleChange(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    target: data['target'] as String,
+    recipient: data['recipient'] as String,
+    version: data['version'] as int,
+    access: data['access'] as String,
+    data: data['data'] as String,
+    digest: data['digest'] as String,
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'target': target,
+    'recipient': recipient,
+    'version': version,
+    'access': access,
+    'data': data,
+    'digest': digest,
+    'relation': relation,
+  };
+}
+
 final class Decision {
   const Decision({required this.ticket, required this.confirmed});
   final String ticket;
@@ -1679,6 +2009,31 @@ final class FamilyOverview {
     'members': members.map((item) => item.toJson()).toList(),
     'rosterVersion': rosterVersion,
     'children': children.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class FamilyRecovery {
+  const FamilyRecovery({
+    required this.archive,
+    required this.family,
+    required this.digest,
+    required this.confirm,
+  });
+  final String archive;
+  final String family;
+  final String digest;
+  final String confirm;
+  factory FamilyRecovery.fromJson(Map<String, dynamic> data) => FamilyRecovery(
+    archive: data['archive'] as String,
+    family: data['family'] as String,
+    digest: data['digest'] as String,
+    confirm: data['confirm'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'family': family,
+    'digest': digest,
+    'confirm': confirm,
   };
 }
 
@@ -2820,6 +3175,20 @@ final class PartnershipState {
   };
 }
 
+final class PasswordChange {
+  const PasswordChange({required this.password, required this.newPassword});
+  final String password;
+  final String newPassword;
+  factory PasswordChange.fromJson(Map<String, dynamic> data) => PasswordChange(
+    password: data['password'] as String,
+    newPassword: data['newPassword'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'password': password,
+    'newPassword': newPassword,
+  };
+}
+
 final class PasswordLogin {
   const PasswordLogin({
     required this.password,
@@ -2925,6 +3294,63 @@ final class PendingElderInvitation {
   factory PendingElderInvitation.fromJson(Map<String, dynamic> data) =>
       PendingElderInvitation(invitationId: data['invitationId'] as String);
   Map<String, dynamic> toJson() => {'invitationId': invitationId};
+}
+
+final class PersonalArchive {
+  const PersonalArchive({
+    required this.owner,
+    required this.trusted,
+    required this.ended,
+    required this.active,
+    required this.items,
+  });
+  final String owner;
+  final bool trusted;
+  final List<ArchivePair> ended;
+  final List<ArchivePair> active;
+  final List<PersonalMark> items;
+  factory PersonalArchive.fromJson(Map<String, dynamic> data) =>
+      PersonalArchive(
+        owner: data['owner'] as String,
+        trusted: data['trusted'] as bool,
+        ended: (data['ended'] as List)
+            .map((item) => ArchivePair.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        active: (data['active'] as List)
+            .map((item) => ArchivePair.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        items: (data['items'] as List)
+            .map((item) => PersonalMark.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'trusted': trusted,
+    'ended': ended.map((item) => item.toJson()).toList(),
+    'active': active.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PersonalMark {
+  const PersonalMark({
+    required this.story,
+    required this.archived,
+    required this.version,
+  });
+  final String story;
+  final bool archived;
+  final int version;
+  factory PersonalMark.fromJson(Map<String, dynamic> data) => PersonalMark(
+    story: data['story'] as String,
+    archived: data['archived'] as bool,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'story': story,
+    'archived': archived,
+    'version': version,
+  };
 }
 
 final class PersonalPlan {
@@ -3443,6 +3869,43 @@ final class RecordEdit {
   };
 }
 
+final class RecoveryLine {
+  const RecoveryLine({
+    required this.number,
+    required this.available,
+    required this.reason,
+  });
+  final int number;
+  final bool available;
+  final String reason;
+  factory RecoveryLine.fromJson(Map<String, dynamic> data) => RecoveryLine(
+    number: data['number'] as int,
+    available: data['available'] as bool,
+    reason: data['reason'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'number': number,
+    'available': available,
+    'reason': reason,
+  };
+}
+
+final class RecoveryPlan {
+  const RecoveryPlan({required this.ticket, required this.lines});
+  final String ticket;
+  final List<RecoveryLine> lines;
+  factory RecoveryPlan.fromJson(Map<String, dynamic> data) => RecoveryPlan(
+    ticket: data['ticket'] as String,
+    lines: (data['lines'] as List)
+        .map((item) => RecoveryLine.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'lines': lines.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class Registration {
   const Registration({
     required this.password,
@@ -3584,6 +4047,31 @@ final class RelationSource {
   };
 }
 
+final class RestoreCheck {
+  const RestoreCheck({
+    required this.archive,
+    required this.action,
+    required this.code,
+    required this.keys,
+  });
+  final String archive;
+  final String action;
+  final String code;
+  final String keys;
+  factory RestoreCheck.fromJson(Map<String, dynamic> data) => RestoreCheck(
+    archive: data['archive'] as String,
+    action: data['action'] as String,
+    code: data['code'] as String,
+    keys: data['keys'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'archive': archive,
+    'action': action,
+    'code': code,
+    'keys': keys,
+  };
+}
+
 final class RestoreRecord {
   const RestoreRecord({
     required this.familyId,
@@ -3607,6 +4095,15 @@ final class RestoreRecord {
     'asset': asset,
     'version': version,
   };
+}
+
+final class RestoreState {
+  const RestoreState({required this.code, required this.ready});
+  final String code;
+  final bool ready;
+  factory RestoreState.fromJson(Map<String, dynamic> data) =>
+      RestoreState(code: data['code'] as String, ready: data['ready'] as bool);
+  Map<String, dynamic> toJson() => {'code': code, 'ready': ready};
 }
 
 final class ReviewAction {
@@ -4238,6 +4735,59 @@ final class StoredSample {
   Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
 }
 
+final class TimelineBoard {
+  const TimelineBoard({required this.owner, required this.items});
+  final String owner;
+  final List<TimelineItem> items;
+  factory TimelineBoard.fromJson(Map<String, dynamic> data) => TimelineBoard(
+    owner: data['owner'] as String,
+    items: (data['items'] as List)
+        .map((item) => TimelineItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class TimelineItem {
+  const TimelineItem({
+    required this.family,
+    required this.member,
+    required this.label,
+    required this.kind,
+    required this.title,
+    required this.date,
+    required this.download,
+  });
+  final String family;
+  final String member;
+  final String label;
+  final String kind;
+  final String title;
+  final String date;
+  final bool download;
+  factory TimelineItem.fromJson(Map<String, dynamic> data) => TimelineItem(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    label: data['label'] as String,
+    kind: data['kind'] as String,
+    title: data['title'] as String,
+    date: data['date'] as String,
+    download: data['download'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'label': label,
+    'kind': kind,
+    'title': title,
+    'date': date,
+    'download': download,
+  };
+}
+
 final class TodoBoard {
   const TodoBoard({
     required this.deleted,
@@ -4643,6 +5193,17 @@ final class ApiClient {
     );
   }
 
+  Future<Profile> changePassword(PasswordChange body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/password',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<DeviceBoard> deviceBoard(String token) async {
     return DeviceBoard.fromJson(
       await transport.send('GET', '/v1/devices', token: token),
@@ -4696,6 +5257,18 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<TimelineBoard> timelineBoard(String token) async {
+    return TimelineBoard.fromJson(
+      await transport.send('GET', '/v1/timeline', token: token),
+    );
+  }
+
+  Future<ArchiveBoard> archiveTexts(String token) async {
+    return ArchiveBoard.fromJson(
+      await transport.send('GET', '/v1/archive/texts', token: token),
     );
   }
 
@@ -4924,11 +5497,17 @@ final class ApiClient {
     );
   }
 
-  Future<FaceResult> faceCode(FaceAction body, String token) async {
-    return FaceResult.fromJson(
+  Future<PersonalArchive> personalArchive(String token) async {
+    return PersonalArchive.fromJson(
+      await transport.send('GET', '/v1/personal-archive', token: token),
+    );
+  }
+
+  Future<PersonalMark> markPersonal(ArchiveChange body, String token) async {
+    return PersonalMark.fromJson(
       await transport.send(
         'POST',
-        '/v1/face-code',
+        '/v1/personal-archive',
         body: body.toJson(),
         token: token,
       ),
@@ -5018,6 +5597,56 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/life/verify',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BackupIndex> backupIndex(String token) async {
+    return BackupIndex.fromJson(
+      await transport.send('GET', '/v1/backups', token: token),
+    );
+  }
+
+  Future<CopyReceipt> backupBlock(CopyRequest body, String token) async {
+    return CopyReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RestoreState> restoreCheck(RestoreCheck body, String token) async {
+    return RestoreState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups/restore',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RecoveryPlan> recoverFamily(FamilyRecovery body, String token) async {
+    return RecoveryPlan.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/backups/family',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<FaceResult> faceCode(FaceAction body, String token) async {
+    return FaceResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/face-code',
         body: body.toJson(),
         token: token,
       ),
@@ -5198,6 +5827,12 @@ final class ApiClient {
     );
   }
 
+  Future<ChatEligibility> chatEligibility(String token) async {
+    return ChatEligibility.fromJson(
+      await transport.send('GET', '/v1/me/chat-eligibility', token: token),
+    );
+  }
+
   Future<ContentList> contentList(String token) async {
     return ContentList.fromJson(
       await transport.send('GET', '/v1/content', token: token),
@@ -5330,6 +5965,39 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/videos/read',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CoupleBoard> coupleBoard(PhotoScope body, String token) async {
+    return CoupleBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/list',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoInfo> changeCouple(CoupleChange body, String token) async {
+    return PhotoInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/change',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoFile> readCouple(PhotoRead body, String token) async {
+    return PhotoFile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/couple/read',
         body: body.toJson(),
         token: token,
       ),

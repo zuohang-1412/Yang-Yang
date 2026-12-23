@@ -85,6 +85,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        DailyJob.attach(applicationContext, flutterEngine)
         val manager = getSystemService(NotificationManager::class.java)
         val channel = "reminders"
         if (Build.VERSION.SDK_INT >= 26) {
@@ -131,6 +132,43 @@ class MainActivity : FlutterFragmentActivity() {
                         stream = null
                         result.success(null)
                     }
+                    "videoCover" -> Thread {
+                        try {
+                            val uri = android.net.Uri.parse(call.arguments as String)
+                            require(uri.scheme == "http" && uri.host == "127.0.0.1")
+                            val reader = android.media.MediaMetadataRetriever()
+                            val bytes = try {
+                                reader.setDataSource(uri.toString(), emptyMap<String, String>())
+                                val mode = android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                                val frame = if (Build.VERSION.SDK_INT >= 27) {
+                                    requireNotNull(reader.getScaledFrameAtTime(0L, mode, 320, 320))
+                                } else {
+                                    val w = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                                    val h = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                                    if (w !in 1..1920 || h !in 1..1920 || w * h > 2073600) {
+                                        runOnUiThread { result.error("cover_size", null, null) }
+                                        return@Thread
+                                    }
+                                    val original = requireNotNull(reader.getFrameAtTime(0L, mode))
+                                    val scale = 320.0 / maxOf(320, original.width, original.height)
+                                    val small = android.graphics.Bitmap.createScaledBitmap(original,
+                                        maxOf(1, (original.width * scale).toInt()),
+                                        maxOf(1, (original.height * scale).toInt()), true)
+                                    if (small !== original) original.recycle()
+                                    small
+                                }
+                                try {
+                                    java.io.ByteArrayOutputStream().use { out ->
+                                        check(frame.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out))
+                                        out.toByteArray()
+                                    }
+                                } finally { frame.recycle() }
+                            } finally { reader.release() }
+                            runOnUiThread { result.success(bytes) }
+                        } catch (_: Exception) {
+                            runOnUiThread { result.error("cover", null, null) }
+                        }
+                    }.start()
                     "readVideo" -> Thread {
                         try {
                             val input = requireNotNull(stream)
@@ -185,13 +223,14 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         result.success(manager.areNotificationsEnabled())
                     }
-                    "clear" -> { manager.cancel(715); result.success(null) }
-                    "show" -> {
+                    "clear" -> { manager.cancel(715); manager.cancel(716); result.success(null) }
+                    "clearDate" -> { manager.cancel(716); result.success(null) }
+                    "show", "showDate" -> {
                         val allowed = manager.areNotificationsEnabled()
                         if (allowed) {
                             val builder = if (Build.VERSION.SDK_INT >= 26)
                                 Notification.Builder(this, channel) else Notification.Builder(this)
-                            manager.notify(715, builder.setSmallIcon(applicationInfo.icon)
+                            manager.notify(if (call.method == "showDate") 716 else 715, builder.setSmallIcon(applicationInfo.icon)
                                 .setContentTitle("秧秧").setContentText("有新提醒，请打开应用查看")
                                 .setVisibility(Notification.VISIBILITY_SECRET).build())
                         }

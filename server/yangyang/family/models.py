@@ -131,6 +131,7 @@ class FaceCode(Base):
 
 
 class MediaGrant:
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=func.now())
     asset: Mapped[UUID] = mapped_column(primary_key=True)
     family: Mapped[UUID]
     sender: Mapped[UUID]
@@ -151,3 +152,38 @@ class PhotoGrant(MediaGrant, Base):
 
 class VideoGrant(MediaGrant, Base):
     __tablename__ = "video_grants"
+
+
+class CoupleGrant(MediaGrant, Base):
+    __tablename__ = "couple_grants"
+    relation: Mapped[UUID]
+
+
+class CoupleRetry(Base):
+    __tablename__ = "couple_retries"
+    request_id: Mapped[UUID] = mapped_column(primary_key=True)
+    asset: Mapped[UUID] = mapped_column(ForeignKey("couple_grants.asset"))
+
+
+class ArchiveMark(Base):
+    __tablename__ = "personal_archive"
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("people.person_id", ondelete="CASCADE"), primary_key=True
+    )
+    story: Mapped[UUID] = mapped_column(primary_key=True)
+    archived: Mapped[bool]
+    version: Mapped[int]
+
+
+class GiftCopy(Base):
+    __tablename__ = "gift_copies"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[UUID] = mapped_column(ForeignKey("people.person_id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(100))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The sealed text copy lists the creator and every protected subject.
+    body: Mapped[str | None] = mapped_column(Text)
+    byline: Mapped[str | None] = mapped_column(String(100))
+    subjects: Mapped[list | None] = mapped_column(JSON)
+    exporters: Mapped[list | None] = mapped_column(JSON)

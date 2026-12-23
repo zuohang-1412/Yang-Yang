@@ -1,3 +1,14 @@
+import 'nas_store.dart';
+import 'migration.dart';
+
+import 'dart:ui' as ui;
+
+import 'media_groups.dart';
+
+import 'dart:typed_data' show BytesBuilder;
+
+import 'backup_copy.dart' show EmitBytes;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'offline_record.dart' show decodePhoto;
@@ -17,7 +28,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import 'backup_scope.dart' show personalEligible;
+import 'backup_manifest.dart';
+import 'archive_marks.dart';
+
 part 'story_export.dart';
+part 'migration_store.dart';
+part 'archive_source.dart';
+part 'media_scan.dart';
+part 'restore_store.dart';
 
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
@@ -189,6 +208,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
   bool trash = false,
   int trashDays = 30,
   bool includeTrash = false,
+  bool checkpoint = false,
 }) {
   return _queued(owner, (db) async {
     if (edit != null) {
@@ -257,7 +277,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
       if (clip != null) {
         if (append['kind'] != '时光日记' ||
             append['recipients'] != null ||
-            append['backup'] == true ||
+            (append['backup'] == true && append['journalFamily'] != null) ||
             append['photo'] != null) {
           throw StateError('private');
         }
@@ -315,7 +335,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
     if (appendActive?.call() == false || (edit != null && !edit.active())) {
       throw StateError("session");
     }
-    return rows
+    final records = rows
         .map((row) {
           final entry =
               jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
@@ -329,6 +349,12 @@ Future<List<Map<String, dynamic>>> diaryRows(
         })
         .where((e) => includeTrash || !e.containsKey('trashedAt'))
         .toList();
+    if (checkpoint) {
+      for (final r in records.where((r) => personalEligible(owner, r))) {
+        await _saveBaseline(owner, r);
+      }
+    }
+    return records;
   });
 }
 
@@ -580,6 +606,7 @@ Future<void> restoreTodo(
 Future<List<TodoRow>> todoRows(
   String owner, {
   bool trash = false,
+  int dueMs = 0,
   String? append,
   Future<bool> Function()? verify,
 }) => _queued(owner, (db) async {
@@ -589,8 +616,8 @@ Future<List<TodoRow>> todoRows(
       throw StateError('invalid todo');
     }
     await db.customStatement(
-      'INSERT INTO todos(id,author,title) VALUES(?,?,?)',
-      [const Uuid().v4(), owner, title],
+      'INSERT INTO todos(id,author,title,due_ms) VALUES(?,?,?,?)',
+      [const Uuid().v4(), owner, title, dueMs],
     );
   }
   final rows = await db
@@ -694,8 +721,22 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
         if (kind != 'diary' && kind != 'todos') throw StateError('marker');
         await _remove(db, kind, item.substring(split + 1), 'replay');
       }
+      // A lost database must never roll back edit or trash decisions.
+      await db.customStatement(
+        'CREATE TEMP TABLE invalidated(id TEXT PRIMARY KEY)',
+      );
+      for (final op in ['UPDATE', 'DELETE']) {
+        await db.customStatement(
+          'CREATE TEMP TRIGGER invalidate_$op AFTER $op ON diary BEGIN INSERT OR IGNORE INTO invalidated VALUES(old.id); END',
+        );
+      }
       await _sweep(db, owner, DateTime.now());
       final result = await action(db);
+      await _clearArchivedDerivatives(db, owner);
+      for (final row
+          in await db.customSelect('SELECT id FROM invalidated').get()) {
+        await vault.delete(key: _baselineKey(owner, row.read<String>('id')));
+      }
       final current = await markers();
       if (current.difference(barriers).isNotEmpty) {
         await vault.write(key: key, value: jsonEncode(current.toList()));
@@ -707,22 +748,48 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   }
 }
 
+// Preserve retained originals and independently referenced copies. Recommendation
+// rows may come from an older package or predate a remote change.
+Future<void> _clearArchivedDerivatives(_Database db, String owner) async {
+  final ids = await db
+      .customSelect(
+        "SELECT DISTINCT id FROM derivatives WHERE kind='diary' AND (preview IS NOT NULL OR recommendation IS NOT NULL)",
+      )
+      .get();
+  if (ids.isEmpty) return;
+  final marks = ArchiveMarks(owner);
+  await marks.load();
+  for (final row in ids) {
+    final id = row.read<String>('id');
+    if (marks.contains(id)) {
+      await db.customStatement(
+        "UPDATE derivatives SET preview=NULL,recommendation=NULL WHERE kind='diary' AND id=?",
+        [id],
+      );
+    }
+  }
+}
+
+Future<void> refreshDerivatives(String owner) => _queued(owner, (_) async {});
+
 typedef HomeSummary = ({
   int todayRecords,
   int todayTodos,
-  List<({String title, int due})> todos,
+  List<({String id, String past, String title, int due})> todos,
   List<({String subject, bool date, String day})> recent,
 });
 
 // 首页只展示两条记录的对象和日期，正文与草稿留在日记内。
-Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
-  db,
-) async {
+Future<HomeSummary> homeSummary(
+  String owner,
+  DateTime now, {
+  bool includeRecords = true,
+}) => _queued(owner, (db) async {
   final start = DateTime(now.year, now.month, now.day);
   final end = DateTime(now.year, now.month, now.day + 1);
   final todos = await db
       .customSelect(
-        'SELECT title,due_ms,count(*) OVER() AS total FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
+        'SELECT id,past,title,due_ms,count(*) OVER() AS total FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0 '
         "AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%') "
         'AND due_ms>=? AND due_ms<? ORDER BY due_ms, rowid LIMIT 3',
         variables: [
@@ -736,35 +803,55 @@ Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
       "FROM diary WHERE json_type(payload,'\$.journalFamily') IS NULL AND author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL ";
   const stamp =
       "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time'))";
-  final records = await db
-      .customSelect(
-        "SELECT count(*) AS total $visible AND substr($stamp,1,10)=?",
-        variables: [
-          Variable.withString(owner),
-          Variable.withString(owner),
-          Variable.withString(start.toIso8601String().substring(0, 10)),
-        ],
-      )
-      .getSingle();
-  final recent = await db
-      .customSelect(
-        "SELECT json_extract(payload,'\$.subject') AS subject, json_extract(payload,'\$.date') AS date, $stamp AS stamp $visible "
-        "ORDER BY rowid DESC LIMIT 2",
-        variables: [Variable.withString(owner), Variable.withString(owner)],
-      )
-      .get();
+  final marks = ArchiveMarks(owner);
+  if (includeRecords) await marks.load();
+  final today = start.toIso8601String().substring(0, 10);
+  final recent = <QueryRow>[];
+  int count = 0;
+  if (includeRecords) {
+    final args = [Variable.withString(owner), Variable.withString(owner)];
+    final ids = await db
+        .customSelect(
+          'SELECT id $visible AND substr($stamp,1,10)=?',
+          variables: [...args, Variable.withString(today)],
+        )
+        .get();
+    count = ids.where((r) => !marks.contains(r.read<String>('id'))).length;
+    int? cursor;
+    while (recent.length < 2) {
+      final batch = await db
+          .customSelect(
+            "SELECT rowid AS position,id,json_extract(payload,'\$.subject') AS subject,json_extract(payload,'\$.date') AS date,$stamp AS stamp $visible "
+            "${cursor == null ? '' : 'AND rowid<?'} ORDER BY rowid DESC LIMIT 12",
+            variables: [...args, if (cursor != null) Variable.withInt(cursor)],
+          )
+          .get();
+      recent.addAll(
+        batch
+            .where((r) => !marks.contains(r.read<String>('id')))
+            .take(2 - recent.length),
+      );
+      if (batch.length < 12) break;
+      cursor = batch.last.read<int>('position');
+    }
+  }
   return (
-    todayRecords: records.read<int>('total'),
+    todayRecords: count,
     todayTodos: todos.isEmpty ? 0 : todos.first.read<int>('total'),
     todos: [
       for (final row in todos)
-        (title: row.read<String>('title'), due: row.read<int>('due_ms')),
+        (
+          id: row.read<String>('id'),
+          past: row.read<String>('past'),
+          title: row.read<String>('title'),
+          due: row.read<int>('due_ms'),
+        ),
     ],
     recent: [
       for (final row in recent)
         (
-          subject: row.read<String>('subject'),
-          date: row.read<int>('date') == 1,
+          subject: row.readNullable<String>('subject') ?? '自己',
+          date: row.readNullable<int>('date') == 1,
           day: DateTime.parse(row.read<String>('stamp'))
               .toLocal()
               .toIso8601String()
@@ -1054,11 +1141,13 @@ Future<void> markTextPending(
   Map<String, dynamic> row,
   bool pending, {
   String? approval,
+  List<Map<String, dynamic>>? selection,
+  bool Function()? active,
 }) => _queued(owner, (db) async {
   final id = row['id'] as String;
   final stored = await db
       .customSelect(
-        'SELECT payload FROM diary WHERE id=? AND author=?',
+        'SELECT payload FROM diary WHERE id=? AND author=? AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.id=diary.id)',
         variables: [Variable.withString(id), Variable.withString(owner)],
       )
       .getSingle();
@@ -1069,8 +1158,27 @@ Future<void> markTextPending(
       data['trashedAt'] != null ||
       data['version'] != row['version'] ||
       data['body'] != row['body'] ||
-      (data['recipients'] as List?)?.isNotEmpty != true ||
+      active?.call() == false ||
+      data['draft'] != null ||
+      jsonEncode(data['memberKey']) != jsonEncode(row['memberKey']) ||
+      data['journalFamily'] != row['journalFamily'] ||
       jsonEncode(data['recipients']) != jsonEncode(row['recipients'])) {
+    throw StateError('changed');
+  }
+  if (selection != null) {
+    if (!pending ||
+        data['recipients'] != null ||
+        selection.isEmpty ||
+        !canShareIn(data, selection.first['family']) ||
+        selection.any(
+          (p) => p['family'] != selection.first['family'] || p['id'] == owner,
+        ) ||
+        jsonEncode({...data, 'id': id}) != jsonEncode(row)) {
+      throw StateError('changed');
+    }
+    data['recipients'] = selection;
+  }
+  if ((data['recipients'] as List?)?.isNotEmpty != true) {
     throw StateError('changed');
   }
   if (pending) {
@@ -1397,6 +1505,7 @@ Future<void> _serveClip(
   ClipViewer view, {
   String? owner,
   bool synced = false,
+  Uint8List? remote,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final path = '/${const Uuid().v4()}.mp4';
@@ -1428,6 +1537,15 @@ Future<void> _serveClip(
       }
       response.contentLength = end - start + 1;
       if (request.method == 'HEAD') return;
+      if (remote != null) {
+        for (var at = start; at <= end && open && active(); at += 131072) {
+          response.add(
+            Uint8List.sublistView(remote, at, min(end + 1, at + 131072)),
+          );
+          await response.flush();
+        }
+        return;
+      }
       for (var offset = start; offset <= end && open && active();) {
         Future<List<QueryRow>> fetch(_Database db) => db
             .customSelect(
@@ -1571,3 +1689,133 @@ Future<int> syncedBlockCount(String key) => _queued(
               .getSingle())
           .read<int>('n'),
 );
+
+Future<void> backupClip(
+  String owner,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) => _queued(owner, (db) => _checkClip(db, row, emit));
+
+class MissingClipPart extends FormatException {
+  const MissingClipPart();
+}
+
+Future<void> _checkClip(
+  _Database db,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) async {
+  final expected = row['videoBytes'];
+  if (expected is! int || expected < 12 || expected > clipLimit) {
+    throw const FormatException();
+  }
+  int size = 0;
+  Stream<List<int>> chunks() async* {
+    for (int part = 0; size < expected; part++) {
+      final chunk = await db
+          .customSelect(
+            'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+            variables: [Variable.withString(row['id']), Variable.withInt(part)],
+          )
+          .getSingleOrNull();
+      final data = chunk?.read<Uint8List>('bytes');
+      if (data == null) throw const MissingClipPart();
+      if (data.isEmpty || size + data.length > expected) {
+        throw const FormatException();
+      }
+      size += data.length;
+      yield data;
+    }
+  }
+
+  // Split at multiples of three so only the final fragment has padding.
+  var tail = Uint8List(0);
+  final digest = await sha256
+      .bind(
+        chunks().asyncMap((data) async {
+          final joined = Uint8List(tail.length + data.length)
+            ..setAll(0, tail)
+            ..setAll(tail.length, data);
+          final end = joined.length - joined.length % 3;
+          if (end > 0) {
+            await emit(
+              ascii.encode(base64Encode(Uint8List.sublistView(joined, 0, end))),
+            );
+          }
+          tail = joined.sublist(end);
+          return data;
+        }),
+      )
+      .single;
+  if (digest.toString() != row['video']) throw const FormatException();
+  if (tail.isNotEmpty) await emit(ascii.encode(base64Encode(tail)));
+}
+
+// Strip originals and recipient details in SQLite before crossing into Dart.
+Future<List<Map<String, dynamic>>> timelineRows(String owner) =>
+    _queued(owner, (db) async {
+      final rows = await db
+          .customSelect(
+            """
+ SELECT id, json_extract(payload,'\$.author') AS author,
+ json_extract(payload,'\$.memberKey') AS memberKey,
+ json_extract(payload,'\$.subject') AS subject,
+ json_extract(payload,'\$.journalFamily') AS journalFamily,
+ json_extract(payload,'\$.journalPeople') AS tags,
+ json_extract(payload,'\$.kind') AS kind,
+ json_extract(payload,'\$.time') AS time,
+ json_extract(payload,'\$.occurredAt') AS occurredAt,
+ json_extract(payload,'\$.starts') AS starts,
+ json_extract(payload,'\$.temperature') AS temperature,
+ substr(json_extract(payload,'\$.body'),1,100) AS body,
+ json_type(payload,'\$.photo') AS photo,
+ json_type(payload,'\$.video') AS video
+ FROM diary WHERE author=? AND json_type(payload,'\$.trashedAt') IS NULL
+ """,
+            variables: [Variable.withString(owner)],
+          )
+          .get();
+      return rows
+          .map(
+            (r) => {
+              ...r.data,
+              if (r.data['tags'] case final String tags)
+                'journalPeople': jsonDecode(tags),
+            },
+          )
+          .toList();
+    });
+
+// Release the account queue between chunks so revocations can take effect.
+Future<void> sendNasClip(
+  String owner,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) async {
+  var sent = 0;
+  for (int part = 0; sent < row['videoBytes']; part++) {
+    final data = await _queued(owner, (db) async {
+      final result = await db
+          .customSelect(
+            'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+            variables: [Variable.withString(row['id']), Variable.withInt(part)],
+          )
+          .getSingle();
+      return result.read<Uint8List>('bytes');
+    });
+    sent += data.length;
+    if (data.isEmpty || sent > row['videoBytes']) throw const FormatException();
+    await emit(data);
+  }
+}
+
+Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
+    (await diaryRows(owner, recordId: row['id'])).any(
+      (r) =>
+          personalEligible(owner, r) &&
+          r['version'] == row['version'] &&
+          r['photo'] == row['photo'] &&
+          r['photoHash'] == row['photoHash'] &&
+          r['video'] == row['video'] &&
+          r['videoBytes'] == row['videoBytes'],
+    );

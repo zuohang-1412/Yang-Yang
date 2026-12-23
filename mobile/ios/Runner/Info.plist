@@ -2,12 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSLocalNetworkUsageDescription</key><string>按你的选择连接自有 NAS，存取并核对影像原件。</string>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array><string>io.github.zuohang1412.yangyang.daily</string></array>
+    <key>UIBackgroundModes</key>
+    <array><string>fetch</string></array>
     <key>NSFaceIDUsageDescription</key>
     <string>验证后查看本机私人内容</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>zh-Hans</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>秧秧</string>
 	<key>CFBundleExecutable</key>

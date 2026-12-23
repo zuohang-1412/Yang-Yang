@@ -259,19 +259,59 @@ class _PrivacyScope extends InheritedWidget {
 }
 
 class AppLockTile extends StatelessWidget {
-  const AppLockTile({super.key});
+  const AppLockTile({this.compact = false, super.key});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final state = _PrivacyScope.maybeOf(context);
     if (state == null) return const SizedBox.shrink();
     return SwitchListTile(
+      secondary: compact
+          ? Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Leaf.mint,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                Icons.face_retouching_natural_outlined,
+                size: 20,
+                color: Leaf.green,
+              ),
+            )
+          : null,
       title: const Text('应用锁'),
-      subtitle: Text(
-        state.failed ? '未能更改应用锁，请重试。' : '打开或切回秧秧时需要验证身份。本机所有账号共用。',
-      ),
+      subtitle: compact && !state.failed
+          ? null
+          : Text(state.failed ? '未能更改应用锁，请重试。' : '打开或切回秧秧时需要验证身份。本机所有账号共用。'),
       value: state.enabled,
-      onChanged: state.busy ? null : state.toggle,
+      onChanged: state.busy
+          ? null
+          : (value) async {
+              if (compact && value) {
+                final yes = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('开启应用锁？'),
+                    content: const Text('打开或切回秧秧时需要验证身份。本机所有账号共用。'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('验证并开启'),
+                      ),
+                    ],
+                  ),
+                );
+                if (!context.mounted || yes != true) return;
+              }
+              state.toggle(value);
+            },
     );
   }
 }

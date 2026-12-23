@@ -18,6 +18,7 @@ from .quota import personal_grants
 from .schema import (
     Model,
     Nickname,
+    PasswordChange,
     PasswordLogin,
     PasswordProof,
     PhonePassword,
@@ -209,7 +210,7 @@ def change_scope(current):
 
 @router.post("/me/phone", operation_id="changePhone")
 def change_phone(body: PhonePassword, request: Request, db: DB, current: Current) -> Profile:
-    account, person = lock_self(db, current)
+    account, _ = lock_self(db, current)
     if not account.phone_key:
         raise HTTPException(409, "binding_required")
     verify_password(db, account, body.password)
@@ -223,18 +224,52 @@ def change_phone(body: PhonePassword, request: Request, db: DB, current: Current
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "phone_unavailable") from None
-    db.execute(
-        delete(DeviceSession).where(
-            DeviceSession.account_id == account.account_id,
-            DeviceSession.token_key != current[0].token_key,
-        )
+    return finish_credential_change(request, db, current)
+
+
+def verify_current_password(db: Session, account: Account, password: str):
+    try:
+        verify_password(db, account, password)
+    except HTTPException as error:
+        if error.status_code == 401:
+            raise HTTPException(409, "verification_failed") from error
+        raise
+
+
+def lock_for_revocation(db: Session, target: DeviceSession):
+    # Never wait on a request which might itself need the account lock.
+    if not db.scalar(select(func.pg_try_advisory_xact_lock(session_lock(target)))):
+        raise HTTPException(409, "device_busy")
+
+
+def finish_credential_change(request: Request, db: Session, current: Current) -> Profile:
+    session, account, person = current
+    others = (
+        DeviceSession.account_id == account.account_id,
+        DeviceSession.token_key != session.token_key,
     )
-    db.execute(
-        delete(Challenge).where(Challenge.phone_key == digest(request, "review", account.public_id))
-    )
+    for target in db.scalars(select(DeviceSession).where(*others)):
+        lock_for_revocation(db, target)
+    db.execute(delete(DeviceSession).where(*others))
+    # An old password proof must not authorize a later account closure, even here.
+    keys = [digest(request, purpose, account.public_id) for purpose in ("review", "closure")]
+    db.execute(delete(Challenge).where(Challenge.phone_key.in_(keys)))
     result = profile(account, person)
     db.commit()
     return result
+
+
+@router.post("/me/password", operation_id="changePassword")
+def change_password(body: PasswordChange, request: Request, db: DB, current: Current) -> Profile:
+    account, _ = lock_self(db, current)
+    if not account.phone_key:
+        raise HTTPException(409, "binding_required")
+    verify_current_password(db, account, body.password)
+    check_available(db, account.phone_key)
+    if body.password == body.new_password:
+        raise HTTPException(409, "password_unchanged")
+    account.password_hash = hash_password(body.new_password)
+    return finish_credential_change(request, db, current)
 
 
 class DeviceInfo(Model):
@@ -326,12 +361,7 @@ def approve_device(body: DeviceApproval, current: Current, db: DB) -> DeviceInfo
         )
         if not target:
             raise HTTPException(409, "device_unavailable")
-    try:
-        verify_password(db, account, body.password)
-    except HTTPException as error:
-        if error.status_code == 401:
-            raise HTTPException(409, "verification_failed") from error
-        raise
+    verify_current_password(db, account, body.password)
     target.trusted = True
     target.pair_code = None
     result = device_info(target)
@@ -363,15 +393,8 @@ def revoke_device(body: DeviceRevocation, current: Current, db: DB) -> DeviceInf
     )
     if not target:
         raise HTTPException(409, "device_unavailable")
-    try:
-        verify_password(db, account, body.password)
-    except HTTPException as error:
-        if error.status_code == 401:
-            raise HTTPException(409, "verification_failed") from error
-        raise
-    # Never wait on a request which might itself need the account lock.
-    if not db.scalar(select(func.pg_try_advisory_xact_lock(session_lock(target)))):
-        raise HTTPException(409, "device_busy")
+    verify_current_password(db, account, body.password)
+    lock_for_revocation(db, target)
     result = device_info(target)
     db.delete(target)
     db.commit()

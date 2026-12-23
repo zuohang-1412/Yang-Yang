@@ -1,3 +1,5 @@
+import 'task_week.dart';
+
 import 'dart:convert';
 
 import 'delete_dialog.dart';
@@ -47,10 +49,10 @@ class Todos extends StatefulWidget {
   final String owner;
   final Future<bool> Function() verify;
   @override
-  State<Todos> createState() => _TodosState();
+  State<Todos> createState() => TodosState();
 }
 
-class _TodosState extends State<Todos> with WidgetsBindingObserver {
+class TodosState extends State<Todos> with WidgetsBindingObserver {
   // 打开一个入口时销毁另一个入口的结果和请求，避免同时显示两个家庭。
   int calendarEpoch = 0, todayEpoch = 0;
 
@@ -107,7 +109,62 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     }
   }
 
-  final input = TextEditingController();
+  DateTime? day;
+  bool get hasDraft =>
+      editing != null ||
+      modifying != null ||
+      choosing != null ||
+      deleting != null;
+  bool onDay(int ms) =>
+      day == null ||
+      ms != 0 &&
+          DateUtils.isSameDay(DateTime.fromMillisecondsSinceEpoch(ms), day);
+  final expanded = <String>{};
+  Widget taskCard(TodoRow item) {
+    final open =
+        expanded.contains(item.id) || editing == item.id || choosing == item.id;
+    if (open || item.state != null || item.mine != 0 || item.peer != 0) {
+      return card([
+        if (open)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      expanded.remove(item.id);
+                      editing = null;
+                      choosing = null;
+                    }),
+              child: const Text('收起'),
+            ),
+          ),
+        ...controls(item),
+      ]);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Surface(
+        padding: 0,
+        child: ListTile(
+          contentPadding: const EdgeInsets.only(left: 4, right: 16),
+          horizontalTitleGap: 6,
+          leading: IconButton(
+            tooltip: '完成 · ${item.title}',
+            onPressed: busy ? null : () => finish(item),
+            icon: const Icon(Icons.circle_outlined, color: Leaf.green),
+          ),
+          title: Text(item.title),
+          subtitle: item.due == 0
+              ? null
+              : Text(dueLabel(item.due, widget.clock()), style: Leaf.caption),
+          trailing: const Icon(Icons.expand_more),
+          onTap: () => setState(() => expanded.add(item.id)),
+        ),
+      ),
+    );
+  }
+
   List<TodoRow> items = [];
   bool busy = true;
   String message = '';
@@ -125,7 +182,7 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     tick?.cancel();
     date.dispose();
     draft.dispose();
-    input.dispose();
+
     super.dispose();
   }
 
@@ -249,9 +306,16 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> save() async {
+  Future<void> createTask() async {
     if (busy) return;
-    final title = todoTitle(input.text);
+    final entry = await showModalBottomSheet<({String title, int due})>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => TaskComposer(initialDate: day ?? widget.clock()),
+    );
+    if (!mounted || entry == null || busy) return;
+    final title = todoTitle(entry.title);
     if (title == null) {
       setState(() => message = '请输入 1 至 120 个字符的单行待办');
       return;
@@ -266,10 +330,13 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       final next = await todoRows(
         widget.owner,
         append: title,
+        dueMs: entry.due,
         verify: widget.verify,
       );
       if (!mounted) return;
-      input.clear();
+      day = entry.due == 0
+          ? null
+          : DateUtils.dateOnly(DateTime.fromMillisecondsSinceEpoch(entry.due));
       setState(() {
         items = next;
         message = '已保存到本机';
@@ -888,38 +955,46 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TodaySources(
-              key: ValueKey('today-$todayEpoch'),
-              onOpen: () => setState(() => calendarEpoch++),
-              repo: widget.repo,
-              verify: widget.verify,
-            ),
-            SharedCalendar(
-              key: ValueKey('calendar-$calendarEpoch'),
-              onOpen: () => setState(() => todayEpoch++),
-              repo: widget.repo,
-              verify: widget.verify,
-            ),
-            const Row(
-              children: [
-                Mark(Icons.task_alt_rounded),
-                SizedBox(width: 12),
-                Expanded(child: Text('我的待办', style: Leaf.title)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: input,
-              enabled: !busy,
-              decoration: const InputDecoration(
-                labelText: '待办内容',
-                hintText: '周末去看海',
-              ),
+            TaskWeek(
+              today: widget.clock(),
+              selected: day,
+              choose: (value) => setState(() => day = value),
+              dates: {
+                for (final r in board?.items ?? <AssignedTodo>[])
+                  if (r.incoming &&
+                      r.senderMs == 0 &&
+                      r.recipientMs == 0 &&
+                      r.dueMs != 0)
+                    DateUtils.dateOnly(
+                      DateTime.fromMillisecondsSinceEpoch(r.dueMs),
+                    ),
+                for (final r in items)
+                  if (r.mine == 0 && r.peer == 0 && r.due != 0)
+                    DateUtils.dateOnly(
+                      DateTime.fromMillisecondsSinceEpoch(r.due),
+                    ),
+              },
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              onPressed: busy ? null : save,
-              child: const Text('保存待办'),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    day == null ? '全部待办' : '${day!.month} 月 ${day!.day} 日',
+                    style: Leaf.title,
+                  ),
+                ),
+                if (day != null)
+                  TextButton(
+                    onPressed: () => setState(() => day = null),
+                    child: const Text('全部'),
+                  ),
+                TextButton.icon(
+                  onPressed: busy ? null : createTask,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('添加'),
+                ),
+              ],
             ),
             if (message.isNotEmpty) Text(message),
             for (final e in pending.entries)
@@ -939,48 +1014,11 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                   child: const Text('放弃草稿'),
                 ),
               ),
-            if (bin.isNotEmpty)
-              ExpansionTile(
-                title: Text('待办回收站（${bin.length}）'),
-                children: [
-                  for (final r in bin)
-                    TrashTile(
-                      key: ValueKey(r.id),
-                      end: DateTime.fromMillisecondsSinceEpoch(trashEnd(r)),
-                      title: r.title,
-                      subtitle: '回收站到期 · ${time(trashEnd(r))}（本地时间）',
-                      restore: '恢复为私人',
-                      expired: load,
-                      onAction: busy ? null : (reason) => recover(r, reason),
-                    ),
-                ],
-              ),
-            const SizedBox(height: 14),
-            const Text(
-              '仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。',
-              style: Leaf.caption,
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      editing = null;
-                      if (board != null) {
-                        board = null;
-                        choosing = null;
-                      } else {
-                        change();
-                      }
-                    }),
-              child: Text(board == null ? '开启本次指派同步' : '关闭指派同步'),
-            ),
-            if (board != null)
-              TextButton(
-                onPressed: busy ? null : () => change(),
-                child: const Text('刷新指派'),
-              ),
             for (final r in board?.items ?? <AssignedTodo>[])
-              if (r.incoming && r.senderMs == 0 && r.recipientMs == 0)
+              if (onDay(r.dueMs) &&
+                  r.incoming &&
+                  r.senderMs == 0 &&
+                  r.recipientMs == 0)
                 card([
                   ...past(r),
                   if (r.accepted)
@@ -1002,11 +1040,16 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                     ),
                 ]),
             for (final item in items)
-              if (item.mine == 0 && item.peer == 0) card(controls(item)),
-            if (items.any((r) => r.mine != 0 || r.peer != 0) ||
+              if (onDay(item.due) && item.mine == 0 && item.peer == 0)
+                taskCard(item),
+            if (items.any(
+                  (r) => onDay(r.due) && (r.mine != 0 || r.peer != 0),
+                ) ||
                 board?.items.any(
                       (r) =>
-                          r.incoming && (r.senderMs != 0 || r.recipientMs != 0),
+                          r.incoming &&
+                          onDay(r.dueMs) &&
+                          (r.senderMs != 0 || r.recipientMs != 0),
                     ) ==
                     true)
               const Padding(
@@ -1014,7 +1057,9 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                 child: Text('已完成', style: Leaf.title),
               ),
             for (final r in board?.items ?? <AssignedTodo>[])
-              if (r.incoming && (r.senderMs != 0 || r.recipientMs != 0))
+              if (r.incoming &&
+                  onDay(r.dueMs) &&
+                  (r.senderMs != 0 || r.recipientMs != 0))
                 card([
                   ...past(r),
                   ...history(
@@ -1028,11 +1073,84 @@ class _TodosState extends State<Todos> with WidgetsBindingObserver {
                   reopen(r.title, () => change(complete: r, undo: true)),
                 ]),
             for (final item in items)
-              if (item.mine != 0 || item.peer != 0) card(controls(item)),
+              if (onDay(item.due) && (item.mine != 0 || item.peer != 0))
+                card(controls(item)),
             if (items.isEmpty && !busy && board == null)
               const Padding(
-                padding: EdgeInsets.only(top: 22),
+                padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(child: Text('还没有待办', style: Leaf.caption)),
+              )
+            else if (day != null &&
+                !items.any((r) => onDay(r.due)) &&
+                !(board?.items.any((r) => r.incoming && onDay(r.dueMs)) ??
+                    false))
+              const Padding(
+                padding: EdgeInsets.all(22),
+                child: Center(child: Text('这一天没有安排', style: Leaf.caption)),
+              ),
+            const SizedBox(height: 22),
+            Surface(
+              padding: 4,
+              child: ExpansionTile(
+                key: PageStorageKey((widget.owner, 'familyCalendar')),
+                title: const Text('家庭日程与指派'),
+                leading: const Icon(Icons.people_outline_rounded),
+                childrenPadding: const EdgeInsets.all(10),
+                children: [
+                  TodaySources(
+                    key: ValueKey('today-$todayEpoch'),
+                    onOpen: () => setState(() => calendarEpoch++),
+                    repo: widget.repo,
+                    verify: widget.verify,
+                  ),
+                  SharedCalendar(
+                    key: ValueKey('calendar-$calendarEpoch'),
+                    onOpen: () => setState(() => todayEpoch++),
+                    repo: widget.repo,
+                    verify: widget.verify,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    '仅同步指派申请。发送后对方可见待办标题、到期时间和双方完成记录，接受不会授予设备权限。',
+                    style: Leaf.caption,
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            editing = null;
+                            if (board != null) {
+                              board = null;
+                              choosing = null;
+                            } else {
+                              change();
+                            }
+                          }),
+                    child: Text(board == null ? '开启本次指派同步' : '关闭指派同步'),
+                  ),
+                  if (board != null)
+                    TextButton(
+                      onPressed: busy ? null : () => change(),
+                      child: const Text('刷新指派'),
+                    ),
+                ],
+              ),
+            ),
+            if (bin.isNotEmpty)
+              ExpansionTile(
+                title: Text('待办回收站（${bin.length}）'),
+                children: [
+                  for (final r in bin)
+                    TrashTile(
+                      key: ValueKey(r.id),
+                      end: DateTime.fromMillisecondsSinceEpoch(trashEnd(r)),
+                      title: r.title,
+                      subtitle: '回收站到期 · ${time(trashEnd(r))}（本地时间）',
+                      restore: '恢复为私人',
+                      expired: load,
+                      onAction: busy ? null : (reason) => recover(r, reason),
+                    ),
+                ],
               ),
           ],
         );

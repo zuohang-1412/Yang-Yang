@@ -227,14 +227,23 @@ void main() {
     expect(await diaryRows('禾'), isEmpty);
     await open();
     expect(
-      find.byType(TextField),
-      findsNWidgets(2),
+      find.byKey(const ValueKey('entryBody')),
+      findsOneWidget,
       reason: t.widgetList<Text>(find.byType(Text)).map((w) => w.data).join(),
     );
     for (final s in ['晴天的虚构日记样本', '雨']) {
-      await t.enterText(find.byType(TextField).last, s);
+      await t.enterText(find.byKey(const ValueKey('entryBody')), s);
       if (s == '雨') {
-        await t.ensureVisible(find.text('本篇加入个人备份'));
+        await t.ensureVisible(find.text('记录选项'));
+        await t.tap(find.text('记录选项'));
+        await t.pumpAndSettle();
+        await t.pumpAndSettle();
+        await t.scrollUntilVisible(
+          find.text('本篇加入个人备份'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
         await t.tap(find.text('本篇加入个人备份'));
         await t.pump();
       }
@@ -455,10 +464,15 @@ void main() {
     await expectLater(edit('', version: 1, trash: true), throwsA(anything));
     await expectLater(edit('失败', version: 1), throwsA(anything));
     expect((await diaryRows('禾')).first, {...changed.first, 'draft': '另一端'});
-    await t.tap(find.text('写日记'));
+    await t.ensureVisible(find.byKey(const ValueKey('entryBody')));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).last, '保留输入');
-    await t.ensureVisible(find.text('保存到本机'));
+    await t.enterText(find.byKey(const ValueKey('entryBody')), '保留输入');
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('保存到本机'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('保存到本机'));
     await t.pumpAndSettle();

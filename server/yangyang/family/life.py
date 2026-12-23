@@ -68,6 +68,16 @@ class LifeAccess(Base):
     after: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class LifeRestore(Base):
+    __tablename__ = "life_restore"
+    session: Mapped[UUID] = mapped_column(
+        ForeignKey("device_sessions.scope_id", ondelete="CASCADE"), primary_key=True
+    )
+    arrival: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    generation: Mapped[int]
+    version: Mapped[int]
+
+
 class LifeScope(Model):
     session: UUID
     device: str
@@ -147,7 +157,21 @@ def life_board(current: Current, db: DB) -> LifeBoard:
     pairs = roster(db, current)
     own = {v[0] for v in pairs.values()}
     choices = list(scopes(current, db, own))
-    items = []
+    items = [
+        LifeItem(
+            family=family,
+            record=row.record,
+            version=row.version,
+            content=row.content,
+            incoming=incoming,
+            peer=pairs[peer][1],
+        )
+        for row, family, incoming, peer in visible_copies(current, db, pairs, own)
+    ]
+    return LifeBoard(items=items, scopes=[s for s, _ in choices])
+
+
+def visible_copies(current, db, pairs, own):
     # Recheck the live grant and roster in the same statement that reads the text.
     visible = (
         select(LifeCopy, Membership.family_id)
@@ -161,24 +185,26 @@ def life_board(current: Current, db: DB) -> LifeBoard:
             LifeAccess.session == current[0].scope_id,
             LifeAccess.member.in_(own),
             LifeAccess.revision == Family.roster_version,
-            LifeCopy.arrival > LifeAccess.after,
+            LifeAccess.after.is_not(None),
+            (LifeCopy.arrival > LifeAccess.after)
+            | (
+                (LifeCopy.sender == LifeAccess.member)
+                & select(LifeRestore.session)
+                .where(
+                    LifeRestore.session == LifeAccess.session,
+                    LifeRestore.arrival == LifeCopy.arrival,
+                    LifeRestore.generation == LifeAccess.generation,
+                    LifeRestore.version == LifeCopy.version,
+                )
+                .exists()
+            ),
         )
     )
     for row, family_id in db.execute(visible):
         incoming = row.recipient in own
         peer, me = (row.sender, row.recipient) if incoming else (row.recipient, row.sender)
         if peer in pairs and pairs[peer][0] == me:
-            items.append(
-                LifeItem(
-                    family=family_id,
-                    record=row.record,
-                    version=row.version,
-                    content=row.content,
-                    incoming=incoming,
-                    peer=pairs[peer][1],
-                )
-            )
-    return LifeBoard(items=items, scopes=[s for s, _ in choices])
+            yield row, family_id, incoming, peer
 
 
 class MemberGrant(Model):

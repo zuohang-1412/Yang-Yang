@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
+import '../../chat_vault.dart';
+import 'local_profile.dart';
 
 final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
   final transport = Transport();
@@ -58,6 +60,50 @@ class IdentityRepository {
       return null;
     }
     return binding.substring(prefix.length);
+  }
+
+  static String _localKey(String owner) =>
+      '$_scope.profile.${sha256.convert(utf8.encode(owner))}';
+
+  Future<void> _verifyOwner(String owner, int revision) async {
+    if (owner.isEmpty ||
+        await diaryOwner() != owner ||
+        revision != sessionRevision.value) {
+      throw const ApiFailure('session_changed');
+    }
+  }
+
+  Future<LocalProfile> localProfile(String owner) async {
+    final revision = sessionRevision.value;
+    await _verifyOwner(owner, revision);
+    final raw = await _store.read(key: _localKey(owner));
+    await _verifyOwner(owner, revision);
+    return raw == null ? const LocalProfile() : LocalProfile.decode(raw);
+  }
+
+  Future<void> saveLocalProfile(String owner, LocalProfile profile) {
+    final revision = sessionRevision.value;
+    return _change(() async {
+      await _verifyOwner(owner, revision);
+      await _store.write(key: _localKey(owner), value: profile.encode());
+    });
+  }
+
+  // Capture the exact token before verifying the binding. Never resolve it
+  // again after verification, even when a different account signs in.
+  Future<Profile> updateProfile(
+    String owner,
+    Future<Profile> Function(ApiClient, String) operation,
+  ) async {
+    final revision = sessionRevision.value;
+    final token = await _store.read(key: sessionKey);
+    if (token == null) throw const ApiFailure('sign_in_required');
+    await _verifyOwner(owner, revision);
+    final result = await operation(_api, token);
+    if (result.yangyangId != owner || revision != sessionRevision.value) {
+      throw const ApiFailure('session_changed');
+    }
+    return result;
   }
 
   // Only the session-bound account can own a grant. Family and profile
@@ -130,12 +176,17 @@ class IdentityRepository {
     await _store.delete(key: prefix);
   }
 
-  Future<void> _clear(int revision) => _change(() async {
+  Future<void> _clear(int revision, {bool closed = false}) => _change(() async {
     if (revision != sessionRevision.value) return;
+    final owner = closed ? await diaryOwner() : null;
     await _clearPhotos();
     await _store.delete(key: sessionKey);
     sessionRevision.value++;
     await _store.delete(key: bindingKey);
+    if (owner != null) {
+      await ChatVault.eraseFor(owner);
+      await _store.delete(key: _localKey(owner));
+    }
   });
 
   Future<Profile?> restore() async {
@@ -214,7 +265,7 @@ class IdentityRepository {
     }
     try {
       final receipt = await _api.closureDecision(decision, token);
-      if (receipt.submitted) await _clear(revision);
+      if (receipt.submitted) await _clear(revision, closed: true);
       if (sessionRevision.value != revision + (receipt.submitted ? 1 : 0) ||
           (receipt.submitted && await _store.read(key: sessionKey) != null)) {
         throw const ApiFailure('session_changed');

@@ -6,8 +6,38 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/preference.dart';
+import 'package:yangyang/features/legacy_preferences.dart';
 
 void main() {
+  testWidgets('清理旧版记忆只处理已核对的本人范围，账号变化时不继续', (t) async {
+    const first = LegacyPreferences('YY0000000001', 'personal');
+    const second = LegacyPreferences('YY0000000002', 'personal');
+    const home = LegacyPreferences('YY0000000001', 'home');
+    FlutterSecureStorage.setMockInitialValues({
+      first.keyFor(0): 'old',
+      first.keyFor(4): 'expired',
+      second.keyFor(0): 'other',
+      home.keyFor(0): 'family',
+    });
+    var renewed = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async {
+        renewed++;
+        return call.arguments['token'];
+      },
+    );
+    await expectLater(first.clear(() async => false), throwsStateError);
+    expect(renewed, 0);
+    expect(await first.clear(() async => true), 2);
+    expect(renewed, 2);
+    expect(await first.clear(() async => true), 0);
+    expect(
+      await LegacyPreferences.storage.read(key: second.keyFor(0)),
+      'other',
+    );
+    expect(await LegacyPreferences.storage.read(key: home.keyFor(0)), 'family');
+  });
   testWidgets('清空预览、变更、撤权、部分失败与旧快照', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     var failAt = -1;

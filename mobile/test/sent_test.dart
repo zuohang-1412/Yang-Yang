@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/api/client.g.dart';
-import 'package:yangyang/features/assistant.dart';
+import 'package:yangyang/features/assistant_controls.dart';
 
 const id = 'YY0000000001';
 PartnerInvitation invite({
@@ -67,5 +67,26 @@ void main() {
     await tap('查看待回应邀请');
     expect(find.textContaining('已失效'), findsOneWidget);
     expect(find.textContaining('禾'), findsNothing);
+  });
+
+  testWidgets('从邀请详情进入时只核对原始邀请，无需重新输入 ID', (t) async {
+    final calls = <(String, String?)>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SentInvitationCheck((other, original) async {
+            calls.add((other, original));
+            return [invite(key: 'different')];
+          }, invitation: invite(key: 'initial')),
+        ),
+      ),
+    );
+    expect(find.byType(TextField), findsNothing);
+    expect(calls, isEmpty);
+    await t.tap(find.text('核对邀请'));
+    await t.pumpAndSettle();
+    expect(calls, [(id, 'initial')]);
+    expect(find.textContaining('已失效'), findsOneWidget);
+    expect(find.text('查看待回应邀请'), findsNothing);
   });
 }

@@ -33,7 +33,7 @@ flutter run -d "模拟器标识"
 
 使用已升级至 `0042` 的[本地服务](../server/README.md)。调试默认访问 `http://127.0.0.1:18742`，iOS 模拟器直连，Android 先执行 `adb reverse tcp:18742 tcp:18742`。可用 `--dart-define=YY_API_ORIGIN=服务地址` 指定服务根地址。非调试构建必须显式指定 HTTPS 地址，否则无法登录。切换服务不会复用设备令牌。
 
-1. 在「注册新账号」填写 11 位虚构手机号、两遍相同密码和昵称。点「注册并登录」，进入个人空间核对秧秧 ID。手机号只作登录名，暂不提供密码找回。
+1. 在「注册新账号」填写 11 位虚构手机号、两遍相同密码和昵称。点「注册并登录」，进入个人空间核对秧秧 ID。点 ID 旁的「复制」，粘贴后应只有当前账号的完整 ID。仍可长按选择。手机号只作登录名，暂不提供密码找回。
 2. 退出后先输错密码，应停留在登录页。用正确密码登录，重启后核对昵称和 ID。老版模拟会话不会恢复，未设密码的测试账号需另行注册新账号。
 3. 在独立测试模拟器运行 `flutter test integration_test/identity_test.dart -d "模拟器标识" --dart-define=YY_PHONE=13900000001`。使用未注册过的测试号，重复登录时追加 `--dart-define=YY_RETURNING=true`。脚本会退出测试设备上的原会话。
 4. 无设备时可运行 `flutter test --no-pub test/password_live.dart --dart-define=YY_PHONE=13900000002`。测试使用内存代替设备安全存储，实际访问本地服务并创建账号。请使用隔离库和未注册的虚构号码。测试密码只在测试代码中使用。
@@ -284,3 +284,13 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ### v0.7.13 删除待办复测
 
 按「按成员筛选」一节的保留安装流程，以 integration_test/assign_test.dart 为入口，API 迁移至 0037。仅本地虚构 139000087xx、标记 test.713b，重复整套须同时更换两者。用 yangyang --here 在开发盘串行构建，Android API 36 先跑，iOS 26.2 用默认设备集。每端首次从私人日记进入，完成指派、改期、完成、撤销及地点冲突，取消再确认删除东门约会，核对对方剩取件，日记和北门私密草稿不变。关闭同步保存离线买水。撤 Android 转发或停 iOS API 后终止进程，保留安装再启动，改期、完成、撤销再完成、改成南门买水，取消再确认删除。第三次离线启动展开回收站，核对两项和期限、原日记与草稿。每次检查 ASSIGN_OK 和 All tests passed，后两轮检查 OFFLINE_SAVED 和 OFFLINE_RESTORED。Android 每轮通过后等至少 15 秒再终止。
+
+### 创建备份的入口和冷启动复核
+
+隔离服务使用临时 schema 0049。先按本页本地联调步骤分别运行 `integration_test/create_backup_test.dart`。用同一安装验证冷启动时，按成员筛选章节的构建、安装和强停命令，将入口改成 `integration_test/backup_cold_test.dart`，构建额外传入 `--dart-define=BACKUP_COLD_RUN=本轮唯一编号`。每端只安装一次。第一轮联网后强停，撤销 Android 转发或停止 iOS 本地入口，保持目标数据库和隔离服务密钥。第二轮离线验证旧日记并新增，第三轮再次强停离线验证两条，第四轮重连同一目标核对先前清单编号。每轮比较新进程号和 All tests passed，依次检查 BACKUP_COLD_ONLINE_OK、BACKUP_COLD_OFFLINE_OK、BACKUP_COLD_SECOND_OK、BACKUP_COLD_RECONNECTED_OK。仅限虚构数据，冷启动夹具不保存密钥，不用作恢复验收。
+
+#### 大视频容量与内存复测
+
+1. 使用新的临时测试 schema 和 18742 隔离服务。从 server 运行 `yangyang --here .venv/bin/python backup_fixture.py`。仅在 127.0.0.1:18744 暂存并提供一份虚构 H.264 视频。逐帧解码检查后，用不足 1 MiB 的 MP4 空闲区补齐至 50 MiB。Android 模拟器另转发 18744 至 18744。
+2. 在 mobile 用本页保留安装命令构建 `integration_test/backup_memory_test.dart`，添加 `--dart-define=BACKUP_MEMORY_PAIR=本轮唯一编号`。首次启动等待 BACKUP_FIXTURE_READY 和测试通过。两次导入同一视频，保存为两个独立记录。强停后不重装，重新启动，等待 BACKUP_RSS、BACKUP_REJECT 和测试通过。测完关闭样片服务，撤销专用转发。
+3. 首次导入与备份分进程测量，避免导入阶段堆高水位掩盖打包开销。每 50 ms 及发送请求前采样进程 RSS。第二次启动先只选一条，再选两条。检查第二次预检没有新增视频读取，重新核对两个原件及此前副本的编号、摘要和完整解密。RSS 包括模拟器调试运行时，采样可能错过短时峰值。该项不覆盖真机、生产服务或异机验收。

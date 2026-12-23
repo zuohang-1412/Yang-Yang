@@ -1,3 +1,9 @@
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+import AVFoundation
+import BackgroundTasks
+import Network
 import UniformTypeIdentifiers
 import PhotosUI
 import Flutter
@@ -61,6 +67,13 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    monitor.pathUpdateHandler = { [weak self] path in
+      if path.status == .satisfied { self?.dailyUI?.invokeMethod("check", arguments: nil) }
+    }
+    monitor.start(queue: .main)
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: dailyID, using: .main) { [weak self] task in
+      self?.refresh(task)
+    }
     UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -73,6 +86,36 @@ import UserNotifications
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // Stateless per request. Only the visible conversation crosses the bridge.
+    FlutterMethodChannel(name: "yangyang/conversation", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "available" || call.method == "reply" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+          let model = SystemLanguageModel.default
+          let ready = model.isAvailable && model.supportsLocale(Locale(identifier: "zh-Hans"))
+          if call.method == "available" { result(ready); return }
+          guard ready, let input = call.arguments as? String, !input.isEmpty else { result(nil); return }
+          Task { @MainActor in
+            let session = LanguageModelSession(model: model, instructions:
+              "你是秧秧的对话助手。用简短自然的简体中文回应最后一条用户消息。只能聊天，无权读取资料、发送、分享或执行任何操作。请勿声称做过这些事。")
+            do {
+              let response = try await session.respond(to: String(input.suffix(1800)),
+                options: GenerationOptions(maximumResponseTokens: 384))
+              result(response.content)
+            } catch {
+              result(FlutterError(code: "local_reply_unavailable", message: nil, details: nil))
+            }
+          }
+          return
+        }
+        #endif
+        if call.method == "available" { result(false) } else { result(nil) }
+      }
+    dailyUI = dailyChannel(engineBridge.applicationRegistrar.messenger())
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let center = UNUserNotificationCenter.current()
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
@@ -125,6 +168,23 @@ import UserNotifications
           try? self.stream?.close()
           self.stream = nil
           result(nil)
+        case "videoCover":
+          guard let value = call.arguments as? String, let url = URL(string: value),
+                url.scheme == "http", url.host == "127.0.0.1" else {
+            result(FlutterError(code: "cover", message: nil, details: nil))
+            return
+          }
+          DispatchQueue.global(qos: .userInitiated).async {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 320, height: 320)
+            guard let frame = try? generator.copyCGImage(at: .zero, actualTime: nil),
+                  let bytes = UIImage(cgImage: frame).jpegData(compressionQuality: 0.75) else {
+              DispatchQueue.main.async { result(FlutterError(code: "cover", message: nil, details: nil)) }
+              return
+            }
+            DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: bytes)) }
+          }
         case "readVideo":
           guard let file = self.stream else { result(FlutterError(code: "read", message: nil, details: nil)); return }
           DispatchQueue.global(qos: .userInitiated).async {
@@ -183,24 +243,109 @@ import UserNotifications
           center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async { result(allowed) }
           }
-        case "clear":
-          center.removePendingNotificationRequests(withIdentifiers: ["reminder"])
-          center.removeDeliveredNotifications(withIdentifiers: ["reminder"])
+        case "clear", "clearDate":
+          let ids = call.method == "clear" ? ["reminder", "date"] : ["date"]
+          center.removePendingNotificationRequests(withIdentifiers: ids)
+          center.removeDeliveredNotifications(withIdentifiers: ids)
           result(nil)
-        case "show":
+        case "show", "showDate":
           let content = UNMutableNotificationContent()
           content.title = "秧秧"
           content.body = "有新提醒，请打开应用查看"
           content.sound = .default
-          center.add(UNNotificationRequest(identifier: "reminder", content: content, trigger: nil)) { error in
+          center.add(UNNotificationRequest(identifier: call.method == "showDate" ? "date" : "reminder", content: content, trigger: nil)) { error in
             DispatchQueue.main.async { result(error == nil) }
           }
         default: result(FlutterMethodNotImplemented)
         }
       }
     SceneDelegate.privacy = FlutterMethodChannel(name: "yangyang/privacy", binaryMessenger: engineBridge.applicationRegistrar.messenger())
-    let channel = FlutterMethodChannel(
-      name: "yangyang/epoch", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    epochChannel(engineBridge.applicationRegistrar.messenger())
+  }
+
+  private let monitor = NWPathMonitor()
+  private let dailyID = "io.github.zuohang1412.yangyang.daily"
+  private var dailyUI: FlutterMethodChannel?
+  private var worker: FlutterEngine?
+  private var holder: UUID?
+
+  private func scheduleDaily(_ delay: TimeInterval) throws {
+    let request = BGAppRefreshTaskRequest(identifier: dailyID)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: delay)
+    try BGTaskScheduler.shared.submit(request)
+  }
+
+  private func refresh(_ task: BGTask?, simulated: ((Bool) -> Void)? = nil) {
+    guard worker == nil else {
+      task?.setTaskCompleted(success: false)
+      simulated?(false)
+      return
+    }
+    try? scheduleDaily(86400)
+    let engine = FlutterEngine(name: "daily", project: nil, allowHeadlessExecution: true)
+    worker = engine
+    let token = UUID()
+    let complete: (Bool) -> Void = { [weak self, weak engine] ok in
+      guard let self, let engine, self.worker === engine else { return }
+      self.worker = nil
+      if self.holder == token { self.holder = nil }
+      if !ok { try? self.scheduleDaily(1800) }
+      task?.expirationHandler = nil
+      task?.setTaskCompleted(success: ok)
+      simulated?(ok)
+      engine.destroyContext()
+    }
+    task?.expirationHandler = { DispatchQueue.main.async { complete(false) } }
+    guard engine.run(withEntrypoint: "dailyMain") else { complete(false); return }
+    GeneratedPluginRegistrant.register(with: engine)
+    epochChannel(engine.binaryMessenger)
+    _ = dailyChannel(engine.binaryMessenger, token: token, finish: complete)
+  }
+
+  private func dailyChannel(_ messenger: FlutterBinaryMessenger, token: UUID = UUID(),
+                            finish: ((Bool) -> Void)? = nil) -> FlutterMethodChannel {
+    let channel = FlutterMethodChannel(name: "yangyang/daily", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { return result(false) }
+      switch call.method {
+      #if targetEnvironment(simulator)
+      case "simulateDaily":
+        self.refresh(nil) { result($0) }
+      #endif
+      case "claim":
+        let free = self.holder == nil
+        if free { self.holder = token }
+        result(free)
+      case "release":
+        if self.holder == token { self.holder = nil }
+        result(nil)
+      case "network":
+        let path = self.monitor.currentPath
+        let wifi = path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.cellular)
+        result(path.status == .satisfied ? (wifi ? "wifi" : "other") : "offline")
+      case "pending":
+        BGTaskScheduler.shared.getPendingTaskRequests { requests in
+          DispatchQueue.main.async { result(requests.contains { $0.identifier == self.dailyID }) }
+        }
+      case "schedule":
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: self.dailyID)
+        do {
+          if call.arguments as? Bool == true { try self.scheduleDaily(86400) }
+          result(nil)
+        } catch {
+          result(FlutterError(code: "schedule", message: nil, details: nil))
+        }
+      case "finish":
+        result(nil)
+        DispatchQueue.main.async { finish?(call.arguments as? Bool == true) }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    return channel
+  }
+
+  private func epochChannel(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "yangyang/epoch", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       if call.method == "diaryDirectory" {
         do {

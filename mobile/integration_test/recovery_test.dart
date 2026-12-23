@@ -34,10 +34,11 @@ void main() {
     expect(await const FlutterSecureStorage().readAll(), isEmpty);
     await t.enterText(find.byType(TextField).last, testPassword);
     await tap('登录');
-    expect(find.text('欢迎回来，小禾'), findsOneWidget);
+    expect(find.textContaining('，小禾'), findsOneWidget);
     await t.tap(find.byTooltip('个人空间'));
     await t.pumpAndSettle();
     expect(find.text(id), findsOneWidget);
     await tap('退出此设备');
+    await tap('确认退出');
   });
 }

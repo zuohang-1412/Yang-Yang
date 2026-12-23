@@ -1,4 +1,4 @@
-import 'package:yangyang/features/family/presentation/invitations_screen.dart';
+import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,7 +13,7 @@ import 'accounts.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('双入口与切换账号', (t) async {
+  testWidgets('同一对话入口，建家和换账号后不带入旧内容', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     final c = ProviderContainer();
     addTearDown(c.dispose);
@@ -45,12 +45,13 @@ void main() {
     }
 
     await tap('我的助手');
-    await wait('登录人：禾');
-    await wait('用途：核对本人');
-    await tap('查询当前对象');
-    await tap('选为待办对象');
-    await wait('待办对象：禾');
-    await t.pageBack();
+    expect(find.byTooltip('助手设置'), findsNothing);
+    expect(find.text('个人空间'), findsNothing);
+    await t.enterText(find.byType(TextField), '明天 11:00 去公园');
+    await t.tap(find.byTooltip('发送'));
+    await t.pumpAndSettle();
+    await wait('去公园');
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await repo.authenticated((api, token) async {
       final consent = await api.checkSoloChild(token);
@@ -71,22 +72,19 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(home: InvitationsScreen()),
+        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
       ),
     );
     await t.pumpAndSettle();
     await tap('我的助手');
-    await wait('当前空间：${before.name}');
-    await wait('登录人：禾');
-    await tap('查询当前对象');
-    await tap('选为待办对象');
-    await wait('待办对象：${before.name}');
+    expect(find.textContaining('去公园'), findsNothing);
+    expect(find.textContaining(before.name), findsNothing);
+    expect(find.textContaining('我和家人的信息'), findsNothing);
+    await t.enterText(find.byType(TextField), '明天 11:00 约禾吃饭');
+    await t.tap(find.byTooltip('发送'));
+    await t.pumpAndSettle();
+    await wait('约禾吃饭');
     expect((await home()).toJson(), before.toJson());
-    await tap('个人空间');
-    expect(find.textContaining('查询结果：'), findsNothing);
-    expect(find.textContaining('待办对象：'), findsNothing);
-    await tap('查询当前对象');
-    await tap('选为待办对象');
     await repo.signOut();
     await testAccount(repo, '1390000${prefix}65', '远');
     await t.pumpAndSettle();

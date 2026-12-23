@@ -5,17 +5,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 
 import '../../identity/data/identity_repository.dart';
-import 'content_screen.dart';
+import 'invitation_widgets.dart';
 import 'elder_invitation_screen.dart';
 
 class RosterScreen extends ConsumerStatefulWidget {
-  const RosterScreen({super.key});
+  const RosterScreen({super.key, this.familyId});
+  final String? familyId;
   @override
   ConsumerState<RosterScreen> createState() => _RosterState();
 }
 
 class _RosterState extends ConsumerState<RosterScreen> {
   List<Departure> exits = [];
+  String _short(String id) => id.substring(0, id.length.clamp(0, 6));
   static const impact =
       '本家名单、照护、亲属关联及相关待确认邀请将失效。账号、其他家庭和历史署名保留。重新加入需新邀请，旧授权不恢复。停止使用本家共享空间，保留个人 5 GB。请先迁出个人文件，已另存副本无法收回。本地模拟未接入云文件。';
   List<Roster> homes = [];
@@ -50,8 +52,16 @@ class _RosterState extends ConsumerState<RosterScreen> {
           .authenticated((api, token) => api.myDepartures(token));
       if (mounted) {
         setState(() {
-          homes = result.items;
-          exits = mine.items;
+          homes = result.items
+              .where(
+                (h) => widget.familyId == null || h.familyId == widget.familyId,
+              )
+              .toList();
+          exits = mine.items
+              .where(
+                (h) => widget.familyId == null || h.familyId == widget.familyId,
+              )
+              .toList();
         });
       }
     } catch (_) {
@@ -68,7 +78,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => AlertDialog(
           scrollable: true,
-          title: Text('修改「${h.name} · ${h.familyId.substring(0, 6)}」'),
+          title: Text('修改「${h.name} · ${_short(h.familyId)}」'),
           content: TextFormField(
             initialValue: h.name,
             autofocus: true,
@@ -108,59 +118,55 @@ class _RosterState extends ConsumerState<RosterScreen> {
     }
   }
 
-  Widget action(
-    Roster h,
-    RosterPerson p,
-    String code,
-    String label,
-  ) => TextButton(
-    onPressed: () async {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          scrollable: true,
-          title: Text('$label · ${p.name} · ${p.ref.substring(0, 6)}'),
-          content: Text(switch (code) {
-            'assign' => '对方可邀请长辈、移除符合条件的成员。你此前的委托及其待确认邀请将失效。',
-            'allow_name' =>
-              '允许对方修改「${h.name} · ${h.familyId.substring(0, 6)}」的名称，所有成员可见。',
-            'deny_name' => '撤销对方在「${h.name}」的更名权，保留名单权限。',
-            'cancel' => '对方将失去名单和更名权限，发出的待确认邀请也将失效。',
-            _ =>
-              '从「${h.name} · ${h.familyId.substring(0, 6)}」移除该成员。已核对无本家代管。$impact',
-          }),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('返回'),
+  Widget action(Roster h, RosterPerson p, String code, String label) =>
+      TextButton(
+        onPressed: () async {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              scrollable: true,
+              title: Text('$label · ${p.name} · ${_short(p.ref)}'),
+              content: Text(switch (code) {
+                'assign' => '对方可邀请长辈、移除符合条件的成员。你此前的委托及其待确认邀请将失效。',
+                'allow_name' =>
+                  '允许对方修改「${h.name} · ${_short(h.familyId)}」的名称，所有成员可见。',
+                'deny_name' => '撤销对方在「${h.name}」的更名权，保留名单权限。',
+                'cancel' => '对方将失去名单和更名权限，发出的待确认邀请也将失效。',
+                _ =>
+                  '从「${h.name} · ${_short(h.familyId)}」移除该成员。已核对无本家代管。$impact',
+              }),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('返回'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('确认'),
+                ),
+              ],
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('确认'),
-            ),
-          ],
-        ),
+          );
+          if (confirmed == true && mounted) {
+            await load(
+              RosterChange(
+                familyId: h.familyId,
+                rosterVersion: h.rosterVersion,
+                action: code,
+                target: p.ref,
+              ),
+            );
+          }
+        },
+        child: Text(label),
       );
-      if (confirmed == true && mounted) {
-        await load(
-          RosterChange(
-            familyId: h.familyId,
-            rosterVersion: h.rosterVersion,
-            action: code,
-            target: p.ref,
-          ),
-        );
-      }
-    },
-    child: Text(label),
-  );
 
   @override
   Widget build(BuildContext context) {
     ref.watch(identityProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('家庭管理员'),
+        title: const Text('家庭管理'),
         actions: [
           IconButton(
             onPressed: busy ? null : () => load(),
@@ -183,33 +189,78 @@ class _RosterState extends ConsumerState<RosterScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.lock_outline),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ContentScreen()),
-              ),
-              label: const Text("内容权限"),
-            ),
-            const SizedBox(height: 16),
             if (busy)
               const LinearProgressIndicator()
             else if (exits.isEmpty && homes.isEmpty)
               Text(error ?? '目前没有可管理或退出的家庭。'),
             for (final d in exits) ...[
-              Section('我的家庭 · ${d.name} · ${d.familyId.substring(0, 6)}'),
+              Section('我的家庭 · ${d.name} · ${_short(d.familyId)}'),
               if (d.block.isNotEmpty)
-                Text(d.block)
+                Text(
+                  d.block.contains('解除情侣关系')
+                      ? '你们仍是伴侣。先在家人页解除伴侣关系，双方仍留在家中。如需离开，再单独确认退出。'
+                      : d.block == '本家需保留一位建家人。'
+                      ? '你是最后一位建家人，不能退出这个家。'
+                      : d.block,
+                )
               else
                 OutlinedButton(
                   onPressed: () async {
+                    final proceed = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (c) => Scaffold(
+                          appBar: AppBar(title: const Text('退出前请核对')),
+                          body: SafeArea(
+                            child: ListView(
+                              padding: const EdgeInsets.all(20),
+                              children: [
+                                Text('退出「${d.name}」', style: Leaf.title),
+                                const SizedBox(height: 16),
+                                const Facts([
+                                  (
+                                    Icons.home_outlined,
+                                    '只有你离开',
+                                    '小家会保留，其他家人仍是成员。',
+                                  ),
+                                  (
+                                    Icons.key_outlined,
+                                    '本家权限和相关邀请失效',
+                                    '你的本家名单、照护、亲属关联及相关待确认邀请失效。重新加入需要新邀请，旧授权不会恢复。',
+                                  ),
+                                  (
+                                    Icons.archive_outlined,
+                                    '保留个人资料和历史署名',
+                                    '账号、其他家庭和个人 5 GB 不受影响。退出后无法使用本家共享空间。请先迁出个人文件，已另存的副本无法收回。本地模拟未接入云文件。',
+                                  ),
+                                ]),
+                                const SizedBox(height: 20),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(c, true),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Leaf.clay,
+                                  ),
+                                  child: const Text('退出家庭'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(c),
+                                  child: const Text('暂不退出'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                    if (!context.mounted || proceed != true) return;
                     final yes = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
                         scrollable: true,
-                        title: Text(
-                          '退出「${d.name} · ${d.familyId.substring(0, 6)}」？',
+                        title: Text('退出「${d.name} · ${_short(d.familyId)}」？'),
+                        content: const Text(
+                          '已核对无本家代管。只有你退出，小家和其他成员都会保留。重新加入需要新的邀请。',
                         ),
-                        content: const Text('已核对无本家代管。$impact'),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
@@ -231,6 +282,14 @@ class _RosterState extends ConsumerState<RosterScreen> {
                           target: d.target,
                         ),
                       );
+                      if (context.mounted &&
+                          error == null &&
+                          !exits.any((e) => e.familyId == d.familyId)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已退出家庭，其他成员仍在家中')),
+                        );
+                        if (widget.familyId != null) Navigator.pop(context);
+                      }
                     }
                   },
                   child: const Text('退出家庭'),
@@ -239,7 +298,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
             ],
             for (final h in homes) ...[
               Text(
-                '${h.name} · ${h.familyId.substring(0, 6)}',
+                '${h.name} · ${_short(h.familyId)}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               if (h.canRename)
@@ -255,7 +314,7 @@ class _RosterState extends ConsumerState<RosterScreen> {
                   children: [
                     const Divider(),
                     Text(
-                      '${p.name} · ${p.ref.substring(0, 6)}${p.mine ? " · 我委托的管理员" : ""}',
+                      '${p.name} · ${_short(p.ref)}${p.mine ? " · 我委托的管理员" : ""}',
                     ),
                     Wrap(
                       children: [

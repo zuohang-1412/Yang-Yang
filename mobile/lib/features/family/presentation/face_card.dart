@@ -10,7 +10,8 @@ import '../../../api/transport.dart';
 import '../../identity/data/identity_repository.dart';
 
 class FaceCard extends ConsumerStatefulWidget {
-  const FaceCard({super.key, required this.refresh});
+  const FaceCard({super.key, required this.refresh, this.receiveOnly});
+  final bool? receiveOnly;
   final VoidCallback refresh;
   @override
   ConsumerState<FaceCard> createState() => _FaceState();
@@ -83,6 +84,7 @@ class _FaceState extends ConsumerState<FaceCard> {
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(short ? '输入伴侣的配对码' : '接收伴侣建家邀请'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -201,51 +203,57 @@ class _FaceState extends ConsumerState<FaceCard> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                choice(
-                  Icons.qr_code_rounded,
-                  '出示伴侣建家码',
-                  busy
-                      ? null
-                      : () {
-                          sharing = false;
-                          run('issue');
-                        },
-                ),
-                choice(
-                  Icons.ios_share_rounded,
-                  '分享专属邀请链接',
-                  busy
-                      ? null
-                      : () {
-                          sharing = true;
-                          run('issue');
-                        },
-                ),
-                choice(
-                  Icons.content_paste_rounded,
-                  '粘贴邀请链接',
-                  busy ? null : receive,
-                ),
-                choice(
-                  Icons.pin_outlined,
-                  '生成配对码',
-                  busy
-                      ? null
-                      : () {
-                          sharing = false;
-                          run('pair');
-                        },
-                ),
-                choice(
-                  Icons.dialpad_rounded,
-                  '输入配对码',
-                  busy ? null : () => receive(short: true),
-                ),
-                choice(
-                  Icons.qr_code_scanner_rounded,
-                  '扫一扫',
-                  busy ? null : scan,
-                ),
+                if (widget.receiveOnly != true)
+                  choice(
+                    Icons.qr_code_rounded,
+                    '出示伴侣建家码',
+                    busy
+                        ? null
+                        : () {
+                            sharing = false;
+                            run('issue');
+                          },
+                  ),
+                if (widget.receiveOnly != true)
+                  choice(
+                    Icons.ios_share_rounded,
+                    '分享专属邀请链接',
+                    busy
+                        ? null
+                        : () {
+                            sharing = true;
+                            run('issue');
+                          },
+                  ),
+                if (widget.receiveOnly != false)
+                  choice(
+                    Icons.content_paste_rounded,
+                    '粘贴邀请链接',
+                    busy ? null : receive,
+                  ),
+                if (widget.receiveOnly != true)
+                  choice(
+                    Icons.pin_outlined,
+                    '生成配对码',
+                    busy
+                        ? null
+                        : () {
+                            sharing = false;
+                            run('pair');
+                          },
+                  ),
+                if (widget.receiveOnly != false)
+                  choice(
+                    Icons.dialpad_rounded,
+                    '输入配对码',
+                    busy ? null : () => receive(short: true),
+                  ),
+                if (widget.receiveOnly != false)
+                  choice(
+                    Icons.qr_code_scanner_rounded,
+                    '扫一扫',
+                    busy ? null : scan,
+                  ),
               ],
             );
           },
@@ -298,7 +306,7 @@ class InviteShare extends StatelessWidget {
         await SharePlus.instance.share(
           ShareParams(
             text: link,
-            subject: '登录秧秧后在小家与邀请中粘贴链接',
+            subject: '登录秧秧，打开家人页，选择扫码或输入邀请码后粘贴链接',
             sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
           ),
         );

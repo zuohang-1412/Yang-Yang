@@ -6,10 +6,73 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:yangyang/features/delete_dialog.dart';
+import 'package:yangyang/features/archive_marks.dart';
 import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
+  testWidgets('归档先过滤首页再取两条，失联不推送，清理派生但保留原件', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = '匿名127';
+    final now = DateTime(2026, 12, 23);
+    for (final name in ['甲', '乙', ...List.filled(13, '丙')]) {
+      await diaryRows(
+        owner,
+        append: {
+          'author': owner,
+          'body': name,
+          'subject': name,
+          'date': false,
+          'time': now.toIso8601String(),
+        },
+      );
+    }
+    final id = (await diaryRows(owner)).first['id'];
+    final key = (await const FlutterSecureStorage().readAll()).values.single;
+    Database open() {
+      final db = sqlite3.open(dir.listSync().single.path);
+      db.execute("PRAGMA key = '$key'");
+      return db;
+    }
+
+    var db = open();
+    db.execute(
+      "INSERT INTO derivatives VALUES('diary',?,'索引',X'AB','往年今天','副本')",
+      [id],
+    );
+    db.execute("INSERT INTO copies VALUES('副本',X'02')");
+    db.close();
+    final marks = ArchiveMarks(owner);
+    for (final r in (await diaryRows(owner)).take(13)) {
+      await marks.setLocal(r['id'], true);
+    }
+    final result = await homeSummary(owner, now);
+    expect(result.todayRecords, 2);
+    expect(result.recent.map((e) => e.subject), ['乙', '甲']);
+    expect(
+      (await homeSummary(owner, now, includeRecords: false)).recent,
+      isEmpty,
+    );
+    expect((await diaryRows(owner)).first['body'], '丙');
+    db = open();
+    expect(
+      db.select(
+        'SELECT * FROM derivatives WHERE recommendation IS NOT NULL OR preview IS NOT NULL',
+      ),
+      isEmpty,
+    );
+    expect(db.select('SELECT * FROM copies'), hasLength(1));
+    db.close();
+    await marks.setLocal(id, false);
+    expect((await homeSummary(owner, now)).todayRecords, 3);
+  });
+
   testWidgets('同日纯图共用副本，最后一个回收站引用到期才清除', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));

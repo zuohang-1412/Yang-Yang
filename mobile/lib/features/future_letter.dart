@@ -167,13 +167,25 @@ class _LettersState extends ConsumerState<FutureLetters>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        button(
-          '留一封未来的信',
-          () => setState(() {
-            expanded = !expanded;
-            reading = confirm = editing = null;
-            day.clear();
-          }),
+        ListTile(
+          leading: Image.asset(
+            'assets/letter.png',
+            width: 44,
+            excludeFromSemantics: true,
+          ),
+          title: const Text(
+            '留一封未来的信',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+          subtitle: const Text('选个日子，再读今天写给自己的话', style: Leaf.caption),
+          trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+          onTap: busy
+              ? null
+              : () => setState(() {
+                  expanded = !expanded;
+                  reading = confirm = editing = null;
+                  day.clear();
+                }),
         ),
         if (rows.any(due)) const Text('有信到期，请本人确认拆阅'),
         if (message.isNotEmpty) Text(message),
@@ -264,13 +276,6 @@ class _LettersState extends ConsumerState<FutureLetters>
 }
 
 final letterChanges = ValueNotifier(0);
-bool personalLetters(String owner) {
-  final last = _DiaryState.current;
-  return last == null ||
-      last.owner != owner ||
-      last.revision != IdentityRepository.sessionRevision.value;
-}
-
 Future<bool> lettersDue(String owner, DateTime now) async {
   final raw = await vault.read(key: letterScope(owner, null, null));
   return (jsonDecode(raw ?? '[]') as List).any(

@@ -1,32 +1,33 @@
-import '../../diary.dart';
-
 import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
-import '../../assistant.dart';
+
 import '../data/invitation_repository.dart';
 import 'elder_family_card.dart';
 import 'elder_invitation_card.dart';
-import 'face_card.dart';
+import '../../identity/data/identity_repository.dart';
+import '../data/solo_households.dart';
+import 'invite_form.dart';
+import 'invitation_widgets.dart';
+import 'content_screen.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
 import 'roster_screen.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
-  const InvitationsScreen({super.key});
+  const InvitationsScreen({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   ConsumerState<InvitationsScreen> createState() => _InvitationsScreenState();
 }
 
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
-  final _id = TextEditingController();
   final _selectedKey = GlobalKey();
   String? _selectedRef;
   List<PartnerInvitation> _items = [];
@@ -34,9 +35,9 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   List<FamilyOverview> _homes = [];
   List<ElderInvitation> _elders = [];
   List<ElderFamily> _joined = [];
-  bool _showForm = false;
-  Profile? _candidate;
-  late String _requestId;
+  final _revision = IdentityRepository.sessionRevision.value;
+  String? _owner;
+  Set<String> _solo = {};
   bool _busy = false;
   String? _error;
 
@@ -49,7 +50,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   @override
   void dispose() {
     _scroll.dispose();
-    _id.dispose();
+
     super.dispose();
   }
 
@@ -84,7 +85,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
         return;
       }
       _error = switch (failure.code) {
-        'self_invitation' => '不能邀请自己，请核对对方的秧秧 ID。',
+        'roster_changed' => '成员名单有变化，请刷新后重新核对。',
         'already_partners' => '你们已是伴侣，请刷新查看小家。',
         'already_invited' => '你已发送过邀请，请等待对方确认。',
         'partner_unavailable' => '暂时无法邀请这个账号，请核对完整 ID。',
@@ -103,7 +104,19 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   });
 
   Future<void> _load(InvitationRepository repo) async {
+    final identity = ref.read(identityProvider);
+    final owner = await identity.diaryOwner();
+    if (owner == null ||
+        _revision != IdentityRepository.sessionRevision.value) {
+      throw const ApiFailure('sign_in_required');
+    }
     final result = await repo.list();
+    final solo = await soloHouseholds(identity, owner, result.families);
+    if (!mounted || _revision != IdentityRepository.sessionRevision.value) {
+      return;
+    }
+    _owner = owner;
+    _solo = solo;
     _items = result.invites;
     _history = result.history;
     _homes = result.families;
@@ -111,120 +124,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _joined = result.elderFamilies;
   }
 
-  Future<void> _close(PartnerInvitation item) async {
-    final sent = item.direction == 'sent';
-    final action = sent ? '撤回' : '拒绝';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text('$action这份邀请？'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _PartnerCard(partner: item.partner),
-            const SizedBox(height: 16),
-            const Text('这份邀请将失效，双方不会建家。以后可以重新发起邀请。', style: _note),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('确认$action'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) return;
-    await _run((repo) async {
-      final result = sent
-          ? await repo.withdraw(item.invitationId)
-          : await repo.decline(item.invitationId);
-      if (!mounted) return;
-      _items.removeWhere((i) => i.invitationId == item.invitationId);
-      _history = [
-        result,
-        ..._history.where((i) => i.invitationId != result.invitationId),
-      ];
-    });
-  }
-
-  Future<void> _review(PartnerInvitation item) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('一起建立小家？'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _PartnerCard(partner: item.partner),
-            const SizedBox(height: 16),
-            const Text(
-              '接受后，你们将成为伴侣，共同管理新家的名称和成员名单。已有家庭不会合并，私人记录不会自动共享。',
-              style: _note,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('暂不处理'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('接受并建家'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await _run((repo) async {
-      final home = await repo.accept(item.invitationId);
-      if (!mounted) return;
-      _items.removeWhere((i) => i.invitationId == item.invitationId);
-      _homes = [home, ..._homes.where((h) => h.familyId != home.familyId)];
-      _showForm = false;
-      _id.clear();
-      _scrollToTop();
-    });
-  }
-
   void _scrollToTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   final _scroll = ScrollController();
-
-  Future<void> _reloadAfterSend(InvitationRepository repo) async {
-    _candidate = null;
-    _id.clear();
-    await _load(repo);
-    if (mounted) _scrollToTop();
-  }
-
-  void _openForm() => setState(() {
-    _showForm = true;
-  });
-
-  void _lookup() {
-    FocusScope.of(context).unfocus();
-    final id = _id.text.trim().toUpperCase();
-    if (!RegExp(r'^YY[0-9]{10}$').hasMatch(id)) {
-      setState(() => _error = '请填写 YY 开头、后接 10 位数字的完整 ID。');
-      return;
-    }
-    _run((repo) async {
-      final profile = await repo.lookup(id);
-      if (!mounted || _id.text.trim().toUpperCase() != id) return;
-      _candidate = profile;
-      _requestId = const Uuid().v4();
-    });
-  }
 
   Future<void> _addChild(FamilyOverview home) async {
     final result = await context.push<Object>('/register-child', extra: home);
@@ -255,259 +159,6 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     });
   }
 
-  void _send(Profile candidate) {
-    _run((repo) async {
-      final result = await repo.send(candidate.yangyangId, _requestId);
-      if (!mounted) return;
-      if (result.status != 'pending') {
-        await _reloadAfterSend(repo);
-        return;
-      }
-      _items = [
-        result,
-        ..._items.where((i) => i.invitationId != result.invitationId),
-      ];
-      _candidate = null;
-      _id.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.direction == 'sent' ? '邀请已发送，等待对方确认。' : '对方已邀请你，请查看收到的邀请。',
-          ),
-        ),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.watch(invitationProvider);
-    final candidate = _candidate;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('小家与邀请'),
-        backgroundColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
-        actions: [
-          IconButton(
-            onPressed: _busy ? null : _refresh,
-            tooltip: '刷新邀请',
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 40),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 450),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (candidate == null) ...[
-                    for (final item in _elders.where(
-                      (i) => i.direction == 'received',
-                    ))
-                      _elder(item),
-                    OutlinedButton(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              await Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const Diary(pickFamily: true),
-                                ),
-                              );
-                              if (mounted) await _refresh();
-                            },
-                      child: const Text('切换家庭'),
-                    ),
-                    if (_homes.isNotEmpty || _joined.isNotEmpty)
-                      OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () async {
-                                await Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const RosterScreen(),
-                                  ),
-                                );
-                                if (mounted) await _refresh();
-                              },
-                        child: const Text('家庭管理员与成员名单'),
-                      ),
-                    if (_homes.isNotEmpty || _joined.isNotEmpty)
-                      const SizedBox(height: 14),
-                    for (final home in _joined) ElderFamilyCard(home: home),
-                    for (final home in _homes)
-                      FamilyCard(
-                        key: ValueKey(home.familyId),
-                        selectedKey: _selectedKey,
-                        selectedRef: _selectedRef,
-                        home: home,
-                        refresh: _busy ? null : _refresh,
-                        onInviteElder: _busy
-                            ? null
-                            : (child) async {
-                                final sent = await context.push<bool>(
-                                  '/invite-elder',
-                                  extra: (home: home, child: child),
-                                );
-                                if (mounted && sent == true) {
-                                  await _refresh();
-                                  if (!context.mounted) return;
-                                  _scrollToTop();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('已提交长辈邀请，请查看确认状态。'),
-                                    ),
-                                  );
-                                }
-                              },
-                        onAddChild: _busy ? null : () => _addChild(home),
-                      ),
-                    for (final item in _elders.where(
-                      (i) => i.direction == 'sent',
-                    ))
-                      _elder(item),
-                    if ((_homes.isNotEmpty ||
-                            _elders.isNotEmpty ||
-                            _joined.isNotEmpty) &&
-                        !_showForm)
-                      OutlinedButton(
-                        onPressed: _busy ? null : _openForm,
-                        child: const Text('邀请伴侣'),
-                      )
-                    else ...[
-                      const Landscape(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Mark(
-                              Icons.favorite_border_rounded,
-                              tint: Leaf.blush,
-                              tone: Leaf.clay,
-                            ),
-                            SizedBox(height: 16),
-                            FractionallySizedBox(
-                              widthFactor: .68,
-                              child: Text('邀请伴侣一起建家', style: Leaf.title),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Surface(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SizedBox(height: 10),
-                            const Text(
-                              '输入对方的完整秧秧 ID。核对昵称后再发送邀请，双方确认前不会建家。',
-                              style: _note,
-                            ),
-                            const SizedBox(height: 20),
-                            TextField(
-                              controller: _id,
-                              enabled: !_busy,
-                              textCapitalization: TextCapitalization.characters,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              onSubmitted: (_) => _lookup(),
-                              decoration: const InputDecoration(
-                                labelText: '对方的秧秧 ID',
-                                hintText: 'YY + 10 位数字',
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: _busy ? null : _lookup,
-                              child: const Text('核对身份'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Section('其他邀请方式'),
-                      FaceCard(refresh: _refresh),
-                    ],
-                  ] else ...[
-                    const Text('确认邀请这位伴侣？', style: _title),
-                    const SizedBox(height: 16),
-                    _PartnerCard(partner: candidate),
-                    const SizedBox(height: 16),
-                    const Text(
-                      '邀请对方成为伴侣并新建一个小家。对方同意后才会建家，私人记录不会自动共享。',
-                      style: _note,
-                    ),
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: _busy ? null : () => _send(candidate),
-                      child: const Text('确认发送'),
-                    ),
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() {
-                              _candidate = null;
-                              _error = null;
-                            }),
-                      child: const Text('取消'),
-                    ),
-                  ],
-                  if (_busy)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 16),
-                      child: LinearProgressIndicator(),
-                    ),
-                  if (_error case final message?)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(
-                          message,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (candidate == null && !_busy) ...[
-                    const SizedBox(height: 12),
-                    if (_items.isEmpty &&
-                        _homes.isEmpty &&
-                        _history.isEmpty &&
-                        _elders.isEmpty &&
-                        _joined.isEmpty &&
-                        _error == null)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6),
-                        child: Text(
-                          '目前没有伴侣邀请',
-                          style: _note,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ..._section('received', '收到的邀请'),
-                    ..._section('sent', '发出的邀请'),
-                    if (_history.isNotEmpty) InvitationHistory(items: _history),
-                    const SizedBox(height: 18),
-                    const AssistantButton(fromFamily: true),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   int? _pendingChildNumber(ElderInvitation item) {
     if (item.direction == 'sent' && item.status == 'pending') {
       for (final home in _homes) {
@@ -524,122 +175,349 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     return null;
   }
 
-  Widget _elder(ElderInvitation item) => ElderInvitationCard(
-    childNumber: _pendingChildNumber(item),
-    key: ValueKey(item.invitationId),
-    item: item,
-    onDecision: _busy
-        ? null
-        : (action) => _run((repo) async {
-            await repo.decideElder(item, action);
-            await _load(repo);
-            if (mounted) _scrollToTop();
-          }),
-  );
+  Widget _elder(ElderInvitation item, {BuildContext? sheet}) =>
+      ElderInvitationCard(
+        childNumber: _pendingChildNumber(item),
+        key: ValueKey(item.invitationId),
+        item: item,
+        onDecision: _busy
+            ? null
+            : (action) {
+                if (sheet != null) Navigator.pop(sheet);
+                _run((repo) async {
+                  await repo.decideElder(item, action);
+                  await _load(repo);
+                  if (mounted) _scrollToTop();
+                });
+              },
+      );
 
-  Iterable<Widget> _section(String direction, String title) sync* {
-    final group = _items.where((i) => i.direction == direction);
-    if (group.isEmpty) return;
-    yield const SizedBox(height: 32);
-    yield Text(
-      title,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+  Future<void> _review(PartnerInvitation item) async {
+    final accept = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => InviteReview(item)),
     );
-    for (final item in group) {
-      yield const SizedBox(height: 12);
-      yield _PartnerCard(
-        partner: item.partner,
-        expiresAt: item.expiresAt,
-        status: direction == 'sent' ? '等待对方确认' : '等待你确认',
-      );
-      final received = item.direction == 'received';
-      yield const SizedBox(height: 10);
-      yield Wrap(
-        alignment: WrapAlignment.end,
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          OutlinedButton(
-            onPressed: _busy ? null : () => _close(item),
-            child: Text(received ? '拒绝邀请' : '撤回邀请'),
-          ),
-          if (received)
-            FilledButton(
-              onPressed: _busy ? null : () => _review(item),
-              child: const Text('查看邀请'),
-            ),
-        ],
-      );
+    if (!mounted ||
+        accept == null ||
+        _revision != IdentityRepository.sessionRevision.value) {
+      return;
+    }
+    await _run((repo) async {
+      if (accept && item.direction == 'received') {
+        final home = await repo.accept(item.invitationId);
+        if (!mounted) return;
+        _homes = [home, ..._homes.where((h) => h.familyId != home.familyId)];
+        _selectedRef = null;
+        _toast('已建立「${home.name}」');
+      } else if (!accept) {
+        final sent = item.direction == 'sent';
+        final result = sent
+            ? await repo.withdraw(item.invitationId)
+            : await repo.decline(item.invitationId);
+        if (!mounted) return;
+        _history = [
+          result,
+          ..._history.where((i) => i.invitationId != result.invitationId),
+        ];
+        _toast(sent ? '邀请已撤回' : '邀请已拒绝');
+      }
+      _items.removeWhere((i) => i.invitationId == item.invitationId);
+      _scrollToTop();
+    });
+  }
+
+  void _toast(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _form({bool receive = false}) async {
+    final result = await Navigator.push<Object>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InviteForm(receive: receive, owner: _owner!),
+      ),
+    );
+    if (!mounted) return;
+    if (result is PartnerInvitation && result.status == 'pending') {
+      setState(() {
+        _items = [
+          result,
+          ..._items.where((i) => i.invitationId != result.invitationId),
+        ];
+      });
+      _toast(result.direction == 'sent' ? '邀请已发送，等待对方确认。' : '对方已邀请你，请查看收到的邀请。');
+      _scrollToTop();
+    } else if (result != null || receive) {
+      await _refresh();
     }
   }
-}
 
-const _title = TextStyle(fontSize: 24, fontWeight: FontWeight.w700);
-const _note = TextStyle(fontSize: 15, height: 1.6, color: Color(0xFF526754));
-
-class _PartnerCard extends StatelessWidget {
-  const _PartnerCard({required this.partner, this.status, this.expiresAt});
-  final String? expiresAt;
-
-  String _deadline(String iso) {
-    final date = DateTime.parse(iso).toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '有效至 ${date.year} 年 ${date.month} 月 ${date.day} 日 ${two(date.hour)}:${two(date.minute)}';
+  Future<void> _open(String route) async {
+    await context.push<Object?>(route);
+    if (mounted) await _refresh();
   }
 
-  final Profile partner;
-  final String? status;
+  Future<void> _page(Widget page) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _elderInvite(FamilyOverview home, ChildSummary child) async {
+    final sent = await context.push<bool>(
+      '/invite-elder',
+      extra: (home: home, child: child),
+    );
+    if (!mounted || sent != true) return;
+    await _refresh();
+    if (!mounted) return;
+    _scrollToTop();
+    _toast('已提交长辈邀请，请查看确认状态。');
+  }
+
+  Future<void> _inbox() => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (c) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+      children: [
+        const Text('邀请记录', style: Leaf.title),
+        if (_history.isEmpty && _elders.every((e) => e.status == 'pending'))
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text('暂无已结束的邀请', style: Leaf.caption),
+          ),
+        if (_history.isNotEmpty) InvitationHistory(items: _history),
+        for (final e in _elders.where((e) => e.status != 'pending'))
+          _elder(e, sheet: c),
+      ],
+    ),
+  );
+
+  Widget _card(FamilyOverview home) => FamilyCard(
+    key: ValueKey(home.familyId),
+    home: home,
+    selectedKey: _selectedKey,
+    selectedRef: _selectedRef,
+    refresh: _refresh,
+    onInviteElder: (child) => _elderInvite(home, child),
+    onAddChild: () => _addChild(home),
+    onManage: () => _page(RosterScreen(familyId: home.familyId)),
+  );
+
+  Iterable<PartnerInvitation> get _pending => [
+    ..._items.where((i) => i.direction == 'received'),
+    ..._items.where((i) => i.direction == 'sent'),
+  ];
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xFFE6EEDC),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: const Color(0xFFFFFBF1),
-                child: Image.asset(
-                  'assets/sprout.png',
-                  width: 28,
-                  excludeFromSemantics: true,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
+  Widget build(BuildContext context) {
+    ref.watch(invitationProvider);
+    final active = _homes.where((h) => !_solo.contains(h.familyId));
+    final first = _pending.firstOrNull;
+    final ready = _owner != null;
+    final general = active.isEmpty && _joined.isEmpty;
+
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !widget.embedded,
+        title: Text('家人', style: Leaf.title.copyWith(fontSize: 29)),
+        centerTitle: false,
+        titleSpacing: 20,
+        toolbarHeight: 68,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        actions: [
+          IconButton(
+            onPressed: _busy ? null : _refresh,
+            tooltip: '刷新邀请',
+            icon: const Icon(Icons.refresh_rounded, size: 21),
+          ),
+          IconButton.filledTonal(
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: Leaf.ink,
+            ),
+            onPressed: _busy || !ready ? null : _inbox,
+            tooltip: '邀请记录',
+            icon: const Icon(Icons.history_rounded, size: 22),
+          ),
+          const SizedBox(width: 14),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      partner.nickname,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_error case final message?)
+                      Note(
+                        Icons.info_outline,
+                        message,
+                        tint: Leaf.blush,
+                        tone: Leaf.clay,
                       ),
-                    ),
-                    Text(partner.yangyangId, style: _note),
+                    if (ready)
+                      IgnorePointer(
+                        ignoring: _busy,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (general)
+                              InviteHero(
+                                first,
+                                first == null
+                                    ? () => _form()
+                                    : () => _review(first),
+                              ),
+                            for (final item in _pending.skip(general ? 1 : 0))
+                              PendingInvite(item, () => _review(item)),
+                            for (final e in _elders.where(
+                              (e) =>
+                                  e.direction == 'received' &&
+                                  e.status == 'pending',
+                            ))
+                              _elder(e),
+                            for (final home in active) _card(home),
+                            for (final item in _joined)
+                              ElderFamilyCard(home: item),
+                            for (final e in _elders.where(
+                              (e) =>
+                                  e.direction == 'sent' &&
+                                  e.status == 'pending',
+                            ))
+                              _elder(e),
+                            Surface(
+                              padding: 0,
+                              child: Column(
+                                children: [
+                                  if (!general || first != null)
+                                    FamilyLink(
+                                      Icons.favorite_border_rounded,
+                                      '邀请伴侣',
+                                      () => _form(),
+                                      tone: Leaf.clay,
+                                      tint: Leaf.blush,
+                                    ),
+                                  FamilyLink(
+                                    Icons.qr_code_scanner_rounded,
+                                    '扫码或输入邀请码',
+                                    () => _form(receive: true),
+                                    tone: Leaf.lake,
+                                    tint: Leaf.sky,
+                                  ),
+                                  if (general)
+                                    FamilyLink(
+                                      Icons.spa_outlined,
+                                      '为孩子建家',
+                                      () => _open('/start-family'),
+                                      note: '一个人也能为孩子建家',
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Surface(
+                              padding: 0,
+                              child: Column(
+                                children: [
+                                  FamilyLink(
+                                    Icons.family_restroom_rounded,
+                                    '家长与孩子',
+                                    () => _open('/parents'),
+                                  ),
+                                  FamilyLink(
+                                    Icons.menu_book_outlined,
+                                    '孩子的档案',
+                                    () => _open('/children'),
+                                  ),
+                                  FamilyLink(
+                                    Icons.shield_outlined,
+                                    '照护权限',
+                                    () => _open('/care'),
+                                    tone: Leaf.lake,
+                                    tint: Leaf.sky,
+                                  ),
+                                  if (active.isNotEmpty ||
+                                      _joined.isNotEmpty ||
+                                      _solo.isNotEmpty)
+                                    FamilyLink(
+                                      Icons.shield_outlined,
+                                      '共享与权限',
+                                      () => _page(const ContentScreen()),
+                                    ),
+                                  if (_joined.isNotEmpty)
+                                    FamilyLink(
+                                      Icons.groups_outlined,
+                                      '家庭管理员与成员名单',
+                                      () => _page(const RosterScreen()),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (_solo.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              Surface(
+                                padding: 0,
+                                child: ExpansionTile(
+                                  leading: const Icon(
+                                    Icons.history_rounded,
+                                    color: Leaf.soft,
+                                  ),
+                                  title: const Text('家庭记录'),
+                                  subtitle: const Text(
+                                    '仅剩你一人的家庭',
+                                    style: Leaf.caption,
+                                  ),
+                                  childrenPadding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    0,
+                                    16,
+                                    14,
+                                  ),
+                                  children: [
+                                    const Text(
+                                      '这些家庭目前只有你。保留原有记录，不会与新家合并。',
+                                      style: Leaf.caption,
+                                    ),
+                                    for (final h in _homes.where(
+                                      (h) => _solo.contains(h.familyId),
+                                    ))
+                                      FamilyLink(
+                                        Icons.home_outlined,
+                                        h.name,
+                                        () => _page(
+                                          RosterScreen(familyId: h.familyId),
+                                        ),
+                                        note: '仅自己 · 查看家庭管理',
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ],
-          ),
-          if (status != null) ...[
-            const Divider(height: 26),
-            const Text('成为伴侣 · 新建小家', style: _note),
-            if (expiresAt case final end?) Text(_deadline(end), style: _note),
-            Text(
-              status!,
-              style: const TextStyle(fontWeight: FontWeight.w700, height: 1.7),
             ),
-          ],
-        ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -59,7 +59,7 @@ void main() {
           throw StateError('unexpected request');
       }
     });
-    expect(find.text('等待你确认'), findsOneWidget);
+    expect(find.textContaining('收到伴侣邀请'), findsOneWidget);
     expect(find.text('我们的小家'), findsNothing);
     await tapText(tester, '查看邀请');
     expect(find.textContaining('私人记录'), findsOneWidget);
@@ -67,8 +67,13 @@ void main() {
     expect(accepts, 0);
     await tapText(tester, '查看邀请');
     await tapText(tester, '接受并建家');
+    expect(accepts, 0);
+    await tapText(tester, '取消');
+    expect(accepts, 0);
+    await tapText(tester, '接受并建家');
+    await tapText(tester, '确认接受并建家');
     expect(accepts, 1);
-    expect(find.text('等待你确认'), findsNothing);
+    expect(find.textContaining('收到伴侣邀请'), findsNothing);
     expect(find.text('我们的小家'), findsOneWidget);
     expect(find.text('小禾'), findsOneWidget);
     expect(find.text('阿远'), findsOneWidget);

@@ -67,6 +67,51 @@
         "title": "AcceptTodo",
         "type": "object"
       },
+      "AlbumContact": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "title": "Child",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "received": {
+            "title": "Received",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "member",
+          "name",
+          "role",
+          "child",
+          "sent",
+          "received",
+          "revoked"
+        ],
+        "title": "AlbumContact",
+        "type": "object"
+      },
       "Appointment": {
         "additionalProperties": false,
         "properties": {
@@ -152,6 +197,120 @@
         "title": "Archive",
         "type": "object"
       },
+      "ArchiveBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveText"
+            },
+            "title": "Texts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "texts"
+        ],
+        "title": "ArchiveBoard",
+        "type": "object"
+      },
+      "ArchiveChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "story": {
+            "format": "uuid",
+            "title": "Story",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMaximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "story",
+          "archived",
+          "version",
+          "owner"
+        ],
+        "title": "ArchiveChange",
+        "type": "object"
+      },
+      "ArchivePair": {
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "relation"
+        ],
+        "title": "ArchivePair",
+        "type": "object"
+      },
+      "ArchiveText": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "byline": {
+            "title": "Byline",
+            "type": "string"
+          },
+          "copyId": {
+            "title": "Copyid",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "copyId",
+          "title",
+          "byline",
+          "body",
+          "accepted",
+          "missing"
+        ],
+        "title": "ArchiveText",
+        "type": "object"
+      },
       "AssignedTodo": {
         "additionalProperties": false,
         "properties": {
@@ -229,6 +388,63 @@
           "accepted"
         ],
         "title": "AssignedTodo",
+        "type": "object"
+      },
+      "BackupIndex": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/BackupInfo"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "BackupIndex",
+        "type": "object"
+      },
+      "BackupInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verifiedAt": {
+            "default": 0,
+            "title": "Verifiedat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archive",
+          "scope",
+          "digest",
+          "total",
+          "created"
+        ],
+        "title": "BackupInfo",
         "type": "object"
       },
       "Batch": {
@@ -967,6 +1183,25 @@
         "title": "ChangeDue",
         "type": "object"
       },
+      "ChatEligibility": {
+        "additionalProperties": false,
+        "properties": {
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "eligible"
+        ],
+        "title": "ChatEligibility",
+        "type": "object"
+      },
       "CheckedChild": {
         "additionalProperties": false,
         "properties": {
@@ -1666,6 +1901,208 @@
           "approvals"
         ],
         "title": "ContentRow",
+        "type": "object"
+      },
+      "CopyReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "created",
+          "ready"
+        ],
+        "title": "CopyReceipt",
+        "type": "object"
+      },
+      "CopyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(put|commit|get|cancel|status)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "data": {
+            "maxLength": 350000,
+            "title": "Data",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "part": {
+            "exclusiveMaximum": 320.0,
+            "minimum": 0.0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "scope": {
+            "maxLength": 48,
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 320.0,
+            "minimum": 1.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archive",
+          "owner",
+          "scope",
+          "action",
+          "part",
+          "total",
+          "digest",
+          "data"
+        ],
+        "title": "CopyRequest",
+        "type": "object"
+      },
+      "CoupleBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumContact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTarget"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "here": {
+            "format": "uuid",
+            "title": "Here",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoInfo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "here",
+          "devices",
+          "items",
+          "contacts",
+          "ended",
+          "relation"
+        ],
+        "title": "CoupleBoard",
+        "type": "object"
+      },
+      "CoupleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "preview",
+              "original",
+              "revoked"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "asset": {
+            "format": "uuid",
+            "title": "Asset",
+            "type": "string"
+          },
+          "data": {
+            "maxLength": 5592408,
+            "title": "Data",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "asset",
+          "target",
+          "recipient",
+          "version",
+          "access",
+          "data",
+          "digest",
+          "relation"
+        ],
+        "title": "CoupleChange",
         "type": "object"
       },
       "Decision": {
@@ -2380,6 +2817,37 @@
           "children"
         ],
         "title": "FamilyOverview",
+        "type": "object"
+      },
+      "FamilyRecovery": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive",
+          "family",
+          "digest",
+          "confirm"
+        ],
+        "title": "FamilyRecovery",
         "type": "object"
       },
       "FamilyRename": {
@@ -3963,6 +4431,29 @@
         "title": "PartnershipState",
         "type": "object"
       },
+      "PasswordChange": {
+        "additionalProperties": false,
+        "properties": {
+          "newPassword": {
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Newpassword",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "newPassword"
+        ],
+        "title": "PasswordChange",
+        "type": "object"
+      },
       "PasswordLogin": {
         "additionalProperties": false,
         "properties": {
@@ -4119,6 +4610,76 @@
           "invitationId"
         ],
         "title": "PendingElderInvitation",
+        "type": "object"
+      },
+      "PersonalArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePair"
+            },
+            "title": "Active",
+            "type": "array"
+          },
+          "ended": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePair"
+            },
+            "title": "Ended",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalMark"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "owner",
+          "trusted",
+          "ended",
+          "active",
+          "items"
+        ],
+        "title": "PersonalArchive",
+        "type": "object"
+      },
+      "PersonalMark": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "story": {
+            "format": "uuid",
+            "title": "Story",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMaximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "story",
+          "archived",
+          "version"
+        ],
+        "title": "PersonalMark",
         "type": "object"
       },
       "PersonalPlan": {
@@ -4856,6 +5417,52 @@
         "title": "RecordEdit",
         "type": "object"
       },
+      "RecoveryLine": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "available",
+          "reason"
+        ],
+        "title": "RecoveryLine",
+        "type": "object"
+      },
+      "RecoveryPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "lines"
+        ],
+        "title": "RecoveryPlan",
+        "type": "object"
+      },
       "Registration": {
         "additionalProperties": false,
         "properties": {
@@ -5049,6 +5656,41 @@
         "title": "RelationSource",
         "type": "object"
       },
+      "RestoreCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(local|request|approve|poll|consume|cancel)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^([a-f0-9]{16})?$",
+            "title": "Code",
+            "type": "string"
+          },
+          "keys": {
+            "maxLength": 650000,
+            "minLength": 64,
+            "pattern": "^[a-f0-9]{64}(,[a-f0-9]{64})*$",
+            "title": "Keys",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive",
+          "action",
+          "code",
+          "keys"
+        ],
+        "title": "RestoreCheck",
+        "type": "object"
+      },
       "RestoreRecord": {
         "additionalProperties": false,
         "properties": {
@@ -5083,6 +5725,25 @@
           "version"
         ],
         "title": "RestoreRecord",
+        "type": "object"
+      },
+      "RestoreState": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "ready"
+        ],
+        "title": "RestoreState",
         "type": "object"
       },
       "ReviewAction": {
@@ -5985,6 +6646,72 @@
         "title": "StoredSample",
         "type": "object"
       },
+      "TimelineBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "items"
+        ],
+        "title": "TimelineBoard",
+        "type": "object"
+      },
+      "TimelineItem": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "download": {
+            "title": "Download",
+            "type": "boolean"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "label",
+          "kind",
+          "title",
+          "date",
+          "download"
+        ],
+        "title": "TimelineItem",
+        "type": "object"
+      },
       "TodoBoard": {
         "additionalProperties": false,
         "properties": {
@@ -6459,6 +7186,29 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/archive/texts": {
+      "get": {
+        "operationId": "archiveTexts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Texts"
+      }
+    },
     "/v1/assignments": {
       "get": {
         "operationId": "todoBoard",
@@ -6949,6 +7699,286 @@
           }
         ],
         "summary": "Trash"
+      }
+    },
+    "/v1/backups": {
+      "get": {
+        "operationId": "backupIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backup Index"
+      },
+      "post": {
+        "operationId": "backupBlock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backup Block"
+      }
+    },
+    "/v1/backups/family": {
+      "post": {
+        "operationId": "recoverFamily",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyRecovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recover Family"
+      }
+    },
+    "/v1/backups/restore": {
+      "post": {
+        "operationId": "restoreCheck",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Check"
       }
     },
     "/v1/bindings": {
@@ -11833,6 +12863,69 @@
         "summary": "Me"
       }
     },
+    "/v1/me/chat-eligibility": {
+      "get": {
+        "operationId": "chatEligibility",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEligibility"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chat Eligibility"
+      }
+    },
     "/v1/me/closure/decision": {
       "post": {
         "operationId": "closureDecision",
@@ -12123,6 +13216,79 @@
           }
         ],
         "summary": "Rename Self"
+      }
+    },
+    "/v1/me/password": {
+      "post": {
+        "operationId": "changePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Password"
       }
     },
     "/v1/me/phone": {
@@ -13334,6 +14500,140 @@
         "summary": "Manage Partnership"
       }
     },
+    "/v1/personal-archive": {
+      "get": {
+        "operationId": "personalArchive",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalArchive"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Personal Archive"
+      },
+      "post": {
+        "operationId": "markPersonal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalMark"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Personal"
+      }
+    },
     "/v1/photos/change": {
       "post": {
         "operationId": "changePhoto",
@@ -13405,6 +14705,225 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/v1/photos/couple/change": {
+      "post": {
+        "operationId": "changeCouple",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Couple Change"
+      }
+    },
+    "/v1/photos/couple/list": {
+      "post": {
+        "operationId": "coupleBoard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Couple Board"
+      }
+    },
+    "/v1/photos/couple/read": {
+      "post": {
+        "operationId": "readCouple",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Couple Read"
       }
     },
     "/v1/photos/list": {
@@ -14558,6 +16077,29 @@
           }
         ],
         "summary": "Local Families"
+      }
+    },
+    "/v1/timeline": {
+      "get": {
+        "operationId": "timelineBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Timeline"
       }
     }
   }

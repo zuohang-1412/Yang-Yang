@@ -205,3 +205,55 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 0041 为原有设备会话补识别码，默认待核对。GET /v1/devices 查看本机和本人待批会话，POST /v1/devices 按码批准或明确恢复本机，均复验密码。仅在隔离测试 schema 执行迁移。回归见 tests/test_devices.py 和 tests/test_life.py。
 
 0042 为现有会话生成独立范围编号，旧生活副本补序号，不创建接收许可。GET /v1/life 返回 scopes 和获准文字。POST /v1/life/scope 提交预览中一项并切换 enabled。名单或选择变化后重新获取，禁止自动重试旧确认。降级丢失接收设置且旧版无接收过滤，不可直接恢复旧服务对外读取。
+
+### v0.10.13 独立目标复核（待真实异机）
+
+仅使用获准的隔离测试环境和虚构资料。开发盘原库和 yy715 不升级。用新的临时 PostgreSQL schema 执行到 0049，并保持同一套隔离服务密钥。自动测试可在 server 运行 `yangyang --here .venv/bin/python -m pytest -q tests/test_backups.py`，测试自行建删 schema。独立进程、虚构签名和库存夹具只核查逻辑，不能作为实际异机证据。
+
+1. 在授权范围内由验收人员按实物清点源机、目标存储和独立读回客户端。确认目标数据库在不同物理设备上，关闭源机后仍可独立重启和读取。不能用主机名、端口、同机模拟器、容器或另一目录证明异机。记录源会话、读回会话、目标盘归属和副本编号。未取得这些证据时保持服务变量 YY_ARCHIVE_WITNESSES 未设置。
+2. 用独立可信测试客户端登录并由原设备核准。家庭须提前开通此设备范围，再分享测试记录。勾选个人记录或家庭，分别创建。离线保存个人恢复密钥。离页前记录各自的副本编号、条目和原件数量及 YY1 源清单核对码，独立交给验证人员。该码不可从副本或服务端反推补录。停止源应用和源机，重启目标服务。核对目标端未依赖源机或源缓存。
+3. 在独立读回环境使用已核对的隔离服务回环入口 127.0.0.1:18742。运行 `yangyang --here .venv/bin/python verify_backup.py`，在支持隐藏输入的交互终端按提示输入已获准的独立测试会话、副本编号、源清单核对码和适用的个人恢复密钥。会话和密钥不放命令行。恢复密钥不发往服务。逐块验证摘要，私密块在客户端解密，核对归属、记录、原图及视频摘要并解码。缺件、错误密钥、撤权和损坏均不得出具成功回执。验证器自动从读回内容重算并比对源清单。没有核对码、摘要不符或错副本均中止。未配置证据密钥时仅报告核验结果。
+4. 只有另获授权的独立验收环境才能为核实过的物理目标注册证据。读回客户端可从受控的 YY_WITNESS_KEY_FILE 读取独立 Ed25519 测试私钥的 32 字节原始文件。该密钥不交给服务，禁止在同机开发环境配置。使用 YY_WITNESS_RECEIPT_FILE 指向受控目录下尚不存在的回执路径。签名结果以 0600 权限独占创建，不写终端或日志。只有带 manifestVersion 1 的签名回执才可参与核验。由验收人员复核后放入服务只读目录 YY_ARCHIVE_WITNESSES 下的 `<副本编号>.receipt`。同目录 `<副本编号>.placement` 由独立管理者根据实物记录提供，JSON 字段 source 和 target 为不同物理设备的库存编号，sourceSession 和 reader 为已核验的源及接收会话编号，publicKey 为独立核验的读回公钥十六进制。配置、签名及凭据都不进 Git。应用无写入权限。物理身份依赖外部实物复核，不由软件推断。
+5. 重新核对清单。只有合法签名、库存绑定、读回审计、时间、副本摘要、存储重读和家庭授权均通过才显示对应副本已备份。撤回库存登记、替换签名、损坏文件或取消授权应阻止成功显示。该时间只属于该份历史副本。删除、过期与旧备份合并仍须在恢复时重验。
+
+### 0050 恢复清单联测
+
+仅在虚构本地服务的独立 schema 运行。用 pytest tests/test_backups.py 检查 0049 → 0050、降级重建、无版本 YY1、错误摘要、过期会话、撤回、取消和双请求竞争。POST /v1/backups/restore 使用已登录可信设备凭据。每次绑定个人副本，keys 是排序去重的本人记录号摘要，禁止发送个人密钥、正文和附件。接口不提供查询其他会话核对码的能力。仅凭旧包或历史回执不能恢复。
+
+双模拟器交接测试用默认 iPhone 17 Pro 先启动 mobile/integration_test/restore_pair_test.dart，看到 RESTORE_SOURCE_READY 后再在 Android 模拟器启动同一测试。两端使用相同的 --dart-define=RESTORE_PHONE=未注册虚构号码。Android 在测试时反向转发 18742 给本地 API、18743 给 iOS 测试进程。后者仅用回环地址传递临时核对码，代替人工抄录。测试密钥从虚构夹具生成，不适用真实数据。停用 API 转发后强停并重开 Android 测试应用，核对离线原件。结束时撤销转发、关闭模拟器和临时服务并删除本次独立 schema。
+
+### v0.10.15 续传
+
+沿用 0050。POST /v1/backups 的 status 沿用原请求的本人、编号、范围、块数和传输摘要，data 返回按块序号排列的 0/1 字符串，ready 表示已提交。未完成副本只允许原设备会话访问。重试前查实际存块。ready 时直接按块读回，校验失败不重写。仅在成功确认未完成且个人密文不可复用时，取消旧暂存再以新编号和新随机密文重建。网络、鉴权或查询错误均不能推断服务端副本消失。
+
+在独立测试 schema 运行 `python -m pytest -q tests/test_backups.py`，覆盖并发首块、缺块、跨小时、重试计量和授权边界。未引入生产上传地址或真实计费。
+
+### v0.10.16 封面与核验
+
+视频 change 首次 preview 的二进制体只接受不超过 256 KiB、长边不超过 320 的 JPEG。摘要对应封面。原片请求和后续降权保持原协议。预览授权禁止读取原片。库存编号限 1–128 个 ASCII 字母、数字、下划线或连字符，不区分大小写比较。登记须由独立人员核实真实位置，别名不能代替实物证据。读回会话失信或到期后需重新核验。测试临时目录中的模拟登记不得用于运行服务。
+
+### v0.10.17 家庭引用恢复
+
+迁移 0051 增加 life_restore。降级移除恢复引用，不改分享和账目。POST /v1/backups/family 用 archive、family、digest 和空 confirm 取逐项结果，再提交原参数和返回的 ticket 作为 confirm。受信设备需已开启该家庭接收。接口不返回正文，失效凭据重新核对，缺失或损坏的块号从 1 开始。只在隔离测试环境运行 tests/test_backups.py。跨端测试先在源模拟器运行 family_restore_test.dart 并传 SEED=true，再在目标传 SEED=false，双方使用同一全新虚构 FAMILY_PHONE。仅限本地模拟服务。
+
+### 0052 伴侣合影
+
+本地测试服务的 /v1/photos/couple/list、change、read 独立于普通照片。仅受信设备按配对方向主动发送预览，禁止原图。撤回时保留失效编号，清除预览。回归用例见 tests/test_couple.py，使用 conftest 创建的随机测试 schema。
+
+### 相册历史回归
+
+在独立测试库运行 `python -m pytest -q tests/test_calendar.py::test_meal_invitation tests/test_profile.py tests/test_photos.py tests/test_couple.py`。测试夹具创建随机 schema，往返迁移后删除。普通媒体与伴侣预览复用家庭行锁，不需要新的迁移。
+
+移动端在两个模拟器分别运行 photo_sync_test、video_sync_test、share_history_test 的 `--dart-define=ALBUM_HISTORY=true` 分支。仅对本地临时 API 使用，照片用例需在虚构家长首次检查建档资格前提供一次模拟同意（同 tests/test_child_registration.py 的 permit）。四位长辈通过实际邀请和接受接口加入，第二个页面视角使用已登记的虚构受信会话。双端互访另用 couple_test，Android 先启动并输出本次虚构 ID，iOS 以相同 PAIR_RUN 和对应 ANDROID_ID 启动。仅在具备可中断的回环代理时为 Android 设置 CUT。
+
+### 0053 个人归档
+
+升级新增 personal_archive，复合主键为本人档案与替代编号。降级删除本表，丢失已同步标记和版本，需从备份恢复设置。GET /v1/personal-archive 按当前会话返回本人有效及已解除配对，仅受信设备收到本人的标记。POST 同路径须本人受信会话，owner 与会话一致，并携带替代编号、归档状态和已知版本。版本冲突须重新核对。该接口不保存日期、原件、原始行号、共享许可或备份内容。验证见 tests/test_personal_archive.py，迁移往返在 pytest 临时 schema 中运行。
+
+## 0054 人生档案库
+
+三张影像授权表新增可空 shared_at，新授权按服务时间写入，旧授权保留空值。gift_copies 仅定义接收侧的标题、所属人、接收和移除时刻，未提供写入接口。仅测试夹具注入，后续送礼流程负责产生有效副本。降级将删除副本元数据与分享时间。GET /v1/timeline 仅供当前受信设备读取授权摘要。使用 conftest 的隔离 schema 回归 test_timeline、test_photos、test_life、test_couple 和 test_home_joins。
+
+## 0055 档案文字预览
+
+受信设备调用 GET /v1/archive/texts。成长礼文字副本的 byline 是署名，subjects 是封存时的作者和全部受保护对象标识，exporters 是本副本仍有效的导出批准人。仅由服务端维护，缺名单、未接收、已删除、少一人或没有署名均不返回。body 为空白时返回 missing，不把正文传到预览。旧记录不推断授权。接收和授权变更仍用独立测试夹具，未开放写入接口。
