@@ -10,6 +10,7 @@ import '../../../api/client.g.dart';
 import '../../assistant.dart';
 import '../../diary.dart';
 import '../../diary_store.dart';
+import '../../archive_marks.dart';
 import '../data/identity_repository.dart';
 
 class Home extends StatefulWidget {
@@ -33,6 +34,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   final _revision = IdentityRepository.sessionRevision.value;
   Timer? _midnight;
+  Timer? _poll;
+  bool _verified = false;
+  Set<String> _knownMarks = {};
   DateTime _now = DateTime.now();
   HomeSummary? _summary;
   bool _failed = false;
@@ -48,6 +52,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _midnight?.cancel();
     IdentityRepository.sessionRevision.removeListener(_lock);
     WidgetsBinding.instance.removeObserver(this);
@@ -60,6 +65,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _refresh();
     } else {
+      _poll?.cancel();
       _midnight?.cancel();
       _lock();
     }
@@ -75,6 +81,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void _lock() {
+    _poll?.cancel();
     _request++;
     setState(() {
       _summary = null;
@@ -82,41 +89,86 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool polling = false}) async {
     final request = ++_request;
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _poll?.cancel();
     _midnight?.cancel();
     _midnight = Timer(tomorrow.difference(now), _refresh);
-    setState(() {
-      _now = now;
-      _summary = null;
-      _failed = false;
-    });
+    if (!polling) {
+      setState(() {
+        _now = now;
+        _summary = null;
+        _failed = false;
+        _verified = false;
+      });
+    }
     final id = widget.profile.yangyangId;
-    try {
-      if (await widget.repository.diaryOwner() != id ||
-          !mounted ||
-          IdentityRepository.sessionRevision.value != _revision) {
-        if (mounted && request == _request) _lock();
+    final repo = widget.repository;
+    bool current() =>
+        mounted &&
+        request == _request &&
+        IdentityRepository.sessionRevision.value == _revision &&
+        widget.profile.yangyangId == id;
+    Future<void> publish(bool verified) async {
+      final data = await homeSummary(id, now, includeRecords: verified);
+      if (await repo.diaryOwner() != id) {
+        if (current()) _lock();
         return;
       }
-      final data = await homeSummary(id, now);
-      if (await widget.repository.diaryOwner() != id) {
-        if (mounted && request == _request) _lock();
-        return;
-      }
-      if (mounted &&
-          id == widget.profile.yangyangId &&
-          request == _request &&
-          IdentityRepository.sessionRevision.value == _revision) {
+      if (current()) {
         setState(() {
           _summary = data;
+          _verified = verified;
           _failed = false;
         });
       }
+    }
+
+    try {
+      if (await repo.diaryOwner() != id || !current()) {
+        if (current()) _lock();
+        return;
+      }
+      if (!polling) await publish(false);
+      if (!current()) return;
+      var verified = false;
+      try {
+        final marks = ArchiveMarks(id);
+        await marks.sync(repo);
+        if (!current()) return;
+        if (polling &&
+            _verified &&
+            _knownMarks.length == marks.remote.length &&
+            _knownMarks.containsAll(marks.remote)) {
+          return;
+        }
+        _knownMarks = marks.remote;
+        verified = true;
+      } catch (_) {
+        /* Leave personal suggestions closed until verified. */
+      }
+      if (current() && (!polling || verified || _verified)) {
+        await publish(verified);
+      }
     } catch (_) {
-      if (mounted && request == _request) _lock();
+      if (current()) _lock();
+    } finally {
+      if (current()) {
+        void schedule() {
+          _poll = Timer(const Duration(seconds: 5), () {
+            if (!current()) return;
+            if (ModalRoute.of(context)?.isCurrent == false) {
+              schedule();
+              return;
+            }
+            unawaited(_refresh(polling: true));
+          });
+        }
+
+        schedule();
+      }
     }
   }
 
@@ -258,7 +310,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         _Heading('今日待办', '全部待办', () => _open(DiaryView.todos)),
                         if (summary != null)
                           Text(
-                            '今天记录 ${summary.todayRecords} 条 · 待办 ${summary.todayTodos} 项',
+                            !_verified
+                                ? '记录待核对 · 待办 ${summary.todayTodos} 项'
+                                : '今天记录 ${summary.todayRecords} 条 · 待办 ${summary.todayTodos} 项',
                             style: Leaf.caption,
                           ),
                         if (summary == null)
@@ -314,6 +368,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                         if (summary == null)
                           _status()
+                        else if (!_verified)
+                          const Text('联网核对本人归档后显示最近记录')
                         else if (summary.recent.isEmpty)
                           ListTile(
                             contentPadding: EdgeInsets.zero,

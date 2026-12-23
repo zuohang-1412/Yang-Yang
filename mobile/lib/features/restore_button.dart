@@ -1,4 +1,5 @@
 import 'originals.dart';
+import 'archive_marks.dart';
 
 import 'dart:convert';
 
@@ -237,10 +238,13 @@ class _RestoreState extends State<RestoreButton> with WidgetsBindingObserver {
           localAuthority: local,
           approveTarget: send ? approve : null,
           acquire: acquire,
-          verify: () async =>
-              await authorized() &&
-              (!claimed && remote && !send || (await check('local')).ready) &&
-              valid(),
+          verify: () async {
+            if (!await authorized() || !valid()) return false;
+            if (apply && !send) await ArchiveMarks(owner).sync(repo);
+            return valid() &&
+                (!claimed && remote && !send || (await check('local')).ready) &&
+                valid();
+          },
         );
         if (send) {
           if (valid()) reset('已核对原件，请在目标设备查看恢复结果');

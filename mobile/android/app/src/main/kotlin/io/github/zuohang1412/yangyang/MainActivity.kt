@@ -223,13 +223,14 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         result.success(manager.areNotificationsEnabled())
                     }
-                    "clear" -> { manager.cancel(715); result.success(null) }
-                    "show" -> {
+                    "clear" -> { manager.cancel(715); manager.cancel(716); result.success(null) }
+                    "clearDate" -> { manager.cancel(716); result.success(null) }
+                    "show", "showDate" -> {
                         val allowed = manager.areNotificationsEnabled()
                         if (allowed) {
                             val builder = if (Build.VERSION.SDK_INT >= 26)
                                 Notification.Builder(this, channel) else Notification.Builder(this)
-                            manager.notify(715, builder.setSmallIcon(applicationInfo.icon)
+                            manager.notify(if (call.method == "showDate") 716 else 715, builder.setSmallIcon(applicationInfo.icon)
                                 .setContentTitle("秧秧").setContentText("有新提醒，请打开应用查看")
                                 .setVisibility(Notification.VISIBILITY_SECRET).build())
                         }

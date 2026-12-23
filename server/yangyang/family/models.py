@@ -162,3 +162,13 @@ class CoupleRetry(Base):
     __tablename__ = "couple_retries"
     request_id: Mapped[UUID] = mapped_column(primary_key=True)
     asset: Mapped[UUID] = mapped_column(ForeignKey("couple_grants.asset"))
+
+
+class ArchiveMark(Base):
+    __tablename__ = "personal_archive"
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("people.person_id", ondelete="CASCADE"), primary_key=True
+    )
+    story: Mapped[UUID] = mapped_column(primary_key=True)
+    archived: Mapped[bool]
+    version: Mapped[int]

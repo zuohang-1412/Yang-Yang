@@ -211,16 +211,17 @@ import UserNotifications
           center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async { result(allowed) }
           }
-        case "clear":
-          center.removePendingNotificationRequests(withIdentifiers: ["reminder"])
-          center.removeDeliveredNotifications(withIdentifiers: ["reminder"])
+        case "clear", "clearDate":
+          let ids = call.method == "clear" ? ["reminder", "date"] : ["date"]
+          center.removePendingNotificationRequests(withIdentifiers: ids)
+          center.removeDeliveredNotifications(withIdentifiers: ids)
           result(nil)
-        case "show":
+        case "show", "showDate":
           let content = UNMutableNotificationContent()
           content.title = "秧秧"
           content.body = "有新提醒，请打开应用查看"
           content.sound = .default
-          center.add(UNNotificationRequest(identifier: "reminder", content: content, trigger: nil)) { error in
+          center.add(UNNotificationRequest(identifier: call.method == "showDate" ? "date" : "reminder", content: content, trigger: nil)) { error in
             DispatchQueue.main.async { result(error == nil) }
           }
         default: result(FlutterMethodNotImplemented)

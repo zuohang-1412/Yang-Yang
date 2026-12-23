@@ -144,6 +144,42 @@ final class Archive {
   Map<String, dynamic> toJson() => {'data': data};
 }
 
+final class ArchiveChange {
+  const ArchiveChange({
+    required this.story,
+    required this.archived,
+    required this.version,
+    required this.owner,
+  });
+  final String story;
+  final bool archived;
+  final int version;
+  final String owner;
+  factory ArchiveChange.fromJson(Map<String, dynamic> data) => ArchiveChange(
+    story: data['story'] as String,
+    archived: data['archived'] as bool,
+    version: data['version'] as int,
+    owner: data['owner'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'story': story,
+    'archived': archived,
+    'version': version,
+    'owner': owner,
+  };
+}
+
+final class ArchivePair {
+  const ArchivePair({required this.family, required this.relation});
+  final String family;
+  final String relation;
+  factory ArchivePair.fromJson(Map<String, dynamic> data) => ArchivePair(
+    family: data['family'] as String,
+    relation: data['relation'] as String,
+  );
+  Map<String, dynamic> toJson() => {'family': family, 'relation': relation};
+}
+
 final class AssignedTodo {
   const AssignedTodo({
     required this.revision,
@@ -3185,6 +3221,63 @@ final class PendingElderInvitation {
   Map<String, dynamic> toJson() => {'invitationId': invitationId};
 }
 
+final class PersonalArchive {
+  const PersonalArchive({
+    required this.owner,
+    required this.trusted,
+    required this.ended,
+    required this.active,
+    required this.items,
+  });
+  final String owner;
+  final bool trusted;
+  final List<ArchivePair> ended;
+  final List<ArchivePair> active;
+  final List<PersonalMark> items;
+  factory PersonalArchive.fromJson(Map<String, dynamic> data) =>
+      PersonalArchive(
+        owner: data['owner'] as String,
+        trusted: data['trusted'] as bool,
+        ended: (data['ended'] as List)
+            .map((item) => ArchivePair.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        active: (data['active'] as List)
+            .map((item) => ArchivePair.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        items: (data['items'] as List)
+            .map((item) => PersonalMark.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'trusted': trusted,
+    'ended': ended.map((item) => item.toJson()).toList(),
+    'active': active.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PersonalMark {
+  const PersonalMark({
+    required this.story,
+    required this.archived,
+    required this.version,
+  });
+  final String story;
+  final bool archived;
+  final int version;
+  factory PersonalMark.fromJson(Map<String, dynamic> data) => PersonalMark(
+    story: data['story'] as String,
+    archived: data['archived'] as bool,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'story': story,
+    'archived': archived,
+    'version': version,
+  };
+}
+
 final class PersonalPlan {
   const PersonalPlan({
     required this.week,
@@ -5247,6 +5340,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/partnership',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PersonalArchive> personalArchive(String token) async {
+    return PersonalArchive.fromJson(
+      await transport.send('GET', '/v1/personal-archive', token: token),
+    );
+  }
+
+  Future<PersonalMark> markPersonal(ArchiveChange body, String token) async {
+    return PersonalMark.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/personal-archive',
         body: body.toJson(),
         token: token,
       ),

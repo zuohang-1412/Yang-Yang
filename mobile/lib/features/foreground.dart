@@ -37,6 +37,9 @@ class _ForegroundUpdates with WidgetsBindingObserver {
   bool tried = false, hasWork = false;
   Future<void> wake() async {
     if (!unlocked()) return;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      unawaited(attached?.refreshArchive());
+    }
     if (!tried && scope == null) {
       tried = true;
       try {
@@ -91,7 +94,12 @@ class _ForegroundUpdates with WidgetsBindingObserver {
 
   void lifecycle(AppLifecycleState state) {
     epoch++;
-    if (state == AppLifecycleState.resumed) unawaited(tick());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(attached?.refreshArchive());
+      unawaited(tick());
+    } else {
+      attached?.closeArchive();
+    }
   }
 
   void refresh() {

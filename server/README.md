@@ -245,3 +245,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 在独立测试库运行 `python -m pytest -q tests/test_calendar.py::test_meal_invitation tests/test_profile.py tests/test_photos.py tests/test_couple.py`。测试夹具创建随机 schema，往返迁移后删除。普通媒体与伴侣预览复用家庭行锁，不需要新的迁移。
 
 移动端在两个模拟器分别运行 photo_sync_test、video_sync_test、share_history_test 的 `--dart-define=ALBUM_HISTORY=true` 分支。仅对本地临时 API 使用，照片用例需在虚构家长首次检查建档资格前提供一次模拟同意（同 tests/test_child_registration.py 的 permit）。四位长辈通过实际邀请和接受接口加入，第二个页面视角使用已登记的虚构受信会话。双端互访另用 couple_test，Android 先启动并输出本次虚构 ID，iOS 以相同 PAIR_RUN 和对应 ANDROID_ID 启动。仅在具备可中断的回环代理时为 Android 设置 CUT。
+
+### 0053 个人归档
+
+升级新增 personal_archive，复合主键为本人档案与替代编号。降级删除本表，丢失已同步标记和版本，需从备份恢复设置。GET /v1/personal-archive 按当前会话返回本人有效及已解除配对，仅受信设备收到本人的标记。POST 同路径须本人受信会话，owner 与会话一致，并携带替代编号、归档状态和已知版本。版本冲突须重新核对。该接口不保存日期、原件、原始行号、共享许可或备份内容。验证见 tests/test_personal_archive.py，迁移往返在 pytest 临时 schema 中运行。

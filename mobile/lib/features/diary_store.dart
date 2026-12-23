@@ -21,6 +21,7 @@ import 'package:uuid/uuid.dart';
 
 import 'backup_scope.dart' show personalEligible;
 import 'backup_manifest.dart';
+import 'archive_marks.dart';
 
 part 'story_export.dart';
 part 'restore_store.dart';
@@ -718,6 +719,7 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
       }
       await _sweep(db, owner, DateTime.now());
       final result = await action(db);
+      await _clearArchivedDerivatives(db, owner);
       for (final row
           in await db.customSelect('SELECT id FROM invalidated').get()) {
         await vault.delete(key: _baselineKey(owner, row.read<String>('id')));
@@ -733,6 +735,30 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   }
 }
 
+// Preserve retained originals and independently referenced copies. Recommendation
+// rows may come from an older package or predate a remote change.
+Future<void> _clearArchivedDerivatives(_Database db, String owner) async {
+  final ids = await db
+      .customSelect(
+        "SELECT DISTINCT id FROM derivatives WHERE kind='diary' AND (preview IS NOT NULL OR recommendation IS NOT NULL)",
+      )
+      .get();
+  if (ids.isEmpty) return;
+  final marks = ArchiveMarks(owner);
+  await marks.load();
+  for (final row in ids) {
+    final id = row.read<String>('id');
+    if (marks.contains(id)) {
+      await db.customStatement(
+        "UPDATE derivatives SET preview=NULL,recommendation=NULL WHERE kind='diary' AND id=?",
+        [id],
+      );
+    }
+  }
+}
+
+Future<void> refreshDerivatives(String owner) => _queued(owner, (_) async {});
+
 typedef HomeSummary = ({
   int todayRecords,
   int todayTodos,
@@ -741,9 +767,11 @@ typedef HomeSummary = ({
 });
 
 // 首页只展示两条记录的对象和日期，正文与草稿留在日记内。
-Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
-  db,
-) async {
+Future<HomeSummary> homeSummary(
+  String owner,
+  DateTime now, {
+  bool includeRecords = true,
+}) => _queued(owner, (db) async {
   final start = DateTime(now.year, now.month, now.day);
   final end = DateTime(now.year, now.month, now.day + 1);
   final todos = await db
@@ -762,25 +790,40 @@ Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
       "FROM diary WHERE json_type(payload,'\$.journalFamily') IS NULL AND author=? AND json_extract(payload,'\$.author')=? AND json_type(payload,'\$.trashedAt') IS NULL ";
   const stamp =
       "coalesce(json_extract(payload,'\$.occurredAt'),json_extract(payload,'\$.time'))";
-  final records = await db
-      .customSelect(
-        "SELECT count(*) AS total $visible AND substr($stamp,1,10)=?",
-        variables: [
-          Variable.withString(owner),
-          Variable.withString(owner),
-          Variable.withString(start.toIso8601String().substring(0, 10)),
-        ],
-      )
-      .getSingle();
-  final recent = await db
-      .customSelect(
-        "SELECT json_extract(payload,'\$.subject') AS subject, json_extract(payload,'\$.date') AS date, $stamp AS stamp $visible "
-        "ORDER BY rowid DESC LIMIT 2",
-        variables: [Variable.withString(owner), Variable.withString(owner)],
-      )
-      .get();
+  final marks = ArchiveMarks(owner);
+  if (includeRecords) await marks.load();
+  final today = start.toIso8601String().substring(0, 10);
+  final recent = <QueryRow>[];
+  int count = 0;
+  if (includeRecords) {
+    final args = [Variable.withString(owner), Variable.withString(owner)];
+    final ids = await db
+        .customSelect(
+          'SELECT id $visible AND substr($stamp,1,10)=?',
+          variables: [...args, Variable.withString(today)],
+        )
+        .get();
+    count = ids.where((r) => !marks.contains(r.read<String>('id'))).length;
+    int? cursor;
+    while (recent.length < 2) {
+      final batch = await db
+          .customSelect(
+            "SELECT rowid AS position,id,json_extract(payload,'\$.subject') AS subject,json_extract(payload,'\$.date') AS date,$stamp AS stamp $visible "
+            "${cursor == null ? '' : 'AND rowid<?'} ORDER BY rowid DESC LIMIT 12",
+            variables: [...args, if (cursor != null) Variable.withInt(cursor)],
+          )
+          .get();
+      recent.addAll(
+        batch
+            .where((r) => !marks.contains(r.read<String>('id')))
+            .take(2 - recent.length),
+      );
+      if (batch.length < 12) break;
+      cursor = batch.last.read<int>('position');
+    }
+  }
   return (
-    todayRecords: records.read<int>('total'),
+    todayRecords: count,
     todayTodos: todos.isEmpty ? 0 : todos.first.read<int>('total'),
     todos: [
       for (final row in todos)
@@ -789,8 +832,8 @@ Future<HomeSummary> homeSummary(String owner, DateTime now) => _queued(owner, (
     recent: [
       for (final row in recent)
         (
-          subject: row.read<String>('subject'),
-          date: row.read<int>('date') == 1,
+          subject: row.readNullable<String>('subject') ?? '自己',
+          date: row.readNullable<int>('date') == 1,
           day: DateTime.parse(row.read<String>('stamp'))
               .toLocal()
               .toIso8601String()
