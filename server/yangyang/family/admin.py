@@ -399,3 +399,15 @@ def local_families(current: Current, db: DB) -> LocalFamilies:
             )
         )
     return LocalFamilies(items=result)
+
+
+class ChatEligibility(Model):
+    owner: str
+    eligible: bool
+
+
+@router.get("/me/chat-eligibility", operation_id="chatEligibility")
+def chat_eligibility(current: Current, db: DB) -> ChatEligibility:
+    # Exclude linked child profiles, including those in another household.
+    # This check alone does not establish age. The user must separately opt in.
+    return ChatEligibility(owner=current[1].public_id, eligible=bool(adult(db, current[2])))

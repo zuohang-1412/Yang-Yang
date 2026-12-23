@@ -11,13 +11,80 @@ class _DailyAssistant extends ConsumerStatefulWidget {
 
 class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   late final repo = ref.read(identityProvider);
-  late final owner = repo.diaryOwner();
+  late final owner = prepare();
+  ChatConnection? connection;
+  ChatChoice? choice;
+  String? quote;
+  int sequence = 0;
+  bool get online => choice?.enabled == true;
+
+  Future<String?> prepare() async {
+    final id = await repo.diaryOwner();
+    if (!active || id == null) return null;
+    connection = ChatConnection(repo, id, ref.read(chatClientFactory));
+    try {
+      choice = await connection!.load();
+    } catch (_) {
+      error = '模型设置无法读取，本次仅使用本机。';
+    }
+    return id;
+  }
+
+  Future<void> settings() async {
+    final service = connection;
+    if (!active || writing || service == null) return;
+    focus.unfocus();
+    if (answering) stop();
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => ChatSettings(service, choice),
+    );
+    if (!active || changed != true) return;
+    ChatChoice? next;
+    try {
+      next = await service.load();
+    } catch (_) {
+      if (active) {
+        setState(() {
+          choice = null;
+          quote = null;
+          error = '未能重读模型设置，本次仅使用本机。';
+        });
+      }
+      return;
+    }
+    if (!active) return;
+    setState(() {
+      if (choice?.model != next?.model || choice?.enabled != next?.enabled) {
+        turns.clear();
+        quote = null;
+      }
+      choice = next;
+      error = null;
+    });
+  }
+
+  void stop() {
+    sequence++;
+    connection?.cancel();
+    if (active) {
+      setState(() {
+        answering = false;
+        error = online ? '已停止等待。已发送的请求仍可能计费。' : null;
+      });
+    }
+  }
+
   final field = TextEditingController();
   final focus = FocusNode();
   final scroll = ScrollController();
   bool writing = false;
   static const channel = MethodChannel('yangyang/conversation');
-  final turns = <({String text, bool mine})>[];
+  final turns = <({String text, bool mine, bool canQuote})>[];
   bool answering = false;
   bool? available;
   bool get blocked => writing || answering;
@@ -30,6 +97,10 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   }
 
   void reset() {
+    connection?.close();
+    quote = null;
+    choice = null;
+    sequence++;
     field.clear();
     turns.clear();
     draft = null;
@@ -59,6 +130,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   @override
   void dispose() {
     IdentityRepository.sessionRevision.removeListener(reset);
+    connection?.close();
     scroll.dispose();
     field.dispose();
     focus.dispose();
@@ -71,9 +143,48 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     }
   });
 
-  void say(String text, {bool mine = false}) {
-    turns.add((text: text, mine: mine));
+  void say(String text, {bool mine = false, bool canQuote = false}) {
+    turns.add((text: text, mine: mine, canQuote: canQuote));
     if (turns.length > 60) turns.removeAt(0);
+  }
+
+  Future<bool> confirmQuote(String cited, String input) async {
+    focus.unfocus();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => ValueListenableBuilder(
+        valueListenable: IdentityRepository.sessionRevision,
+        builder: (_, revision, _) => revision != widget.revision
+            ? const SizedBox.shrink()
+            : AlertDialog(
+                scrollable: true,
+                title: const Text('带上这条回复？'),
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('硅基流动 · ${choice!.model} · 可能计费', style: Leaf.caption),
+                    const Divider(),
+                    const Text('引用的回复', style: Leaf.caption),
+                    Text(cited),
+                    const SizedBox(height: 14),
+                    const Text('这次的问题', style: Leaf.caption),
+                    Text(input),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('确认发送'),
+                  ),
+                ],
+              ),
+      ),
+    );
+    return ok == true && active;
   }
 
   Future<void> submit(String id) async {
@@ -84,13 +195,26 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     ).hasMatch(text);
     final question = RegExp(r'[吗呢？?]$').hasMatch(text);
     final parsed = question ? null : personalDraft(text, DateTime.now(), draft);
+    final external = online;
+    final cited = external ? quote : null;
+    if (external &&
+        (sensitiveChat(text) || (cited != null && sensitiveChat(cited)))) {
+      setState(() => error = '可能含有密钥或敏感资料，未发送。请移除后再试。');
+      latest();
+      return;
+    }
+    if (cited != null && !await confirmQuote(cited, text)) return;
+    if (!active || blocked) return;
+    final request = ++sequence;
+    bool current() => active && request == sequence;
     field.clear();
     setState(() {
+      quote = null;
       say(text, mine: true);
       error = saved = null;
-      if (parsed != null && (task || parsed.exact)) {
+      if (cited == null && parsed != null && (task || parsed.exact)) {
         draft = parsed;
-      } else if (task && !question) {
+      } else if (cited == null && task && !question) {
         say('还没记下来。请把时间和要做的事写在一起，比如「明天上午十点买花」。');
       } else {
         answering = true;
@@ -104,32 +228,47 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     latest();
     String answer;
     try {
-      if (!await verify(id)) return;
-      final prompt = turns.reversed
-          .take(8)
-          .toList()
-          .reversed
-          .map((t) => (t.mine ? '我说：' : '助手：') + t.text)
-          .join('\n');
-      final reply = available == false
-          ? null
-          : await channel
-                .invokeMethod<String>('reply', prompt)
-                .timeout(const Duration(seconds: 30));
-      answer = reply?.trim().isNotEmpty == true
-          ? reply!.trim()
-          : fallback(text);
-      if (!await verify(id)) return;
+      if (!await verify(id) || !current()) return;
+      if (external) {
+        answer = await connection!.send(choice!.model, text, quote: cited);
+      } else {
+        final prompt = turns.reversed
+            .take(8)
+            .toList()
+            .reversed
+            .map((t) => (t.mine ? '我说：' : '助手：') + t.text)
+            .join('\n');
+        final reply = available == false
+            ? null
+            : await channel
+                  .invokeMethod<String>('reply', prompt)
+                  .timeout(const Duration(seconds: 30));
+        answer = reply?.trim().isNotEmpty == true
+            ? reply!.trim()
+            : fallback(text);
+      }
+      if (!await verify(id) || !current()) return;
+      setState(() => say(answer, canQuote: external));
     } on MissingPluginException {
-      answer = fallback(text);
-    } catch (_) {
-      answer = '这次没有生成回复，可以换种说法再试一次。';
+      if (current()) {
+        setState(() => say(external ? '无法访问本机安全存储。' : fallback(text)));
+      }
+    } catch (issue) {
+      if (current()) {
+        setState(() {
+          error = issue is ChatIssue ? issue.message : '这次未能获取回复，未自动重发。';
+          if (field.text.isEmpty) {
+            field.text = text;
+            quote = cited;
+          }
+        });
+      }
     } finally {
-      if (active) setState(() => answering = false);
+      if (current()) {
+        setState(() => answering = false);
+        latest();
+      }
     }
-    if (!active) return;
-    setState(() => say(answer));
-    latest();
   }
 
   String fallback(String text) {
@@ -143,7 +282,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     if (text.toUpperCase().replaceAll(' ', '').contains('秧秧ID')) {
       return '点首页头像，在个人空间可以复制自己的秧秧 ID。';
     }
-    return '这台设备暂时无法使用本机对话模型。你仍可以让我记待办，比如「提醒我明天下午三点取快递」。';
+    return '本机对话模型暂不可用。点顶部「选择模型」，填写硅基流动 API Key 后即可使用在线对话。';
   }
 
   Future<void> save(String id) async {
@@ -205,155 +344,269 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   @override
   Widget build(BuildContext context) {
     ref.watch(identityProvider);
-    return ValueListenableBuilder(
-      valueListenable: IdentityRepository.sessionRevision,
-      builder: (_, revision, _) {
-        if (revision != widget.revision) {
-          return Scaffold(
-            appBar: AppBar(),
-            body: const Center(child: Text('账号已切换，请重新打开助手。')),
-          );
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) {
+          sequence++;
+          connection?.close();
         }
-        return FutureBuilder<String?>(
-          future: owner,
-          builder: (_, snapshot) {
-            final id = snapshot.data;
-            if (id == null) {
+      },
+      child: ValueListenableBuilder(
+        valueListenable: IdentityRepository.sessionRevision,
+        builder: (_, revision, _) {
+          if (revision != widget.revision) {
+            return Scaffold(
+              appBar: AppBar(),
+              body: const Center(child: Text('账号已切换，请重新打开助手。')),
+            );
+          }
+          return FutureBuilder<String?>(
+            future: owner,
+            builder: (_, snapshot) {
+              final id = snapshot.data;
+              if (id == null) {
+                return Scaffold(
+                  appBar: AppBar(),
+                  body: Center(
+                    child: Text(
+                      snapshot.connectionState == ConnectionState.done
+                          ? '无法核对账号，请返回后重试。'
+                          : '正在核对账号…',
+                    ),
+                  ),
+                );
+              }
               return Scaffold(
-                appBar: AppBar(),
-                body: Center(
-                  child: Text(
-                    snapshot.connectionState == ConnectionState.done
-                        ? '无法核对账号，请返回后重试。'
-                        : '正在核对账号…',
+                appBar: AppBar(
+                  toolbarHeight: 72,
+                  title: TextButton(
+                    onPressed: writing ? null : settings,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                    ),
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.25,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('我的助手', style: Leaf.title),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  online
+                                      ? choice!.model.split('/').last
+                                      : '选择模型',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 17,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              );
-            }
-            return Scaffold(
-              appBar: AppBar(title: const Text('我的助手')),
-              body: SafeArea(
-                top: false,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 600),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            controller: scroll,
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (turns.isEmpty) ...[
-                                  SizedBox(
-                                    height:
-                                        MediaQuery.sizeOf(context).height *
-                                        .105,
-                                  ),
-                                  Image.asset(
-                                    'assets/bud.png',
-                                    height: 86,
-                                    excludeFromSemantics: true,
-                                  ),
-                                  const SizedBox(height: 20),
-                                  Text(
-                                    '今天想聊点什么？',
-                                    style: Leaf.title.copyWith(fontSize: 24),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    available == false
-                                        ? '本机对话模型暂不可用，仍可记待办、改时间。'
-                                        : '只聊你输入的内容，不读取日记或家庭资料。',
-                                    style: Leaf.caption,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                                for (final turn in turns)
-                                  bubble(turn.text, turn.mine),
-                                if (answering) bubble('正在想…', false),
-                                if (draft case final item?) preview(item, id),
-                                if (saved case final note?)
-                                  Surface(
-                                    child: Column(
-                                      children: [
-                                        const Text(
-                                          '已加入个人待办',
-                                          style: Leaf.title,
-                                        ),
-                                        Text(note, style: Leaf.caption),
-                                      ],
+                body: SafeArea(
+                  top: false,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 600),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              controller: scroll,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                12,
+                                18,
+                                16,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (turns.isEmpty) ...[
+                                    SizedBox(
+                                      height:
+                                          MediaQuery.sizeOf(context).height *
+                                          .105,
                                     ),
-                                  ),
-                                if (error != null)
-                                  Text(
-                                    error!,
-                                    style: const TextStyle(color: Leaf.clay),
-                                  ),
-                              ],
+                                    Image.asset(
+                                      'assets/bud.png',
+                                      height: 86,
+                                      excludeFromSemantics: true,
+                                    ),
+                                    const SizedBox(height: 20),
+                                    Text(
+                                      '今天想聊点什么？',
+                                      style: Leaf.title.copyWith(fontSize: 24),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      online
+                                          ? '按需引用上一条回复。请勿输入私人日记、儿童或健康资料。'
+                                          : available == false
+                                          ? '点上方「选择模型」开启在线对话。\n本机仍可记待办、改时间。'
+                                          : '只聊你输入的内容，不读取日记或家庭资料。',
+                                      style: Leaf.caption,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                  for (final turn in turns) ...[
+                                    bubble(turn.text, turn.mine),
+                                    if (online && turn.canQuote)
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 36,
+                                          ),
+                                          child: TextButton.icon(
+                                            onPressed: blocked
+                                                ? null
+                                                : () {
+                                                    setState(
+                                                      () => quote = turn.text,
+                                                    );
+                                                    focus.requestFocus();
+                                                  },
+                                            icon: const Icon(
+                                              Icons.format_quote_rounded,
+                                              size: 17,
+                                            ),
+                                            label: const Text('引用回复'),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                  if (answering) bubble('正在想…', false),
+                                  if (draft case final item?) preview(item, id),
+                                  if (saved case final note?)
+                                    Surface(
+                                      child: Column(
+                                        children: [
+                                          const Text(
+                                            '已加入个人待办',
+                                            style: Leaf.title,
+                                          ),
+                                          Text(note, style: Leaf.caption),
+                                        ],
+                                      ),
+                                    ),
+                                  if (error != null)
+                                    Text(
+                                      error!,
+                                      style: const TextStyle(color: Leaf.clay),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                          child: Column(
-                            children: [
-                              TextField(
-                                controller: field,
-                                focusNode: focus,
-                                enableSuggestions: false,
-                                autocorrect: false,
-                                enabled: !writing,
-                                textInputAction: TextInputAction.send,
-                                maxLength: 500,
-                                minLines: 1,
-                                maxLines: 4,
-                                onSubmitted: (_) => submit(id),
-                                decoration: InputDecoration(
-                                  counterText: '',
-                                  hintText: draft == null
-                                      ? '说点什么…'
-                                      : '还可以调整时间…',
-                                  suffixIcon: Padding(
-                                    padding: const EdgeInsets.all(5),
-                                    child: IconButton.filled(
-                                      tooltip: '发送',
-                                      onPressed: blocked
-                                          ? null
-                                          : () => field.text.trim().isEmpty
-                                                ? focus.requestFocus()
-                                                : submit(id),
-                                      icon: const Icon(
-                                        Icons.arrow_upward_rounded,
-                                        color: Colors.white,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                            child: Column(
+                              children: [
+                                if (quote case final cited?)
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.format_quote_rounded,
+                                        color: Leaf.green,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          cited,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Leaf.caption,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: '取消引用',
+                                        onPressed: () =>
+                                            setState(() => quote = null),
+                                        icon: const Icon(Icons.close, size: 18),
+                                      ),
+                                    ],
+                                  ),
+                                TextField(
+                                  controller: field,
+                                  focusNode: focus,
+                                  enableSuggestions: false,
+                                  autocorrect: false,
+                                  enabled: !writing,
+                                  textInputAction: TextInputAction.send,
+                                  maxLength: 500,
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  onSubmitted: (_) => submit(id),
+                                  decoration: InputDecoration(
+                                    counterText: '',
+                                    hintText: draft == null
+                                        ? '说点什么…'
+                                        : '还可以调整时间…',
+                                    suffixIcon: Padding(
+                                      padding: const EdgeInsets.all(5),
+                                      child: IconButton.filled(
+                                        tooltip: answering ? '停止' : '发送',
+                                        onPressed: answering
+                                            ? stop
+                                            : blocked
+                                            ? null
+                                            : () => field.text.trim().isEmpty
+                                                  ? focus.requestFocus()
+                                                  : submit(id),
+                                        icon: Icon(
+                                          answering
+                                              ? Icons.stop_rounded
+                                              : Icons.arrow_upward_rounded,
+                                          color: Colors.white,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                '仅在本机处理 · 离开后清空对话',
-                                style: Leaf.caption,
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
+                                const SizedBox(height: 8),
+                                Text(
+                                  online
+                                      ? (quote == null
+                                            ? '硅基流动 · 只发送本条输入 · 可能计费'
+                                            : '硅基流动 · 含引用，发送前可核对 · 可能计费')
+                                      : '仅在本机处理 · 离开后清空对话',
+                                  style: Leaf.caption.copyWith(fontSize: 12),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
