@@ -1,0 +1,349 @@
+import base64
+import hashlib
+import hmac
+import json
+import os
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException, Request
+from pydantic import Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from yangyang.database import Base
+from yangyang.identity.api import DB, Current
+from yangyang.identity.models import Account
+from yangyang.identity.schema import Model
+
+from .api import router
+from .life import life_board
+from .models import Family
+
+
+class Archive(Base):
+    __tablename__ = "backup_archive"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    owner: Mapped[str]
+    scope: Mapped[str]
+    session: Mapped[UUID]
+    digest: Mapped[str]
+    total: Mapped[int]
+    created: Mapped[int]
+    ready: Mapped[bool]
+
+
+class Block(Base):
+    __tablename__ = "backup_block"
+    archive: Mapped[UUID] = mapped_column(primary_key=True)
+    part: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[bytes]
+
+
+class Event(Base):
+    __tablename__ = "backup_event"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    archive: Mapped[UUID]
+    session: Mapped[UUID]
+    action: Mapped[str]
+    at: Mapped[int]
+
+
+BLOCK_BYTES = 256 * 1024
+PERSONAL_BLOCKS = 320
+FAMILY_BLOCKS = 8
+
+
+class CopyRequest(Model):
+    archive: UUID
+    owner: str
+    scope: str = Field(max_length=48)
+    action: str = Field(pattern="^(put|commit|get|cancel)$")
+    part: int = Field(ge=0, lt=PERSONAL_BLOCKS)
+    total: int = Field(ge=1, le=PERSONAL_BLOCKS)
+    digest: str = Field(pattern="^[0-9a-f]{64}$")
+    data: str = Field(max_length=350000)
+
+
+class CopyReceipt(Model):
+    data: str
+    created: int
+    ready: bool
+
+
+def check_family(raw, board, row):
+    latest = {}
+    for item in board.items:
+        if str(item.family) != row.scope or item.incoming:
+            continue
+        key = str(item.record)
+        if key not in latest or latest[key]["version"] < item.version:
+            latest[key] = {"id": key, "version": item.version, "body": item.content}
+        elif latest[key]["version"] == item.version and latest[key]["body"] != item.content:
+            raise HTTPException(409)
+    try:
+        doc = json.loads(raw)
+        items = doc["items"]
+        if (
+            not isinstance(items, list)
+            or not items
+            or doc != {"owner": row.owner, "scope": row.scope, "items": items}
+        ):
+            raise HTTPException(409)
+        seen = set()
+        for item in items:
+            key = item["id"]
+            if key in seen or latest.get(key) != item:
+                raise HTTPException(409)
+            seen.add(key)
+        if not row.ready and seen != latest.keys():
+            raise HTTPException(409)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise HTTPException(409) from None
+
+
+def storage(db, row, master):
+    key = hmac.digest(master, b"backup-v1:" + row.id.bytes + row.scope.encode(), "sha256")
+    cipher = AESGCM(key)
+
+    def read(i):
+        block = db.get(Block, (row.id, i))
+        if not block:
+            raise HTTPException(409)
+        raw = block.payload
+        try:
+            return cipher.decrypt(raw[:12], raw[12:], str(i).encode())
+        except (InvalidTag, ValueError):
+            raise HTTPException(409, "corrupt_block") from None
+
+    return cipher, read
+
+
+def witnessed(db, row, board, master):
+    # Operator-owned enrollment is separate from the reader's signed receipt.
+    # No API writes either file. No enrollment is shipped with the app.
+    directory = os.getenv("YY_ARCHIVE_WITNESSES")
+    if not directory:
+        return 0
+    try:
+        root = Path(directory)
+        policy = json.loads((root / f"{row.id}.placement").read_text())
+        if (
+            not policy["source"]
+            or not policy["target"]
+            or policy["source"] == policy["target"]
+            or policy["sourceSession"] != str(row.session)
+        ):
+            return 0
+        proof = json.loads((root / f"{row.id}.receipt").read_text())
+        signature = bytes.fromhex(proof.pop("signature"))
+        verifier = Ed25519PublicKey.from_public_bytes(bytes.fromhex(policy["publicKey"]))
+        verifier.verify(signature, json.dumps(proof, sort_keys=True).encode())
+        reader = UUID(proof["reader"])
+        stamp = proof["at"]
+        if (
+            type(proof.get("manifestVersion")) is not int
+            or proof["manifestVersion"] != 1
+            or reader == row.session
+            or policy["reader"] != str(reader)
+            or proof["archive"] != str(row.id)
+            or proof["digest"] != row.digest
+            or type(stamp) is not int
+            or not row.created <= stamp <= time.time() + 60
+        ):
+            return 0
+        if not db.scalar(
+            select(Event.id).where(
+                Event.archive == row.id,
+                Event.session == reader,
+                Event.action == "get",
+                Event.at <= stamp + 60,
+            )
+        ):
+            return 0
+        _, read = storage(db, row, master)
+        digest = hashlib.sha256()
+        family = bytearray()
+        for i in range(row.total):
+            block = read(i)
+            digest.update(block)
+            if row.scope != "个人":
+                family.extend(block)
+        if family:
+            check_family(family, board, row)
+        return stamp if digest.hexdigest() == row.digest else 0
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        InvalidSignature,
+        HTTPException,
+    ):
+        return 0
+
+
+@router.post("/backups", operation_id="backupBlock")
+def backup_block(body: CopyRequest, request: Request, current: Current, db: DB) -> CopyReceipt:
+    device, account, _ = current
+    if not device.trusted or body.owner != account.public_id or body.part >= body.total:
+        raise HTTPException(403)
+    now = int(datetime.now(UTC).timestamp())
+    row = db.get(Archive, body.archive, with_for_update=True)
+    if row and (row.owner, row.scope, row.digest, row.total) != (
+        body.owner,
+        body.scope,
+        body.digest,
+        body.total,
+    ):
+        raise HTTPException(403)
+    if row and not row.ready and row.session != device.scope_id:
+        raise HTTPException(403)
+
+    def erase(obj):
+        db.execute(delete(Block).where(Block.archive == obj.id))
+        db.delete(obj)
+
+    def finish(data="", ready=False):
+        db.add(
+            Event(
+                id=uuid4(),
+                archive=body.archive,
+                session=device.scope_id,
+                action=body.action,
+                at=now,
+            )
+        )
+        stamp = row.created if row else now
+        db.commit()
+        return CopyReceipt(data=data, created=stamp, ready=ready)
+
+    if body.action == "cancel":
+        if row and not row.ready and row.session == device.scope_id:
+            erase(row)
+        return finish(ready=bool(row and row.ready))
+    for old in db.scalars(
+        select(Archive)
+        .where(Archive.owner == body.owner, Archive.ready.is_(False), Archive.created < now - 3600)
+        .with_for_update(skip_locked=True)
+    ):
+        erase(old)
+        if old is row:
+            db.commit()
+            raise HTTPException(409)
+    personal = body.scope == "个人"
+    if not personal:
+        try:
+            family = UUID(body.scope)
+        except ValueError:
+            raise HTTPException(403) from None
+        # Serialize reads with stop_life, which removes all copies for this author.
+        db.get(Account, account.account_id, with_for_update=True)
+        db.get(Family, family, with_for_update=True)
+        if body.total > FAMILY_BLOCKS:
+            raise HTTPException(413, "backup_capacity")
+        board = life_board(current, db)
+        if not any(s.enabled and s.family == family for s in board.scopes):
+            raise HTTPException(403)
+    if not row:
+        if body.action != "put" or body.part != 0:
+            raise HTTPException(409)
+        row = Archive(
+            id=body.archive,
+            owner=body.owner,
+            scope=body.scope,
+            session=device.scope_id,
+            digest=body.digest,
+            total=body.total,
+            created=now,
+            ready=False,
+        )
+        db.add(row)
+    cipher, read = storage(db, row, request.app.state.key)
+
+    if body.action == "put":
+        try:
+            raw = base64.b64decode(body.data, validate=True)
+        except ValueError:
+            raise HTTPException(422) from None
+        if len(raw) > BLOCK_BYTES:
+            raise HTTPException(413, "backup_capacity")
+        if not raw or row.ready:
+            raise HTTPException(409)
+        nonce = os.urandom(12)
+        db.merge(
+            Block(
+                archive=row.id,
+                part=body.part,
+                payload=nonce + cipher.encrypt(nonce, raw, str(body.part).encode()),
+            )
+        )
+        return finish()
+    if body.action == "get" and not row.ready:
+        raise HTTPException(409)
+    if body.action == "commit" or not personal:
+        digest = hashlib.sha256()
+        content = bytearray()
+        for i in range(row.total):
+            chunk = read(i)
+            digest.update(chunk)
+            if personal:
+                if len(chunk) <= 28:
+                    raise HTTPException(409)
+            else:
+                content.extend(chunk)
+        if digest.hexdigest() != row.digest:
+            raise HTTPException(409)
+        if not personal:
+            check_family(content, board, row)
+        row.ready = True
+    if body.action == "get":
+        return finish(base64.b64encode(read(body.part)).decode(), True)
+    return finish(ready=True)
+
+
+class BackupInfo(Model):
+    verified_at: int = 0
+    archive: UUID
+    scope: str
+    digest: str
+    total: int
+    created: int
+
+
+class BackupIndex(Model):
+    entries: list[BackupInfo]
+
+
+@router.get("/backups", operation_id="backupIndex")
+def backup_index(request: Request, current: Current, db: DB) -> BackupIndex:
+    board = life_board(current, db)
+    allowed = {"个人", *(str(s.family) for s in board.scopes if s.enabled)}
+    rows = db.scalars(
+        select(Archive)
+        .where(
+            Archive.owner == current[1].public_id,
+            Archive.ready.is_(True),
+            Archive.scope.in_(allowed),
+        )
+        .order_by(Archive.created.desc())
+    )
+    return BackupIndex(
+        entries=[
+            BackupInfo(
+                verified_at=witnessed(db, r, board, request.app.state.key),
+                archive=r.id,
+                scope=r.scope,
+                digest=r.digest,
+                total=r.total,
+                created=r.created,
+            )
+            for r in rows
+        ]
+    )

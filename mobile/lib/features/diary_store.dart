@@ -1,3 +1,5 @@
+import 'backup_copy.dart' show EmitBytes;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'offline_record.dart' show decodePhoto;
@@ -257,7 +259,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
       if (clip != null) {
         if (append['kind'] != '时光日记' ||
             append['recipients'] != null ||
-            append['backup'] == true ||
+            (append['backup'] == true && append['journalFamily'] != null) ||
             append['photo'] != null) {
           throw StateError('private');
         }
@@ -1571,3 +1573,53 @@ Future<int> syncedBlockCount(String key) => _queued(
               .getSingle())
           .read<int>('n'),
 );
+
+Future<void> backupClip(
+  String owner,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) => _queued(owner, (db) async {
+  final expected = row['videoBytes'];
+  if (expected is! int || expected < 12 || expected > clipLimit) {
+    throw const FormatException();
+  }
+  int size = 0;
+  Stream<List<int>> chunks() async* {
+    for (int part = 0; size < expected; part++) {
+      final chunk = await db
+          .customSelect(
+            'SELECT bytes FROM journal_clip WHERE story=? AND part=?',
+            variables: [Variable.withString(row['id']), Variable.withInt(part)],
+          )
+          .getSingleOrNull();
+      final data = chunk?.read<Uint8List>('bytes');
+      if (data == null || data.isEmpty || size + data.length > expected) {
+        throw const FormatException();
+      }
+      size += data.length;
+      yield data;
+    }
+  }
+
+  // Split at multiples of three so only the final fragment has padding.
+  var tail = Uint8List(0);
+  final digest = await sha256
+      .bind(
+        chunks().asyncMap((data) async {
+          final joined = Uint8List(tail.length + data.length)
+            ..setAll(0, tail)
+            ..setAll(tail.length, data);
+          final end = joined.length - joined.length % 3;
+          if (end > 0) {
+            await emit(
+              ascii.encode(base64Encode(Uint8List.sublistView(joined, 0, end))),
+            );
+          }
+          tail = joined.sublist(end);
+          return data;
+        }),
+      )
+      .single;
+  if (digest.toString() != row['video']) throw const FormatException();
+  if (tail.isNotEmpty) await emit(ascii.encode(base64Encode(tail)));
+});

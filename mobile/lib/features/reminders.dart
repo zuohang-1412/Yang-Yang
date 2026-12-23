@@ -1,3 +1,8 @@
+import 'backup_button.dart';
+import 'backup_manifest.dart';
+import 'backup_copy.dart' show MissingOriginals, BackupPlan;
+import 'offline_record.dart' show decodePhoto;
+
 import 'diary.dart'
     show
         lettersDue,
@@ -903,7 +908,7 @@ class _QuotaPageState extends State<_QuotaPage> {
 
   String backupStatus(String owner, int id) {
     if (usage == null) return '样例 $id · 备份待核对';
-    return '样例 $id · ${verified(owner, id) ? "模拟已备份" : "未备份"}';
+    return '样例 $id · ${verified(owner, id) ? "模拟试存校验一致，未备份" : "未备份"}';
   }
 
   bool verified(String owner, int id) {
@@ -1029,6 +1034,7 @@ class _QuotaPageState extends State<_QuotaPage> {
     update();
   }
 
+  List<String> copies = [];
   LifeBoard? board;
   final choices = <String, String>{};
   int count = 0;
@@ -1061,10 +1067,16 @@ class _QuotaPageState extends State<_QuotaPage> {
           ? await diaryRows(owner)
           : <Map<String, dynamic>>[];
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      final index = await widget.repo.authenticated((a, t) => a.backupIndex(t));
+      if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      copies = [
+        for (final e in index.entries)
+          '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '异机已备份 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}',
+      ];
       choices
         ..clear()
         ..addAll(prefs);
-      count = personalTexts(owner, prefs['个人'] == '1', rows).length;
+      count = rows.where((r) => personalEligible(owner, r)).length;
       board = latest;
     } catch (_) {
       status = '范围待核对，请联网重试';
@@ -1073,10 +1085,141 @@ class _QuotaPageState extends State<_QuotaPage> {
     }
   }
 
+  Widget copyButton(LifeBoard source, String? grant, String label) {
+    final owner = quota!.owner;
+    final option = grant ?? '个人';
+    return BackupButton(
+      key: ObjectKey(
+        grant == null
+            ? source
+            : source.scopes.firstWhere((s) => grantKey(s) == grant),
+      ),
+      scope: label,
+      owner: owner,
+      send: (request) async {
+        if (request.action != 'cancel' &&
+            (!active ||
+                board != source ||
+                await widget.repo.diaryOwner() != owner)) {
+          throw StateError('scope');
+        }
+        return widget.repo.authenticated((a, t) => a.backupBlock(request, t));
+      },
+      personal: grant == null,
+      snapshot: () async {
+        if (!active ||
+            board != source ||
+            await widget.repo.diaryOwner() != owner ||
+            await vault.read(key: key(option)) != '1') {
+          throw StateError('scope');
+        }
+        final fresh = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
+        final manifest = SourceManifest();
+        final items = <Map<String, dynamic>>[];
+        if (grant != null) {
+          for (final item in familyTexts(owner, grant, fresh)) {
+            final version = fresh.items
+                .where(
+                  (e) =>
+                      !e.incoming && e.family == label && e.record == item.id,
+                )
+                .map((e) => e.version)
+                .reduce((a, b) => a > b ? a : b);
+            manifest.family(item.id, item.body, version);
+            items.add({'id': item.id, 'body': item.body, 'version': version});
+          }
+        } else {
+          final missing = <String>[];
+          for (final r in await diaryRows(owner)) {
+            if (!personalEligible(owner, r)) continue;
+            try {
+              manifest.personal(r);
+            } on FormatException {
+              missing.add('第${items.length + 1}篇 · 记录或原件清单不完整');
+              continue;
+            }
+            final item = {
+              for (final k in [
+                'id',
+                'kind',
+                'body',
+                'time',
+                'occurredAt',
+                'subject',
+                'date',
+                'shopping',
+                'temperature',
+                'cents',
+                'starts',
+                'videoBytes',
+                'video',
+                'photoHash',
+              ])
+                if (r.containsKey(k)) k: r[k],
+            };
+            if (r['photo'] != null ||
+                r['photoHash'] != null ||
+                r['kind'] == '影像') {
+              if (mediaDestination(choices, '照片') != '云') {
+                missing.add('第${items.length + 1}篇 · 照片未选择模拟云，未上传');
+              } else {
+                try {
+                  final photo = r['photo'];
+                  if (photo is! String ||
+                      r['photoHash'] != null &&
+                          sha256.convert(utf8.encode(photo)).toString() !=
+                              r['photoHash']) {
+                    throw const FormatException();
+                  }
+                  (await decodePhoto(
+                    base64Decode(photo),
+                    preview: true,
+                  )).dispose();
+                  item['photo'] = photo;
+                  item['photoHash'] = sha256
+                      .convert(utf8.encode(photo))
+                      .toString();
+                } catch (_) {
+                  missing.add('第${items.length + 1}篇 · 照片缺失、损坏或摘要不符');
+                }
+              }
+            }
+            if (r['video'] != null || r['videoBytes'] != null) {
+              if (mediaDestination(choices, '视频') != '云') {
+                missing.add('第${items.length + 1}篇 · 视频未选择模拟云，未上传');
+              }
+            }
+            items.add(item);
+          }
+          if (missing.isNotEmpty) throw MissingOriginals(missing);
+        }
+        if (items.isEmpty ||
+            !active ||
+            board != source ||
+            await widget.repo.diaryOwner() != owner) {
+          throw StateError('scope');
+        }
+        return (
+          manifest: manifest,
+          plan: BackupPlan(
+            owner,
+            label,
+            items,
+            (row, emit) => backupClip(owner, row, emit),
+          ),
+        );
+      },
+    );
+  }
+
   List<Widget> scopeControls(LifeBoard data) => [
     const Text(
-      '账号、档案、关系、权限与协作按授权同步。本次核对仅筛选范围，不上传。影像原件保留在手机，异机副本待核验。密钥和助手记忆始终排除。',
+      '账号、档案、关系、权限与协作按授权同步。选择范围后单独创建副本。个人原件需选择云（本地模拟），家庭只含本人已获授权的共享文字。排除密钥、凭据、草稿和助手记忆。',
     ),
+    if (copies.isNotEmpty) ...[
+      const Text('隔离服务副本 · 恢复前需重新核对'),
+      for (final copy in copies) Text(copy),
+    ],
     for (final kind in ['照片', '视频']) ...[
       Text('$kind · ${mediaDestination(choices, kind)}'),
       Wrap(
@@ -1110,6 +1253,11 @@ class _QuotaPageState extends State<_QuotaPage> {
             ? null
             : (v) => refreshScope(grantKey(s), v ? '1' : '0'),
       ),
+    if (choices['个人'] == '1') copyButton(data, null, '个人'),
+
+    for (final s in data.scopes)
+      if (s.enabled && choices[grantKey(s)] == '1')
+        copyButton(data, grantKey(s), s.family),
   ];
 
   Future<void> update([bool? own]) async {
@@ -1207,7 +1355,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                       ? '模拟同步进度待核对'
                       : '模拟同步进度 ${sizes.keys.where((id) => verified(q.owner, id)).length}/4',
                 ),
-                Text('本机最近备份成功（模拟样例） · ${last ?? "暂无记录"}'),
+                Text('最近试存时间（模拟样例） · ${last ?? "暂无记录"}'),
                 if (timeError) const Text('无法读写本机时间记录'),
                 const Text('模拟云空间 · 每 GB 缩为 1000 字节，仅上传虚构样例'),
                 Text(
