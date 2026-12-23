@@ -1953,6 +1953,7 @@ Future<void> _consume(_Database db, StockUse use, bool returning) async {
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  DurableCost? cost,
   String? renew,
   ({String item, int floor})? reminder,
   StockUse? use,
@@ -1962,6 +1963,64 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   Map<String, dynamic>? add,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('session');
+  await db.customStatement('''CREATE TABLE IF NOT EXISTS durable_costs(
+item TEXT NOT NULL REFERENCES inventory(id), source TEXT NOT NULL,
+repair INTEGER NOT NULL,resale INTEGER NOT NULL,times INTEGER NOT NULL,
+revision INTEGER NOT NULL, PRIMARY KEY(item,source))''');
+  if (cost != null) {
+    if ([add, batch, use, mask, reminder, renew].any((v) => v != null) ||
+        cost.times < 0 ||
+        cost.times > 99999999 ||
+        [cost.repair, cost.resale].any((n) => n < 0 || n > 9999999999)) {
+      throw ArgumentError('cost');
+    }
+    final source = await db
+        .customSelect(
+          '''SELECT id FROM inventory WHERE id=? AND
+(EXISTS(SELECT 1 FROM inventory_batches WHERE item=inventory.id AND id=?)
+OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=inventory.id),0)
+> COALESCE((SELECT SUM(quantity) FROM inventory_batches WHERE item=inventory.id),0)))''',
+          variables: [
+            for (final v in [cost.item, cost.source, cost.source])
+              Variable.withString(v),
+          ],
+        )
+        .getSingleOrNull();
+    if (source == null) throw StateError('source');
+    final old = await db
+        .customSelect(
+          'SELECT * FROM durable_costs WHERE item=? AND source=?',
+          variables: [
+            Variable.withString(cost.item),
+            Variable.withString(cost.source),
+          ],
+        )
+        .getSingleOrNull();
+    final revision = old?.read<int>('revision') ?? 0;
+    if (revision == cost.revision) {
+      await db.customStatement(
+        'INSERT OR REPLACE INTO durable_costs VALUES(?,?,?,?,?,?)',
+        [
+          cost.item,
+          cost.source,
+          cost.repair,
+          cost.resale,
+          cost.times,
+          revision + 1,
+        ],
+      );
+    } else if (old == null ||
+        revision != cost.revision + 1 ||
+        old.data['times'] != cost.times ||
+        old.data['repair'] != cost.repair ||
+        old.data['resale'] != cost.resale) {
+      throw StateError('cost conflict');
+    }
+  }
+  final costs = <String, Map<String, Map<String, dynamic>>>{};
+  for (final r in await db.customSelect('SELECT * FROM durable_costs').get()) {
+    (costs[r.read<String>('item')] ??= {})[r.read<String>('source')] = r.data;
+  }
   if (add != null && (add['quantity'] as int) < 1) {
     throw ArgumentError('quantity');
   }
@@ -2115,6 +2174,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
             ...row.data,
             ...?rules[row.data['id']],
             'uses': uses[row.data['id']] ?? <Map<String, dynamic>>[],
+            'costs': costs[row.data['id']] ?? {},
             'batches': groups[row.data['id']] ?? <Map<String, dynamic>>[],
           },
         )

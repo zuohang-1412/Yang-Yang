@@ -10,6 +10,16 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  test('耐用品按分四舍五入，零次和未知不推断', () {
+    expect(
+      costSummary(60000, 6000, 26000, 40),
+      contains('净投入 ¥400.00 · 次均 ¥10.00'),
+    );
+    expect(costSummary(1, 0, 0, 2), contains('次均 ¥0.01'));
+    expect(costSummary(0, 0, 1, 2), contains('次均 -¥0.01'));
+    expect(costSummary(0, 0, 0, 0), contains('暂无次均'));
+    expect(costSummary(null, 6000, 0, 40), contains('成本未知'));
+  });
   testWidgets('收货事务失权回滚，重试一次入库，退货独立扣批次且不改订单', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -55,6 +65,85 @@ void main() {
     final stock = (await localInventory('甲', ok)).items.single;
     expect(stock['quantity'], 3);
     expect((stock['batches'] as List).map((b) => b['cents']), [1800, 1801]);
+    const cost = (
+      item: 'one',
+      source: 'batch',
+      repair: 6000,
+      resale: 26000,
+      times: 40,
+      revision: 0,
+    );
+    calls = 0;
+    await expectLater(
+      localInventory('甲', () async => ++calls == 1, cost: cost),
+      throwsStateError,
+    );
+    expect((await localInventory('甲', ok)).items.single['costs'], isEmpty);
+    await expectLater(localInventory('乙', ok, cost: cost), throwsStateError);
+    await Future.wait([
+      for (var i = 0; i < 3; i++) localInventory('甲', ok, cost: cost),
+    ]);
+    final saved = (await localInventory('甲', ok)).items.single;
+    expect(saved['quantity'], 3);
+    expect(saved['costs']['batch']['revision'], 1);
+    expect(saved['costs']['batch']['repair'], 6000);
+    expect(saved['uses'], isEmpty);
+    await expectLater(
+      localInventory(
+        '甲',
+        ok,
+        cost: (
+          item: 'one',
+          source: 'batch',
+          repair: 1,
+          resale: 0,
+          times: 0,
+          revision: 0,
+        ),
+      ),
+      throwsStateError,
+    );
+    expect(purchaseBasis(null), contains('成本未知'));
+    expect(purchaseBasis(stock['batches'].first), contains('原单实付分摊'));
+    expect((stock['batches'] as List).map((b) => batchPurchase(b)), [
+      1800,
+      1801,
+    ]);
+    await localInventory(
+      '甲',
+      ok,
+      batch: (
+        id: 'two',
+        item: 'one',
+        quantity: 3,
+        cents: 122,
+        bought: '2024-01-01',
+        expires: '2030-01-01',
+      ),
+    );
+    await localInventory(
+      '甲',
+      ok,
+      cost: (
+        item: 'one',
+        source: 'two',
+        repair: 8,
+        resale: 0,
+        times: 2,
+        revision: 0,
+      ),
+    );
+    final used = (await localInventory(
+      '甲',
+      ok,
+      use: (id: 'take', item: 'one', batch: 'two', quantity: 1, discard: false),
+    )).items.single;
+    final multi = used['batches'].first;
+    expect(multi['remaining'], 2);
+    expect(batchPurchase(multi), 366);
+    expect(purchaseBasis(multi), contains('手录单价'));
+    expect(used['costs']['two']['repair'], 8);
+    expect(used['costs']['batch']['repair'], 6000);
     const back = (
       discard: false,
       id: 'return',
@@ -69,12 +158,12 @@ void main() {
         use: back,
         returning: true,
       )).items.single;
-      expect(after['uses'].single['returned'], 1);
-      expect(after['quantity'], 2);
-      expect(after['batches'].first['remaining'], 0);
+      expect(after['uses'].first['returned'], 1);
+      expect(after['quantity'], 4);
+      expect(after['batches'][1]['remaining'], 0);
     }
     await stockReceipt('甲', ok, 'r', apply: 'batch');
-    expect((await localInventory('甲', ok)).items.single['quantity'], 2);
+    expect((await localInventory('甲', ok)).items.single['quantity'], 4);
     await expectLater(localInventory('甲', ok, use: back), throwsStateError);
     await stockReceipt('甲', ok, 'r', finish: 'batch');
     expect(await stockReceipt('甲', ok, 'r'), isNull);
