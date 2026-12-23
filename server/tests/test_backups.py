@@ -323,3 +323,92 @@ def test_source_comparison_before_receipt():
         read(source, identity=str(uuid4()))
     with pytest.raises(Missing):
         read(source, ref="")
+
+
+def test_restore_ticket(client, engine):
+    from .support import credentials
+    from .test_child_registration import pair
+
+    owner, other, _ = pair(client, 9663)
+    login = credentials(9663)
+    target = client.post("/v1/sessions", json=login | {"device": "android"}).json()
+    request = manifest(owner, b"x" * 100)
+    post(client, owner, URL, request)
+    post(client, owner, URL, dict(request, action="commit"))
+
+    def check(user, action, code="", status=200, keys="a" * 64):
+        return post(
+            client,
+            user,
+            URL + "/restore",
+            {"action": action, "archive": request["archive"], "keys": keys, "code": code},
+            status,
+        )
+
+    check(target, "request", status=403)
+    check(other, "request", status=403)
+    here = client.get("/v1/devices", headers=bearer(target)).json()["here"]
+    post(
+        client,
+        owner,
+        "/v1/devices",
+        {"password": login["password"], "code": here["code"], "recover": False},
+    )
+    assert check(owner, "local")["ready"]
+    assert not check(target, "local")["ready"]
+    ticket = check(target, "request")["code"]
+    assert not check(target, "consume", ticket)["ready"]
+    check(target, "approve", ticket, 403)
+    check(owner, "approve", ticket, 409, "b" * 64)
+    check(target, "cancel", ticket)
+    check(owner, "approve", ticket, 409)
+    ticket = check(target, "request")["code"]
+    check(owner, "approve", ticket)
+    assert check(target, "poll", ticket)["ready"]
+    from concurrent.futures import ThreadPoolExecutor
+
+    def consume(_):
+        with TestClient(create_app(engine=engine)) as http:
+            return http.post(
+                URL + "/restore",
+                headers=bearer(target),
+                json={
+                    "archive": request["archive"],
+                    "keys": "a" * 64,
+                    "action": "consume",
+                    "code": ticket,
+                },
+            ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(consume, range(2))) == [200, 409]
+    # The response can be lost. The original target can discover its grant on restart.
+    check(target, "consume", ticket, 409)
+    assert check(target, "local")["ready"]
+    assert not check(owner, "local")["ready"]
+    check(target, "request", status=409)
+    # A second archive cannot use a revoked source or a different trusted target.
+    third = client.post("/v1/sessions", json=login | {"device": "ios"}).json()
+    endpoint = "/v1/devices"
+    code = client.get(endpoint, headers=bearer(third)).json()["here"]["code"]
+    post(client, owner, endpoint, {"password": login["password"], "code": code, "recover": False})
+    request = manifest(owner, b"y" * 100)
+    post(client, owner, URL, request)
+    post(client, owner, URL, dict(request, action="commit"))
+    check(third, "request", status=409)
+    keys = "b" * 64
+    code = check(target, "request", keys=keys)["code"]
+    check(owner, "approve", code, keys=keys)
+    check(third, "consume", code, 403, keys)
+    check(owner, "cancel", code, keys=keys)
+    check(target, "consume", code, 409, keys)
+    code = check(target, "request", keys=keys)["code"]
+    check(owner, "approve", code, keys=keys)
+    source = client.get(endpoint, headers=bearer(owner)).json()["here"]
+    post(
+        client,
+        target,
+        endpoint + "/revoke",
+        {"password": login["password"], "sessionId": source["sessionId"]},
+    )
+    check(target, "consume", code, 403, keys)

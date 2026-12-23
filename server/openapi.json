@@ -5188,6 +5188,41 @@
         "title": "RelationSource",
         "type": "object"
       },
+      "RestoreCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(local|request|approve|poll|consume|cancel)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "archive": {
+            "format": "uuid",
+            "title": "Archive",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^([a-f0-9]{16})?$",
+            "title": "Code",
+            "type": "string"
+          },
+          "keys": {
+            "maxLength": 650000,
+            "minLength": 64,
+            "pattern": "^[a-f0-9]{64}(,[a-f0-9]{64})*$",
+            "title": "Keys",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive",
+          "action",
+          "code",
+          "keys"
+        ],
+        "title": "RestoreCheck",
+        "type": "object"
+      },
       "RestoreRecord": {
         "additionalProperties": false,
         "properties": {
@@ -5222,6 +5257,25 @@
           "version"
         ],
         "title": "RestoreRecord",
+        "type": "object"
+      },
+      "RestoreState": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "ready"
+        ],
+        "title": "RestoreState",
         "type": "object"
       },
       "ReviewAction": {
@@ -7222,6 +7276,79 @@
           }
         ],
         "summary": "Backup Block"
+      }
+    },
+    "/v1/backups/restore": {
+      "post": {
+        "operationId": "restoreCheck",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Check"
       }
     },
     "/v1/bindings": {

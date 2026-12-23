@@ -1,4 +1,5 @@
 import 'backup_button.dart';
+import 'restore_button.dart';
 import 'backup_manifest.dart';
 import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
@@ -23,7 +24,7 @@ import 'dart:io';
 import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
 import 'family_space.dart';
 import 'backup_scope.dart';
-import '../api/client.g.dart' show LifeBoard;
+import '../api/client.g.dart' show LifeBoard, BackupInfo;
 import 'retention.dart';
 
 import 'dart:async';
@@ -1035,6 +1036,7 @@ class _QuotaPageState extends State<_QuotaPage> {
   }
 
   List<String> copies = [];
+  List<BackupInfo> archives = [];
   LifeBoard? board;
   final choices = <String, String>{};
   int count = 0;
@@ -1069,6 +1071,7 @@ class _QuotaPageState extends State<_QuotaPage> {
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
       final index = await widget.repo.authenticated((a, t) => a.backupIndex(t));
       if (!active || await widget.repo.diaryOwner() != owner || !active) return;
+      archives = index.entries;
       copies = [
         for (final e in index.entries)
           '${e.scope} · ${DateTime.fromMillisecondsSinceEpoch(e.created * 1000).toString().substring(0, 16)} · ${e.total} 块 · ${e.scope == "个人" ? "端到端加密" : "服务端加密"} · ${e.verifiedAt > 0 ? '异机已备份 · 校验于 ${DateTime.fromMillisecondsSinceEpoch(e.verifiedAt * 1000).toString().substring(0, 16)}' : '异机待核验'} · 编号 ${e.archive}',
@@ -1130,9 +1133,10 @@ class _QuotaPageState extends State<_QuotaPage> {
           }
         } else {
           final missing = <String>[];
-          for (final r in await diaryRows(owner)) {
+          for (final r in await diaryRows(owner, checkpoint: true)) {
             if (!personalEligible(owner, r)) continue;
             try {
+              r['version'] ??= 0;
               manifest.personal(r);
             } on FormatException {
               missing.add('第${items.length + 1}篇 · 记录或原件清单不完整');
@@ -1151,6 +1155,7 @@ class _QuotaPageState extends State<_QuotaPage> {
                 'temperature',
                 'cents',
                 'starts',
+                'version',
                 'videoBytes',
                 'video',
                 'photoHash',
@@ -1218,7 +1223,16 @@ class _QuotaPageState extends State<_QuotaPage> {
     ),
     if (copies.isNotEmpty) ...[
       const Text('隔离服务副本 · 恢复前需重新核对'),
-      for (final copy in copies) Text(copy),
+      for (final (i, copy) in copies.indexed) ...[
+        Text(copy),
+        RestoreButton(
+          key: ObjectKey(archives[i]),
+          info: archives[i],
+          owner: quota!.owner,
+          repo: widget.repo,
+          active: () => active && board == data,
+        ),
+      ],
     ],
     for (final kind in ['照片', '视频']) ...[
       Text('$kind · ${mediaDestination(choices, kind)}'),

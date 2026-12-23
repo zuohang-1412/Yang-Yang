@@ -19,7 +19,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import 'backup_scope.dart' show personalEligible;
+import 'backup_manifest.dart';
+
 part 'story_export.dart';
+part 'restore_store.dart';
 
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
@@ -191,6 +195,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
   bool trash = false,
   int trashDays = 30,
   bool includeTrash = false,
+  bool checkpoint = false,
 }) {
   return _queued(owner, (db) async {
     if (edit != null) {
@@ -317,7 +322,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
     if (appendActive?.call() == false || (edit != null && !edit.active())) {
       throw StateError("session");
     }
-    return rows
+    final records = rows
         .map((row) {
           final entry =
               jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
@@ -331,6 +336,12 @@ Future<List<Map<String, dynamic>>> diaryRows(
         })
         .where((e) => includeTrash || !e.containsKey('trashedAt'))
         .toList();
+    if (checkpoint) {
+      for (final r in records.where((r) => personalEligible(owner, r))) {
+        await _saveBaseline(owner, r);
+      }
+    }
+    return records;
   });
 }
 
@@ -696,8 +707,21 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
         if (kind != 'diary' && kind != 'todos') throw StateError('marker');
         await _remove(db, kind, item.substring(split + 1), 'replay');
       }
+      // A lost database must never roll back edit or trash decisions.
+      await db.customStatement(
+        'CREATE TEMP TABLE invalidated(id TEXT PRIMARY KEY)',
+      );
+      for (final op in ['UPDATE', 'DELETE']) {
+        await db.customStatement(
+          'CREATE TEMP TRIGGER invalidate_$op AFTER $op ON diary BEGIN INSERT OR IGNORE INTO invalidated VALUES(old.id); END',
+        );
+      }
       await _sweep(db, owner, DateTime.now());
       final result = await action(db);
+      for (final row
+          in await db.customSelect('SELECT id FROM invalidated').get()) {
+        await vault.delete(key: _baselineKey(owner, row.read<String>('id')));
+      }
       final current = await markers();
       if (current.difference(barriers).isNotEmpty) {
         await vault.write(key: key, value: jsonEncode(current.toList()));
@@ -1578,7 +1602,13 @@ Future<void> backupClip(
   String owner,
   Map<String, dynamic> row,
   EmitBytes emit,
-) => _queued(owner, (db) async {
+) => _queued(owner, (db) => _checkClip(db, row, emit));
+
+Future<void> _checkClip(
+  _Database db,
+  Map<String, dynamic> row,
+  EmitBytes emit,
+) async {
   final expected = row['videoBytes'];
   if (expected is! int || expected < 12 || expected > clipLimit) {
     throw const FormatException();
@@ -1622,4 +1652,4 @@ Future<void> backupClip(
       .single;
   if (digest.toString() != row['video']) throw const FormatException();
   if (tail.isNotEmpty) await emit(ascii.encode(base64Encode(tail)));
-});
+}
