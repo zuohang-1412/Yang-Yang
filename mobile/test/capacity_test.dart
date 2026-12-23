@@ -24,6 +24,7 @@ class _Repo extends Fake implements IdentityRepository, Transport {
     String? token,
   }) async {
     if (path.endsWith('/pool')) {
+      if (method == 'POST') writes++;
       return const PoolView(
         owner: 'A',
         personal: 5000,
@@ -31,6 +32,20 @@ class _Repo extends Fake implements IdentityRepository, Transport {
         enabled: true,
         remaining: 198766,
         slots: [],
+        bills: [
+          Bill(
+            key: 'k',
+            version: 'v',
+            label: '禾乙',
+            sender: true,
+            status: 'ready',
+            effective: '2030-01-02T00:00:00Z',
+            expires: '2030-02-01T00:00:00Z',
+            months: 1,
+            cents: 900,
+            payer: 'A',
+          ),
+        ],
       ).toJson();
     }
     if (method == 'POST') {
@@ -62,6 +77,27 @@ class _Repo extends Fake implements IdentityRepository, Transport {
 }
 
 void main() {
+  testWidgets('交接确认时切换账号，隐藏报价且不发送', (t) async {
+    final repo = _Repo();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: FamilySpace(repo, 'A', () {})),
+        ),
+      ),
+    );
+    for (final label in ['家庭共享空间', '转移付费人']) {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    expect(find.textContaining('不自动续费'), findsOneWidget);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('确认发出'), findsNothing);
+    expect(find.textContaining('不自动续费'), findsNothing);
+    expect(repo.writes, 0);
+  });
   testWidgets('换号期间的共享用量不进入新会话', (t) async {
     final repo = _Repo()..change = true;
     var refreshes = 0;

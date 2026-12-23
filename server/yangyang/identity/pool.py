@@ -7,6 +7,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 
 from . import capacity
+from .billing import Bill, bills, decide, effective
 from .models import Account, CapacityOrder, CloudSample, Person
 from .schema import Model
 
@@ -35,6 +36,7 @@ class PoolView(Model):
     shared: int
     enabled: bool
     remaining: int
+    bills: list[Bill]
     slots: list[PoolSlot]
 
 
@@ -79,6 +81,8 @@ def pool(db, account, change=None):
     from ..family.models import Membership
 
     me = account.account_id
+    offers = []
+    decision = None
     slots = []
     limit = 5000
     shared = remaining = 0
@@ -87,17 +91,20 @@ def pool(db, account, change=None):
     homes = select(Membership.family_id).join(Person).where(Person.account_id == me)
     peers = select(Person.account_id).join(Membership).where(Membership.family_id.in_(homes))
     # Lock potential payers and the caller in stable order before reading balances.
-    db.execute(
+    locked = db.scalars(
         select(Account.account_id)
         .where((Account.account_id == me) | Account.account_id.in_(peers))
         .order_by(Account.account_id)
         .with_for_update()
     ).all()
     total = usage(db, me)
+    now = capacity.clock()
     orders = db.scalars(
         select(CapacityOrder).where(
-            (CapacityOrder.owner == me) | CapacityOrder.owner.in_(peers),
-            CapacityOrder.expires > capacity.clock(),
+            (CapacityOrder.owner == me)
+            | CapacityOrder.owner.in_(peers)
+            | (CapacityOrder.billing["next"].as_string() == account.public_id),
+            CapacityOrder.expires > now,
         )
     ).all()
     for order in orders:
@@ -108,10 +115,16 @@ def pool(db, account, change=None):
                 limit = 55000
             continue
         payer = db.get(Account, order.owner)
-        if not payer.active:
+        settled = effective(order, now)
+        if settled:
+            offers.extend(bills(order, {}, payer, account, now))
+        if order.owner not in locked or not payer.active:
             continue
         person = db.scalar(select(Person).where(Person.account_id == order.owner))
+        if person is None:
+            continue
         pairs = roster(db, (None, payer, person), lock=True)
+        parties = {}
         payer_used = max(0, usage(db, order.owner) - 5000)
         consumed = payer_used
         mine = None
@@ -120,6 +133,7 @@ def pool(db, account, change=None):
             member = db.scalar(select(Membership).where(Membership.member_ref == ref))
             user = db.get(Person, member.person_id).account_id
             key = f"{order.number}/{source}/{ref}"
+            parties[key] = db.get(Account, user), label, db.get(Person, member.person_id)
             entry = order.shares.get(key, {})
             status = entry.get("status", "none")
             used = 0
@@ -144,6 +158,14 @@ def pool(db, account, change=None):
             slots.append(slot)
             if change and slot.key == change.key:
                 candidates.append(slot)
+        for bill in [] if settled else bills(order, parties, payer, account, now):
+            offers.append(bill)
+            if (
+                change
+                and change.key == bill.key
+                and change.action in ("take", "refuse", "cancel", "propose")
+            ):
+                decision = order, bill, change, parties, person, now
         available = max(0, 200000 - consumed)
         if manager or mine:
             occupied = True
@@ -154,7 +176,18 @@ def pool(db, account, change=None):
         for slot in candidates:
             target = order, slot, available
     if change:
-        if not target or change.owner != account.public_id:
+        if change.owner != account.public_id:
+            raise HTTPException(409, "refresh_pool")
+        if decision:
+            # A roster change can invalidate a quote while the request waits.
+            original = decision[0]
+            prior = original.billing
+            db.refresh(original, with_for_update=True)
+            if prior != original.billing or capacity.clock().date() != now.date():
+                raise HTTPException(409, "refresh_bill")
+            decide(*decision)
+            return pool(db, account)
+        if not target:
             raise HTTPException(409, "refresh_pool")
         order, slot, available = target
         change_slot(order, slot, change, occupied, available, max(0, total - 5000))
@@ -165,5 +198,6 @@ def pool(db, account, change=None):
         shared=shared,
         enabled=enabled,
         remaining=remaining,
+        bills=offers,
         slots=slots,
     ), limit

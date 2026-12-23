@@ -157,7 +157,12 @@ class _FamilySpaceState extends State<FamilySpace> {
       mounted && revision == IdentityRepository.sessionRevision.value;
   PoolView? view;
   bool busy = false, failed = false;
-  Future<void> load([PoolSlot? slot, String action = '', int gb = 0]) async {
+  Future<void> load([
+    PoolSlot? slot,
+    String action = '',
+    int gb = 0,
+    Bill? bill,
+  ]) async {
     if (!valid || busy) return;
     setState(() {
       busy = true;
@@ -166,13 +171,13 @@ class _FamilySpaceState extends State<FamilySpace> {
     try {
       final result = await widget.repo.authenticated((a, t) {
         if (!valid) throw StateError('会话变化');
-        return slot == null
+        return slot == null && bill == null
             ? a.familyPool(t)
             : a.changePool(
                 PoolChange(
                   owner: widget.owner,
-                  key: slot.key,
-                  version: slot.version,
+                  key: bill?.key ?? slot!.key,
+                  version: bill?.version ?? slot!.version,
                   action: action,
                   gb: gb,
                 ),
@@ -187,6 +192,50 @@ class _FamilySpaceState extends State<FamilySpace> {
       view = null;
     } finally {
       if (valid) setState(() => busy = false);
+    }
+  }
+
+  String terms(Bill b) =>
+      "家庭档 200 GB · ${b.months == 1 ? '月付' : '年付'} · 虚构 ¥${b.cents ~/ 100}\n"
+      "生效 ${DateTime.parse(b.effective).toLocal()}\n到期 ${DateTime.parse(b.expires).toLocal()}（本地时间）";
+
+  Future<void> confirm(Bill b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => ValueListenableBuilder(
+        valueListenable: IdentityRepository.sessionRevision,
+        builder: (context, value, child) => value == revision && mounted
+            ? AlertDialog(
+                title: Text(b.sender ? '转移付费人' : '接手付费'),
+                content: SingleChildScrollView(
+                  child: Text(
+                    '${b.sender ? "接手账号" : "原付费人"} · ${b.label}\n${terms(b)}\n仅交接本期模拟付费责任，不再扣费、不自动续费。原件、所有权、访问权和共享管理均不变。生效前未接受则失效。',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('返回'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(b.sender ? '确认发出' : '确认接手'),
+                  ),
+                ],
+              )
+            : AlertDialog(
+                title: const Text('账号已变化，请重新核对'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('返回'),
+                  ),
+                ],
+              ),
+      ),
+    );
+    if (ok == true && valid) {
+      await load(null, b.sender ? 'propose' : 'take', 0, b);
     }
   }
 
@@ -236,16 +285,48 @@ class _FamilySpaceState extends State<FamilySpace> {
       children: [
         OutlinedButton(
           onPressed: busy ? null : () => load(),
-          child: Text(v == null ? '家庭共享空间' : '刷新共享空间'),
+          child: Text(v == null && !failed ? '家庭共享空间' : '刷新共享空间'),
         ),
-        if (failed) const Text('未能核对，请刷新。个人扩容与加入共享池不可同时使用，已有超额也需足够余量。'),
+        if (failed) const Text('未能核对，请刷新共享空间确认结果。个人扩容与加入共享池不可同时使用。'),
         if (v != null) ...[
           Text('个人已用 ${v.personal} / 5000 字节 · 模拟 1000 字节代表 1 GB'),
           if (v.enabled)
             Text('全家共用 200 GB · 剩余 ${v.remaining} 字节\n本人共享用量 ${v.shared} 字节'),
           if (!v.enabled && v.slots.isEmpty)
             const Text('暂无共享邀请。购买模拟家庭档后可邀请家人。'),
-          const Text('先用本人 5 GB。接受后，超出部分计入共享池，付费人仅能查看共享用量。退出或到期保留个人额度和原有导出权。'),
+          const Text('先用本人 5 GB。接受后，超出部分计入共享池，购买者仅能查看共享用量。退出或到期保留个人额度和原有导出权。'),
+          for (final b in v.bills) ...[
+            const Divider(),
+            Text('${b.sender ? "接手账号" : "来自"} · ${b.label}'),
+            Text('当前付费人 · ${b.payer}'),
+            Text(terms(b)),
+            if (b.status == 'ready')
+              TextButton(
+                onPressed: busy ? null : () => confirm(b),
+                child: const Text('转移付费人'),
+              )
+            else ...[
+              Text(switch (b.status) {
+                'waiting' => '等待接手确认',
+                'scheduled' => '已接受，待生效',
+                _ => '付费人已变更',
+              }),
+              if (!b.sender && b.status == 'waiting') ...[
+                FilledButton(
+                  onPressed: busy ? null : () => confirm(b),
+                  child: const Text('接手付费'),
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => load(null, 'refuse', 0, b),
+                  child: const Text('拒绝接手'),
+                ),
+              ] else if (b.status != 'effective')
+                TextButton(
+                  onPressed: busy ? null : () => load(null, 'cancel', 0, b),
+                  child: const Text('取消交接'),
+                ),
+            ],
+          ],
           for (final slot in v.slots) ...[
             const Divider(),
             Text(slot.label),

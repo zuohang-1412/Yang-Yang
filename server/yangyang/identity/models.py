@@ -65,6 +65,7 @@ class CloudSample(Base):
 
 class CapacityOrder(Base):
     __tablename__ = "capacity_orders"
+    billing: Mapped[dict] = mapped_column(JSON, server_default="{}")
     shares: Mapped[dict] = mapped_column(JSON, server_default="{}")
 
     owner: Mapped[UUID] = mapped_column(
