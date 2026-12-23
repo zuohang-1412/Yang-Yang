@@ -212,6 +212,21 @@ Future<void> createArchive(
   current,
 );
 
+// Only sealed personal blocks survive a process restart. The ticket lives
+// in device-only secure storage, separate from the encrypted spool.
+class ResumeFile {
+  ResumeFile(this.directory, this.ticket, this.save);
+  final Directory directory;
+  final String? ticket;
+  final Future<void> Function(String) save;
+  File file(String id) => File('${directory.path}/daily-$id');
+  Future<void> discard() async {
+    if (ticket == null) return;
+    final old = file(jsonDecode(ticket!)['id'] as String);
+    if (await old.exists()) await old.delete();
+  }
+}
+
 Future<BackupInfo> transferArchive(
   String owner,
   String scope,
@@ -221,6 +236,7 @@ Future<BackupInfo> transferArchive(
   SendBlock send,
   Future<bool> Function() current, {
   bool Function()? active,
+  ResumeFile? resume,
 }) async {
   final total = archiveParts(scope, length);
   final size = _plainSize(scope);
@@ -267,12 +283,16 @@ Future<BackupInfo> transferArchive(
   final id = const Uuid().v4();
   try {
     if (scope == '个人') {
-      spool = File('${Directory.systemTemp.path}/yy-sealed-$id');
+      spool =
+          resume?.file(id) ??
+          File('${Directory.systemTemp.path}/yy-sealed-$id');
       await spool.create(exclusive: true);
       file = await spool.open(mode: FileMode.write);
       // Both mobile platforms keep an unlinked descriptor alive until close,
       // including when the OS kills the app during packaging.
-      if (Platform.isAndroid || Platform.isIOS) await spool.delete();
+      if (resume == null && (Platform.isAndroid || Platform.isIOS)) {
+        await spool.delete();
+      }
     }
     await write(emit);
     if (received != length) throw const FormatException();
@@ -280,7 +300,7 @@ Future<BackupInfo> transferArchive(
     clear.close();
     wire.close();
     await file?.setPosition(0);
-    final info = BackupInfo(
+    final fresh = BackupInfo(
       archive: id,
       scope: scope,
       total: total,
@@ -289,7 +309,57 @@ Future<BackupInfo> transferArchive(
     );
     check();
     try {
-      for (int i = 0; i < total; i++) {
+      var info = fresh;
+      String stored = '';
+      bool ready = false;
+      if (resume != null) {
+        final previous = resume.ticket == null
+            ? null
+            : jsonDecode(resume.ticket!);
+        final hash = clearResult.value.toString();
+        if (previous != null && previous['hash'] == hash) {
+          info = BackupInfo(
+            archive: previous['id'] as String,
+            scope: scope,
+            total: total,
+            digest: previous['digest'] as String,
+            created: 0,
+          );
+          final status = await send(_request(info, owner, 'status', 0));
+          ready = status.ready;
+          stored = status.data;
+          if (!RegExp('^[01]{$total}\$').hasMatch(stored)) {
+            throw const FormatException();
+          }
+          if (!ready && file != null) {
+            final cache = resume.file(info.archive);
+            if (await cache.exists() &&
+                (await sha256.bind(cache.openRead()).first).toString() ==
+                    info.digest) {
+              await file.close();
+              file = await cache.open();
+            } else {
+              // Never append fresh random ciphertext to an older archive.
+              // A failed probe/cancel must leave the original ticket intact.
+              final receipt = await send(_request(info, owner, 'cancel', 0));
+              ready = receipt.ready;
+              if (!ready) {
+                info = fresh;
+                stored = '';
+              }
+            }
+          }
+        }
+        if (identical(info, fresh)) {
+          await file?.flush();
+          await resume.save(
+            jsonEncode({'hash': hash, 'id': id, 'digest': info.digest}),
+          );
+          spool = null;
+          await resume.discard();
+        }
+      }
+      for (int i = 0; !ready && i < total; i++) {
         check();
         final bytes = file == null
             ? family[i]
@@ -297,24 +367,32 @@ Future<BackupInfo> transferArchive(
         if (file != null && bytes.length != min(size, length - i * size) + 28) {
           throw const FormatException();
         }
+        if (stored.isNotEmpty && stored[i] == '1') continue;
         await send(_request(info, owner, 'put', i, base64Encode(bytes)));
       }
       if (!await current()) throw StateError('scope');
       final commit = _request(info, owner, 'commit', 0);
-      try {
-        await send(commit);
-      } catch (_) {
-        if (!await current()) rethrow;
-        await send(commit);
+      if (!ready) {
+        try {
+          await send(commit);
+        } catch (_) {
+          if (resume != null || !await current()) rethrow;
+          await send(commit);
+        }
       }
       if (await verifyArchive(info, owner, code, send) != clearResult.value ||
           !await current()) {
         throw StateError('stale');
       }
+      if (resume != null && scope == '个人') {
+        final cache = resume.file(info.archive);
+        if (await cache.exists()) await cache.delete();
+      }
       return info;
     } catch (_) {
+      if (resume != null) rethrow;
       try {
-        await send(_request(info, owner, 'cancel', 0));
+        await send(_request(fresh, owner, 'cancel', 0));
       } catch (_) {}
       rethrow;
     }

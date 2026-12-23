@@ -1753,7 +1753,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "pattern": "^(put|commit|get|cancel)$",
+            "pattern": "^(put|commit|get|cancel|status)$",
             "title": "Action",
             "type": "string"
           },

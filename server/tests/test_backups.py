@@ -412,3 +412,40 @@ def test_restore_ticket(client, engine):
         {"password": login["password"], "sessionId": source["sessionId"]},
     )
     check(target, "consume", code, 403, keys)
+
+
+def test_daily_resume(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import delete
+
+    from yangyang.family.backups import Archive
+
+    a = register(client, 1391)
+    b = register(client, 1392)
+    part = b"x" * 80
+    req = dict(manifest(a, part * 3), total=3, data=base64.b64encode(part).decode())
+    uid = req["archive"]
+
+    def call(action, i=0):
+        return post(client, a, URL, dict(req, action=action, part=i))
+
+    assert call("status")["data"] == "000"
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(call, ["put", "put"]))
+    call("put", 1)
+    call("put", 2)
+    post(client, b, URL, dict(req, action="status"), 403)
+    with engine.begin() as conn:
+        conn.execute(update(Archive).where(Archive.id == uid).values(created=1))
+        conn.execute(delete(Block).where(Block.archive == uid, Block.part == 1))
+    assert call("status")["data"] == "101"
+    call("put", 1)
+    with ThreadPoolExecutor(2) as pool:
+        assert all(x["ready"] for x in pool.map(call, ["commit", "commit"]))
+    assert call("status")["ready"]
+    with engine.connect() as conn:
+        events = list(conn.scalars(select(Event.action).where(Event.archive == uid)))
+        assert events.count("put") == 4
+        assert events.count("commit") == 1
+        assert len(list(conn.scalars(select(Block).where(Block.archive == uid)))) == 3

@@ -70,3 +70,11 @@ bool personalEligible(String owner, Map<String, dynamic> row) =>
     !row.containsKey('expiresAt') &&
     row['memberKey'] == null &&
     row['recipients'] == null;
+
+bool dailyMediaAllowed(Map<String, dynamic> r, Map<String, String> choices) {
+  final photo =
+      r['photo'] != null || r['photoHash'] != null || r['kind'] == '影像';
+  final video = r['video'] != null || r['videoBytes'] != null;
+  return (!photo || mediaDestination(choices, '照片') == '云') &&
+      (!video || mediaDestination(choices, '视频') == '云');
+}

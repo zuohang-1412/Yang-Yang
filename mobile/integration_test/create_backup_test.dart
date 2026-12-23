@@ -1,3 +1,6 @@
+import 'package:yangyang/features/reminders.dart'
+    show DailyRunner, dailyChannel;
+import 'package:yangyang/main.dart' as app;
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import 'dart:io';
@@ -39,6 +42,9 @@ class _Offline extends Transport {
   }) async => throw const ApiFailure('network');
 }
 
+@pragma('vm:entry-point')
+Future<void> dailyMain() => app.dailyMain();
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('个人密钥确认和本机读回', (t) async {
@@ -52,6 +58,17 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
+    const daily = String.fromEnvironment('DAILY_RUN');
+    if (daily.isNotEmpty && await secure.read(key: daily) != null) {
+      final current = (await repo.diaryOwner())!;
+      expect(await diaryRows(current), isNotEmpty);
+      expect(await DailyRunner.check(force: true), false);
+      debugPrint(
+        'DAILY_COLD_PENDING ${await dailyChannel.invokeMethod<bool>("pending")}',
+      );
+      debugPrint('DAILY_OFFLINE_OK');
+      return;
+    }
     if (cold.isNotEmpty &&
         await secure.read(key: 'restore-run-$cold') != null) {
       final current = (await repo.diaryOwner())!;
@@ -180,6 +197,176 @@ void main() {
     await hit(find.byTooltip('免费额度'));
     await hit(find.text('核对同步和备份内容'));
     await hit(find.text('个人备份 · 私人日记'));
+    if (daily.isNotEmpty) {
+      await hit(find.text('照片存到云'));
+      await hit(find.text('开启个人自动备份'));
+      final key = t
+          .widget<Text>(find.byKey(const ValueKey('daily-code')))
+          .data!;
+      await hit(find.text('已抄录自动备份密钥'));
+      for (final value in ['wrong', key]) {
+        await t.enterText(find.byType(TextField), value);
+        await hit(find.text('确认开启每日检查'));
+        if (value == 'wrong') expect(find.text('密钥不一致'), findsOneWidget);
+      }
+      Future<List<BackupInfo>> index() async =>
+          (await repo.authenticated((a, t) => a.backupIndex(t))).entries;
+      Future<void> waitFor(int count) async {
+        for (int i = 0; i < 100 && (await index()).length < count; i++) {
+          await t.pump(const Duration(milliseconds: 150));
+        }
+        expect(await index(), hasLength(count));
+        await t.pump(const Duration(seconds: 1));
+      }
+
+      debugPrint(
+        'DAILY_NETWORK ${await dailyChannel.invokeMethod<String>("network")}',
+      );
+      debugPrint(
+        'DAILY_SCHEDULER_ERROR ${t.any(find.textContaining("未能完成设置"))}',
+      );
+      await waitFor(1);
+      final first = (await index()).single;
+      final bytes = BytesBuilder();
+      await verifyArchive(
+        first,
+        owner,
+        key,
+        (r) => repo.authenticated((a, t) => a.backupBlock(r, t)),
+        inspect: bytes.add,
+      );
+      final items = jsonDecode(utf8.decode(bytes.takeBytes()))['items'] as List;
+      expect(items.single['photo'] == png, true);
+      expect(first.verifiedAt, 0);
+      await hit(find.text('照片存到仅本机'));
+      await hit(find.text('视频存到云'));
+      // Inject transport changes only. Keep the real vault, diary, API and receipts.
+      final binding = await secure.read(key: IdentityRepository.bindingKey);
+      final settingsKey = 'daily.${sha256.convert(utf8.encode(binding!))}';
+      final jobs = jsonDecode((await secure.read(key: settingsKey))!);
+      final personal = jobs['个人'];
+      final stateKey = personal['id'] as String;
+      final before = jsonDecode((await secure.read(key: stateKey))!);
+      var checks = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(dailyChannel, (
+        call,
+      ) async {
+        if (call.method != 'network') return true;
+        // During the first upload turn on Wi-Fi only, then lose Wi-Fi.
+        if (++checks == 6) {
+          personal['wifi'] = true;
+          await secure.write(key: settingsKey, value: jsonEncode(jobs));
+        }
+        return checks > 6 ? 'other' : 'wifi';
+      });
+      try {
+        expect(await DailyRunner.check(force: true), false);
+        final paused = jsonDecode((await secure.read(key: stateKey))!);
+        expect(paused['reason'], '等待 Wi-Fi');
+        expect(paused['success'], before['success']);
+        expect(await index(), hasLength(1));
+      } finally {
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          dailyChannel,
+          null,
+        );
+      }
+      debugPrint('DAILY_WIFI_PAUSED');
+      if (Platform.isIOS) {
+        expect(await dailyChannel.invokeMethod<bool>('simulateDaily'), true);
+        expect(await index(), hasLength(2));
+        debugPrint('DAILY_IOS_INJECTED_ENGINE_OK');
+      }
+      final run = DailyRunner.check(force: true);
+      expect(identical(run, DailyRunner.check()), true);
+      expect(await run, true);
+      await waitFor(2);
+      final video = (await index()).singleWhere(
+        (e) => e.archive != first.archive,
+      );
+      await verifyArchive(
+        video,
+        owner,
+        key,
+        (r) => repo.authenticated((a, t) => a.backupBlock(r, t)),
+        inspect: bytes.add,
+      );
+      expect(
+        (jsonDecode(utf8.decode(bytes.takeBytes()))['items'] as List)
+                .single['clip'] ==
+            base64Encode(raw),
+        true,
+      );
+      await hit(find.byKey(ValueKey('backup-${family.family}')));
+      await hit(find.textContaining('开启家庭自动备份'));
+      await waitFor(3);
+      expect(await DailyRunner.check(force: true), true);
+      expect(await index(), hasLength(3));
+      final saved = jsonDecode((await secure.read(key: settingsKey))!);
+      expect(saved[family.family].containsKey('code'), false);
+      final current = (await repo.authenticated((a, t) => a.lifeBoard(t)))
+          .scopes
+          .single;
+      await repo.authenticated(
+        (a, t) => a.changeLifeScope(
+          LifeScope.fromJson({...current.toJson(), 'enabled': false}),
+          t,
+        ),
+      );
+      expect(await DailyRunner.check(force: true), false);
+      expect((await index()).where((e) => e.scope == family.family), isEmpty);
+      await hit(find.text('取消${family.family}自动备份'));
+      expect(await DailyRunner.check(force: true), true);
+      expect(await index(), hasLength(2));
+      debugPrint(
+        'DAILY_PENDING ${await dailyChannel.invokeMethod<bool>("pending")}',
+      );
+      // Switch only the isolated test device's session slot to a second
+      // authenticated account. No task or recovery key may follow it.
+      final token = await secure.read(key: IdentityRepository.sessionKey);
+      try {
+        await secure.write(
+          key: IdentityRepository.sessionKey,
+          value: peer.token,
+        );
+        await secure.write(
+          key: IdentityRepository.bindingKey,
+          value:
+              '${sha256.convert(utf8.encode(peer.token))}:${peer.profile.yangyangId}',
+        );
+        expect(await repo.diaryOwner(), peer.profile.yangyangId);
+        expect(await DailyRunner.check(force: true), true);
+        expect(await index(), isEmpty);
+      } finally {
+        await secure.write(key: IdentityRepository.sessionKey, value: token);
+        await secure.write(key: IdentityRepository.bindingKey, value: binding);
+      }
+      final changed = await diaryRows(
+        owner,
+        appendActive: () => true,
+        append: {...sample, 'body': '检查前已删除'},
+      );
+      final removed = changed.singleWhere((r) => r['body'] == '检查前已删除');
+      await diaryRows(
+        owner,
+        trash: true,
+        edit: (
+          id: removed['id'] as String,
+          version: (removed['version'] ?? 0) as int,
+          text: '',
+          active: () => true,
+        ),
+      );
+      expect(await DailyRunner.check(force: true), true);
+      expect(await index(), hasLength(2));
+      final last = await secure.read(key: stateKey);
+      expect(await DailyRunner.check(), true);
+      expect(await secure.read(key: stateKey), last);
+      debugPrint('DAILY_ACCOUNT_DELETE_OK');
+      await secure.write(key: daily, value: '1');
+      debugPrint('DAILY_ENTRY_OK');
+      return;
+    }
     Future<String> submit() async {
       await hit(find.text('创建秧秧备份'));
       for (
