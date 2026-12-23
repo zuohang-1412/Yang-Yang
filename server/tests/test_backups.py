@@ -134,7 +134,7 @@ def test_family(client, engine):
     post(client, a, URL, dict(req, action="get"), 403)
 
 
-def _new_reader(schema, user, code):
+def _new_reader(schema, user, code, expected):
     from sqlalchemy import create_engine
 
     from verify_backup import verify
@@ -151,7 +151,7 @@ def _new_reader(schema, user, code):
                 return target.get(url, headers=bearer(user)).json()
             return post(target, user, url, body)
 
-        proof = verify(fetch, info["archive"], lambda: base64.urlsafe_b64encode(code))
+        proof = verify(fetch, info["archive"], lambda: base64.urlsafe_b64encode(code), expected)
         assert proof["digest"] == info["digest"]
         assert not info.get("verifiedAt")
     engine.dispose()
@@ -198,7 +198,10 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
     with engine.connect() as conn:
         schema = conn.scalar(text("select current_schema()"))
     assert schema.startswith("test_")
-    reader = get_context("spawn").Process(target=_new_reader, args=(schema, user, code))
+    from verify_backup import manifest_code
+
+    expected = manifest_code(data, req["archive"])
+    reader = get_context("spawn").Process(target=_new_reader, args=(schema, user, code, expected))
     reader.start()
     reader.join(30)
     if reader.is_alive():
@@ -215,7 +218,9 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
             return client.get(url, headers=bearer(user)).json()
         return post(client, user, url, body)
 
-    proof = verify(fetch, req["archive"], lambda: base64.urlsafe_b64encode(code))
+    proof = verify(fetch, req["archive"], lambda: base64.urlsafe_b64encode(code), expected)
+    assert proof["manifestVersion"] == 1
+    assert expected not in json.dumps(proof)
     witness = Ed25519PrivateKey.generate()
     signature = witness.sign(json.dumps(proof, sort_keys=True).encode()).hex()
     placement = tmp_path / (req["archive"] + ".placement")
@@ -238,6 +243,10 @@ def test_separate_process(engine, client, tmp_path, monkeypatch):
     assert verification_time() == 0
     placement.write_text(json.dumps({**policy, "target": "fixtureB"}))
     assert verification_time() == proof["at"]
+    legacy = {k: v for k, v in proof.items() if k != "manifestVersion"}
+    legacy["signature"] = witness.sign(json.dumps(legacy, sort_keys=True).encode()).hex()
+    receipt.write_text(json.dumps(legacy))
+    assert verification_time() == 0
     receipt.write_text(json.dumps({**proof, "signature": "00" * 64}))
     assert verification_time() == 0
 
@@ -254,3 +263,63 @@ def test_target_missing():
         doc = {"owner": "sample", "scope": "个人", "items": [{"id": "1", "body": "内容", **fields}]}
         with pytest.raises(Missing, match="第1篇 · " + kind):
             check_originals(json.dumps(doc), "sample", "个人")
+
+
+def test_source_comparison_before_receipt():
+    import pytest
+
+    from verify_backup import Missing, manifest_code, verify
+
+    archive = str(uuid4())
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    one = {
+        "id": "1",
+        "body": "虚构故事",
+        "photo": png,
+        "photoHash": hashlib.sha256(png.encode()).hexdigest(),
+    }
+    two = {"id": "2", "body": "另一条"}
+    source = {"owner": "a", "scope": "个人", "items": [one, two]}
+    expected = manifest_code(source, archive)
+
+    def read(doc, ref=expected, identity=archive):
+        import os
+
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        code = os.urandom(32)
+        nonce = os.urandom(12)
+        data = json.dumps(doc).encode()
+        if doc["scope"] == "个人":
+            data = nonce + AESGCM(code).encrypt(nonce, data, None)
+
+        def fetch(path, body=None):
+            if path == "/v1/devices":
+                return {"here": {"trusted": True, "sessionId": "device"}}
+            if path == "/v1/me":
+                return {"yangyangId": doc["owner"]}
+            if body is None:
+                return {
+                    "entries": [
+                        manifest({"profile": {"yangyangId": doc["owner"]}}, data, doc["scope"])
+                        | {"archive": identity}
+                    ]
+                }
+            return {"data": base64.b64encode(data), "ready": True}
+
+        return verify(fetch, identity, lambda: base64.urlsafe_b64encode(code), ref)
+
+    assert read(source)["manifestVersion"] == 1
+    for doc in [
+        {**source, "items": [one]},
+        {**source, "items": [{"id": "1", "body": one["body"]}, two]},
+        {**source, "items": [one, dict(two, body="修改")]},
+        {**source, "owner": "b"},
+        {**source, "scope": "home"},
+    ]:
+        with pytest.raises(Missing, match="源清单"):
+            read(doc)
+    with pytest.raises(Missing):
+        read(source, identity=str(uuid4()))
+    with pytest.raises(Missing):
+        read(source, ref="")

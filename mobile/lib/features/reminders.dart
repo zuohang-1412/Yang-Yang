@@ -1,4 +1,5 @@
 import 'backup_button.dart';
+import 'backup_manifest.dart';
 import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
@@ -1113,25 +1114,30 @@ class _QuotaPageState extends State<_QuotaPage> {
           throw StateError('scope');
         }
         final fresh = await widget.repo.authenticated((a, t) => a.lifeBoard(t));
+        final manifest = SourceManifest();
         final items = <Map<String, dynamic>>[];
         if (grant != null) {
           for (final item in familyTexts(owner, grant, fresh)) {
-            items.add({
-              'id': item.id,
-              'body': item.body,
-              'version': fresh.items
-                  .where(
-                    (e) =>
-                        !e.incoming && e.family == label && e.record == item.id,
-                  )
-                  .map((e) => e.version)
-                  .reduce((a, b) => a > b ? a : b),
-            });
+            final version = fresh.items
+                .where(
+                  (e) =>
+                      !e.incoming && e.family == label && e.record == item.id,
+                )
+                .map((e) => e.version)
+                .reduce((a, b) => a > b ? a : b);
+            manifest.family(item.id, item.body, version);
+            items.add({'id': item.id, 'body': item.body, 'version': version});
           }
         } else {
           final missing = <String>[];
           for (final r in await diaryRows(owner)) {
             if (!personalEligible(owner, r)) continue;
+            try {
+              manifest.personal(r);
+            } on FormatException {
+              missing.add('第${items.length + 1}篇 · 记录或原件清单不完整');
+              continue;
+            }
             final item = {
               for (final k in [
                 'id',
@@ -1193,11 +1199,14 @@ class _QuotaPageState extends State<_QuotaPage> {
             await widget.repo.diaryOwner() != owner) {
           throw StateError('scope');
         }
-        return BackupPlan(
-          owner,
-          label,
-          items,
-          (row, emit) => backupClip(owner, row, emit),
+        return (
+          manifest: manifest,
+          plan: BackupPlan(
+            owner,
+            label,
+            items,
+            (row, emit) => backupClip(owner, row, emit),
+          ),
         );
       },
     );

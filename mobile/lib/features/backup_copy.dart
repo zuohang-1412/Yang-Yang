@@ -212,7 +212,7 @@ Future<void> createArchive(
   current,
 );
 
-Future<void> transferArchive(
+Future<BackupInfo> transferArchive(
   String owner,
   String scope,
   String code,
@@ -311,6 +311,7 @@ Future<void> transferArchive(
           !await current()) {
         throw StateError('stale');
       }
+      return info;
     } catch (_) {
       try {
         await send(_request(info, owner, 'cancel', 0));

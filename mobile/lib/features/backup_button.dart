@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'backup_copy.dart';
+import 'backup_manifest.dart';
 import '../api/transport.dart' show ApiFailure;
 
 class BackupButton extends StatefulWidget {
@@ -16,7 +17,8 @@ class BackupButton extends StatefulWidget {
   });
   final String scope, owner;
   final SendBlock send;
-  final Future<BackupPlan> Function() snapshot;
+  final Future<({BackupPlan plan, SourceManifest manifest})> Function()
+  snapshot;
   final bool personal;
   @override
   State<BackupButton> createState() => _BackupButtonState();
@@ -24,7 +26,7 @@ class BackupButton extends StatefulWidget {
 
 class _BackupButtonState extends State<BackupButton>
     with WidgetsBindingObserver {
-  String? code;
+  String? code, reference;
   String typed = '';
   String result = '';
   bool busy = false, hidden = false;
@@ -49,6 +51,7 @@ class _BackupButtonState extends State<BackupButton>
         code = null;
         typed = '';
         result = '';
+        reference = null;
         busy = false;
         hidden = false;
       });
@@ -61,13 +64,15 @@ class _BackupButtonState extends State<BackupButton>
     bool valid() => mounted && epoch == generation;
     setState(() {
       busy = true;
+      reference = null;
       code = null;
       typed = '';
       hidden = false;
       result = '正在核对范围和原件';
     });
     try {
-      final data = await snapshot();
+      final source = await snapshot();
+      final data = source.plan;
       if (!valid()) return;
       if (widget.personal && key == null) {
         code = recoveryCode();
@@ -75,7 +80,7 @@ class _BackupButtonState extends State<BackupButton>
             '预计 ${data.length} 字节 · ${archiveParts(widget.scope, data.length)} 块';
         return;
       }
-      await transferArchive(
+      final info = await transferArchive(
         widget.owner,
         widget.scope,
         key ?? '',
@@ -88,11 +93,17 @@ class _BackupButtonState extends State<BackupButton>
           return widget.send(request);
         },
         () async =>
-            valid() && (await snapshot()).stamp == data.stamp && valid(),
+            valid() && (await snapshot()).plan.stamp == data.stamp && valid(),
         active: valid,
       );
       if (valid()) {
+        reference = source.manifest.code(
+          info.archive,
+          widget.owner,
+          widget.scope,
+        );
         result =
+            '${source.manifest.counts} · 编号 ${info.archive}\n'
             '${DateTime.now().toLocal().toString().substring(0, 16)} · 缺件 0 · 加密副本读回一致，异机待核验。未备份';
       }
     } on ArchiveTooLarge catch (e) {
@@ -160,10 +171,15 @@ class _BackupButtonState extends State<BackupButton>
             typed = '';
             hidden = false;
             result = '';
+            reference = null;
           }),
           child: const Text('取消'),
         ),
       Text(result),
+      if (reference != null) ...[
+        const Text('请离线抄录源清单核对码，与副本编号一同交给独立验证端。离页后不再显示。'),
+        Text(reference!, key: ValueKey('source-manifest-${widget.scope}')),
+      ],
     ],
   );
 }

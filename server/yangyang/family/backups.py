@@ -147,7 +147,9 @@ def witnessed(db, row, board, master):
         reader = UUID(proof["reader"])
         stamp = proof["at"]
         if (
-            reader == row.session
+            type(proof.get("manifestVersion")) is not int
+            or proof["manifestVersion"] != 1
+            or reader == row.session
             or policy["reader"] != str(reader)
             or proof["archive"] != str(row.id)
             or proof["digest"] != row.digest

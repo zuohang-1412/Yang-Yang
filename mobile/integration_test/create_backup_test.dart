@@ -8,6 +8,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'accounts.dart';
+import 'backup_sample.dart';
+
+import 'package:yangyang/features/backup_manifest.dart';
 
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
@@ -109,18 +112,7 @@ void main() {
       appendActive: () => true,
       append: {...sample, 'draft': true, 'body': '排除草稿'},
     );
-    // Synthetic ten-frame H.264 clip followed by a 256 KiB free box.
-    final raw = Uint8List.fromList([
-      ...base64Decode(
-        'AAAAHGZ0eXBtcDQyAAAAAWlzb21tcDQxbXA0MgAAAAFtZGF0AAAAAAAAAaQAAAAeBgUaR1ZK3FxMQz+U78URPNFDqAH/zMz/AgAB5gCAAAAAQCW4IB/eCOVM/4JOabUNuzFeOietABEoZpK99/jJPC3AXC/EC9uzmbV4fTwUJiBkgwAAC8oFf/wChPO/YYCjjKgAAAAkIeEQX/5ADR0f/g/FocVa9/RruEQ6NAsJLTKjd1vcAEhQLf2cAAAAHyGogoS/8tZKsKzZVJ+VEMq7zCxbb447c1TYAH/HcJ0AAAAYAajBj//uTV2fmpHF/2+F9FtzAAKVSOYwAAAAKAGow4v/97CCzf/OcBIU3f4J7itpIRDVYhPpobwTnQ1vu0ABITpop4AAAAAaIeMhoiJ/AJHMQohDgSDRrhzmTFwATbJwcjAAAAAYIakGhF84F9ruP9uzOVgJFCDoAA17QWLAAAAAFAGpRYv/TNFgv9DxLIProAJENkGAAAAAFAGpR4l/SUsFXovGn4SOkAEwciNAAAAALSHlJaIjf5ARhtWb//HR/61LnmQK0J27A7oMKcq6kkwSvrFhr8hWYAPLs2SakAAAA0xtb292AAAAbG12aGQAAAAA51BtdedQbXUAAAJYAAACWAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAC2HRyYWsAAABcdGtoZAAAAAHnUG1151BtdQAAAAEAAAAAAAACWAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAQAAAAEAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAlgAAAB4AAEAAAAAAlBtZGlhAAAAIG1kaGQAAAAA51BtdedQbXUAAAJYAAACWFXEAAAAAAAxaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAENvcmUgTWVkaWEgVmlkZW8AAAAB921pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAbdzdGJsAAAAoXN0c2QAAAAAAAAAAQAAAJFhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAAJ2F2Y0MBZAAL/+EADCdkAAusVlDDeBBhFAEABCjuPLD9+PgAAAAACmZpZWwBAAAAAApjaHJtAAAAAAAYc3R0cwAAAAAAAAABAAAACgAAADwAAABgY3R0cwAAAAAAAAAKAAAAAQAAAHgAAAABAAABLAAAAAEAAAB4AAAAAQAAAAAAAAABAAAAPAAAAAEAAAEsAAAAAQAAAHgAAAABAAAAAAAAAAEAAAA8AAAAAQAAAHgAAAAUc3RzcwAAAAAAAAABAAAAAQAAABZzZHRwAAAAACAQEBgYEBAYGBAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAoAAAABAAAAPHN0c3oAAAAAAAAAAAAAAAoAAABmAAAAKAAAACMAAAAcAAAALAAAAB4AAAAcAAAAGAAAABgAAAAxAAAAFHN0Y28AAAAAAAAAAQAAACw=',
-      ),
-      0,
-      4,
-      0,
-      0,
-      ...'free'.codeUnits,
-      ...Uint8List(262136),
-    ]);
+    final raw = sampleVideo();
     int offset = 0;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(clipChannel, (
       call,
@@ -219,6 +211,9 @@ void main() {
           )
           .join(','),
     );
+    String reference(String scope) =>
+        t.widget<Text>(find.byKey(ValueKey('source-manifest-$scope'))).data!;
+    final personalReference = reference('个人');
     final reader = ApiClient(Transport());
     final token = (await testSession(reader, phone, '虚构')).token;
     final here = (await reader.deviceBoard(token)).here;
@@ -258,6 +253,15 @@ void main() {
       items.singleWhere((r) => r['photo'] != null)['photoHash'],
       sha256.convert(utf8.encode(png)).toString(),
     );
+    final rebuilt = SourceManifest();
+    for (final item in items) {
+      rebuilt.personal(item);
+    }
+    expect(
+      rebuilt.code(info.archive, owner, '个人') == personalReference,
+      isTrue,
+    );
+    expect(text.contains(personalReference), isFalse);
     final video = items.singleWhere((r) => r['clip'] != null);
     expect(video['clip'] == base64Encode(raw), isTrue);
     expect(video['video'], sha256.convert(raw).toString());
@@ -285,6 +289,15 @@ void main() {
     );
     final doc = jsonDecode(utf8.decode(familyBytes.takeBytes()));
     expect(doc['items'].single['body'], '虚构家庭文字');
+    final entry = doc['items'].single;
+    final familyInventory = SourceManifest()
+      ..family(entry['id'], entry['body'], entry['version']);
+    expect(
+      familyInventory.code(shared.archive, owner, family.family) ==
+          reference(family.family),
+      isTrue,
+    );
+    expect(t.any(find.byKey(const ValueKey('source-manifest-个人'))), isFalse);
     expect((await peerApi.backupIndex(peer.token)).entries, isEmpty);
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
