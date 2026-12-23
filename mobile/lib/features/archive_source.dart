@@ -7,6 +7,11 @@ typedef ArchiveEntry = ({
   String label,
   ArchiveKind kind,
   bool missing,
+  String author,
+  String date,
+  String body,
+  String accepted,
+  String stamp,
 });
 
 // A personal record must have known provenance. New grant/attachment fields
@@ -94,8 +99,16 @@ Future<bool> _clipPresent(
 Future<List<ArchiveEntry>> archiveSources(
   String owner,
   ArchiveMarks marks,
-  bool Function() active,
-) => _queued(owner, (db) async {
+  bool Function() active, {
+  Set<String>? selected,
+  Map<String, Uint8List>? media,
+}) => _queued(owner, (db) async {
+  var remaining = 52 * 1024 * 1024;
+  void reserve(int bytes) {
+    remaining -= bytes;
+    if (remaining < 0) throw RangeError('size');
+  }
+
   final entries = <ArchiveEntry>[];
   final ids = await db
       .customSelect(
@@ -119,11 +132,19 @@ Future<List<ArchiveEntry>> archiveSources(
         .toString()
         .split('T')
         .first;
+    final stamp = sha256
+        .convert(utf8.encode(raw.read<String>('payload')))
+        .toString();
     void add(ArchiveKind kind, String text, bool present) => entries.add((
       id: '$id/${kind.name}',
       label: '$date · $text',
       kind: kind,
       missing: !present,
+      stamp: stamp,
+      author: owner,
+      date: date,
+      accepted: '',
+      body: kind == ArchiveKind.diary ? row['body'] : '',
     ));
     final body = row['body'];
     if (row['kind'] != '影像' && body is String && body.trim().isNotEmpty) {
@@ -135,10 +156,25 @@ Future<List<ArchiveEntry>> archiveSources(
     if (row['photoHash'] != null ||
         row['photo'] != null ||
         row['kind'] == '影像') {
-      add(ArchiveKind.photo, '照片', await _photoPresent(row));
+      final ok = await _photoPresent(row);
+      add(ArchiveKind.photo, '照片', ok);
+      if (ok && selected?.contains('$id/photo') == true) {
+        reserve((row['photo'] as String).length * 3 ~/ 4);
+        media!['$id/photo'] = base64Decode(row['photo']);
+      }
     }
     if (row['video'] != null || row['videoBytes'] != null) {
-      add(ArchiveKind.video, '视频', await _clipPresent(db, id, row));
+      final ok = await _clipPresent(db, id, row);
+      add(ArchiveKind.video, '视频', ok);
+      if (ok && selected?.contains('$id/video') == true) {
+        reserve(row["videoBytes"] as int);
+        final bytes = BytesBuilder(copy: false);
+        await _checkClip(db, {...row, 'id': id}, (chunk) async {
+          if (!active()) throw StateError('cancelled');
+          bytes.add(base64Decode(ascii.decode(chunk)));
+        });
+        media!['$id/video'] = bytes.takeBytes();
+      }
     }
   }
   return entries;

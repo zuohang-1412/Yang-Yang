@@ -134,6 +134,8 @@ class ArchiveText(Model):
     copy_id: str
     title: str
     byline: str
+    body: str
+    accepted: str
     missing: bool
 
 
@@ -171,6 +173,8 @@ def archive_texts(current: Current, db: DB) -> ArchiveBoard:
                     copy_id=str(copy.id),
                     title=copy.title,
                     byline=copy.byline,
+                    body=copy.body or "",
+                    accepted=copy.accepted_at.isoformat(),
                     missing=not (copy.body or "").strip(),
                 )
             )

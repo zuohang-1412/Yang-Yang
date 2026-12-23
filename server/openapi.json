@@ -275,6 +275,14 @@
       "ArchiveText": {
         "additionalProperties": false,
         "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
           "byline": {
             "title": "Byline",
             "type": "string"
@@ -296,6 +304,8 @@
           "copyId",
           "title",
           "byline",
+          "body",
+          "accepted",
           "missing"
         ],
         "title": "ArchiveText",
