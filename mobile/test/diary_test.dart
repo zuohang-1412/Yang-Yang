@@ -332,7 +332,7 @@ void main() {
     expect(await todoRows('禾'), beforeTodos);
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 16);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 17);
     v3.execute('DROP TABLE inventory_uses');
     v3.execute('DROP TABLE inventory_batches');
     v3.execute('DROP TABLE inventory');
@@ -363,16 +363,35 @@ void main() {
     await localInventory(
       '禾',
       () async => true,
-      use: (id: 'old-use', item: 'old', batch: 'batch', quantity: 1),
+      use: (
+        discard: false,
+        id: 'old-use',
+        item: 'old',
+        batch: 'batch',
+        quantity: 1,
+      ),
     );
+    final v16 = sqlite3.open(file.path);
+    v16.execute("PRAGMA key = '${values[slot]}'");
+    v16.execute('ALTER TABLE inventory_uses DROP COLUMN discarded');
+    v16.execute('PRAGMA user_version=16');
+    v16.close();
     final zero = (await localInventory(
       '禾',
       () async => true,
-      use: (id: 'old-left', item: 'old', batch: null, quantity: 1),
+      use: (
+        discard: true,
+        id: 'old-left',
+        item: 'old',
+        batch: null,
+        quantity: 1,
+      ),
     )).items.single;
     expect(zero['quantity'], 0);
     expect(zero['batches'].single['cents'], 350);
     expect(zero['uses'], hasLength(2));
+    expect(zero['uses'].last['discarded'], 0);
+    expect(zero['uses'].first['discarded'], 1);
     final reopened = sqlite3.open(file.path);
     reopened.execute("PRAGMA key = '${values[slot]}'");
     expect(

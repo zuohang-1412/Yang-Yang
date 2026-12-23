@@ -213,42 +213,55 @@ class _InventoryState extends State<Inventory> {
     Map<String, dynamic> row,
     String? batch,
     int left,
-    String label,
-  ) {
+    String label, [
+    int? cents,
+  ]) {
     final active =
         pending != null &&
         pending!.item == row['id'] &&
         pending!.batch == batch;
     if (active) {
+      final action = pending!.discard ? '丢弃' : '领用';
+      final cost = pending!.discard ? ' · ${stockLoss(cents, 1)}' : '';
       return Column(
         children: [
           Text(
-            "确认从${row['location']}的${row['name']}（$label）领用 1 ${row['unit']}？不新增支出",
+            "确认从${row['location']}的${row['name']}（$label）$action 1 ${row['unit']}？$cost · 不新增支出",
           ),
           FilledButton(
             onPressed: busy ? null : () => refresh(use: pending),
-            child: const Text('确认领用'),
+            child: Text('确认$action'),
           ),
           TextButton(
             onPressed: busy ? null : () => setState(() => pending = null),
-            child: const Text('取消领用'),
+            child: Text('取消$action'),
           ),
         ],
       );
     }
-    return TextButton(
-      onPressed:
-          busy || left == 0 || pending != null || selected != null || first
-          ? null
-          : () => setState(() {
-              pending = (
-                id: const Uuid().v4(),
-                item: row['id'] as String,
-                batch: batch,
-                quantity: 1,
-              );
-            }),
-      child: Text("领用 1 ${row['unit']} · $label"),
+    return Wrap(
+      children: [
+        for (final discard in [false, true])
+          TextButton(
+            onPressed:
+                busy ||
+                    left == 0 ||
+                    pending != null ||
+                    selected != null ||
+                    first
+                ? null
+                : () => setState(() {
+                    pending = (
+                      discard: discard,
+                      id: const Uuid().v4(),
+                      item: row['id'] as String,
+                      batch: batch,
+                      quantity: 1,
+                    );
+                  }),
+            child: Text("${discard ? '丢弃' : '领用'} 1 ${row['unit']} · $label"),
+          ),
+      ],
     );
   }
 
@@ -261,6 +274,7 @@ class _InventoryState extends State<Inventory> {
         b['id']: "第${i + 1}批 · ${b['bought']}",
     };
 
+    final prices = {for (final b in batches) b['id']: b['cents'] as int};
     final left =
         row['quantity'] -
         batches.fold<int>(0, (sum, b) => sum + (b['remaining'] as int));
@@ -278,11 +292,11 @@ class _InventoryState extends State<Inventory> {
           ),
         ),
         Text("${labels[b['id']]} · 剩余 ${b['remaining']} $unit"),
-        consume(row, b['id'], b['remaining'], labels[b['id']]!),
+        consume(row, b['id'], b['remaining'], labels[b['id']]!, b['cents']),
       ],
       for (final u in uses)
         Text(
-          "${labels[u['batch']] ?? '未分批'} · 已领用 ${u['quantity']} $unit · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
+          "${labels[u['batch']] ?? '未分批'} · 已${u['discarded'] == 1 ? '丢弃' : '领用'} ${u['quantity']} $unit${u['discarded'] == 1 ? ' · ${stockLoss(prices[u['batch']], u['quantity'])}' : ''} · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
         ),
       if (selected == row['id']) ...[
         ...inputs(true),

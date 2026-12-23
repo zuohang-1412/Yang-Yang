@@ -344,3 +344,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.12 记录消耗
 
 沿用 v2.2.0 的双启动步骤，端口 18748。首次核对上层两批三盒，在测试传输层模拟断网，选旧批后收起、切换遮挡、再展开取消，重新选择并确认。两批各余一盒。冷启后核对流水和余量。另运行 `flutter test test/inventory_test.dart test/diary_test.dart` 核对回执丢失后同编号重放、并发、上限与旧库。
+
+## v0.11.13 记录丢弃
+
+在隔离测试服务上连续运行两次 flutter test --no-uninstall integration_test/inventory_test.dart，同一安装保留数据。第一次经待办领用并丢弃旧批，第二次复核冷启、遮挡和换号。前后核对隔离库 expenses 行数。test/diary_test.dart 验证旧库，test/inventory_test.dart 覆盖重放、并发和计损。
