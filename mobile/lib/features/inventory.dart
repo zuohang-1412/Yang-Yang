@@ -26,6 +26,44 @@ int? itemQuantity(String text) =>
     ? int.parse(text.trim())
     : null;
 
+String? restockLine(Map<String, dynamic> row, TodoBoard? board) {
+  final floor = row['minimum'];
+  if (!row.containsKey('minimum') || floor == 0) return null;
+  final label = "${row['name']} · ${row['location']}";
+  final check = '$label · 库存数值缺失或不一致，请本人核对';
+  final quantity = row['quantity'];
+  if (floor is! int || floor < 1 || quantity is! int || quantity < 0) {
+    return check;
+  }
+  if (quantity >= floor) return null;
+  final unit = row['unit'];
+  final batches = row['batches'];
+  if (batches is! List || unit is! String || unit.isEmpty) return check;
+  var loose = quantity;
+  final sources = <String>[];
+  for (final (i, b) in batches.indexed) {
+    final n = b['remaining'];
+    if (n is! int || n < 0 || n > loose) return check;
+    loose -= n;
+    sources.add("第${i + 1}批 · ${b['bought']} · 剩 $n $unit");
+  }
+  if (loose > 0 || batches.isEmpty) sources.add('未分批 $loose $unit');
+  final id = row['proposal'];
+  final order = board?.items
+      .where((a) => !a.incoming && a.todo == id)
+      .firstOrNull;
+  final status = board == null || id == null
+      ? '采购单暂无法核实，请联网刷新指派'
+      : order == null
+      ? (board.deleted.any((a) => a.todo == id) ? '原采购单已删除' : '未查到关联采购单')
+      : order.senderMs != 0 || order.recipientMs != 0
+      ? '已有采购单 · 已购'
+      : order.accepted
+      ? '已有采购单 · 已接受待买'
+      : '已有采购单 · 待接受';
+  return '$label · 余量 $quantity $unit · 下限 $floor $unit\n${sources.join("\n")}\n$status';
+}
+
 class Inventory extends StatefulWidget {
   const Inventory({
     super.key,
@@ -423,6 +461,10 @@ class _InventoryState extends State<Inventory> {
   @override
   Widget build(BuildContext context) {
     if (!current) return const SizedBox.shrink();
+    final suggestions = items
+        .map((r) => restockLine(r, widget.board))
+        .whereType<String>()
+        .toList();
     final results = items
         .where((r) => matchesItem(r, fields.last.text))
         .toList();
@@ -430,7 +472,7 @@ class _InventoryState extends State<Inventory> {
       title: const Text('按位置找物品'),
       subtitle: const Text('本机保存 · 仅自己可见'),
       onExpansionChanged: (open) {
-        if (open && !ready) refresh();
+        if (open) refresh();
       },
       children: [
         if (busy) const LinearProgressIndicator(),
@@ -438,6 +480,17 @@ class _InventoryState extends State<Inventory> {
         if (!ready && !busy)
           TextButton(onPressed: refresh, child: const Text('重新读取物品')),
         if (ready) ...[
+          ExpansionTile(
+            title: const Text('汇总补货建议'),
+            subtitle: const Text('仅本人开启下限的物品 · 采购单以上次指派同步为准'),
+            children: [
+              if (!busy) ...[
+                if (suggestions.isEmpty) const Text('暂无不足或待核对的物品'),
+                for (final line in suggestions) ListTile(title: Text(line)),
+                TextButton(onPressed: refresh, child: const Text('重新核对库存')),
+              ],
+            ],
+          ),
           SwitchListTile(
             title: const Text('遮挡私人物品缩略图'),
             value: hidden,

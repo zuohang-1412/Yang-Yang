@@ -1,3 +1,4 @@
+import 'package:yangyang/api/client.g.dart' show AssignedTodo, TodoBoard;
 import 'package:yangyang/features/todo.dart' show purchaseDiffers;
 import 'package:yangyang/features/inventory_batch.dart';
 
@@ -10,6 +11,73 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  test('按本人发出的建议编号匹配，忽略同名及收到的单，失去同步时隐藏旧状态', () {
+    final row = <String, dynamic>{
+      'name': '米',
+      'location': '厨房',
+      'unit': '袋',
+      'quantity': 0,
+      'minimum': 2,
+      'proposal': 'ours',
+      'batches': [],
+    };
+    AssignedTodo order(String id, {bool incoming = false}) => AssignedTodo(
+      revision: 1,
+      requestId: 'test',
+      rotated: false,
+      hasNext: false,
+      history: const [],
+      senderOperation: '',
+      recipientOperation: '',
+      senderMs: 0,
+      recipientMs: 0,
+      dueMs: 0,
+      todo: id,
+      title: '采购 · 米 × 2 袋',
+      incoming: incoming,
+      name: '虚构采购人',
+      accepted: true,
+    );
+    String? summary(List<AssignedTodo> items) => restockLine(
+      row,
+      TodoBoard(deleted: const [], people: const [], items: items),
+    );
+    expect(
+      summary([order('other'), order('ours', incoming: true)]),
+      contains('未查到关联采购单'),
+    );
+    final line = summary([order('ours'), order('ours')])!;
+    expect('已有采购单'.allMatches(line), hasLength(1));
+    expect(line, isNot(contains('虚构采购人')));
+    expect(restockLine(row, null), contains('暂无法核实'));
+  });
+  test('本人下限严格不足，零库存、旧库存和缺值分别核对', () {
+    final r = <String, dynamic>{
+      'name': '米',
+      'location': '柜',
+      'unit': '袋',
+      'quantity': 0,
+      'batches': <Map<String, dynamic>>[],
+    };
+    expect(restockLine(r, null), isNull);
+    r['minimum'] = 0;
+    expect(restockLine(r, null), isNull);
+    r['minimum'] = 2;
+    expect(restockLine(r, null), contains('余量 0 袋'));
+    r['quantity'] = 2;
+    expect(restockLine(r, null), isNull);
+    r['quantity'] = 1;
+    expect(restockLine(r, null), contains('未分批 1 袋'));
+    r['quantity'] = null;
+    expect(restockLine(r, null), contains('请本人核对'));
+    r['quantity'] = 1;
+    r['batches'] = [
+      {'remaining': null},
+    ];
+    expect(restockLine(r, null), contains('请本人核对'));
+    r['minimum'] = null;
+    expect(restockLine(r, null), contains('请本人核对'));
+  });
   test('耐用品按分四舍五入，零次和未知不推断', () {
     expect(
       costSummary(60000, 6000, 26000, 40),

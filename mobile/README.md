@@ -364,3 +364,7 @@ yangyang --here xcrun simctl launch "$DEVICE" "$app"
 ## v0.11.16 核算耐用品成本
 
 用全新虚构测试环境与隔离的本机 0066 服务，Android 转发 18742。仅在空白模拟器上开始。分别在 mobile 目录串行执行两轮 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 integration_test/durable_test.dart`。首轮从待办登记相机并保存，结束进程并保留安装。第二轮核对累计值、库存与换号隔离。两轮分别检查 DURABLE_OK cold=false 和 cold=true。运行 test/inventory_test.dart 和 test/diary_test.dart 复核旧库、批次来源、分币及事务边界。
+
+## v0.11.17 汇总补货建议
+
+在隔离的虚构账号服务上运行两次 `flutter test --no-uninstall -d <模拟器> integration_test/restock_summary_test.dart`，保留同一安装和服务数据。非默认端口需用 `--dart-define=YY_API_ORIGIN=http://127.0.0.1:端口`，Android 另设端口转发。首轮准备库存并邀请，次轮冷启读回、关闭提醒、补足库存和换号。两轮分别检查 `RESTOCK_OK cold=false` 和 `RESTOCK_OK cold=true`，重复整组需新测试环境。
