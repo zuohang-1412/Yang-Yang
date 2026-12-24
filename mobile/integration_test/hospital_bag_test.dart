@@ -25,6 +25,9 @@ class _Link extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (RegExp('虚构备用|虚构院单|虚构家务|虚构私信|pregnant|报告').hasMatch('$path $body')) {
+      fail('个人记录外发');
+    }
     if (offline) throw const ApiFailure('network');
     if (path.endsWith('/assignments') && method == 'POST') {
       invitations.add(body!);
@@ -209,8 +212,102 @@ void main() {
       if (round == 2) {
         expect((await hospitalBag(owner, verify)).first.packed, 2);
       }
+      const plan = (
+        season: '冬',
+        hospital: '虚构院单 毛巾',
+        family: '虚构家务',
+        names: '虚构备用',
+      );
+      expect(await bagPlan(owner, verify), round == 2 ? plan : emptyPlan);
+      expect(find.textContaining('虚构备用'), findsNothing);
+      await hit('小家 · 个人工具');
+      await see('入口已关闭');
+      expect(find.text('家庭准备清单'), findsNothing);
+      if (round == 0) {
+        await hit('选择孕期');
+        await hit('给未来的宝宝写信');
+        await see('还没有保存的信');
+        await t.enterText(find.byType(TextField).first, '虚构私信');
+        await hit('保存新信');
+        await see('出生后选择孩子');
+        await hit('家庭准备清单');
+        await see('备用名字');
+        await hit('冬');
+        for (final e in {
+          '医院清单（本人录入）': plan.hospital,
+          '家庭需要与分工草稿': plan.family,
+          '备用名字': plan.names,
+        }.entries) {
+          await t.enterText(find.byKey(ValueKey(e.key)), e.value);
+        }
+        await hit('保存准备记录');
+        await see('准备记录已保存在本人设备');
+        await expectLater(
+          bagPlan(owner, verify, expected: emptyPlan, save: plan),
+          throwsStateError,
+        );
+        var checks = 0;
+        await expectLater(
+          bagPlan(
+            owner,
+            () async => ++checks == 1,
+            expected: plan,
+            save: emptyPlan,
+          ),
+          throwsStateError,
+        );
+        expect(await bagPlan(owner, verify), plan);
+        await hit('待产包清单');
+        await see('调整毛巾数量');
+        await t.enterText(find.byType(TextFormField).last, '2');
+        await t.pumpAndSettle();
+        await hit('调整毛巾数量');
+        await t.enterText(find.byKey(const ValueKey('bagcount')), '6');
+        expect(
+          t
+              .widget<TextButton>(
+                find.widgetWithText(TextButton, '加入本人待办 · 毛巾 × 3 条'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await hit('刷新清单与库存');
+        await hit('取消调整');
+        expect(await todoRows(owner), isEmpty);
+        for (final amount in ['8', '7']) {
+          await hit('调整毛巾数量');
+          await t.enterText(find.byKey(const ValueKey('bagcount')), amount);
+          await hit('保存需要数量');
+          await see('毛巾 · 需要 $amount 条');
+        }
+        await t.enterText(find.byType(TextFormField).last, '2');
+        await t.pumpAndSettle();
+        link.offline = false;
+        await hit('加入本人待办 · 毛巾 × 3 条');
+        await see('同名待办已存在');
+        link.offline = true;
+        await hit('暂停并关闭入口');
+        await see('入口已关闭');
+        expect(find.text('虚构备用'), findsNothing);
+      }
+      Navigator.of(t.element(find.text('入口已关闭'))).pop();
+      await t.pumpAndSettle();
       link.offline = false;
       await hit('重新连接');
+      if (round == 2) {
+        await hit('小家 · 个人工具');
+        await see('入口已关闭');
+        await hit('选择孕期');
+        await hit('家庭准备清单');
+        await see('虚构备用');
+        await see('虚构院单');
+        await hit('给未来的宝宝写信');
+        await see('第 1 封');
+        await hit(t.widget<Text>(find.textContaining('第 1 封')).data!);
+        await see('虚构私信');
+        Navigator.of(t.element(find.text('家庭准备清单'))).pop();
+        await t.pumpAndSettle();
+      }
       link.offline = true;
       await hit('待办');
       await hit('待产包清单');
@@ -240,9 +337,11 @@ void main() {
       await hit('开启本次指派同步');
       await see('刷新指派');
       if (round == 0) {
-        await t.enterText(find.byType(TextFormField).last, '2');
-        await t.pumpAndSettle();
-        await hit('加入本人待办 · 毛巾 × 3 条');
+        expect(
+          (await todoRows(owner)).where((e) => e.title == title),
+          hasLength(1),
+        );
+        expect(find.text('调整毛巾数量'), findsNothing);
         await see('$title · 负责人 · 我');
         await see('同名待办已存在');
         final person = (await board()).people.single;
@@ -263,7 +362,10 @@ void main() {
         final item = (await board()).items.single;
         expect(item.title, title);
         expect(item.planned, 3);
-        expect(item.toJson().toString(), isNot(matches('柜子|架子|待产|私人物品|孕期|预约')));
+        expect(
+          item.toJson().toString(),
+          isNot(matches('虚构备用|虚构私信|虚构院单|虚构家务|报告|柜子|架子|待产|私人物品|孕期|预约')),
+        );
         await hit('接受并加入采购单');
         await see('负责人 · 我');
         expect((await board()).items.single.accepted, isTrue);

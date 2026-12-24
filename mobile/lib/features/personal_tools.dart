@@ -1,3 +1,4 @@
+import 'family_preparation.dart';
 import 'week_guide.dart';
 import 'preparation_folder.dart';
 import 'health_calendar.dart';
@@ -278,6 +279,12 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   protectReport,
                   key: ValueKey(('folder', stage)),
                   report: stage == PersonalStage.pregnant,
+                ),
+              if (stage == PersonalStage.pregnant)
+                FamilyPreparation(
+                  widget.entry.owner,
+                  widget.entry.repository,
+                  () => mounted && !locked && !busy,
                 ),
               BabyLetters(
                 key: ValueKey(stage),

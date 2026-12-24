@@ -2,6 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/diary_store.dart';
 
 void main() {
+  test('旧库空记录与本人输入上限，拒绝未知季节', () {
+    expect(validPlan(emptyPlan), isTrue);
+    bool valid(String s, int n, int h) => validPlan((
+      season: s,
+      hospital: '物' * h,
+      family: '需' * h,
+      names: '名' * n,
+    ));
+    expect(valid('冬', 120, 600), isTrue);
+    expect(valid('其他', 1, 1), isFalse);
+    expect(valid('夏', 121, 1), isFalse);
+    expect(valid('春', 1, 601), isFalse);
+  });
   const line = (
     need: (name: '毛巾', count: 5, unit: '条'),
     stock: 3,
