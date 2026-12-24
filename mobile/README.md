@@ -603,3 +603,11 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```sh
 yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18186 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/companion_time_test.dart
 ```
+
+### v0.13.8 个人周期趋势
+
+在隔离测试 schema 用 tests.test_child_registration.pair 准备虚构账号，PAIR 取 9400 到 9418 之间未用的偶数。服务只监听本机 18187，Android 反向转发同端口。每端保留安装按 start、restore、paused 顺序运行，后两轮启动时注入断网，再恢复传输。[个人日历操作](../docs/PRD.md#v0138-个人周期趋势)
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18187 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/cycle_trends_test.dart
+```

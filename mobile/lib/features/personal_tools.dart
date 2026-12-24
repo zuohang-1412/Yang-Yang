@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'cycle_trends.dart';
+
 import 'check_calendar.dart';
 import 'baby_letters.dart';
 import 'pause_review.dart';
@@ -427,6 +429,24 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                     ),
                   ],
                 ],
+                CycleTrends(
+                  widget.entry.repository,
+                  widget.entry.owner,
+                  revision,
+                  rows,
+                  !busy && removing == null,
+                  (date, isStart) {
+                    setState(() {
+                      if (isStart) {
+                        start.text = date;
+                      } else {
+                        end.text = date;
+                      }
+                      error = null;
+                    });
+                    Scrollable.ensureVisible(editor.currentContext!);
+                  },
+                ),
               ],
             ],
           ],
