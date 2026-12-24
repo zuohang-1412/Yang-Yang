@@ -1,5 +1,9 @@
 import 'accounts.dart';
 
+import 'package:crypto/crypto.dart';
+import 'package:http/testing.dart';
+import 'package:yangyang/features/chat_service.dart';
+
 import 'dart:io';
 import 'dart:convert';
 
@@ -49,8 +53,16 @@ void trainingFlow({required bool weekly}) {
     );
     final link = _Link();
     addTearDown(link.close);
+    var modelCalls = 0;
+    addTearDown(() => expect(modelCalls, 0));
     final c = ProviderContainer(
       overrides: [
+        chatClientFactory.overrideWithValue(
+          () => MockClient((_) async {
+            modelCalls++;
+            throw StateError('本机回顾禁止请求模型');
+          }),
+        ),
         identityProvider.overrideWithValue(
           IdentityRepository(ApiClient(link), vault),
         ),
@@ -98,14 +110,16 @@ void trainingFlow({required bool weekly}) {
     }
 
     const mode = String.fromEnvironment('MODE', defaultValue: 'start');
+    late String owner;
     if (mode == 'start') {
-      await testAccount(
+      final account = await testAccount(
         repo,
         weekly
             ? (Platform.isIOS ? '13900149400' : '13900149401')
             : (Platform.isIOS ? '13900149300' : '13900149301'),
         '虚构小禾',
       );
+      owner = account.profile.yangyangId;
     } else {
       link.offline = true;
     }
@@ -134,9 +148,12 @@ void trainingFlow({required bool weekly}) {
       await see('累计实练 0 分钟');
       if (weekly) {
         // Seed only historical plans. The three outcomes are entered through the UI.
-        final key = (await vault.readAll()).keys.singleWhere(
-          (k) => k.endsWith('.plans'),
+        final scope = IdentityRepository.sessionKey.replaceFirst(
+          RegExp(r'\.session$'),
+          '',
         );
+        final key =
+            '$scope.profile.${sha256.convert(utf8.encode(owner))}.plans';
         final rows = jsonDecode((await vault.read(key: key))!) as List;
         final now = DateTime.now();
         for (var i = 1; i <= 3; i++) {
@@ -173,6 +190,9 @@ void trainingFlow({required bool weekly}) {
         }
       }
       await hit('回顾七天进展');
+      await see('训练进展小结');
+      await see('上周暂无记录');
+      expect(find.textContaining('感受0'), findsNothing);
       await see('七天实练 32 分钟');
       for (final o in Outcome.values) {
         await see('${o.label} 1 次');
