@@ -1870,6 +1870,85 @@ final class Departure {
   };
 }
 
+final class DepartureCard {
+  const DepartureCard({
+    required this.token,
+    required this.incoming,
+    required this.peer,
+    required this.start,
+    required this.place,
+    required this.state,
+  });
+  final String token;
+  final bool incoming;
+  final String peer;
+  final int start;
+  final String place;
+  final String state;
+  factory DepartureCard.fromJson(Map<String, dynamic> data) => DepartureCard(
+    token: data['token'] as String,
+    incoming: data['incoming'] as bool,
+    peer: data['peer'] as String,
+    start: data['start'] as int,
+    place: data['place'] as String,
+    state: data['state'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'incoming': incoming,
+    'peer': peer,
+    'start': start,
+    'place': place,
+    'state': state,
+  };
+}
+
+final class DepartureDraft {
+  const DepartureDraft({
+    required this.nonce,
+    required this.owner,
+    required this.recipient,
+    required this.start,
+    required this.place,
+    required this.token,
+  });
+  final String nonce;
+  final String owner;
+  final String recipient;
+  final int start;
+  final String place;
+  final String token;
+  factory DepartureDraft.fromJson(Map<String, dynamic> data) => DepartureDraft(
+    nonce: data['nonce'] as String,
+    owner: data['owner'] as String,
+    recipient: data['recipient'] as String,
+    start: data['start'] as int,
+    place: data['place'] as String,
+    token: data['token'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'nonce': nonce,
+    'owner': owner,
+    'recipient': recipient,
+    'start': start,
+    'place': place,
+    'token': token,
+  };
+}
+
+final class DepartureList {
+  const DepartureList({required this.cards});
+  final List<DepartureCard> cards;
+  factory DepartureList.fromJson(Map<String, dynamic> data) => DepartureList(
+    cards: (data['cards'] as List)
+        .map((item) => DepartureCard.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'cards': cards.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class Departures {
   const Departures({required this.items});
   final List<Departure> items;
@@ -7730,6 +7809,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/calendar/invitations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DepartureCard> departurePreview(
+    DepartureDraft body,
+    String token,
+  ) async {
+    return DepartureCard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/departure',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DepartureList> departureTasks(
+    ScheduleRequest body,
+    String token,
+  ) async {
+    return DepartureList.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/departures',
         body: body.toJson(),
         token: token,
       ),

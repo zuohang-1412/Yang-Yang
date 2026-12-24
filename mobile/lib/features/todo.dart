@@ -64,6 +64,8 @@ class Todos extends StatefulWidget {
 class TodosState extends State<Todos> with WidgetsBindingObserver {
   // 打开一个入口时销毁另一个入口的结果和请求，避免同时显示两个家庭。
   int calendarEpoch = 0, todayEpoch = 0;
+  // 隔离输入框滚动位置与外层折叠状态，避免读取到同一存储键。
+  final calendarStorage = PageStorageBucket();
 
   Timer? tick;
   void refresh() {
@@ -1410,11 +1412,14 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                     repo: widget.repo,
                     verify: widget.verify,
                   ),
-                  SharedCalendar(
-                    key: ValueKey('calendar-$calendarEpoch'),
-                    onOpen: () => setState(() => todayEpoch++),
-                    repo: widget.repo,
-                    verify: widget.verify,
+                  PageStorage(
+                    bucket: calendarStorage,
+                    child: SharedCalendar(
+                      key: ValueKey('calendar-$calendarEpoch'),
+                      onOpen: () => setState(() => todayEpoch++),
+                      repo: widget.repo,
+                      verify: widget.verify,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   const Text(

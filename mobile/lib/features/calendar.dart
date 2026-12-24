@@ -10,6 +10,7 @@ part "text_todo.dart";
 part 'today_sources.dart';
 part 'common_week.dart';
 part 'meal.dart';
+part 'departures.dart';
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
   final start = DateTime(d.year, d.month, switch (mode) {
@@ -906,6 +907,12 @@ class _CalendarState extends State<SharedCalendar>
           ...overview(data!),
         ],
         if (home case final h?) ...[
+          _Departures(
+            key: ValueKey(('departures', roster(h))),
+            home: h,
+            repo: widget.repo,
+            verify: widget.verify,
+          ),
           ...view(h),
           commonPanel(h, busy, () => load()),
         ],

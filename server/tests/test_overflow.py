@@ -92,7 +92,7 @@ def exercise(client, engine, monkeypatch):
     with engine.begin() as connection:
         cfg.attributes["connection"] = connection
         command.downgrade(cfg, "0071")
-        command.upgrade(cfg, "0072")
+        command.upgrade(cfg, "head")
         command.check(cfg)
     now = end - timedelta(microseconds=1)
     assert all(not review(u).json()["deadline"] for u in (a, b))
