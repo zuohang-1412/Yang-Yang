@@ -120,7 +120,11 @@ void main() {
     if (!restore) {
       await testAccount(
         repo,
-        Platform.isIOS ? '13900149700' : '13900149701',
+        const bool.fromEnvironment('ADOPT')
+            ? (Platform.isIOS ? '13900147510' : '13900147512')
+            : Platform.isIOS
+            ? '13900149700'
+            : '13900149701',
         '虚构小禾',
       );
       final api = ApiClient(link);
@@ -128,7 +132,11 @@ void main() {
       if (homes.items.isEmpty) {
         final peer = await testSession(
           api,
-          Platform.isIOS ? '13900149900' : '13900149901',
+          const bool.fromEnvironment('ADOPT')
+              ? (Platform.isIOS ? '13900147520' : '13900147522')
+              : Platform.isIOS
+              ? '13900149900'
+              : '13900149901',
           '虚构家人',
         );
         final inv = await api.invitePartner(
@@ -154,7 +162,23 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
-    if (const bool.fromEnvironment('TRAINING')) {
+    const adopt = bool.fromEnvironment('ADOPT');
+    if (adopt && restore) {
+      await hit('小家 · 运动');
+      await hit('我已成年，查看本人计划');
+      await see('组合训练');
+      await see('3. 站姿提踵 · 20 秒 · 间歇 0 秒');
+      final restored = decodePlans(
+        await repo.dailyPlans((await repo.diaryOwner())!),
+      ).values.single;
+      expect(restored.training?.minutes, 17);
+      expect(restored.training?.note, '虚构私密感受');
+      await see('总时长 4 分钟');
+      await see('虚构私密感受');
+      expect(calls, isEmpty);
+      return;
+    }
+    if (adopt || const bool.fromEnvironment('TRAINING')) {
       final owner = (await repo.diaryOwner())!;
       final setup = ChatConnection(repo, owner, c.read(chatClientFactory));
       await setup.configure(
@@ -173,12 +197,14 @@ void main() {
           expected: before,
         );
       }
-      before = await repo.dailyPlans(
-        owner,
-        original: day,
-        training: Training(Outcome.partial, 17, '虚构私密感受'),
-        expected: before,
-      );
+      if (!adopt) {
+        before = await repo.dailyPlans(
+          owner,
+          original: day,
+          training: Training(Outcome.partial, 17, '虚构私密感受'),
+          expected: before,
+        );
+      }
       for (final label in [
         '小家 · 运动',
         '我已成年，查看本人计划',
@@ -227,6 +253,43 @@ void main() {
           ],
         });
       }
+      if (adopt) {
+        await hit('站姿提踵');
+        await hit('20 秒');
+        await see('总时长 4 分钟');
+        await see('3. 站姿提踵 · 20 秒 · 间歇 0 秒');
+        await hit('采用到今天');
+        await see('替换 骑行');
+        await hit('取消');
+        expect(await repo.dailyPlans(owner), before);
+        await hit('放弃草稿');
+        expect(await repo.dailyPlans(owner), before);
+        await hit('预览外发内容');
+        await hit('确认授权并发送');
+        await see('总时长 5 分钟');
+        await hit('站姿提踵');
+        await hit('20 秒');
+        await see('总时长 4 分钟');
+        await hit('采用到今天');
+        await hit('确认采用');
+        await see('已保存当天计划');
+        await see('3. 站姿提踵 · 20 秒 · 间歇 0 秒');
+        final saved = await repo.dailyPlans(owner);
+        final plan = decodePlans(saved).values.single;
+        expect(plan.start, 500);
+        expect(plan.routine!.seconds, 240);
+        await repo.dailyPlans(
+          owner,
+          original: day,
+          training: Training(Outcome.partial, 17, '虚构私密感受'),
+          expected: saved,
+        );
+        expect(calls.length, 4);
+        return;
+      }
+      await hit('采用到今天');
+      await see('今天已有实练登记');
+      expect(await repo.dailyPlans(owner), before);
       await hit('返回手动安排');
       await see('我的运动计划');
       return;

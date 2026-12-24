@@ -1,4 +1,6 @@
-import 'dart:convert';
+import 'routine.dart';
+export 'routine.dart';
+import 'plan.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,100 +8,18 @@ import 'package:material_ui/material_ui.dart';
 import 'chat_service.dart';
 import 'identity/data/identity_repository.dart';
 
-const fields = {
-  '目标': ['日常活动', '力量练习'],
-  '可用时间': ['5 分钟', '10 分钟', '15 分钟'],
-  '器材': ['无器材', '有哑铃'],
-  '经验': ['入门', '有基础'],
-  '排除项': ['排除跳跃', '不排除跳跃'],
-};
-
-enum Movement {
-  march('原地踏步'),
-  step('左右移步'),
-  reach('站姿伸展'),
-  squat('徒手半蹲', strength: true),
-  raise('站姿提踵', strength: true),
-  curl('哑铃弯举', strength: true, weight: true),
-  jump('开合跳', jumping: true, advanced: true);
-
-  const Movement(
-    this.label, {
-    this.strength = false,
-    this.weight = false,
-    this.jumping = false,
-    this.advanced = false,
-  });
-  final String label;
-  final bool strength, weight, jumping, advanced;
-}
-
-class TrainingRequest {
-  TrainingRequest(Map<String, String> input)
-    : values = Map.unmodifiable(input) {
-    if (values.length != fields.length ||
-        fields.entries.any((e) => !e.value.contains(values[e.key]))) {
-      throw const FormatException();
-    }
-  }
-  final Map<String, String> values;
-  int get seconds => int.parse(values['可用时间']!.split(' ').first) * 60;
-  List<String> get allowed => [
-    for (final m in Movement.values)
-      if ((!m.weight || values['器材'] == '有哑铃') &&
-          (!m.jumping || values['排除项'] == '不排除跳跃') &&
-          (!m.advanced || values['经验'] == '有基础') &&
-          (values['目标'] != '力量练习' || m.strength))
-        m.label,
-  ];
-  String get prompt => [
-    '请为成人生成训练草稿。',
-    for (final key in fields.keys) '$key：${values[key]}',
-    '仅可选：${allowed.join("、")}。仅返回 JSON 数组 [总秒数,[[动作名,动作秒数,随后间歇秒数],...]]。',
-    '2 至 12 步，每步 15 至 90 秒，间歇 5 至 60 秒，末步间歇为 0。用整数，总时长含间歇，恰好 $seconds 秒。',
-  ].join('\n');
-
-  String? verify(String response) {
-    if (response.length > 2000) return null;
-    try {
-      final data = jsonDecode(response);
-      if (data is! List ||
-          data.length != 2 ||
-          data.first is! int ||
-          data.first != seconds) {
-        return null;
-      }
-      final steps = data.last;
-      if (steps is! List || steps.length < 2 || steps.length > 12) return null;
-      int total = 0;
-      final lines = <String>[];
-      for (final (i, row) in steps.indexed) {
-        if (row is! List || row.length != 3 || !allowed.contains(row[0])) {
-          return null;
-        }
-        final work = row[1], rest = row[2];
-        if (work is! int ||
-            rest is! int ||
-            work < 15 ||
-            work > 90 ||
-            (i == steps.length - 1 ? rest != 0 : rest < 5 || rest > 60)) {
-          return null;
-        }
-        total += work + rest;
-        lines.add('${i + 1}. ${row[0]} · $work 秒 · 间歇 $rest 秒');
-      }
-      if (total != seconds) return null;
-      return [...lines, '总时长 ${total ~/ 60} 分钟（含间歇）'].join('\n');
-    } on FormatException {
-      return null;
-    }
-  }
-}
-
 class TrainingDraft extends ConsumerStatefulWidget {
-  const TrainingDraft(this.repo, this.owner, {super.key});
+  const TrainingDraft(
+    this.repo,
+    this.owner,
+    this.raw,
+    this.revision, {
+    super.key,
+  });
   final IdentityRepository repo;
   final String owner;
+  final String? raw;
+  final int revision;
   @override
   ConsumerState<TrainingDraft> createState() => _TrainingDraftState();
 }
@@ -108,7 +28,151 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
     with WidgetsBindingObserver {
   final answers = <String, String>{};
   late final ChatConnection chat;
-  final revision = IdentityRepository.sessionRevision.value;
+  Routine? routine;
+  bool saving = false;
+  String day = '';
+  int start = 1080;
+  DailyPlan? get old => decodePlans(widget.raw)[day];
+  int get revision => widget.revision;
+  void discard() {
+    routine = null;
+    message = '';
+  }
+
+  Future<void> adopt() async {
+    final r = routine;
+    if (!active || saving || r == null || r.issue != null) return;
+    setState(() {
+      saving = true;
+      message = '';
+    });
+    try {
+      if (day != planDay(DateTime.now())) throw StateError('草稿已过期，请重新生成');
+      if (old?.training != null) throw StateError('今天已有实练登记，原计划已保留');
+      final plan = DailyPlan(day, '组合训练', start, r.seconds ~/ 60, null, r);
+      final description = old == null ? '新增当天计划' : '替换 ${old!.summary}';
+      if (!await confirm(
+            '采用到今天？',
+            '$description\n$day · ${plan.summary}\n${r.summary}',
+            '确认采用',
+          ) ||
+          !active ||
+          routine != r) {
+        return;
+      }
+      final saved = await widget.repo.dailyPlans(
+        widget.owner,
+        save: plan,
+        original: old?.day,
+        expected: widget.raw,
+        draftRevision: revision,
+      );
+      if (mounted && active && ModalRoute.of(context)!.isCurrent) {
+        Navigator.pop(context, saved);
+      }
+    } on FormatException {
+      message = '训练不能跨日，请提前开始';
+    } on StateError catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = '未能核实保存结果，请返回重新查看。';
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  void adjust(Routine r, int i, int seconds) {
+    if (active && routine == r) {
+      setState(() {
+        routine = r.replace(i, r.steps[i].$1, work: seconds);
+        message = '';
+      });
+    }
+  }
+
+  List<Widget> review(Routine r) => [
+    Text(r.summary),
+    const Text('可替换动作或调整秒数，间歇不变。仅在本机修改。'),
+    for (final (i, step) in r.steps.indexed) ...[
+      Wrap(
+        spacing: 6,
+        children: [
+          Text('第${i + 1}项'),
+          for (final name in r.request.allowed)
+            ChoiceChip(
+              label: Text(name),
+              selected: name == step.$1,
+              onSelected: saving
+                  ? null
+                  : (_) {
+                      if (active && routine == r) {
+                        setState(() {
+                          routine = r.replace(i, name);
+                          message = '';
+                        });
+                      }
+                    },
+            ),
+        ],
+      ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final n in {20, 30, 45, 60, 80, 90, step.$2}.toList()..sort())
+            ChoiceChip(
+              label: Text('$n 秒'),
+              selected: n == step.$2,
+              onSelected: saving ? null : (_) => adjust(r, i, n),
+            ),
+          IconButton(
+            tooltip: '减一秒',
+            onPressed: saving || step.$2 == 15
+                ? null
+                : () => adjust(r, i, step.$2 - 1),
+            icon: const Icon(Icons.remove),
+          ),
+          IconButton(
+            tooltip: '加一秒',
+            onPressed: saving || step.$2 == 90
+                ? null
+                : () => adjust(r, i, step.$2 + 1),
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+      const Divider(),
+    ],
+    Text(r.summary.split('\n').last),
+    if (r.issue case final issue?) Text(issue),
+    OutlinedButton(
+      onPressed: saving
+          ? null
+          : () async {
+              final time = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(hour: start ~/ 60, minute: start % 60),
+              );
+              if (active && routine == r && time != null) {
+                setState(() {
+                  start = time.hour * 60 + time.minute;
+                  message = '';
+                });
+              }
+            },
+      child: Text(
+        '今天开始 · ${TimeOfDay(hour: start ~/ 60, minute: start % 60).format(context)}',
+      ),
+    ),
+    FilledButton(
+      onPressed: saving || r.issue != null ? null : adopt,
+      child: const Text('采用到今天'),
+    ),
+    TextButton(
+      onPressed: saving ? null : () => setState(discard),
+      child: const Text('放弃草稿'),
+    ),
+  ];
+
   bool get active =>
       mounted && revision == IdentityRepository.sessionRevision.value;
   bool busy = false;
@@ -134,7 +198,7 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
     chat.close();
     answers.clear();
     setState(() {
-      message = '';
+      discard();
       generation++;
     });
   }
@@ -142,6 +206,10 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed && busy) cancel();
+    if (state == AppLifecycleState.paused && routine != null) {
+      generation++;
+      setState(discard);
+    }
   }
 
   @override
@@ -164,6 +232,13 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
 
   Future<bool> confirm(String title, String body, String button) async {
     final id = generation;
+    bool closed = false;
+    void finish(BuildContext c, bool accepted) {
+      if (closed) return;
+      closed = true;
+      Navigator.pop(c, accepted);
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => ValueListenableBuilder(
@@ -174,12 +249,12 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
           content: Text(active ? body : '账号已变化'),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(c),
+              onPressed: () => finish(c, false),
               child: const Text('取消'),
             ),
             if (active)
               FilledButton(
-                onPressed: () => Navigator.pop(c, true),
+                onPressed: () => finish(c, true),
                 child: Text(button),
               ),
           ],
@@ -190,6 +265,10 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
   }
 
   Future<void> preview() async {
+    if (!active || busy || saving) return;
+    day = planDay(DateTime.now());
+    start = old?.start ?? 1080;
+    discard();
     final request = TrainingRequest(answers);
     final id = ++generation;
     bool valid() => active && id == generation;
@@ -217,7 +296,8 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
         training: true,
       );
       if (valid()) {
-        message = request.verify(result) ?? '无法核实动作或时间，已拒绝草稿。可返回手动安排。';
+        routine = request.parse(result);
+        if (routine == null) message = '无法核实动作或时间，已拒绝草稿。可返回手动安排。';
       }
     } catch (e) {
       if (valid()) message = '${e is ChatIssue ? e.message : "生成失败。"} 可返回手动安排。';
@@ -236,7 +316,7 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('仅供成人参考，不含个人记录。草稿不会保存或改动计划。'),
+                const Text('仅供成人参考，不含个人记录。确认采用前不改动计划。'),
                 for (final field in fields.entries) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -249,18 +329,20 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
                         ChoiceChip(
                           label: Text(value),
                           selected: answers[field.key] == value,
-                          onSelected: busy
+                          onSelected: busy || saving
                               ? null
                               : (_) => setState(() {
                                   answers[field.key] = value;
-                                  message = '';
+                                  discard();
                                 }),
                         ),
                     ],
                   ),
                 ],
                 const SizedBox(height: 16),
-                if (busy)
+                if (routine case final r?)
+                  ...review(r)
+                else if (busy)
                   OutlinedButton(onPressed: cancel, child: const Text('取消生成'))
                 else
                   FilledButton(
@@ -269,7 +351,7 @@ class _TrainingDraftState extends ConsumerState<TrainingDraft>
                   ),
                 if (message.isNotEmpty) Text(message),
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: saving ? null : () => Navigator.pop(context),
                   child: const Text('返回手动安排'),
                 ),
               ],

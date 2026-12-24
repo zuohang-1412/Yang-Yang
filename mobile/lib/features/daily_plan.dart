@@ -169,6 +169,8 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
           activity!,
           time.hour * 60 + time.minute,
           minutes,
+          null,
+          current?.routine,
         ),
       );
     } on FormatException {
@@ -362,15 +364,27 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                     OutlinedButton(
                       onPressed: busy
                           ? null
-                          : () => Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => TrainingDraft(
-                                  widget.entry.repo,
-                                  widget.entry.owner,
+                          : () async {
+                              final result = await Navigator.push<String>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => TrainingDraft(
+                                    widget.entry.repo,
+                                    widget.entry.owner,
+                                    raw,
+                                    revision,
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                              if (valid && result != null) {
+                                setState(() {
+                                  raw = result;
+                                  opened = true;
+                                  view = DateUtils.dateOnly(widget.entry.now());
+                                  message = '已保存当天计划';
+                                });
+                              }
+                            },
                       child: const Text('AI 生成训练草稿'),
                     ),
                   if (!editing)
@@ -391,18 +405,22 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                   dates(),
                   const Divider(),
                   if (editing) ...[
-                    const Text('选择熟悉的项目'),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final a in DailyPlan.activities)
-                          ChoiceChip(
-                            label: Text(a),
-                            selected: a == activity,
-                            onSelected: (_) => setState(() => activity = a),
-                          ),
-                      ],
-                    ),
+                    if (current?.routine != null)
+                      Text('组合训练 · ${current!.minutes} 分钟，改期保留动作和时长')
+                    else ...[
+                      const Text('选择熟悉的项目'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final a in DailyPlan.activities)
+                            ChoiceChip(
+                              label: Text(a),
+                              selected: a == activity,
+                              onSelected: (_) => setState(() => activity = a),
+                            ),
+                        ],
+                      ),
+                    ],
                     OutlinedButton(
                       onPressed: () async {
                         final ticket = epoch;
@@ -417,11 +435,14 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                       },
                       child: Text(start?.format(context) ?? '选择开始时间'),
                     ),
-                    TextField(
-                      controller: duration,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '可用时长（分钟）'),
-                    ),
+                    if (current?.routine == null)
+                      TextField(
+                        controller: duration,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: '可用时长（分钟）',
+                        ),
+                      ),
                     const SizedBox(height: 16),
                     FilledButton(onPressed: save, child: const Text('保存计划')),
                     TextButton(
@@ -439,6 +460,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                     const SizedBox(height: 16),
                     Text('累计实练 ${totalMinutes(raw)} 分钟'),
                     if (current case final p?) ...[
+                      if (p.routine case final r?) Text(r.summary),
                       if (p.training case final t?) ...[
                         Text('${t.outcome.label} · 实练 ${t.minutes} 分钟'),
                         if (t.note.isNotEmpty) Text(t.note),
