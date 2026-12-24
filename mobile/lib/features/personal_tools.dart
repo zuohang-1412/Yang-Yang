@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'baby_letters.dart';
+import 'pause_review.dart';
 import 'identity/data/identity_repository.dart';
 
 class PersonalTools extends StatelessWidget {
@@ -189,6 +190,13 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                 TextButton(
                   onPressed: busy ? null : () => update(PersonalStage.off),
                   child: const Text('暂停并关闭入口'),
+                ),
+              if (stage == PersonalStage.off)
+                PauseReview(
+                  widget.entry.repository,
+                  widget.entry.owner,
+                  revision,
+                  enabled: !busy,
                 ),
               if (stage == PersonalStage.pregnant)
                 const Text('切换或暂停会关闭书信回看提醒，保留原信。'),

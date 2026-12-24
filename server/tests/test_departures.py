@@ -83,6 +83,32 @@ def test_departures(client, engine, monkeypatch):
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(race, [(a, ra, "withdraw"), (b, rb, "accept")])) == [200, 409]
+    # Confirming one change must leave unrelated invitations intact.
+    tokens = []
+    for i in range(3):
+        draft["start"] += 1000
+        draft["place"] = f"集合点{i}"
+        k = preview()
+        send(k)
+        tokens.append(k)
+    keep, withdraw, cancel = tokens
+    tasks(b, "accept", keep)
+    tasks(b, "accept", cancel)
+    tasks(a, "cancel", withdraw, 409)
+    tasks(a, "withdraw", cancel, 409)
+    tasks(x, "cancel", cancel, 409)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(race, [(a, ra, "cancel"), (a, ra, "cancel")])) == [200, 409]
+    tasks(a, "withdraw", withdraw)
+    for user in (a, b):
+        cards = {c["token"]: c for c in tasks(user)["cards"]}
+        assert cards[keep]["state"] == "accepted" and cards[keep]["place"] == "集合点0"
+        for token, state in [(withdraw, "withdrawn"), (cancel, "cancelled")]:
+            card = cards[token]
+            assert card["state"] == state and not card["place"] and not card["start"]
+            assert set(card) == {"peer", "incoming", "state", "place", "token", "start"}
+    assert not tasks(x)["cards"]
+    assert "集合点" not in str(call(b, "read", {"query": "集合点"}))
     draft["start"] += 1000
     k = preview()
     send(k)
@@ -97,3 +123,4 @@ def test_departures(client, engine, monkeypatch):
             {"ref": ra},
         )
     tasks(b, status=409)
+    tasks(a, "cancel", keep, 409)

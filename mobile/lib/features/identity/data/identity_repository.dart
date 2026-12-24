@@ -833,6 +833,7 @@ class IdentityRepository {
     String owner,
     int revision, {
     TimerKind? timer,
+    bool history = false,
     List<PeriodDates>? expected,
     List<PeriodDates>? replacement,
     bool Function()? active,
@@ -851,9 +852,13 @@ class IdentityRepository {
 
       await verify();
       final prefix = _localKey(owner);
-      if (await _store.read(key: '$prefix.entry') !=
-          (timer == null ? PersonalStage.period : PersonalStage.pregnant)
-              .name) {
+      final entry = await _store.read(key: '$prefix.entry');
+      final requiredStage = timer == null
+          ? PersonalStage.period
+          : PersonalStage.pregnant;
+      if (history
+          ? (entry != null || after != null)
+          : entry != requiredStage.name) {
         throw const ApiFailure('session_changed');
       }
       await verify();

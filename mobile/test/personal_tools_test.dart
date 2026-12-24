@@ -10,6 +10,52 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'package:yangyang/features/personal_tools.dart';
 
+class _Arrangements extends Transport {
+  final calls = <String>[];
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (path == '/v1/calendar/read') {
+      return {
+        'items': [
+          for (final ref in ['family-a', 'family-b'])
+            CalendarHome(
+              grants: [],
+              selfRef: ref,
+              name: '同名',
+              people: [],
+              revision: 1,
+              books: '',
+              events: [],
+              slots: [],
+              windows: [],
+            ).toJson(),
+        ],
+      };
+    }
+    final home = body!['owner'] as String;
+    calls.add("$home/${body['action']}");
+    if (body['action'] != 'read') throw const ApiFailure('refresh');
+    return {
+      'cards': [
+        for (final id in ['11111111', '22222222'])
+          DepartureCard(
+            token: id,
+            incoming: false,
+            peer: '同行人',
+            start: 1900000000000,
+            place: home,
+            state: 'accepted',
+          ).toJson(),
+      ],
+    };
+  }
+}
+
 class _Closure extends Transport {
   @override
   Future<Map<String, dynamic>> send(
@@ -103,6 +149,86 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+  testWidgets('关闭时分类隔离损坏记录，只读回看不恢复阶段，切家清空', (t) async {
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    await repo.periods(
+      'owner',
+      revision,
+      expected: [],
+      replacement: [('2024-01-01', '')],
+    );
+    final key = vault.data.keys.singleWhere((k) => k.endsWith('.data'));
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    await repo.periods(
+      'owner',
+      revision,
+      timer: TimerKind.movement,
+      expected: [],
+      replacement: [('2024-01-02 11:00:00', '')],
+    );
+    await repo.letters('owner', revision, expected: [], body: '风筝');
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await expectLater(
+      repo.periods(
+        'owner',
+        revision,
+        history: true,
+        replacement: [],
+        expected: [('2024-01-01', '')],
+      ),
+      throwsA(isA<ApiFailure>()),
+    );
+    vault.data[key] = '{';
+    final before = Map.of(vault.data);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    for (final label in ['小家 · 个人工具', '只读查看原记录']) {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('经期记录 · 无法读取'), findsOneWidget);
+    expect(find.textContaining('风筝'), findsOneWidget);
+    expect(find.textContaining('2024-01-02'), findsOneWidget);
+    expect(vault.data, before);
+    IdentityRepository.receiptScope.value++;
+    await t.pumpAndSettle();
+    expect(find.textContaining('风筝'), findsNothing);
+    expect(find.textContaining('2024-01-02'), findsNothing);
+  });
+
+  testWidgets('同名切家清除原确认，同时间安排逐项编号，撤权失败后不重发', (t) async {
+    final link = _Arrangements();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).last;
+      await Scrollable.ensureVisible(t.element(f), alignment: .5);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('小家 · 个人工具');
+    await tap('联网核对我发出的陪同');
+    await tap('核对 · 同名 · family-a');
+    expect(find.text('安排编号 · 11111111'), findsOneWidget);
+    expect(find.text('安排编号 · 22222222'), findsOneWidget);
+    await tap('取消陪同');
+    await tap('核对 · 同名 · family-b');
+    expect(find.text('确认取消陪同'), findsNothing);
+    expect(find.textContaining('本地时间 · family-a'), findsNothing);
+    await tap('取消陪同');
+    await tap('确认取消陪同');
+    expect(find.textContaining('未能核实安排'), findsOneWidget);
+    expect(find.textContaining('安排编号'), findsNothing);
+    expect(link.calls, ['family-a/read', 'family-b/read', 'family-b/cancel']);
+  });
+
   test('同名按完整标识关联，切家、换授权、撤权和名册变化拒绝原选择', () async {
     final choices = _Choices();
     addTearDown(choices.close);
