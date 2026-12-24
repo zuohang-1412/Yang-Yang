@@ -1,3 +1,4 @@
+import 'service_exit.dart';
 import 'capacity.dart';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -1337,6 +1338,11 @@ class _QuotaPageState extends State<_QuotaPage> {
                                 : "剩余 ${reminder.days} 天"} · 请查看降级迁移清单，截止 ${DateTime.parse(reminder.deadline).toLocal()}',
                     ),
                   ),
+                ServiceExit(
+                  widget.repo,
+                  q.owner,
+                  key: ValueKey("exit-${q.owner}"),
+                ),
                 CapacityPanel(widget.repo, q.owner, () {
                   if (active) {
                     setState(() {

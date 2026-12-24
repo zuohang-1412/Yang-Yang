@@ -2208,6 +2208,58 @@ final class EraseRecord {
   };
 }
 
+final class ExitBatch {
+  const ExitBatch({
+    required this.owner,
+    required this.stamp,
+    required this.entries,
+    required this.body,
+  });
+  final String owner;
+  final String stamp;
+  final List<ExitEntry> entries;
+  final String body;
+  factory ExitBatch.fromJson(Map<String, dynamic> data) => ExitBatch(
+    owner: data['owner'] as String,
+    stamp: data['stamp'] as String,
+    entries: (data['entries'] as List)
+        .map((item) => ExitEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    body: data['body'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'stamp': stamp,
+    'entries': entries.map((item) => item.toJson()).toList(),
+    'body': body,
+  };
+}
+
+final class ExitEntry {
+  const ExitEntry({
+    required this.item,
+    required this.kind,
+    required this.checksum,
+    required this.size,
+  });
+  final String item;
+  final String kind;
+  final String checksum;
+  final int size;
+  factory ExitEntry.fromJson(Map<String, dynamic> data) => ExitEntry(
+    item: data['item'] as String,
+    kind: data['kind'] as String,
+    checksum: data['checksum'] as String,
+    size: data['size'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'item': item,
+    'kind': kind,
+    'checksum': checksum,
+    'size': size,
+  };
+}
+
 final class ExitPlan {
   const ExitPlan({
     required this.owner,
@@ -2244,6 +2296,27 @@ final class ExitPlan {
     'after': after,
     'stamp': stamp,
     'handover': handover,
+  };
+}
+
+final class ExitQuery {
+  const ExitQuery({
+    required this.section,
+    required this.stamp,
+    required this.item,
+  });
+  final String section;
+  final String stamp;
+  final String item;
+  factory ExitQuery.fromJson(Map<String, dynamic> data) => ExitQuery(
+    section: data['section'] as String,
+    stamp: data['stamp'] as String,
+    item: data['item'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'section': section,
+    'stamp': stamp,
+    'item': item,
   };
 }
 
@@ -7480,6 +7553,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/content/delete',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExitBatch> serviceExit(ExitQuery body, String token) async {
+    return ExitBatch.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/service-exit',
         body: body.toJson(),
         token: token,
       ),

@@ -1,3 +1,4 @@
+import '../../service_exit.dart';
 import '../../care/presentation/care_screen.dart';
 import '../../family/presentation/content_screen.dart';
 
@@ -454,6 +455,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             },
       child: Text(_register ? '返回登录' : '注册新账号'),
     ),
+    const ExitReader(),
   ];
 }
 

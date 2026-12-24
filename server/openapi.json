@@ -3051,6 +3051,67 @@
         "title": "EraseRecord",
         "type": "object"
       },
+      "ExitBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ExitEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "stamp",
+          "entries",
+          "body"
+        ],
+        "title": "ExitBatch",
+        "type": "object"
+      },
+      "ExitEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item",
+          "kind",
+          "checksum",
+          "size"
+        ],
+        "title": "ExitEntry",
+        "type": "object"
+      },
       "ExitPlan": {
         "additionalProperties": false,
         "properties": {
@@ -3096,6 +3157,36 @@
           "handover"
         ],
         "title": "ExitPlan",
+        "type": "object"
+      },
+      "ExitQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "maxLength": 128,
+            "title": "Item",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "personal",
+              "family"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "stamp": {
+            "maxLength": 64,
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "stamp",
+          "item"
+        ],
+        "title": "ExitQuery",
         "type": "object"
       },
       "ExpenseBook": {
@@ -18801,6 +18892,70 @@
           }
         ],
         "summary": "Rename Family"
+      }
+    },
+    "/v1/service-exit": {
+      "post": {
+        "description": "Read-only. Rebuild from live rights even for retries and final checks.",
+        "operationId": "serviceExit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Service Exit"
       }
     },
     "/v1/session": {

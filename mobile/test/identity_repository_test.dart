@@ -14,6 +14,62 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
+  test('迁出断网、丢回执、重复提交与重建仓库，换号和撤权均不能交付', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const me = 'YY0000000001';
+    final entry = ExitEntry(
+      item: 'cloud-1',
+      kind: '隔离样本',
+      checksum: sha256.convert(utf8.encode('abc')).toString(),
+      size: 3,
+    );
+    final plan = ExitBatch(
+      owner: me,
+      stamp: 'current',
+      entries: [entry],
+      body: 'abc',
+    );
+    var calls = 0, revoked = false;
+    final client = MockClient((r) async {
+      calls++;
+      if (revoked) return http.Response('{"code":"exit_changed"}', 409);
+      if (calls == 1) throw http.ClientException('offline');
+      if (calls == 2) throw TimeoutException('lost');
+      return http.Response.bytes(utf8.encode(jsonEncode(plan.toJson())), 200);
+    });
+    addTearDown(client.close);
+    IdentityRepository open() =>
+        IdentityRepository(ApiClient(Transport(client)), store);
+    final repo = open();
+    Future<void> login(String id) async {
+      await repo.saveSession(
+        SignIn(
+          token: id,
+          profile: Profile(yangyangId: id, nickname: '禾'),
+          created: false,
+        ),
+      );
+    }
+
+    await login(me);
+    final revision = IdentityRepository.sessionRevision.value;
+    Future<String> read() => open().exitPart(plan, 'personal', entry, revision);
+    for (var i = 0; i < 2; i++) {
+      await expectLater(read(), throwsA(isA<ApiFailure>()));
+    }
+    expect(await read(), 'abc');
+    expect(await read(), 'abc');
+    expect(calls, 4);
+    revoked = true;
+    await expectLater(read(), throwsA(isA<ApiFailure>()));
+    await expectLater(
+      repo.exitBatch(me, revision, 'personal', stamp: plan.stamp),
+      throwsA(isA<ApiFailure>()),
+    );
+    await login('YY0000000002');
+    await expectLater(read(), throwsA(isA<ApiFailure>()));
+    expect(calls, 6);
+  });
   test('降级清单只计读回成功的副本，换号隔离，损坏时重新导出', () async {
     FlutterSecureStorage.setMockInitialValues({});
     var calls = 0;
