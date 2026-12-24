@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .capacity import CapacityRequest, CapacityState, capacity
 from .models import Account, Challenge, CloudSample, DeviceSession, Person
+from .overflow import MigrationRequest, MigrationView, migration
 from .passwords import hash_password, verify_password
 from .pool import PoolChange, PoolView, pool
 from .quota import personal_grants
@@ -447,13 +448,13 @@ def account_usage(db: Session, account: Account, limit: int, body: QuotaUpload |
     files = {
         row.sample: row for row in db.scalars(select(CloudSample).where(CloudSample.owner == owner))
     }
-    before = used = sum(row.size_bytes for row in files.values())
+    before = used = sum(row.size_bytes for row in files.values() if not row.held)
     accepted = True
     if body:
         existing = files.get(body.sample)
         size = len(body.content.encode())
         if existing:
-            if existing.content != body.content:
+            if existing.held or existing.content != body.content:
                 raise HTTPException(409, "file_id_conflict")
         elif used + size > limit:
             accepted = False
@@ -469,6 +470,7 @@ def account_usage(db: Session, account: Account, limit: int, body: QuotaUpload |
                 sample=row.sample, checksum=hashlib.sha256(row.content.encode()).hexdigest()
             )
             for row in files.values()
+            if not row.held
         ],
         owner=account.public_id,
         used_bytes=used,
@@ -535,3 +537,10 @@ def change_pool(body: PoolChange, current: Current, db: DB) -> PoolView:
     view, _ = pool(db, cloud_owner(current), body)
     db.commit()
     return view
+
+
+@router.post("/me/quota/migration", operation_id="reviewMigration")
+def review_migration(body: MigrationRequest, current: Current, db: DB) -> MigrationView:
+    result = migration(db, cloud_owner(current), body)
+    db.commit()
+    return result

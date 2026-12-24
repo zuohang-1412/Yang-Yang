@@ -435,3 +435,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 | 4、7 | Android、iOS | 切换禾丙，同入口断网查不到甲乙副本 |
 
 以上只验证本地模拟账单和虚构文件，不能推断真机、异机备份或真实扣费结果。
+
+## v0.11.24 处理降级后的超额副本
+
+使用全新测试安装、独立的测试数据库配置与本机回环。服务端在 server 目录用测试环境运行 `python -m tests.overflow_fixture`，仅适用于 YY_ENV=test，创建随机 test schema。不要运行默认库迁移。Android 用 adb reverse 转发 tcp:18765，iOS 用默认设备集。移动端在 mobile 目录串行执行，设备编号取实际模拟器。
+
+```sh
+yangyang --here flutter test --no-pub -d "$DEVICE" --dart-define=OVER_QUOTA=true --dart-define=YY_API_ORIGIN=http://127.0.0.1:18765 integration_test/billing_test.dart
+```
+
+每端只在新 schema 中跑一次，虚构账号分别以 8960 和 8961 结尾。驱动注册账号、写样本、重放订单、推进模拟账单和注入一次导出中断。起点为 2026-10-24 05:00 UTC，第 31、120、122 天偏移对应降级开始、最后一天和截止后一天。实际点击购买和退订，再次进入免费额度页，先查顶部提示，再看清单、确认提醒、重试导出并隔离。停止服务请正常退出以清理 schema，移除转发与测试安装。没有真机、异机备份或外部推送结论。

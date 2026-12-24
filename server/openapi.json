@@ -4794,6 +4794,98 @@
         "title": "MemberGrants",
         "type": "object"
       },
+      "MigrationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "action",
+          "version"
+        ],
+        "title": "MigrationRequest",
+        "type": "object"
+      },
+      "MigrationView": {
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Reminder"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "deadline": {
+            "title": "Deadline",
+            "type": "string"
+          },
+          "excess": {
+            "title": "Excess",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RiskFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/Reminder"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "restorable": {
+            "title": "Restorable",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "version",
+          "deadline",
+          "days",
+          "excess",
+          "files",
+          "alerts",
+          "notices",
+          "ready",
+          "restorable"
+        ],
+        "title": "MigrationView",
+        "type": "object"
+      },
       "Nickname": {
         "additionalProperties": false,
         "properties": {
@@ -6735,6 +6827,20 @@
         "title": "RelationSource",
         "type": "object"
       },
+      "Reminder": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "Reminder",
+        "type": "object"
+      },
       "RestoreCheck": {
         "additionalProperties": false,
         "properties": {
@@ -7174,6 +7280,35 @@
           "reason"
         ],
         "title": "ReviewRequest",
+        "type": "object"
+      },
+      "RiskFile": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample",
+          "checksum",
+          "size",
+          "held"
+        ],
+        "title": "RiskFile",
         "type": "object"
       },
       "Roster": {
@@ -16339,6 +16474,79 @@
           }
         ],
         "summary": "Export Sample"
+      }
+    },
+    "/v1/me/quota/migration": {
+      "post": {
+        "operationId": "reviewMigration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Migration"
       }
     },
     "/v1/me/quota/pool": {

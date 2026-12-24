@@ -3483,6 +3483,83 @@ final class MemberGrants {
   };
 }
 
+final class MigrationRequest {
+  const MigrationRequest({
+    required this.owner,
+    required this.action,
+    required this.version,
+  });
+  final String owner;
+  final String action;
+  final String version;
+  factory MigrationRequest.fromJson(Map<String, dynamic> data) =>
+      MigrationRequest(
+        owner: data['owner'] as String,
+        action: data['action'] as String,
+        version: data['version'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'action': action,
+    'version': version,
+  };
+}
+
+final class MigrationView {
+  const MigrationView({
+    required this.owner,
+    required this.version,
+    required this.deadline,
+    required this.days,
+    required this.excess,
+    required this.files,
+    required this.alerts,
+    required this.notices,
+    required this.ready,
+    required this.restorable,
+  });
+  final String owner;
+  final String version;
+  final String deadline;
+  final int days;
+  final int excess;
+  final List<RiskFile> files;
+  final List<Reminder> alerts;
+  final List<Reminder> notices;
+  final bool ready;
+  final bool restorable;
+  factory MigrationView.fromJson(Map<String, dynamic> data) => MigrationView(
+    owner: data['owner'] as String,
+    version: data['version'] as String,
+    deadline: data['deadline'] as String,
+    days: data['days'] as int,
+    excess: data['excess'] as int,
+    files: (data['files'] as List)
+        .map((item) => RiskFile.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    alerts: (data['alerts'] as List)
+        .map((item) => Reminder.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    notices: (data['notices'] as List)
+        .map((item) => Reminder.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    ready: data['ready'] as bool,
+    restorable: data['restorable'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'version': version,
+    'deadline': deadline,
+    'days': days,
+    'excess': excess,
+    'files': files.map((item) => item.toJson()).toList(),
+    'alerts': alerts.map((item) => item.toJson()).toList(),
+    'notices': notices.map((item) => item.toJson()).toList(),
+    'ready': ready,
+    'restorable': restorable,
+  };
+}
+
 final class Nickname {
   const Nickname({required this.nickname});
   final String nickname;
@@ -4877,6 +4954,14 @@ final class RelationSource {
   };
 }
 
+final class Reminder {
+  const Reminder({required this.at});
+  final String at;
+  factory Reminder.fromJson(Map<String, dynamic> data) =>
+      Reminder(at: data['at'] as String);
+  Map<String, dynamic> toJson() => {'at': at};
+}
+
 final class RestoreCheck {
   const RestoreCheck({
     required this.archive,
@@ -5171,6 +5256,31 @@ final class ReviewRequest {
     'requestId': requestId,
     'invitationId': invitationId,
     'reason': reason,
+  };
+}
+
+final class RiskFile {
+  const RiskFile({
+    required this.sample,
+    required this.checksum,
+    required this.size,
+    required this.held,
+  });
+  final int sample;
+  final String checksum;
+  final int size;
+  final bool held;
+  factory RiskFile.fromJson(Map<String, dynamic> data) => RiskFile(
+    sample: data['sample'] as int,
+    checksum: data['checksum'] as String,
+    size: data['size'] as int,
+    held: data['held'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'sample': sample,
+    'checksum': checksum,
+    'size': size,
+    'held': held,
   };
 }
 
@@ -6533,6 +6643,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/quota/pool',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MigrationView> reviewMigration(
+    MigrationRequest body,
+    String token,
+  ) async {
+    return MigrationView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/quota/migration',
         body: body.toJson(),
         token: token,
       ),

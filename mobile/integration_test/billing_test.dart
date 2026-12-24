@@ -23,7 +23,9 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (offline) throw const ApiFailure('network');
-    if (failRead && path.endsWith('/export')) {
+    if (failRead &&
+        path.endsWith('/export') &&
+        (!const bool.fromEnvironment('OVER_QUOTA') || body?['sample'] == 2)) {
       failRead = false;
       throw const ApiFailure('network');
     }
@@ -101,7 +103,15 @@ void main() {
 
     const exits = bool.fromEnvironment('EXIT_CASE');
     const phase = int.fromEnvironment('BILL_PHASE');
-    if (phase == 0 || phase == 1 || phase == 4 || phase == 7) {
+    const risk = bool.fromEnvironment('OVER_QUOTA');
+    if (risk) {
+      await link.send('POST', '/fixture/0');
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900148961' : '13900148960',
+        '小麦',
+      );
+    } else if (phase == 0 || phase == 1 || phase == 4 || phase == 7) {
       await repo.login(
         '${exits ? '1390014898' : '1390014899'}${phase >= 4 ? 2 : phase}',
         testPassword,
@@ -251,6 +261,75 @@ void main() {
     if (exits && phase == 5) {
       await hit('自愿扩容 · 模拟账单');
       await see('生效中');
+    }
+    if (risk) {
+      Future<void> jump(int day) async {
+        await link.send('POST', '/fixture/$day');
+      }
+
+      Future<void> upload(int n, int bytes) async {
+        expect(
+          (await repo.authenticated(
+            (a, t) => a.uploadSample(
+              QuotaUpload(sample: n, content: '$n'.padRight(bytes, 'x')),
+              t,
+            ),
+          )).created,
+          isTrue,
+        );
+      }
+
+      await upload(1, 5000);
+      await hit('家庭共享空间');
+      await hit('退订模拟套餐');
+      await hit('确认退订');
+      await see('已退订');
+      await upload(2, 500);
+      await upload(3, 600);
+      Future<void> revisit(int day, String prompt) async {
+        await jump(day);
+        await t.tap(find.byType(BackButton));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('免费额度'));
+        await t.pumpAndSettle();
+        await see('超额提醒 · $prompt');
+      }
+
+      await revisit(31, '剩余 90 天');
+      await hit('降级迁移与提醒');
+      await see('剩余 90 天');
+      await see('受影响 · 样本 #3');
+      await hit('已阅读规则和本次提醒');
+      await see('已确认提醒 1 次');
+      link.failRead = true;
+      await hit('导出或重试未完成项');
+      await see('导出中断');
+      await see('已读回核对 1 / 2');
+      await hit('导出或重试未完成项');
+      await see('已读回核对 2 / 2');
+      await revisit(120, '最后一天');
+      await hit('降级迁移与提醒');
+      await see('应用内提醒记录 2 条');
+      await see('已确认提醒 1 次');
+      await see('剩余 1 天');
+      await hit('已阅读规则和本次提醒');
+      await see('已确认提醒 2 次');
+      await revisit(122, '迁移期已到');
+      await hit('降级迁移与提醒');
+      await see('已到期，可复核');
+      await hit('复核并隔离超额模拟副本');
+      await see('已隔离 · 样本 #2');
+      await see('已读回核对 2 / 2');
+      expect(
+        (await repo.authenticated((a, t) => a.quotaUsage(t))).usedBytes,
+        5000,
+      );
+      link.offline = true;
+      expect(
+        (await repo.exitCopies()).values,
+        contains('3'.padRight(600, 'x')),
+      );
+      return;
     }
     await hit('家庭共享空间');
     final sample = 'private-name.jpg|preview-data|story'.padRight(6000, 'z');

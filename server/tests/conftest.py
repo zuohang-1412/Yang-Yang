@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,12 @@ from yangyang.main import create_app
 
 @pytest.fixture(scope="session")
 def engine():
+    with isolated_database() as db:
+        yield db
+
+
+@contextmanager
+def isolated_database():
     settings = Settings.local()
     schema = f"test_{uuid4().hex}"
     admin = create_engine(settings.database)

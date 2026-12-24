@@ -21,6 +21,7 @@ class Challenge(Base):
 
 class Account(Base):
     __tablename__ = "accounts"
+    migration: Mapped[dict] = mapped_column(JSON, server_default="{}")
 
     account_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     public_id: Mapped[str] = mapped_column(String(16), unique=True)
@@ -54,6 +55,7 @@ class DeviceSession(Base):
 
 class CloudSample(Base):
     __tablename__ = "cloud_samples"
+    held: Mapped[bool] = mapped_column(server_default="false")
 
     owner: Mapped[UUID] = mapped_column(
         ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True

@@ -14,6 +14,77 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
+  test('降级清单只计读回成功的副本，换号隔离，损坏时重新导出', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var calls = 0;
+    final httpClient = MockClient((r) async {
+      calls++;
+      return http.Response(
+        jsonEncode({'content': calls == 1 ? 'wrong' : 'abc'}),
+        200,
+      );
+    });
+    addTearDown(httpClient.close);
+    final repo = IdentityRepository(ApiClient(Transport(httpClient)), store);
+    Future<void> login(String owner) async {
+      await repo.saveSession(
+        SignIn(
+          token: owner,
+          profile: Profile(yangyangId: owner, nickname: '禾'),
+          created: false,
+        ),
+      );
+    }
+
+    const me = 'YY0000000001';
+    await login(me);
+    final risk = MigrationView(
+      owner: me,
+      version: 'a',
+      deadline: '',
+      days: 0,
+      excess: 0,
+      alerts: [],
+      notices: [],
+      ready: false,
+      restorable: false,
+      files: [
+        RiskFile(
+          sample: 1,
+          size: 3,
+          held: true,
+          checksum: sha256.convert(utf8.encode('abc')).toString(),
+        ),
+      ],
+    );
+    final counts = <int>[];
+    Future<void> check(bool download) => repo.exportRisk(
+      risk,
+      IdentityRepository.sessionRevision.value,
+      counts.add,
+      download: download,
+    );
+    await expectLater(check(true), throwsStateError);
+    expect(counts, isEmpty);
+    await check(true);
+    await check(true);
+    expect(calls, 2);
+    expect(counts, [1, 1]);
+    await login('YY0000000002');
+    await expectLater(check(true), throwsA(isA<ApiFailure>()));
+    expect(await repo.exitCopies(), isEmpty);
+    await login(me);
+    final key = (await store.readAll()).keys.singleWhere(
+      (k) => k.contains('.exit.'),
+    );
+    await store.write(key: key, value: 'damaged');
+    await check(false);
+    expect(counts, [1, 1]);
+    await check(true);
+    expect(counts, [1, 1, 1]);
+    expect(calls, 3);
+    expect((await repo.exitCopies()).values.single, 'abc');
+  });
 
   test('退家迁移核对内容、换号与损坏，不联网读取副本', () async {
     FlutterSecureStorage.setMockInitialValues({});
