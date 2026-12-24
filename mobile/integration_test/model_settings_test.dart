@@ -103,7 +103,7 @@ void main() {
     if (!restore) {
       await testAccount(
         repo,
-        Platform.isIOS ? '13900149500' : '13900149501',
+        Platform.isIOS ? '13900149700' : '13900149701',
         '虚构小禾',
       );
     }
@@ -184,10 +184,43 @@ void main() {
       find.byWidgetPredicate((w) => w is SelectableText && w.data == '模拟回复成功'),
       findsOneWidget,
     );
+    Future<void> attach() async {
+      await t.enterText(find.byType(TextField), '如何整理书桌？');
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('附加内容'));
+      await hit('本次偏好');
+      await hit('本次偏好 · 分步骤回答');
+      await see('发送前核对');
+    }
+
+    await attach();
+    await hit('取消');
+    expect(calls, hasLength(1));
+    await attach();
+    await hit('确认发送');
+    await see('引用回复');
+    await t.enterText(find.byType(TextField), '下一题');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('发送'));
+    for (var i = 0; i < 100 && calls.length < 3; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      calls
+          .map((r) => jsonDecode(utf8.decode(r.bodyBytes))['messages'])
+          .toList(),
+      [
+        for (final text in ['描写春雨', '回答偏好：分步骤回答\n\n本次问题：\n如何整理书桌？', '下一题'])
+          [
+            {'role': 'user', 'content': text},
+          ],
+      ],
+    );
+    debugPrint('REVIEW_OK');
     await repo.signOut();
     await testAccount(
       repo,
-      Platform.isIOS ? '13900149602' : '13900149603',
+      Platform.isIOS ? '13900149802' : '13900149803',
       '虚构小雨',
     );
     await t.pumpWidget(const SizedBox.shrink());
@@ -200,7 +233,7 @@ void main() {
     await repo.signOut();
     await testAccount(
       repo,
-      Platform.isIOS ? '13900149500' : '13900149501',
+      Platform.isIOS ? '13900149700' : '13900149701',
       '虚构小禾',
     );
     debugPrint('CHANGE_OK');

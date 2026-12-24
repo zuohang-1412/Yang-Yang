@@ -289,7 +289,7 @@ class _ChatSettingsState extends State<ChatSettings>
                           message = null;
                         }),
                   title: const Text(
-                    '我已满 18 岁，同意在使用此模型时，将每次输入和主动引用的回复发给硅基流动。服务商可能按量收费。',
+                    '我已满 18 岁，同意在使用此模型时，将本次输入和逐次确认的附加内容或引用发给硅基流动。服务商可能按量收费。',
                     style: TextStyle(fontSize: 14, height: 1.55),
                   ),
                 ),

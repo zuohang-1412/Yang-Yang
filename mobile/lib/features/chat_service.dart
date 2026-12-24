@@ -6,13 +6,20 @@ import 'package:http/testing.dart' show MockClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:crypto/crypto.dart';
+
 import '../api/transport.dart';
+import '../api/client.g.dart' show CalendarSearch;
+import 'expenses.dart' show money, totalNet;
 import 'chat_vault.dart';
 import 'identity/data/identity_repository.dart';
 
 export 'chat_vault.dart' show silicon, ChatProvider;
 
+part 'chat_review.dart';
+
 // This client must never inherit family credentials, local QA trust or redirects.
+
 final chatClientFactory = Provider<http.Client Function()>(
   (_) => http.Client.new,
 );
@@ -31,12 +38,36 @@ bool validModel(String id) =>
 bool validKey(String key) =>
     RegExp(r'^[A-Za-z0-9._~+/=-]{12,512}$').hasMatch(key);
 
-// The app does not attach any records. Block common sensitive pasted values too.
+// Best-effort screening of free text, independent of the projection allowlist.
 bool sensitiveChat(String text) {
   final compact = text.replaceAll(RegExp(r'[\s\u200b-\u200d\ufeff]'), '');
-  return RegExp(
-    r'sk-[a-z\d_-]{6,}|bearer[a-z\d._-]{6,}|api[-_]?key[=:：]|密码[是为:：=]|口令[是为:：=]|验证码[是为:：=]?\d|私钥|身份证|病历|诊断报告|体检报告|病史|化验单|我的私人日记|精确位置|家庭住址|我家住|经度|纬度|我[家们]?(的)?(儿子|女儿|孩子|宝宝)|孩子的(名字|学校|住址|电话)|未成年人资料|YY\d{10}|1[3-9]\d{9}|\d{15,18}|[-+]?\d{1,3}\.\d{4,}[,，][-+]?\d{1,3}\.\d{4,}',
+  // Credentials and identifiers are never exempt, even in a question.
+  if (RegExp(
+    r'学生姓名|出生日期|未成年人资料|坐标|定位|地址|住址|我家住|精确位置|经度|纬度|本机专用|仅本机|'
+    r'账号|账户|密码|密钥|口令|令牌|验证码|私钥|身份证|token|secret|password|api[-_]?key|'
+    r'[\w.+-]+@[\w.-]+|sk-[a-z\d_-]{6,}|bearer[a-z\d._-]{6,}|YY\d{10}|1[3-9]\d{9}|\d{15,18}|'
+    r'[-+]?\d{1,3}\.\d{4,}[,，][-+]?\d{1,3}\.\d{4,}',
     caseSensitive: false,
+  ).hasMatch(compact)) {
+    return true;
+  }
+  if (!RegExp(
+    r'儿童|孩子|宝宝|幼儿|小孩|儿子|女儿|小朋友|日记|健康|发烧|发热|头痛|头疼|确诊|药量|患有|病历|疾病|症状|用药|血压|血糖|体温|诊断|体检|病史|化验|过敏|心率|血氧|服药|住院',
+  ).hasMatch(compact)) {
+    return false;
+  }
+
+  // Only allow a single general question without personal or record markers.
+  if (RegExp(r'[\n\r]').hasMatch(text) ||
+      !RegExp(r'^[一-鿿]{3,48}[？?。]?$').hasMatch(compact) ||
+      RegExp(
+        r'我|他|她|本人|个人|私人|家人|自家|咱|姓名|叫|名字|学校|幼儿园|班级|电话|住在|岁|出生|编号|记录|报告|原文|如下|今天|昨天|刚刚|最近|诊断为|确诊|患有|测得|数值|[零〇一二三四五六七八九十百]岁',
+      ).hasMatch(compact)) {
+    return true;
+  }
+  return !RegExp(
+    r'^(请问|请|能否|可以|能不能)?(如何|怎样|怎么|什么是|为什么|介绍|解释|科普|讲讲|简述|哪些|有哪些)|'
+    r'(是什么|有什么用|有哪些|怎么写|怎么做|有哪些方法|要注意什么|有什么好处|有什么区别|有何意义|重要吗)[？?。]?$',
   ).hasMatch(compact);
 }
 
@@ -230,12 +261,23 @@ class ChatConnection {
     }
   }
 
-  Future<String> send(String model, String input, {String? quote}) async {
-    if (input.trim().isEmpty ||
-        input.length > 1000 ||
-        sensitiveChat(input) ||
-        (quote != null && (quote.length > 8000 || sensitiveChat(quote)))) {
-      throw const ChatIssue('请移除敏感资料或过长的引用再发送。');
+  Future<String> send(String model, String input, {ChatReview? review}) async {
+    _check(_generation);
+    if (review != null) {
+      final used = review._used;
+      review._used = true;
+      if (used ||
+          review._connection != this ||
+          review._generation != _generation ||
+          review._epoch != _slot.epoch ||
+          review._model != model ||
+          review._input != input) {
+        throw _changed;
+      }
+    }
+    final content = review?.content ?? input;
+    if (input.trim().isEmpty || input.length > 1000 || sensitiveChat(input)) {
+      throw const ChatIssue('请移除敏感资料再发送。');
     }
     cancel();
     final current = _generation;
@@ -245,12 +287,15 @@ class ChatConnection {
         settings.choice.model != model) {
       throw const ChatIssue('模型设置有变化，请重新选择。');
     }
-    if (input.contains(settings.secret) ||
-        (quote?.contains(settings.secret) ?? false)) {
-      throw const ChatIssue('聊天里不能发送密钥，请在顶部配置。');
+    if (content.contains(settings.secret)) throw const ChatIssue('不能发送密钥。');
+    if (review != null) {
+      final fresh = await _project(review._source, review._quote);
+      if (!fresh.contains(review._data)) {
+        throw const ChatIssue('资料或权限已变更，未发送。请重新核对。');
+      }
     }
     await _eligible(current);
-    return _request(current, model, settings.secret, input, quote: quote);
+    return _request(current, model, settings.secret, content);
   }
 
   Future<String> _request(
@@ -258,7 +303,6 @@ class ChatConnection {
     String model,
     String secret,
     String text, {
-    String? quote,
     bool test = false,
   }) async {
     _check(current);
@@ -274,12 +318,7 @@ class ChatConnection {
         jsonEncode({
           'model': model,
           'messages': [
-            {
-              'role': 'user',
-              'content': quote == null
-                  ? text
-                  : '引用之前的回复：\n$quote\n\n本次问题：\n$text',
-            },
+            {'role': 'user', 'content': text},
           ],
           'stream': false,
           'max_tokens': test ? 128 : 1024,

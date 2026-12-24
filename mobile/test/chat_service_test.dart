@@ -24,6 +24,9 @@ void main() {
   late IdentityRepository repo;
   late ChatConnection connection;
   late bool eligible;
+  int version = 0;
+  int rosterVersion = 1;
+  bool shared = true;
   bool offline = false;
   int checks = 0;
   late String currentOwner;
@@ -34,6 +37,9 @@ void main() {
       jsonDecode(utf8.decode(request.bodyBytes)) as Map;
   MockClient createClient() => MockClient((request) async {
     requests.add(request);
+    if (status == 408) {
+      throw TimeoutException('fixture');
+    }
     await gate?.future;
     return Response.bytes(
       utf8.encode(
@@ -55,6 +61,8 @@ void main() {
   Future<ChatChoice> configure({bool test = false}) =>
       connection.configure(model, fake, adultConsent: true, test: test);
   setUp(() {
+    shared = true;
+    rosterVersion = 1;
     offline = false;
     checks = 0;
     eligible = true;
@@ -69,6 +77,130 @@ void main() {
           '${sha256.convert(utf8.encode("fixture"))}:$owner',
     });
     final local = MockClient((request) async {
+      if (request.url.path == '/v1/rosters') {
+        return Response(
+          jsonEncode(
+            Rosters(
+              items: [
+                Roster(
+                  familyId: 'private',
+                  name: 'home',
+                  rosterVersion: rosterVersion,
+                  founder: true,
+                  canRename: true,
+                  grantsName: false,
+                  people: [],
+                ),
+              ],
+            ).toJson(),
+          ),
+          200,
+        );
+      }
+      Response fixture(Object value) =>
+          Response.bytes(utf8.encode(jsonEncode(value)), 200);
+      if (request.url.path == '/v1/calendar/read') {
+        return fixture(
+          Calendars(
+            items: [
+              CalendarHome(
+                grants: [],
+                selfRef: 'me',
+                name: '虚构家',
+                people: [],
+                revision: 1,
+                books: '',
+                events: [
+                  for (final who in ['me', 'other'])
+                    VisibleAppointment(
+                      key: 'private',
+                      book: '',
+                      title: '私密标题',
+                      place: '精确位置',
+                      start: 1,
+                      end: 2,
+                      day: false,
+                      first: 0,
+                      second: 0,
+                      guests: [],
+                      owner: who,
+                      changed: 0,
+                    ),
+                ],
+                slots: [],
+                windows: [],
+              ),
+            ],
+          ).toJson(),
+        );
+      }
+      if (request.url.path == '/v1/expenses') {
+        return fixture(
+          ExpenseBooks(
+            recipients: [],
+            shares: [],
+            received: [],
+            books: [
+              ExpenseBook(
+                settlements: [],
+                splits: [],
+                relation: 'private',
+                owner: 'me',
+                name: '虚构甲',
+                peer: '虚构乙',
+                active: shared,
+                entries: [
+                  ExpenseInput(
+                    label: '私人标签',
+                    cents: 1234,
+                    relation: 'private',
+                    operation: 'private',
+                    author: 'me',
+                    ownPaid: 1234,
+                    peerPaid: 0,
+                    beneficiary: '',
+                    uses: [],
+                  ),
+                ],
+                reviews: [],
+                refunds: [],
+              ),
+            ],
+          ).toJson(),
+        );
+      }
+      if (request.url.path == '/v1/assignments') {
+        return Response.bytes(
+          utf8.encode(
+            jsonEncode(
+              TodoBoard(
+                deleted: [],
+                people: [],
+                items: [
+                  AssignedTodo(
+                    revision: version,
+                    requestId: 'private',
+                    rotated: false,
+                    hasNext: false,
+                    history: [],
+                    senderOperation: '',
+                    recipientOperation: '',
+                    senderMs: 0,
+                    recipientMs: 0,
+                    dueMs: 1,
+                    todo: 'id',
+                    title: '内部标题',
+                    incoming: true,
+                    name: '内部成员',
+                    accepted: true,
+                  ),
+                ],
+              ).toJson(),
+            ),
+          ),
+          200,
+        );
+      }
       expect(request.url.path, '/v1/me/chat-eligibility');
       checks++;
       await authGate?.future;
@@ -94,6 +226,89 @@ void main() {
     addTearDown(connection.close);
   });
   final fails = throwsA(isA<ChatIssue>());
+  test('日程不带他人、标题或位置，账本只发有效共同账本净额，切家或撤权停发', () async {
+    await configure();
+    Future<ChatReview> get(ChatSource source) async =>
+        (await connection.preview(model, question, source)).single;
+    final old = await get(ChatSource.schedule);
+    rosterVersion++;
+    await expectLater(connection.send(model, question, review: old), fails);
+    final revoked = await get(ChatSource.book);
+    shared = false;
+    await expectLater(connection.send(model, question, review: revoked), fails);
+    expect(requests, isEmpty);
+    shared = true;
+    for (final entry in {
+      ChatSource.schedule: '本人日程数：1',
+      ChatSource.book: '家庭账本净支出合计：12.34 元',
+    }.entries) {
+      final review = await get(entry.key);
+      await connection.send(model, question, review: review);
+      expect(body(requests.last)['messages'], [
+        {'role': 'user', 'content': '${entry.value}\n\n本次问题：\n$question'},
+      ]);
+    }
+  });
+  test('允许一般知识问题，阻止个人健康、日记、儿童资料及凭据', () async {
+    await configure();
+    for (final text in [
+      '什么是健康饮食？',
+      '如何写日记？',
+      '请问怎样培养儿童阅读习惯？',
+      '健康饮食有什么好处？',
+      '日记怎么写？',
+    ]) {
+      await connection.send(model, text);
+    }
+    for (final text in [
+      '我的血压120',
+      '请介绍儿童阅读习惯孩子叫小林',
+      '如何写日记？\n今天去了公园',
+      '健康饮食是什么？我刚住院',
+      '请问宝宝体温38度怎么办？',
+      '小孩叫小明',
+      '日记：我的一天',
+      '什么是健康饮食？我确诊了',
+      '账号：abc',
+      '密钥 abc',
+      '仅本机记录',
+    ]) {
+      await expectLater(connection.send(model, text), fails);
+    }
+    expect(requests, hasLength(5));
+  });
+  test('同名换钥、修改原记录、改问题、撤权均阻断预览，确认只用一次', () async {
+    await configure();
+    Future<ChatReview> prepare() async =>
+        (await connection.preview(model, question, ChatSource.todo)).single;
+    final stale = await prepare();
+    version++;
+    await expectLater(connection.send(model, question, review: stale), fails);
+    final changed = await prepare();
+    await expectLater(connection.send(model, next, review: changed), fails);
+    final denied = await prepare();
+    eligible = false;
+    await expectLater(connection.send(model, question, review: denied), fails);
+    eligible = true;
+    final old = await prepare();
+    final other = ChatConnection(repo, owner, createClient);
+    addTearDown(other.close);
+    await other.configure(
+      model,
+      'sk-other-fake-123',
+      adultConsent: true,
+      test: false,
+    );
+    await expectLater(connection.send(model, question, review: old), fails);
+    expect(requests, isEmpty);
+    await connection.load();
+    final review = await prepare();
+    await connection.send(model, question, review: review);
+    await expectLater(connection.send(model, question, review: review), fails);
+    expect(body(requests.single)['messages'], [
+      {'role': 'user', 'content': '已接受待办数：1\n\n本次问题：\n$question'},
+    ]);
+  });
   test('默认本机，保存不调用模型。只发送当次问题或选中的一条回复', () async {
     expect(silicon.recommended, model);
     expect(await connection.load(), isNull);
@@ -119,7 +334,16 @@ void main() {
     for (final s in [owner, fake, 'fixture']) {
       expect(first.body, isNot(contains(s)));
     }
-    await reopened.send(model, next, quote: reply);
+    await reopened.send(
+      model,
+      next,
+      review: (await reopened.preview(
+        model,
+        next,
+        ChatSource.quote,
+        quote: reply,
+      )).single,
+    );
     expect(
       body(requests.last)['messages'].single['content'],
       '引用之前的回复：\n$reply\n\n本次问题：\n$next',
@@ -194,7 +418,10 @@ void main() {
       '地址 31.1234,120.1234',
     ]) {
       await expectLater(connection.send(model, value), fails);
-      await expectLater(connection.send(model, question, quote: value), fails);
+      await expectLater(
+        connection.preview(model, question, ChatSource.quote, quote: value),
+        fails,
+      );
     }
     eligible = false;
     await expectLater(connection.send(model, question), fails);
@@ -206,6 +433,23 @@ void main() {
       fails,
     );
     expect(requests, isEmpty);
+  });
+  test('附加请求超时提示可能计费，确认不可再次使用', () async {
+    await configure();
+    final review = (await connection.preview(
+      model,
+      question,
+      ChatSource.preference,
+    )).first;
+    status = 408;
+    await expectLater(
+      connection.send(model, question, review: review),
+      throwsA(
+        isA<ChatIssue>().having((e) => e.message, '超时', contains('可能已计费')),
+      ),
+    );
+    await expectLater(connection.send(model, question, review: review), fails);
+    expect(requests, hasLength(1));
   });
   test('异常不重试、不转发服务端原文或自动切换', () async {
     await configure();
@@ -423,6 +667,15 @@ void main() {
     expect(find.text('DeepSeek-V4.1-Flash'), findsOneWidget);
     await t.enterText(find.byType(TextField), question);
     await tap(find.byTooltip('发送'));
+    await t.enterText(find.byType(TextField), next);
+    await tap(find.byTooltip('附加内容'));
+    await tap(find.text('本次偏好'));
+    expect(find.text('本次偏好 · 简短回答'), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('本次偏好 · 简短回答'), findsNothing);
+    expect(requests, hasLength(2));
     await tap(find.text('引用回复'));
     await t.enterText(find.byType(TextField), next);
     await tap(find.byTooltip('发送'));
