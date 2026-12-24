@@ -138,6 +138,8 @@ void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
   }
 }
 
+typedef CycleLog = ({String raw, Map<String, List<String>> days, bool predict});
+
 class IdentityRepository {
   IdentityRepository(this._api, this._store);
 
@@ -687,6 +689,13 @@ class IdentityRepository {
           orElse: () => PersonalStage.off,
         );
       } else {
+        if (select != PersonalStage.period) {
+          await _clearForecast(owner);
+          await _verifyOwner(owner, revision);
+          if (scope != receiptScope.value) {
+            throw const ApiFailure('session_changed');
+          }
+        }
         if (select != PersonalStage.pregnant) {
           // Rotate independently of unreadable or locally invalid appointment text.
           final epochKey = _epochKey(owner);
@@ -941,6 +950,130 @@ class IdentityRepository {
   }
 
   // The vault encrypts values but may expose key names in preferences.
+  static String _cycleKey(String owner, String part) =>
+      '${sha256.convert(utf8.encode("${_localKey(owner)}.cycle.$part"))}.data';
+
+  Future<void> _clearForecast(String owner) async {
+    final flag = _cycleKey(owner, 'forecast');
+    await _store.delete(key: flag);
+    await _flushLocal();
+    if (await _store.read(key: flag) != null) throw StateError('预测关闭失败');
+  }
+
+  Future<void> disableForecast(
+    String owner,
+    int revision, {
+    required bool Function() active,
+  }) async {
+    final scope = receiptScope.value;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      if (scope != receiptScope.value || !active()) {
+        throw const ApiFailure('session_changed');
+      }
+      await _clearForecast(owner);
+      await _verifyOwner(owner, revision);
+      if (scope != receiptScope.value || !active()) {
+        throw const ApiFailure('session_changed');
+      }
+    });
+  }
+
+  Future<CycleLog> cycleLog(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    CycleLog? expected,
+    Map<String, List<String>>? days,
+    bool? predict,
+  }) async {
+    final scope = receiptScope.value;
+    final replacement = days == null ? null : jsonEncode(days);
+    late CycleLog result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (await _store.read(key: '${_localKey(owner)}.entry') !=
+                PersonalStage.period.name ||
+            revision != sessionRevision.value ||
+            scope != receiptScope.value ||
+            !active()) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final key = _cycleKey(owner, 'days'), flag = _cycleKey(owner, 'forecast');
+      final original = await _store.read(key: key) ?? '{}';
+      final enabled = await _store.read(key: flag);
+      if (enabled != null && enabled != '1') throw StateError('无法读取预测设置');
+      Map<String, List<String>> decode(
+        String raw, {
+        Set<PeriodDates>? existing,
+      }) {
+        final data = (jsonDecode(raw) as Map).map(
+          (k, v) => MapEntry(k as String, List<String>.unmodifiable(v as List)),
+        );
+        _validatePeriods([
+          for (final d in data.keys) (d, ''),
+        ], existing: existing);
+        for (final values in data.values) {
+          if (values.length != 8 ||
+              !const ['', '漏记'].contains(values[6]) ||
+              values.last.trim().isEmpty ||
+              values.take(7).every((v) => v.trim().isEmpty) ||
+              values.any((v) => v.length > 80 || v.trim() != v)) {
+            throw const PeriodInputError('请填来源和至少一项观察，每项最多 80 个字符');
+          }
+          final temp = values[2];
+          if (temp.isNotEmpty &&
+              !RegExp(r'^\d{1,2}(\.\d{1,2})?$').hasMatch(temp)) {
+            throw const PeriodInputError('请用数字记录摄氏度，最多两位小数');
+          }
+        }
+        return data;
+      }
+
+      final prior = decode(original);
+      final changed = replacement != null || predict != null;
+      if (changed &&
+          (expected?.raw != original ||
+              expected?.predict != (enabled != null) ||
+              (replacement != null && predict != null))) {
+        throw StateError('请重新核对记录');
+      }
+      final updated = replacement == null
+          ? prior
+          : decode(
+              replacement,
+              existing: {for (final d in prior.keys) (d, '')},
+            );
+      await verify();
+      if (changed) {
+        final target = predict == null ? key : flag;
+        final value = predict == null
+            ? replacement
+            : predict
+            ? '1'
+            : null;
+        if (value == null) {
+          await _store.delete(key: target);
+        } else {
+          await _store.write(key: target, value: value);
+        }
+        await _flushLocal();
+        if (await _store.read(key: target) != value) throw StateError('保存未确认');
+        await verify();
+      }
+      result = (
+        raw: replacement ?? original,
+        days: Map.unmodifiable(updated),
+        predict: predict ?? (enabled != null),
+      );
+    });
+    return result;
+  }
+
   static String _periodKey(String owner) =>
       '${sha256.convert(utf8.encode("${_localKey(owner)}.periods"))}.data';
 
@@ -1233,6 +1366,9 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
+        for (final part in ['days', 'forecast']) {
+          await _store.delete(key: _cycleKey(owner, part));
+        }
         for (final kind in TimerKind.values) {
           await _store.delete(key: _timerKey(owner, kind));
         }

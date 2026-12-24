@@ -1,3 +1,5 @@
+import 'package:yangyang/features/cycle_trends.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -148,6 +150,159 @@ void main() {
     addTearDown(link.close);
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
+  });
+  final sample = ['少', '轻', '36.52', '未观察', '平静', '未测', '', '本人手记'];
+  Future<CycleLog> diary({
+    CycleLog? expected,
+    Map<String, List<String>>? days,
+    bool? predict,
+  }) => repo.cycleLog(
+    'owner',
+    revision,
+    active: () => true,
+    expected: expected,
+    days: days,
+    predict: predict,
+  );
+
+  test('自然日跨闰日和夏令时，漏记间隔排除，最新区间缺失不外推', () {
+    const rows = [
+      ('2024-03-31', ''),
+      ('2024-02-29', ''),
+      ('2024-01-31', ''),
+      ('2023-12-31', ''),
+    ];
+    final log = (raw: '', days: <String, List<String>>{}, predict: true);
+    expect(cycleTrend(rows, log).estimate, '2024-04-29 至 2024-05-01');
+    log.days['2024-02-29'] = ['', '', '', '', '', '', '漏记', '本人'];
+    expect(cycleTrend(rows, log).estimate, '2024-05-01 至 2024-05-01');
+    log.days['2024-04-01'] = log.days.values.first;
+    expect(cycleTrend(rows, log).estimate, isNull);
+  });
+  test('旧格式原字节不变，预测和观察独立，拒绝过期快照和损坏内容', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    await repo.periods(
+      'owner',
+      revision,
+      expected: [],
+      replacement: [('2024-02-29', '')],
+    );
+    final old = vault.data.entries.singleWhere(
+      (e) => e.value.contains('2024-02-29'),
+    );
+    expect(old.value, '[["2024-02-29",""]]');
+    final empty = await diary();
+    final saved = await diary(expected: empty, days: {'2024-03-01': sample});
+    final enabled = await diary(expected: saved, predict: true);
+    await expectLater(diary(expected: saved, days: {}), throwsStateError);
+    expect((await diary(expected: enabled, predict: false)).days, saved.days);
+    expect(vault.data[old.key], old.value);
+    expect(await repo.periods('owner', revision), [('2024-02-29', '')]);
+    final key = vault.data.keys.singleWhere(
+      (k) => vault.data[k]!.contains('36.52'),
+    );
+    await diary(expected: saved, predict: true);
+    vault.data[key] = 'broken';
+    await expectLater(diary(expected: saved, days: {}), throwsFormatException);
+    await repo.disableForecast('owner', revision, active: () => true);
+    expect(vault.data[key], 'broken');
+    vault.data[key] = saved.raw;
+    expect((await diary()).predict, isFalse);
+    vault.data[key] = 'broken';
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await expectLater(diary(), throwsA(isA<ApiFailure>()));
+  });
+  test('拒绝未来、滚日、缺来源、空项和无效温度，写入失败不改变旧值', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    final empty = await diary();
+    for (final data in [
+      {'2023-02-29': sample},
+      {'2999-01-01': sample},
+      {
+        '2024-01-01': [...sample]..last = '',
+      },
+      {
+        '2024-01-01': [...sample]..[2] = 'NaN',
+      },
+      {
+        '2024-01-01': ['', '', '', '', '', '', '', '本人'],
+      },
+    ]) {
+      await expectLater(
+        diary(expected: empty, days: data),
+        throwsFormatException,
+      );
+    }
+    vault.target = '.data';
+    vault.failure = #write;
+    await expectLater(
+      diary(expected: empty, days: {'2024-01-01': sample}),
+      throwsStateError,
+    );
+    expect((await diary()).days, isEmpty);
+    vault.failure = null;
+    final enabled = await diary(expected: empty, predict: true);
+    vault.failure = #delete;
+    await expectLater(
+      diary(expected: enabled, predict: false),
+      throwsStateError,
+    );
+    expect((await diary()).predict, isTrue);
+  });
+  for (final signal in [
+    IdentityRepository.sessionRevision,
+    IdentityRepository.receiptScope,
+  ]) {
+    test(
+      '观察读取中${signal == IdentityRepository.sessionRevision ? "换号" : "切家或撤权"}，迟到修改不落盘',
+      () async {
+        await repo.personalStage(
+          'owner',
+          revision,
+          select: PersonalStage.period,
+        );
+        final before = await diary();
+        vault.delayKey = '.data';
+        vault.delay = Completer<void>();
+        final pending = diary(expected: before, days: {'2024-01-01': sample});
+        await vault.pending.future;
+        signal.value++;
+        final delay = vault.delay!;
+        vault.delay = null;
+        delay.complete();
+        await expectLater(pending, throwsA(isA<ApiFailure>()));
+        expect(vault.data.values.join(), isNot(contains('36.52')));
+      },
+    );
+  }
+  test('移除绑定后拒绝读写，换成本机另一账号时没有原观察或预测', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    final saved = await diary(
+      expected: await diary(),
+      days: {'2024-02-29': sample},
+    );
+    final enabled = await diary(expected: saved, predict: true);
+    final binding = vault.data.remove(IdentityRepository.bindingKey)!;
+    await expectLater(diary(), throwsA(isA<ApiFailure>()));
+    await expectLater(
+      diary(expected: enabled, days: {}),
+      throwsA(isA<ApiFailure>()),
+    );
+    vault.data[IdentityRepository.bindingKey] = binding.replaceFirst(
+      ':owner',
+      ':other',
+    );
+    await repo.personalStage('other', revision, select: PersonalStage.period);
+    final other = await repo.cycleLog('other', revision, active: () => true);
+    expect(other.days, isEmpty);
+    expect(other.predict, isFalse);
+    await expectLater(
+      repo.disableForecast('owner', revision, active: () => true),
+      throwsA(isA<ApiFailure>()),
+    );
+    vault.data[IdentityRepository.bindingKey] = binding;
+    expect((await diary()).days, saved.days);
+    expect((await diary()).predict, isTrue);
   });
   test('检查前一天按本地自然日判断，拒绝缺时、滚日和带偏移输入', () {
     for (final invalid in [
@@ -841,6 +996,11 @@ void main() {
       expected: [],
       replacement: [('2024-01-01', '')],
     );
+    final observed = await diary(
+      expected: await diary(),
+      days: {'2024-01-01': sample},
+    );
+    await diary(expected: observed, predict: true);
     vault.data['other.data'] = 'keep';
     vault.data['other.entry'] = 'preparing';
     await closing.decideClosure(
