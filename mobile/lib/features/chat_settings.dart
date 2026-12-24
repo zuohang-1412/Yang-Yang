@@ -135,7 +135,9 @@ class _ChatSettingsState extends State<ChatSettings>
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('删除本机密钥？'),
-        content: const Text('本账号在这台设备上将改用本机模式。如需吊销密钥，请到硅基流动操作。'),
+        content: const Text(
+          '本账号将改用本机模式，取消待发请求并丢弃迟到回复。已发送的请求无法撤回。本机删除不会吊销密钥，请到硅基流动另行吊销。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c),
@@ -324,6 +326,22 @@ class _ChatSettingsState extends State<ChatSettings>
                   textAlign: TextAlign.center,
                 ),
                 if (widget.previous != null) ...[
+                  if (replacing)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              secret.clear();
+                              replacing = false;
+                              agreed = false;
+                              message = null;
+                            }),
+                      child: const Text('取消更换'),
+                    ),
+                  const Text(
+                    '改用本机模式会保留密钥。更换需保存后生效，旧密钥请到服务商吊销。',
+                    style: Leaf.caption,
+                  ),
                   const Divider(),
                   if (widget.previous!.enabled)
                     OutlinedButton(

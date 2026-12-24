@@ -99,7 +99,8 @@ void main() {
       expect(find.textContaining(text), findsWidgets, reason: text);
     }
 
-    if (!const bool.fromEnvironment('RESTORE')) {
+    const restore = bool.fromEnvironment('RESTORE');
+    if (!restore) {
       await testAccount(
         repo,
         Platform.isIOS ? '13900149500' : '13900149501',
@@ -110,12 +111,15 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await hit('我的助手');
-    if (const bool.fromEnvironment('RESTORE')) {
+    if (restore) {
       await hit('demo');
+      await hit('删除本机密钥');
+      await hit('取消');
       await hit('删除本机密钥');
       await hit('确认删除');
       await see('选择模型');
       expect(calls, isEmpty);
+      debugPrint('RESTORE_OK');
       return;
     }
     await hit('选择模型');
@@ -135,6 +139,29 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('demo'), findsOneWidget);
     expect(calls, isEmpty);
+    await hit('demo');
+    await hit('更换密钥');
+    await t.enterText(find.byType(TextField).last, 'sk-discard-fixture');
+    await hit('取消更换');
+    await hit('更换密钥');
+    await t.enterText(find.byType(TextField).last, 'bad');
+    await Scrollable.ensureVisible(t.element(check), alignment: 0.5);
+    await t.pumpAndSettle();
+    await t.tap(check);
+    await hit('保存并使用');
+    await see('请粘贴完整');
+    await hit('取消更换');
+    await hit('改用本机模式');
+    await hit('选择模型');
+    await see('已保存在本机');
+    await hit('更换密钥');
+    await t.enterText(find.byType(TextField).last, 'sk-replaced-fixture');
+    await Scrollable.ensureVisible(t.element(check), alignment: 0.5);
+    await t.pumpAndSettle();
+    await t.tap(check);
+    await hit('保存并使用');
+    await see('demo');
+    expect(calls, isEmpty);
     await t.enterText(find.byType(TextField), '描写春雨');
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('发送'));
@@ -143,6 +170,10 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(calls, hasLength(1));
+    expect(
+      calls.single.headers['Authorization'] == 'Bearer sk-replaced-fixture',
+      isTrue,
+    );
     expect(calls.single.url, silicon.endpoint);
     expect(
       jsonDecode(utf8.decode(calls.single.bodyBytes))['model'],
@@ -153,5 +184,25 @@ void main() {
       find.byWidgetPredicate((w) => w is SelectableText && w.data == '模拟回复成功'),
       findsOneWidget,
     );
+    await repo.signOut();
+    await testAccount(
+      repo,
+      Platform.isIOS ? '13900149602' : '13900149603',
+      '虚构小雨',
+    );
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpAndSettle();
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await hit('我的助手');
+    await see('选择模型');
+    await repo.signOut();
+    await testAccount(
+      repo,
+      Platform.isIOS ? '13900149500' : '13900149501',
+      '虚构小禾',
+    );
+    debugPrint('CHANGE_OK');
   });
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:http/testing.dart' show MockClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -45,24 +47,40 @@ class ChatChoice {
 }
 
 class ChatConnection {
-  ChatConnection(
-    this.repo,
-    this.owner,
-    this.createClient, {
-    this.provider = silicon,
-  }) : revision = IdentityRepository.sessionRevision.value;
+  ChatConnection(this.repo, this.owner, this.createClient)
+    : provider = silicon,
+      revision = IdentityRepository.sessionRevision.value;
+
+  // Production has no provider picker. Exercise switching only with a mock.
+  @visibleForTesting
+  ChatConnection.switched(
+    ChatConnection previous,
+    this.provider,
+    MockClient Function() mock,
+  ) : repo = previous.repo,
+      owner = previous.owner,
+      revision = previous.revision,
+      createClient = mock {
+    if (previous._closed || previous.provider == provider) throw _changed;
+    previous.close();
+    _needsKey = true;
+  }
+  bool _needsKey = false;
   final IdentityRepository repo;
   final String owner;
   final int revision;
   final ChatProvider provider;
   final http.Client Function() createClient;
   String get _key => ChatVault.slot(owner, provider);
+  late final _slot = ChatVault.access(_key);
+  late int _epoch = _slot.epoch;
   int _generation = 0;
   bool _closed = false;
   http.Client? _pending;
   static const _changed = ChatIssue('对话已结束或账号已变更，请重新打开助手。');
   void cancel() {
     _generation++;
+    _epoch = _slot.epoch;
     _pending?.close();
     _pending = null;
   }
@@ -74,6 +92,7 @@ class ChatConnection {
 
   void _check(int current) {
     if (_closed ||
+        _epoch != _slot.epoch ||
         current != _generation ||
         revision != IdentityRepository.sessionRevision.value) {
       throw _changed;
@@ -103,7 +122,8 @@ class ChatConnection {
 
   Future<({ChatChoice choice, String secret})?> _read(int current) async {
     await _verify(current);
-    final raw = await ChatVault.storage.read(key: _key);
+    if (_needsKey) return null;
+    final raw = await _slot.serial(() => ChatVault.storage.read(key: _key));
     await _verify(current);
     if (raw == null) return null;
     final data = jsonDecode(raw) as Map;
@@ -117,11 +137,23 @@ class ChatConnection {
     return (choice: choice, secret: secret);
   }
 
-  Future<ChatChoice?> load() async => (await _read(_generation))?.choice;
+  Future<ChatChoice?> load() async {
+    cancel();
+    return (await _read(_generation))?.choice;
+  }
+
   Future<void> erase() async {
     cancel();
-    await _verify(_generation);
-    await ChatVault.storage.delete(key: _key);
+    final current = _generation;
+    // A concurrent save cannot veto a confirmed deletion.
+    if (owner.isEmpty ||
+        await repo.diaryOwner() != owner ||
+        _closed ||
+        revision != IdentityRepository.sessionRevision.value ||
+        current != _generation) {
+      throw _changed;
+    }
+    await _slot.erase(_key);
   }
 
   Future<String> _resolve(int current, String model, String replacement) async {
@@ -150,6 +182,7 @@ class ChatConnection {
       await _request(current, model, secret, '请只回复“你好”。', test: true);
     } else {
       await _store(current, model, secret, true);
+      _needsKey = false;
     }
     return ChatChoice(model, true);
   }
@@ -161,16 +194,31 @@ class ChatConnection {
     bool enabled,
   ) async {
     await _verify(current);
-    await ChatVault.storage.write(
-      key: _key,
-      value: jsonEncode({
-        'model': model,
-        'key': secret,
-        'enabled': enabled,
-        'adultConsent': true,
-      }),
-    );
-    _check(current);
+    await _slot.serial(() async {
+      _check(current);
+      final previous = await ChatVault.storage.read(key: _key);
+      _check(current);
+      _epoch = ++_slot.epoch;
+      await ChatVault.storage.write(
+        key: _key,
+        value: jsonEncode({
+          'model': model,
+          'key': secret,
+          'enabled': enabled,
+          'adultConsent': true,
+        }),
+      );
+      try {
+        _check(current);
+      } on ChatIssue {
+        if (previous == null) {
+          await ChatVault.storage.delete(key: _key);
+        } else {
+          await ChatVault.storage.write(key: _key, value: previous);
+        }
+        rethrow;
+      }
+    });
   }
 
   Future<void> disable() async {

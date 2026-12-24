@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/features/chat_vault.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -226,8 +227,14 @@ void main() {
 
   for (final lost in [false, true]) {
     test('注销回执丢失=$lost，换号后不返回旧回执或删除新身份', () async {
+      final oldSlot = ChatVault.slot('YY0000000001', silicon);
+      final newSlot = ChatVault.slot('YY0000000002', silicon);
       FlutterSecureStorage.setMockInitialValues({
         IdentityRepository.sessionKey: 'old',
+        IdentityRepository.bindingKey:
+            '${sha256.convert(utf8.encode("old"))}:YY0000000001',
+        oldSlot: 'fixture-old',
+        newSlot: 'fixture-new',
       });
       final sent = Completer<void>();
       final result = Completer<http.Response>();
@@ -257,6 +264,8 @@ void main() {
       }
       await expectLater(pending, throwsA(isA<ApiFailure>()));
       expect(await repo.diaryOwner(), 'YY0000000002');
+      expect(await store.read(key: oldSlot), isNull);
+      expect(await store.read(key: newSlot), 'fixture-new');
     });
   }
 

@@ -13,6 +13,7 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/chat_service.dart';
 import 'package:yangyang/features/chat_settings.dart';
+import 'package:yangyang/features/chat_vault.dart' show ChatVault;
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -28,10 +29,10 @@ void main() {
   late String currentOwner;
   late int status;
   late List<Request> requests;
-  Completer<void>? gate;
+  Completer<void>? gate, authGate;
   Map body(Request request) =>
       jsonDecode(utf8.decode(request.bodyBytes)) as Map;
-  Client createClient() => MockClient((request) async {
+  MockClient createClient() => MockClient((request) async {
     requests.add(request);
     await gate?.future;
     return Response.bytes(
@@ -61,6 +62,7 @@ void main() {
     status = 200;
     requests = [];
     gate = null;
+    authGate = null;
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'fixture',
       IdentityRepository.bindingKey:
@@ -69,6 +71,7 @@ void main() {
     final local = MockClient((request) async {
       expect(request.url.path, '/v1/me/chat-eligibility');
       checks++;
+      await authGate?.future;
       for (final value in [fake, model, question, 'Other/Chat']) {
         expect(request.headers.toString(), isNot(contains(value)));
       }
@@ -239,6 +242,97 @@ void main() {
     }
     await expectLater(connection.send(model, question), fails);
     expect(requests, hasLength(2));
+  });
+  test('另一连接在核权时删除，阻止旧发送、测试和保存', () async {
+    final other = ChatConnection(repo, owner, createClient);
+    addTearDown(other.close);
+    for (final action in <Future<Object> Function()>[
+      () => connection.send(model, question),
+      () => configure(test: true),
+      () => configure(),
+      () => connection.configure(model, '', adultConsent: true),
+    ]) {
+      await configure();
+      final before = checks;
+      authGate = Completer<void>();
+      final rejected = expectLater(action(), fails);
+      await Future<void>.delayed(Duration.zero);
+      expect(checks, before + 1);
+      await other.erase().timeout(const Duration(seconds: 2));
+      authGate!.complete();
+      await rejected;
+      expect(await other.load(), isNull);
+      expect(requests, isEmpty);
+    }
+  });
+  test('注销在写入回调中清理，各服务分区不复活，保留另一账号', () async {
+    await configure();
+    final key = ChatVault.slot(owner, silicon);
+    final other = ChatVault.slot('YY0000000002', silicon);
+    final fixture = ChatVault.slot(owner, ChatProvider.fixture);
+    await ChatVault.storage.write(key: other, value: 'other');
+    await ChatVault.storage.write(key: fixture, value: 'fixture');
+    Future<void>? cleared;
+    void clear(String? value) {
+      if (value != null) cleared ??= ChatVault.eraseFor(owner);
+    }
+
+    ChatVault.storage.registerListener(key: key, listener: clear);
+    addTearDown(
+      () => ChatVault.storage.unregisterListener(key: key, listener: clear),
+    );
+    await expectLater(
+      connection.configure(model, 'sk-replaced-fixture', adultConsent: true),
+      fails,
+    );
+    await cleared!;
+    expect(await connection.load(), isNull);
+    expect(await ChatVault.storage.read(key: fixture), isNull);
+    expect(await ChatVault.storage.read(key: other), 'other');
+  });
+  test('另一连接清除或注销后拒收已发请求回包', () async {
+    final other = ChatConnection(repo, owner, createClient);
+    addTearDown(other.close);
+    for (final clear in [other.erase, () => ChatVault.eraseFor(owner)]) {
+      await configure();
+      gate = Completer<void>();
+      final rejected = expectLater(connection.send(model, question), fails);
+      await Future<void>.delayed(Duration.zero);
+      expect(requests, isNotEmpty);
+      await clear();
+      gate!.complete();
+      await rejected;
+      expect(await connection.load(), isNull);
+      requests.clear();
+    }
+  });
+  test('切换服务商即使目标已有配置也须重填和重新同意', () async {
+    await configure();
+    var active = connection;
+    for (final target in [
+      ChatProvider.fixture,
+      silicon,
+      ChatProvider.fixture,
+    ]) {
+      final old = active;
+      active = ChatConnection.switched(old, target, createClient);
+      addTearDown(active.close);
+      await expectLater(old.send(model, question), fails);
+      expect(await active.load(), isNull);
+      await expectLater(active.send(model, question), fails);
+      await expectLater(active.configure(model, '', adultConsent: true), fails);
+      final key = 'sk-fixture-${target.name}-${requests.length}';
+      await expectLater(
+        active.configure(model, key, adultConsent: false),
+        fails,
+      );
+      await active.configure(model, key, adultConsent: true);
+      await active.send(model, question);
+      expect(requests.last.url, target.endpoint);
+      expect(requests.last.headers['Authorization'] == 'Bearer $key', isTrue);
+      expect(utf8.decode(requests.last.bodyBytes).contains(key), isFalse);
+    }
+    expect(requests, hasLength(3));
   });
   testWidgets('旧设置换模型和编辑 ID 需重新确认，后台与换号清除草稿', (t) async {
     final old = await configure();
