@@ -27,8 +27,9 @@ class _Link extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    if (RegExp('preparing|pregnant|备孕|孕期|经期|2024-02|2024-03')
-        .hasMatch('$path $body')) {
+    if (RegExp(
+      'preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+    ).hasMatch('$path $body')) {
       fail('意外外发个人选择');
     }
     if (offline) throw const ApiFailure('network');
@@ -138,6 +139,7 @@ void main() {
             t,
           ),
         );
+        await Future<void>.delayed(const Duration(seconds: 10));
       }
       await repo.authenticated((a, t) async {
         final h = (await a.myFamilies(t)).items.single;
@@ -194,6 +196,23 @@ void main() {
 
     await launch();
     if (mode == 'pause') {
+      await see('胎动 · 2023-12-31 23:59:58 至 未结束');
+      await hit('更正或补记时间');
+      await t.enterText(find.byType(TextField).last, '2024-01-01 00:00:03');
+      await hit('保存时间');
+      await see('用时 5 秒');
+      await hit('宫缩');
+      await see('宫缩 · 2023-12-31 23:59:59 至 未结束');
+      await hit('结束宫缩计时');
+      await see('开始宫缩计时');
+      await hit('胎动');
+      await see('用时 5 秒');
+      await hit('撤销记录');
+      await hit('确认撤销');
+      await see('暂无胎动记录');
+      await hit('宫缩');
+      await see('宫缩 · 2023-12-31 23:59:59 至');
+      await hit('启用个人经期记录');
       await see('2024-02-29 至 未填结束日');
       await hit('更正或补记结束');
       await t.enterText(find.byType(TextField).first, '2024-02-28');
@@ -214,6 +233,13 @@ void main() {
       await see('入口已关闭');
       await hit('启用个人经期记录');
       await see('2024-02-28 至 2024-03-03');
+      await hit('选择孕期');
+      await hit('宫缩');
+      await see('宫缩 · 2023-12-31 23:59:59 至');
+      await hit('撤销记录');
+      await hit('确认撤销');
+      await see('暂无宫缩记录');
+      await hit('启用个人经期记录');
       await hit('删除记录');
       await hit('确认删除');
       await see('暂无记录');
@@ -230,6 +256,20 @@ void main() {
     await see('当前入口 · 备孕');
     await hit('选择孕期');
     await see('当前入口 · 孕期');
+    for (final label in ['胎动', '宫缩']) {
+      if (label == '宫缩') {
+        await hit(label);
+      }
+      await hit('开始$label计时');
+      await see('结束$label计时');
+      await hit('更正或补记时间');
+      await t.enterText(
+        find.byType(TextField).first,
+        label == '胎动' ? '2023-12-31 23:59:58' : '2023-12-31 23:59:59',
+      );
+      await hit('保存时间');
+      await see('至 未结束');
+    }
     await hit('启用个人经期记录');
     await see('2024-02-29 至 未填结束日');
     IdentityRepository.receiptScope.value++;
@@ -244,8 +284,9 @@ void main() {
         (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
       );
       expect(
-        RegExp('备孕|孕期|pregnant|preparing|经期|2024-02|2024-03')
-            .hasMatch(calendar.toJson().toString()),
+        RegExp(
+          '备孕|孕期|pregnant|preparing|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+        ).hasMatch(calendar.toJson().toString()),
         isFalse,
       );
       await launch();
@@ -253,11 +294,17 @@ void main() {
         await see('入口已关闭');
         await hit('启用个人经期记录');
         await see('暂无记录');
+        await hit('选择孕期');
+        await see('暂无胎动记录');
+        await hit('宫缩');
+        await see('暂无宫缩记录');
         expect(find.textContaining('2024-02'), findsNothing);
         await hit('暂停并关闭入口');
         await see('入口已关闭');
       } else {
         await see('2024-02-29 至 未填结束日');
+        await hit('选择孕期');
+        await see('胎动 · 2023-12-31 23:59:58 至 未结束');
       }
     }
   });

@@ -32,6 +32,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   ]);
   PersonalStage? stage;
   List<PeriodDates> rows = [];
+  TimerKind kind = TimerKind.movement;
   final editor = GlobalKey();
   final start = TextEditingController(), end = TextEditingController();
   PeriodDates? editing, removing;
@@ -77,6 +78,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   Future<void> update([
     PersonalStage? choice,
     List<PeriodDates>? changes,
+    TimerKind? selected,
   ]) async {
     if (busy || locked) return;
     setState(() {
@@ -86,17 +88,20 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     try {
       final entry = widget.entry;
       final value = changes != null
-          ? PersonalStage.period
+          ? stage!
           : await entry.repository.personalStage(
               entry.owner,
               revision,
               select: choice,
             );
       if (!mounted || locked) return;
-      final records = value == PersonalStage.period
+      final current = selected ?? kind;
+      final records =
+          value == PersonalStage.period || value == PersonalStage.pregnant
           ? await entry.repository.periods(
               entry.owner,
               revision,
+              timer: value == PersonalStage.pregnant ? current : null,
               active: () => mounted && !locked,
               expected: rows,
               replacement: changes,
@@ -104,6 +109,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
           : <PeriodDates>[];
       if (mounted && !locked) {
         setState(() {
+          kind = current;
           stage = value;
           rows = records;
           clearDraft();
@@ -173,6 +179,133 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   onPressed: busy ? null : () => update(PersonalStage.off),
                   child: const Text('暂停并关闭入口'),
                 ),
+              if (stage == PersonalStage.pregnant) ...[
+                const Text(
+                  '本人手动计时 · 北京时间（UTC+8）\n切换、暂停或退出只保留已记时间，不会自动结束。设备时钟改变后请核对。仅本机保存，不备份，不提供诊断或就医判断。',
+                ),
+                Wrap(
+                  children: [
+                    for (final item in TimerKind.values)
+                      ChoiceChip(
+                        label: Text(item.label),
+                        selected: item == kind,
+                        onSelected: busy || item == kind
+                            ? null
+                            : (_) => update(null, null, item),
+                      ),
+                  ],
+                ),
+                Text('${kind.label}计时', key: editor),
+                if (removing case final row?) ...[
+                  Text('撤销 ${row.$1} 的${kind.label}记录？撤销后无法恢复。'),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => update(
+                            null,
+                            rows.where((r) => r != row).toList(),
+                          ),
+                    child: const Text('确认撤销'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => setState(clearDraft),
+                    child: const Text('取消'),
+                  ),
+                ] else if (editing != null) ...[
+                  for (final field in [(start, '开始时间'), (end, '结束时间（留空为未结束）')])
+                    TextField(
+                      controller: field.$1,
+                      enabled: !busy,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      decoration: InputDecoration(
+                        labelText: field.$2,
+                        hintText: 'YYYY-MM-DD HH:mm:ss',
+                      ),
+                    ),
+                  if (error != null) Text(error!),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => update(null, [
+                            ...rows.where((r) => r != editing),
+                            (start.text.trim(), end.text.trim()),
+                          ]),
+                    child: const Text('保存时间'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => setState(clearDraft),
+                    child: const Text('取消更正'),
+                  ),
+                ] else ...[
+                  if (error != null) Text(error!),
+                  if (rows.isEmpty || rows.first.$2.isNotEmpty)
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => update(null, [
+                              (timerStamp(DateTime.now()), ''),
+                              ...rows,
+                            ]),
+                      child: Text('开始${kind.label}计时'),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: busy
+                          ? null
+                          : () => update(null, [
+                              (rows.first.$1, timerStamp(DateTime.now())),
+                              ...rows.skip(1),
+                            ]),
+                      child: Text('结束${kind.label}计时'),
+                    ),
+                  if (rows.isEmpty) Text('暂无${kind.label}记录'),
+                  for (final row in rows) ...[
+                    Text(
+                      '${kind.label} · ${row.$1} 至 ${row.$2.isEmpty ? "未结束" : row.$2}',
+                    ),
+                    if (row.$2.isNotEmpty)
+                      Text(
+                        '用时 ${DateTime.parse("${row.$2}Z").difference(DateTime.parse("${row.$1}Z")).inSeconds} 秒',
+                      ),
+                    Wrap(
+                      children: [
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  setState(() {
+                                    clearDraft();
+                                    editing = row;
+                                    start.text = row.$1;
+                                    end.text = row.$2;
+                                  });
+                                  Scrollable.ensureVisible(
+                                    editor.currentContext!,
+                                  );
+                                },
+                          child: const Text('更正或补记时间'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  setState(() {
+                                    clearDraft();
+                                    removing = row;
+                                  });
+                                  Scrollable.ensureVisible(
+                                    editor.currentContext!,
+                                  );
+                                },
+                          child: const Text('撤销记录'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ],
               if (stage == PersonalStage.period) ...[
                 Text('仅本人实记。切换或暂停会保留记录，重新启用后可查看。不会同步或备份。', key: editor),
                 if (removing case final row?) ...[

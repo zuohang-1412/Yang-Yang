@@ -281,6 +281,137 @@ void main() {
     await hit('重新读取');
     expect(find.textContaining('2024-01-01'), findsOneWidget);
   });
+  test('双计时独立，拒绝重复开始、时钟倒退与迟到覆盖', () async {
+    const a = TimerKind.movement, b = TimerKind.contraction;
+    const open = ('2023-12-31 23:59:59', '');
+    const done = ('2023-12-31 23:59:59', '2024-01-01 00:00:01');
+    expect(timerStamp(DateTime.parse('2023-12-31T10:59:59-05:00')), open.$1);
+    expect(timerStamp(DateTime.parse('2024-01-01T00:00:01+08:00')), done.$2);
+    Future<List<PeriodDates>> save(
+      TimerKind kind,
+      List<PeriodDates> before,
+      List<PeriodDates> after,
+    ) => repo.periods(
+      'owner',
+      revision,
+      timer: kind,
+      expected: before,
+      replacement: after,
+    );
+    await expectLater(save(a, [], [open]), throwsA(isA<ApiFailure>()));
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    await save(a, [], [open]);
+    await save(b, [], [open]);
+    await expectLater(save(a, [], [open]), throwsStateError);
+    await expectLater(save(a, [open], [open, open]), throwsFormatException);
+    for (final bad in [
+      '2023-12-31 23:59:58',
+      open.$1,
+      '2024-02-30 01:00:00',
+      '9999-01-01 00:00:00',
+    ]) {
+      await expectLater(
+        save(a, [open], [(open.$1, bad)]),
+        throwsFormatException,
+      );
+    }
+    await save(a, [open], [done]);
+    expect(await repo.periods('owner', revision, timer: b), [open]);
+    await save(a, [done], []);
+    expect(await repo.periods('owner', revision, timer: b), [open]);
+  });
+  test('模拟回拨仍保留未结束原值，不能自动补时或覆盖损坏数据', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    Future<List<PeriodDates>> access([
+      List<PeriodDates>? before,
+      List<PeriodDates>? after,
+    ]) => repo.periods(
+      'owner',
+      revision,
+      timer: TimerKind.movement,
+      expected: before,
+      replacement: after,
+    );
+    await access([], [('2024-01-01 00:00:00', '')]);
+    final key = vault.data.keys.singleWhere((k) => k.endsWith('.data'));
+    expect(key, isNot(contains('movement')));
+    const raw = '[["9999-01-01 00:00:00",""]]';
+    vault.data[key] = raw;
+    final before = await access();
+    expect(before.single, ('9999-01-01 00:00:00', ''));
+    await expectLater(
+      access(before, [(before.single.$1, timerStamp(DateTime.now()))]),
+      throwsFormatException,
+    );
+    expect(vault.data[key], raw);
+    vault.data[key] = '{';
+    await expectLater(access(before, []), throwsFormatException);
+    expect(vault.data[key], '{');
+  });
+  testWidgets('连续点开始只写一条，异常离开锁屏后原值未结束', (t) async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    await t.tap(find.text('小家 · 个人工具'));
+    await t.pumpAndSettle();
+    final button = find.text('开始胎动计时');
+    await t.ensureVisible(button);
+    await t.tap(button);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(find.textContaining('至 未结束'), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.textContaining('胎动'), findsNothing);
+    expect(
+      (await repo.periods(
+        'owner',
+        revision,
+        timer: TimerKind.movement,
+      )).single.$2,
+      isEmpty,
+    );
+  });
+  test('换号使迟到的计时读和排队写失效', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    vault.delay = Completer<void>();
+    final read = repo.periods('owner', revision, timer: TimerKind.contraction);
+    await vault.pending.future;
+    final write = repo.periods(
+      'owner',
+      revision,
+      timer: TimerKind.contraction,
+      expected: [],
+      replacement: [('2024-01-01 00:00:00', '')],
+    );
+    IdentityRepository.sessionRevision.value++;
+    vault.delay!.complete();
+    await Future.wait([
+      for (final f in [read, write]) expectLater(f, throwsA(isA<ApiFailure>())),
+    ]);
+    expect(vault.data.keys.any((k) => k.endsWith('.data')), isFalse);
+  });
+  test('切家使迟到的计时读和排队写失效', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    vault.delay = Completer<void>();
+    final read = repo.periods('owner', revision, timer: TimerKind.contraction);
+    await vault.pending.future;
+    final write = repo.periods(
+      'owner',
+      revision,
+      timer: TimerKind.contraction,
+      expected: [],
+      replacement: [('2024-01-01 00:00:00', '')],
+    );
+    IdentityRepository.receiptScope.value++;
+    vault.delay!.complete();
+    await Future.wait([
+      for (final f in [read, write]) expectLater(f, throwsA(isA<ApiFailure>())),
+    ]);
+    expect(vault.data.keys.any((k) => k.endsWith('.data')), isFalse);
+  });
   test('切家使迟到的经期读和排队写失效', () async {
     await repo.personalStage('owner', revision, select: PersonalStage.period);
     vault.delay = Completer<void>();
@@ -339,6 +470,15 @@ void main() {
       revision,
       select: PersonalStage.pregnant,
     );
+    for (final timer in TimerKind.values) {
+      await closing.periods(
+        'owner',
+        revision,
+        timer: timer,
+        expected: [],
+        replacement: [('2024-01-01 00:00:00', '')],
+      );
+    }
     await closing.personalStage(
       'owner',
       revision,
