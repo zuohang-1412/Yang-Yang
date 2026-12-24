@@ -43,16 +43,23 @@ bool sensitiveChat(String text) {
   final compact = text.replaceAll(RegExp(r'[\s\u200b-\u200d\ufeff]'), '');
   // Credentials and identifiers are never exempt, even in a question.
   if (RegExp(
+    r'仅在本机|只存本机|仅保存在本机|仅自己可见|本机私密|电子病历|医保卡|确诊书|就医|病症|患病|服用|'
+    r'孩子姓名|学校|幼儿园|班级|出生于|小名|[0-9]{1,2}岁|[0-9]{1,3}度[0-9]|'
+    r'\d{1,3}[.。]\d{4,}\s*[,，;；/]?[-+]?\d{1,3}[.。]\d{4,}|'
+    r'照片|相片|原图|图片|相册|票据原件|data:image|file:|仅限本机|只在本机|本地专用|仅本地|私人日记|'
+    r'身份证|護照|护照|学生证|学号|就读|班主任|家庭住址|门牌|经纬|定位|小区|'
+    r'病情|就诊|处方|病人|患者|病假|病历|脉搏|血脂|孕周|月经|身高|体重|检验单|检查单|'
+    r'passport|passwd|pwd[:=]|latitude|longitude|my(child|son|daughter|diary|blood|health)|'
     r'学生姓名|出生日期|未成年人资料|坐标|定位|地址|住址|我家住|精确位置|经度|纬度|本机专用|仅本机|'
     r'账号|账户|密码|密钥|口令|令牌|验证码|私钥|身份证|token|secret|password|api[-_]?key|'
     r'[\w.+-]+@[\w.-]+|sk-[a-z\d_-]{6,}|bearer[a-z\d._-]{6,}|YY\d{10}|1[3-9]\d{9}|\d{15,18}|'
-    r'[-+]?\d{1,3}\.\d{4,}[,，][-+]?\d{1,3}\.\d{4,}',
+    r'[-+]?\d{1,3}\.\d{3,}[,，;；/][-+]?\d{1,3}\.\d{3,}',
     caseSensitive: false,
   ).hasMatch(compact)) {
     return true;
   }
   if (!RegExp(
-    r'儿童|孩子|宝宝|幼儿|小孩|儿子|女儿|小朋友|日记|健康|发烧|发热|头痛|头疼|确诊|药量|患有|病历|疾病|症状|用药|血压|血糖|体温|诊断|体检|病史|化验|过敏|心率|血氧|服药|住院',
+    r'娃|宝贝|小学生|孙子|孙女|未成年|儿童|孩子|宝宝|幼儿|小孩|儿子|女儿|小朋友|日记|健康|发烧|发热|头痛|头疼|确诊|药量|患有|病历|疾病|症状|用药|血压|血糖|体温|诊断|体检|病史|化验|过敏|心率|血氧|服药|住院',
   ).hasMatch(compact)) {
     return false;
   }
@@ -109,6 +116,57 @@ class ChatConnection {
   bool _closed = false;
   http.Client? _pending;
   static const _changed = ChatIssue('对话已结束或账号已变更，请重新打开助手。');
+  String? _snapshot, _home;
+  Map<String, String> _homes = const {};
+  Map<String, String> get homes => _homes;
+  String get scopeLabel => _homes[_home] ?? '本人';
+  Map<String, String> _members = const {};
+  Object _conversation = Object();
+  ChatReply? _lastReply;
+  ChatReply? get lastReply => _lastReply;
+  void _clearReplies() {
+    _conversation = Object();
+    _lastReply = null;
+  }
+
+  void switchHome(String? id) {
+    _check(_generation);
+    if (id != null && !_homes.containsKey(id)) throw _changed;
+    cancel();
+    _home = id;
+    _clearReplies();
+  }
+
+  Future<void> _scope(int current) async {
+    _check(current);
+    try {
+      final spaces = await repo.authenticated((a, t) => a.localFamilies(t));
+      final list = await repo.authenticated((a, t) => a.myRosters(t));
+      await _verify(current);
+      final digest = sha256
+          .convert(utf8.encode(jsonEncode([spaces.toJson(), list.toJson()])))
+          .toString();
+      final names = {for (final h in spaces.items) h.familyId: h.name};
+      final members = {for (final h in spaces.items) h.member: h.familyId};
+      if (names.length != spaces.items.length ||
+          members.length != names.length ||
+          members.containsKey('') ||
+          list.items.any((h) => !names.containsKey(h.familyId)) ||
+          names.containsKey('') ||
+          (_snapshot != null && _snapshot != digest)) {
+        close();
+        throw const ChatIssue('家庭范围已变化，请重新打开助手。');
+      }
+      _snapshot = digest;
+      _members = members;
+      _homes = Map.unmodifiable(names);
+    } on ChatIssue {
+      rethrow;
+    } catch (_) {
+      throw const ChatIssue('无法核对家庭范围，已停止对话请求。');
+    }
+  }
+
   void cancel() {
     _generation++;
     _epoch = _slot.epoch;
@@ -170,7 +228,19 @@ class ChatConnection {
 
   Future<ChatChoice?> load() async {
     cancel();
-    return (await _read(_generation))?.choice;
+    final current = _generation;
+    final choice = (await _read(current))?.choice;
+    _clearReplies();
+    if (choice?.enabled == true) {
+      try {
+        await _scope(current);
+      } on ChatIssue {
+        _check(current);
+        // Keep local deletion available even without a verifiable family list.
+        return ChatChoice(choice!.model, false);
+      }
+    }
+    return choice;
   }
 
   Future<void> erase() async {
@@ -209,6 +279,7 @@ class ChatConnection {
     final current = _generation;
     final secret = await _resolve(current, model, replacement);
     await _eligible(current);
+    await _scope(current);
     if (test) {
       await _request(current, model, secret, '请只回复“你好”。', test: true);
     } else {
@@ -287,15 +358,39 @@ class ChatConnection {
         settings.choice.model != model) {
       throw const ChatIssue('模型设置有变化，请重新选择。');
     }
-    if (content.contains(settings.secret)) throw const ChatIssue('不能发送密钥。');
-    if (review != null) {
-      final fresh = await _project(review._source, review._quote);
-      if (!fresh.contains(review._data)) {
-        throw const ChatIssue('资料或权限已变更，未发送。请重新核对。');
-      }
+    if (content
+        .replaceAll(RegExp(r'[\s\u200b-\u200d\ufeff]'), '')
+        .contains(settings.secret)) {
+      throw const ChatIssue('不能发送密钥。');
     }
     await _eligible(current);
-    return _request(current, model, settings.secret, content);
+    Future<void> validate() async {
+      if (review != null) {
+        final fresh = await _project(review._source, review._quote);
+        if (!fresh.contains(review._data)) {
+          throw const ChatIssue('资料或权限已变更，未发送。请重新核对。');
+        }
+      }
+      await _scope(current);
+      _check(current);
+    }
+
+    await validate();
+    final answer = await _request(current, model, settings.secret, content);
+    try {
+      await _eligible(current);
+      await validate();
+    } catch (_) {
+      throw const ChatIssue('已发出请求，无法重新核对权限，回复已丢弃。可能计费。');
+    }
+    _check(current);
+    _lastReply = ChatReply._(
+      answer,
+      _conversation,
+      _epoch,
+      review?._source == ChatSource.quote ? review!._quote!._origin : review,
+    );
+    return answer;
   }
 
   Future<String> _request(
