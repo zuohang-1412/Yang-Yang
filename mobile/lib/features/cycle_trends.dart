@@ -1,3 +1,5 @@
+import 'cycle_privacy.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
@@ -352,6 +354,14 @@ class _CycleTrendsState extends State<CycleTrends> {
               ],
             ),
         ],
+        CyclePrivacy(
+          widget.repo,
+          widget.owner,
+          widget.revision,
+          widget.rows,
+          data,
+          ready,
+        ),
       ],
     );
   }

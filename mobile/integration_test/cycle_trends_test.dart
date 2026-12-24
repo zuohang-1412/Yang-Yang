@@ -1,3 +1,9 @@
+import 'package:share_plus/share_plus.dart';
+
+import 'dart:io';
+import 'dart:convert';
+
+import 'package:yangyang/features/cycle_privacy.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import 'package:yangyang/api/client.g.dart' hide Archive;
@@ -23,7 +29,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      '虚构温度计|周期|2024-01|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '虚构提醒|2024-04|2024-05|虚构温度计|周期|2024-01|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -184,11 +190,64 @@ void main() {
       await hit('已标漏记 · 点此取消');
       await hit('保存观察更正');
       await see('估算范围 · 2024-04-29 至 2024-05-01');
+      Future<void> remind() async {
+        await t.enterText(find.byKey(const ValueKey('提醒名称')), '虚构提醒');
+        await t.enterText(find.byKey(const ValueKey('每天时间 HH:mm')), '00:00');
+        await hit('保存每日提醒');
+        await see('今日提醒 · 00:00 虚构提醒');
+      }
+
+      await remind();
+      await hit('关闭每日提醒');
+      await see('来源 虚构温度计');
+      await remind();
+      File? actual;
+      String? content;
+      var attempts = 0;
+      File? copy;
+      final names = <String>{};
+      cycleDelivery = (file) async {
+        actual = file;
+        content = await file.readAsString();
+        final name = file.uri.pathSegments.last;
+        names.add(name);
+        final cache = await Directory('${file.parent.parent.path}/share_plus')
+            .create();
+        copy = await file.copy('${cache.path}/$name');
+        attempts++;
+        if (attempts == 1) throw StateError('模拟失败');
+        if (attempts == 2) return ShareResult('', ShareResultStatus.dismissed);
+        return ShareResult('', ShareResultStatus.success);
+      };
+      addTearDown(() => cycleDelivery = null);
+      for (final (index, action) in ['取消导出', '确认导出', '确认导出', '确认导出'].indexed) {
+        await hit('私密导出');
+        await hit('2024-02-29');
+        await hit('体温（℃）');
+        await hit('预览所选实记');
+        await see('核对 JSON 文件');
+        await hit(action);
+        if (action == '取消导出') {
+          expect(actual, isNull);
+          continue;
+        }
+        await see(['导出未确认', '已取消导出', '请在所选位置'][index - 1]);
+        expect(jsonDecode(content!), {
+          '2024-02-29': {'体温（℃）': '36.52'},
+        });
+        expect(await actual!.exists(), isFalse);
+        actual = null;
+        content = null;
+        expect(names, hasLength(attempts));
+        expect(await copy!.exists(), attempts == 3);
+        if (attempts == 3) await copy!.delete();
+      }
       await hit('关闭预测');
       await see('下次开始日估算 · 已关闭');
       return;
     }
     if (mode == 'restore') {
+      await see('今日提醒 · 00:00 虚构提醒');
       await see('下次开始日估算 · 已关闭');
       await see('来源 虚构温度计');
       await hit('开启预测');
@@ -209,6 +268,7 @@ void main() {
     await hit('启用个人经期记录');
     await see('下次开始日估算 · 已关闭');
     await see('来源 虚构温度计');
+    expect(find.textContaining('虚构提醒'), findsNothing);
     await hit('删除观察');
     await hit('确认删除观察');
     await t.pumpAndSettle();

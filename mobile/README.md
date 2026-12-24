@@ -611,3 +611,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```sh
 yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18187 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/cycle_trends_test.dart
 ```
+
+### v0.13.9 周期提醒与私密导出
+
+沿用上版隔离服务和虚构伴侣，端口改为 18188。每端独立账号，周期选 9400 至 9418 的偶数，依次 start、restore、paused。陪同另选 9300 至 9318 的偶数，依次 start、restore。保留安装。测试从实际界面进入，分享替身读生成文件、模拟插件同名复制与失败、取消和成功。不会选真实接收者。断网和通知通道也由驱动模拟。参见[验收范围](../docs/review.md#v0139-周期提醒与私密导出)。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18188 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" "integration_test/${SUITE}_test.dart"
+```
+
+SUITE 分别为 cycle_trends 和 companion_time。临时服务副本保留 mobile/integration_test/backup_sample.dart，单独测试数据库逐 schema 运行迁移和测试。

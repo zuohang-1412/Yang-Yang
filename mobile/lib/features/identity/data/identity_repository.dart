@@ -690,6 +690,7 @@ class IdentityRepository {
         );
       } else {
         if (select != PersonalStage.period) {
+          await _savePrompt(owner, null);
           await _clearForecast(owner);
           await _verifyOwner(owner, revision);
           if (scope != receiptScope.value) {
@@ -977,6 +978,68 @@ class IdentityRepository {
         throw const ApiFailure('session_changed');
       }
     });
+  }
+
+  Future<void> _savePrompt(String owner, String? value) async {
+    final key = _cycleKey(owner, 'prompt');
+    if (value == null) {
+      await _store.delete(key: key);
+    } else {
+      await _store.write(key: key, value: value);
+    }
+    await _flushLocal();
+    if (await _store.read(key: key) != value) throw StateError('提醒设置未确认');
+  }
+
+  Future<String?> cyclePrompt(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    String? set,
+    ({List<PeriodDates> rows, String days})? snapshot,
+  }) async {
+    final scope = receiptScope.value;
+    String? result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (await _store.read(key: '${_localKey(owner)}.entry') !=
+                PersonalStage.period.name ||
+            revision != sessionRevision.value ||
+            scope != receiptScope.value ||
+            !active()) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      if (snapshot != null) {
+        final periods = await _store.read(key: _periodKey(owner)) ?? '[]';
+        final days = await _store.read(key: _cycleKey(owner, 'days')) ?? '{}';
+        if (days != snapshot.days ||
+            periods !=
+                jsonEncode([
+                  for (final (a, b) in snapshot.rows) [a, b],
+                ])) {
+          throw StateError('请重新预览');
+        }
+      }
+      final value = set ?? await _store.read(key: _cycleKey(owner, 'prompt'));
+      if (value != null && value.isNotEmpty) {
+        if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d [^\r\n]{1,40}$')
+                .hasMatch(value) ||
+            value.substring(6).trim().isEmpty) {
+          throw const FormatException('请填写时间和名称');
+        }
+        result = value;
+      }
+      await verify();
+      if (set != null) {
+        await _savePrompt(owner, result);
+        await verify();
+      }
+    });
+    return result;
   }
 
   Future<CycleLog> cycleLog(
@@ -1366,7 +1429,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
-        for (final part in ['days', 'forecast']) {
+        for (final part in ['days', 'forecast', 'prompt']) {
           await _store.delete(key: _cycleKey(owner, part));
         }
         for (final kind in TimerKind.values) {

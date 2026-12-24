@@ -24,7 +24,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      'checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -146,6 +146,18 @@ void main() {
     final check = '$day 15:30';
     final leave = '$day 14:00';
     if (!restore) {
+      await hit('启用个人经期记录');
+      for (final date in ['2024-01-31', '2024-02-29', '2024-03-31']) {
+        await t.enterText(find.byType(TextField).first, date);
+        await hit('保存记录');
+        await see('$date 至');
+      }
+      await hit('开启预测');
+      await see('估算范围 · 2024-04-29 至 2024-05-01');
+      await t.enterText(find.byKey(const ValueKey('cycle0')), '2024-02-29');
+      await t.enterText(find.byKey(const ValueKey('cycle5')), '虚构资料小风筝');
+      await hit('保存观察');
+      await see('情绪 虚构资料小风筝');
       await hit('选择孕期');
       await hit('个人日历 · 检查日');
       await see('尚未记录检查日');
@@ -278,7 +290,18 @@ void main() {
     );
     await t.enterText(search, '虚构资料');
     await hit('搜索');
-    for (final hidden in [check, '孕期', '检查日', '报告']) {
+    for (final hidden in [
+      check,
+      '虚构资料小风筝',
+      '周期',
+      '2024-04',
+      '2024-05',
+      '附件',
+      '经期',
+      '孕期',
+      '检查日',
+      '报告',
+    ]) {
       expect(find.textContaining(hidden), findsNothing);
     }
     await t.pumpWidget(const SizedBox.shrink());

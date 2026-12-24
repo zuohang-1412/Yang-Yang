@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'features/cycle_privacy.dart' show cycleRecovery;
 import 'features/reminders.dart'
     show DailyRunner, dailyChannel, startDailyChecks;
 
@@ -8,6 +11,7 @@ import 'app/yangyang_app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(cycleRecovery.then<void>((_) {}));
   startDailyChecks();
   runApp(const ProviderScope(child: YangYangApp()));
 }
