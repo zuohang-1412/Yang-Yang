@@ -1,3 +1,4 @@
+import '../../daily_plan.dart';
 import '../../service_exit.dart';
 import '../../care/presentation/care_screen.dart';
 import '../../family/presentation/content_screen.dart';
@@ -264,6 +265,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       if (_localOwner case final owner?) ...[
                         if (!_busy)
                           ReminderBell(owner, repo, key: ValueKey(owner)),
+                        if (!_busy) PlanEntry(owner, repo),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                           onPressed: () => Navigator.of(context).push(

@@ -457,3 +457,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 1. Android 先 start，再 resume。驱动注册虚构账号、注入本机日记、缺失照片、隔离云样本、家庭授权和查看样本。实际点击提醒与免打扰 → 免费额度 → 迁出个人资料。第二项响应返回后驱动丢弃。重启同一安装再迁出，两包分别复核并保存，首项不再下载。
 2. 空白 iOS 先 read，再 start 和 resume。read 由驱动取对端生成的两个 ZIP，注入文件选择器，在登录页断开测试传输，分别核验损坏副本和原包。另测的照片与短视频使用独立虚构样本。
 3. 清除 Android 专用测试安装后 read，核对 iOS 输出。测试文件交接替代系统分享，不向外部服务发送。结束后正常停止服务、移除转发、清理专用测试安装及临时设备。仅验证同一 Mac 上的隔离模拟环境。
+
+## v0.12.0 手动安排一天
+
+在 server 目录用隔离测试配置（YY_ENV=test）运行 `python -m tests.exit_fixture`，只用其临时 schema、注册和资格核对接口。Android 只读实例用 adb reverse 转发 18765，iOS 使用默认设备集的临时模拟器。两端分别从干净安装开始，先 start 后 resume，保留同一安装，串行运行。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18765 --dart-define=MODE="$MODE" integration_test/daily_plan_test.dart
+```
+
+驱动注册虚构成人，点击首页「小家 · 运动」，核对资格后注入身份传输断网。填写散步 18:00 起 20 分钟，取消瑜伽修改，再改至明天。重启后从恢复登录页同名入口核对今天为空、明天原时段仍在。结束后关闭测试服务、转发和临时实例。账号隔离、重登与撤销另见 test/daily_plan_test.dart。

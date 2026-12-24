@@ -1,3 +1,4 @@
+import '../../daily_plan.dart';
 import '../../reminders.dart';
 
 import 'dart:async';
@@ -446,6 +447,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 9),
+                        PlanEntry(profile.yangyangId, widget.repository),
                         _Heading('今日待办', '全部待办', () => _switch(2)),
                         if (summary != null)
                           Padding(
