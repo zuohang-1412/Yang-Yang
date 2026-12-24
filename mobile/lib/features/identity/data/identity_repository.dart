@@ -2,6 +2,9 @@ import '../../plan.dart';
 import '../../diary_store.dart' show pruneVideos;
 
 import 'dart:convert';
+import 'dart:io' show Platform;
+
+import 'package:flutter/services.dart' show MethodChannel;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -485,6 +488,7 @@ class IdentityRepository {
   Future<String?> dailyPlans(
     String owner, {
     DailyPlan? save,
+    int? draftRevision,
     Training? training,
     String? original,
     String? expected,
@@ -496,6 +500,10 @@ class IdentityRepository {
       final token = (await _store.read(key: sessionKey))!;
       final receipt = '$_scope.planAdult';
       final binding = sha256.convert(utf8.encode('$token:$owner')).toString();
+      if (draftRevision != null &&
+          (revision != draftRevision || save?.routine == null)) {
+        throw StateError('请重新打开本人计划');
+      }
       try {
         final answer = await _api.chatEligibility(token);
         final allowed = answer.owner == owner && answer.eligible;
@@ -518,9 +526,27 @@ class IdentityRepository {
         if (expected != result) throw StateError('计划已变化，请重新打开');
         result = training != null
             ? recordTraining(result, original!, training, DateTime.now())
-            : revisePlans(result, original, save!, DateTime.now());
+            : revisePlans(
+                result,
+                original,
+                save!,
+                DateTime.now(),
+                adopting: draftRevision != null,
+              );
         await _verifyOwner(owner, revision);
+        if (draftRevision != null && save!.day != planDay(DateTime.now())) {
+          throw StateError('草稿已过期，请重新生成');
+        }
         await _store.write(key: key, value: result);
+        if (Platform.isAndroid &&
+            await const MethodChannel('yangyang/plan-storage')
+                    .invokeMethod<bool>('flush') !=
+                true) {
+          throw StateError('保存未核实，请重新打开');
+        }
+        if (await _store.read(key: key) != result) {
+          throw StateError('保存未核实，请重新打开');
+        }
       }
       await _verifyOwner(owner, revision);
     });

@@ -523,3 +523,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.12 AI 生成训练草稿
 
 在隔离模拟器与独立回环身份服务运行 `flutter test --no-pub -d <设备> --dart-define=YY_API_ORIGIN=http://127.0.0.1:18174 --dart-define=TRAINING=true integration_test/model_settings_test.dart`。Android 先转发同端口。驱动配置虚构凭据并预置当天计划和实练，从首页进入运动。核对取消零请求、超时、违规动作、有效结果和完整请求体，逐次比对本机记录。选项与时间反例见 test/training_draft_test.dart。
+
+## v0.12.13 审改并采用草稿
+
+在隔离本机身份服务和全新虚构账户环境运行。Android 先反向转发 18175，iOS 用默认模拟器设备集。两端串行在 mobile 目录执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18175 --dart-define=ADOPT=true integration_test/model_settings_test.dart`。首轮预置骑行，走首页运动入口，替换末步并从 80 秒改到 20 秒，先取消与放弃，再重新生成并采用。驱动补入 17 分钟虚构实练。终止应用，保留安装，加 `--dart-define=RESTORE=true` 再跑一轮，检查计划和实练。另用 TRAINING=true 替代 ADOPT=true 可验证当天已有实练时阻止替换。模型为 MockClient，勿连接真实凭据。单元边界见 test/training_draft_test.dart。

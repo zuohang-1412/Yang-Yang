@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'routine.dart';
+
 String planDay(DateTime d) => d.toIso8601String().split('T').first;
 
 enum Outcome {
@@ -31,19 +33,25 @@ class DailyPlan {
   final String day, activity;
   final int start, minutes;
   final Training? training;
+  final Routine? routine;
   DailyPlan(
     this.day,
     this.activity,
     this.start,
     this.minutes, [
     this.training,
+    this.routine,
   ]) {
     final date = DateTime.tryParse(day);
     if (!RegExp(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$").hasMatch(day) ||
         date == null ||
         date.year < 1 ||
         planDay(date) != day ||
-        !activities.contains(activity) ||
+        (routine == null
+            ? !activities.contains(activity)
+            : activity != '组合训练' ||
+                  routine!.issue != null ||
+                  routine!.seconds != minutes * 60) ||
         start < 0 ||
         minutes < 1 ||
         start + minutes > 1440) {
@@ -56,22 +64,35 @@ class DailyPlan {
     return '$activity · ${time(start)}–${time(start + minutes)} · $minutes 分钟';
   }
 
-  List<Object> toJson() => [day, activity, start, minutes, ?training];
+  List<Object?> toJson() => [
+    day,
+    activity,
+    start,
+    minutes,
+    if (routine != null) ...[training, routine] else ?training,
+  ];
 }
 
 Map<String, DailyPlan> decodePlans(String? raw) {
   final plans = <String, DailyPlan>{};
   for (final row in jsonDecode(raw ?? '[]') as List) {
-    if (row is! List || (row.length != 4 && row.length != 5)) {
+    if (row is! List || row.length < 4 || row.length > 6) {
       throw const FormatException();
     }
     Training? training;
-    if (row.length == 5) {
+    if (row.length == 5 || row.length == 6 && row[4] != null) {
       final t = row[4];
       if (t is! List || t.length != 3) throw const FormatException();
       training = Training(Outcome.values.byName(t[0]), t[1], t[2]);
     }
-    final p = DailyPlan(row[0], row[1], row[2], row[3], training);
+    final p = DailyPlan(
+      row[0],
+      row[1],
+      row[2],
+      row[3],
+      training,
+      row.length == 6 ? Routine.read(row[5]) : null,
+    );
     if (plans.containsKey(p.day)) throw const FormatException();
     plans[p.day] = p;
   }
@@ -82,9 +103,19 @@ String revisePlans(
   String? raw,
   String? original,
   DailyPlan next,
-  DateTime now,
-) {
+  DateTime now, {
+  bool adopting = false,
+}) {
   final plans = decodePlans(raw);
+  if (adopting) {
+    if (next.day != planDay(now) ||
+        next.routine == null ||
+        original != null && original != next.day) {
+      throw StateError('草稿已过期，请重新生成');
+    }
+  } else if (jsonEncode(plans[original]?.routine) != jsonEncode(next.routine)) {
+    throw StateError('请保留组合训练的动作和时长');
+  }
   if (next.training != null) throw const FormatException();
   if (original != null && plans[original]?.training != null) {
     throw StateError("已有实练登记，原计划已保留");
@@ -109,7 +140,14 @@ String recordTraining(
   if (p == null || day.compareTo(planDay(now)) > 0) {
     throw StateError('只能登记今天或过去已有的计划');
   }
-  plans[day] = DailyPlan(day, p.activity, p.start, p.minutes, training);
+  plans[day] = DailyPlan(
+    day,
+    p.activity,
+    p.start,
+    p.minutes,
+    training,
+    p.routine,
+  );
   return jsonEncode(plans.values.toList());
 }
 

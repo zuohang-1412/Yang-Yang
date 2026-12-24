@@ -85,6 +85,21 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        // flutter_secure_storage 10.3.4 uses apply() on the default preferences.
+        // Wait for pending writes off the UI thread before acknowledging a plan.
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(
+            messenger, "yangyang/plan-storage",
+            io.flutter.plugin.common.StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, reply ->
+            if (call.method == "flush") {
+                val prefs = applicationContext.getSharedPreferences("FlutterSecureStorage", MODE_PRIVATE)
+                reply.success(prefs.edit().commit())
+            } else {
+                reply.notImplemented()
+            }
+        }
         DailyJob.attach(applicationContext, flutterEngine)
         val manager = getSystemService(NotificationManager::class.java)
         val channel = "reminders"
