@@ -1,5 +1,15 @@
 part of 'chat_service.dart';
 
+// Opaque identity, even when two replies have identical text. Keep the
+// original projection across quotes without retaining the intervening chain.
+class ChatReply {
+  ChatReply._(this.text, this._conversation, this._epoch, this._origin);
+  final String text;
+  final Object _conversation;
+  final int _epoch;
+  final ChatReview? _origin;
+}
+
 enum ChatSource {
   schedule('日程'),
   todo('待办'),
@@ -28,7 +38,7 @@ class ChatReview {
   final int _generation, _epoch;
   final String _model, _input;
   final ChatSource _source;
-  final String? _quote;
+  final ChatReply? _quote;
   final _Projection _data;
   bool _used = false;
   String get scope => _data.scope;
@@ -38,14 +48,18 @@ class ChatReview {
 typedef _Projection = ({String scope, String value, String digest});
 
 extension ReviewSources on ChatConnection {
-  Future<List<_Projection>> _project(ChatSource source, String? quote) async {
-    final families = await repo.authenticated((a, t) => a.myRosters(t));
+  Future<List<_Projection>> _project(
+    ChatSource source,
+    ChatReply? quote,
+  ) async {
+    if (_home != null &&
+        (source == ChatSource.book || source == ChatSource.todo)) {
+      throw const ChatIssue('此汇总无法按当前家庭核实，请回到本人范围单独核对。');
+    }
     _Projection item(String scope, String value, Object rows) => (
       scope: scope,
       value: value,
-      digest: sha256
-          .convert(utf8.encode(jsonEncode([families.toJson(), rows])))
-          .toString(),
+      digest: sha256.convert(utf8.encode(jsonEncode([_home, rows]))).toString(),
     );
     switch (source) {
       case ChatSource.preference:
@@ -55,21 +69,40 @@ extension ReviewSources on ChatConnection {
         ];
       case ChatSource.quote:
         if (quote == null ||
-            quote.isEmpty ||
-            quote.length > 8000 ||
-            sensitiveChat(quote)) {
+            quote._conversation != _conversation ||
+            quote._epoch != _slot.epoch ||
+            quote.text.isEmpty ||
+            quote.text.length > 8000 ||
+            sensitiveChat(quote.text)) {
           throw const ChatIssue('无法引用这条回复。');
         }
-        return [item('引用的回复', '引用之前的回复：\n$quote', quote)];
+        final original = quote._origin;
+        if (original != null &&
+            !(await _project(
+              original._source,
+              null,
+            )).contains(original._data)) {
+          throw const ChatIssue('原回复的资料权限已变化。');
+        }
+        return [item('引用的回复', '引用之前的回复：\n${quote.text}', quote.text)];
       case ChatSource.schedule:
+        // An ID match alone does not distinguish identical labels in the picker.
+        final labels = _homes.values.map((value) => value.trim()).toList();
+        if (labels.contains('') ||
+            labels.contains('本人') ||
+            labels.toSet().length != labels.length) {
+          throw const ChatIssue('家庭名称无法区分，未附加日程。');
+        }
         final calendars = await repo.authenticated(
           (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
         );
         return [
           for (final h in calendars.items)
-            if (h.events.any((e) => e.owner == h.selfRef))
+            if (_members.containsKey(h.selfRef) &&
+                (_home == null || _members[h.selfRef] == _home) &&
+                h.events.any((e) => e.owner == h.selfRef))
               item(
-                '${h.name} · 本人创建的日程',
+                '${_homes[_members[h.selfRef]]} · 本人创建的日程',
                 '本人日程数：${h.events.where((e) => e.owner == h.selfRef).length}',
                 h.toJson(),
               ),
@@ -101,7 +134,7 @@ extension ReviewSources on ChatConnection {
     String model,
     String input,
     ChatSource source, {
-    String? quote,
+    ChatReply? quote,
   }) async {
     _check(_generation);
     cancel();
@@ -111,8 +144,9 @@ extension ReviewSources on ChatConnection {
       throw const ChatIssue('请先填写不含敏感资料的问题。');
     }
     await _eligible(current);
+    await _scope(current);
     final data = await _project(source, quote);
-    await _verify(current);
+    await _scope(current);
     if (data.map((p) => p.scope).toSet().length != data.length) {
       throw const ChatIssue('有同名来源，无法区分范围，未发送。');
     }

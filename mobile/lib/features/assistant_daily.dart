@@ -15,7 +15,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   late final owner = prepare();
   ChatConnection? connection;
   ChatChoice? choice;
-  String? quote;
+  ChatReply? quote;
   int sequence = 0;
   bool get online => choice?.enabled == true;
 
@@ -60,6 +60,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
     }
     if (!active) return;
     setState(() {
+      field.clear();
+      draft = null;
       // A new credential can use the same model name.
       turns.clear();
       quote = null;
@@ -84,7 +86,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   final scroll = ScrollController();
   bool writing = false;
   static const channel = MethodChannel('yangyang/conversation');
-  final turns = <({String text, bool mine, bool canQuote})>[];
+  final turns = <({String text, bool mine, ChatReply? citation})>[];
   bool answering = false;
   bool? available;
   bool get blocked => writing || answering;
@@ -176,8 +178,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
     }
   });
 
-  void say(String text, {bool mine = false, bool canQuote = false}) {
-    turns.add((text: text, mine: mine, canQuote: canQuote));
+  void say(String text, {bool mine = false, ChatReply? citation}) {
+    turns.add((text: text, mine: mine, citation: citation));
     if (turns.length > 60) turns.removeAt(0);
   }
 
@@ -234,8 +236,13 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
     final parsed = question ? null : personalDraft(text, DateTime.now(), draft);
     final external = online;
     final cited = external ? quote : null;
+    final manual =
+        source == null &&
+        cited == null &&
+        ((task && !question) || parsed?.exact == true);
     if (external &&
-        (sensitiveChat(text) || (cited != null && sensitiveChat(cited)))) {
+        !manual &&
+        (sensitiveChat(text) || (cited != null && sensitiveChat(cited.text)))) {
       setState(() => error = '可能含有密钥或敏感资料，未发送。请移除后再试。');
       latest();
       return;
@@ -333,7 +340,9 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
             : fallback(text);
       }
       if (!await verify(id) || !current()) return;
-      setState(() => say(answer, canQuote: external));
+      setState(
+        () => say(answer, citation: external ? connection!.lastReply : null),
+      );
     } on MissingPluginException {
       if (current()) {
         setState(() => say(external ? '无法访问本机安全存储。' : fallback(text)));
@@ -512,6 +521,48 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                       constraints: const BoxConstraints(maxWidth: 600),
                       child: Column(
                         children: [
+                          if (online)
+                            PopupMenuButton<String>(
+                              tooltip: '切换家庭范围',
+                              onSelected: (key) {
+                                if (!active) return;
+                                dismissReview();
+                                try {
+                                  connection!.switchHome(
+                                    key.isEmpty ? null : key,
+                                  );
+                                } on ChatIssue catch (issue) {
+                                  setState(() => error = issue.message);
+                                  return;
+                                }
+                                setState(() {
+                                  sequence++;
+                                  answering = false;
+                                  turns.clear();
+                                  field.clear();
+                                  quote = null;
+                                  draft = null;
+                                  saved = null;
+                                  error = '已切换范围，原草稿已清除。已发送的请求可能计费。';
+                                });
+                              },
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                  value: '',
+                                  child: Text('本人'),
+                                ),
+                                for (final e in connection!.homes.entries)
+                                  PopupMenuItem(
+                                    value: e.key,
+                                    child: Text(e.value),
+                                  ),
+                              ],
+                              child: Text(
+                                '范围 · ${connection!.scopeLabel} ▾',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           Expanded(
                             child: SingleChildScrollView(
                               controller: scroll,
@@ -546,7 +597,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                     const SizedBox(height: 10),
                                     Text(
                                       online
-                                          ? '按需引用上一条回复。请勿输入私人日记、儿童或健康资料。'
+                                          ? '仅发本次问题及确认内容。切换范围清空对话。勿输入凭据、照片、位置、日记、儿童或健康资料。'
                                           : available == false
                                           ? '点上方「选择模型」开启在线对话。\n本机仍可记待办、改时间。'
                                           : '只聊你输入的内容，不读取日记或家庭资料。',
@@ -556,7 +607,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                   ],
                                   for (final turn in turns) ...[
                                     bubble(turn.text, turn.mine),
-                                    if (online && turn.canQuote)
+                                    if (online && turn.citation != null)
                                       Align(
                                         alignment: Alignment.centerLeft,
                                         child: Padding(
@@ -568,7 +619,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                                 ? null
                                                 : () {
                                                     setState(
-                                                      () => quote = turn.text,
+                                                      () =>
+                                                          quote = turn.citation,
                                                     );
                                                     focus.requestFocus();
                                                   },
@@ -618,7 +670,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          cited,
+                                          cited.text,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: Leaf.caption,

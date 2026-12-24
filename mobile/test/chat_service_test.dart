@@ -25,6 +25,9 @@ void main() {
   late ChatConnection connection;
   late bool eligible;
   int version = 0;
+  String responseText = reply;
+  bool duplicateName = false;
+  bool missingScope = false;
   int rosterVersion = 1;
   bool shared = true;
   bool offline = false;
@@ -48,7 +51,7 @@ void main() {
               ? {
                   'choices': [
                     {
-                      'message': {'content': reply},
+                      'message': {'content': responseText},
                     },
                   ],
                 }
@@ -61,6 +64,9 @@ void main() {
   Future<ChatChoice> configure({bool test = false}) =>
       connection.configure(model, fake, adultConsent: true, test: test);
   setUp(() {
+    responseText = reply;
+    duplicateName = false;
+    missingScope = false;
     shared = true;
     rosterVersion = 1;
     offline = false;
@@ -77,6 +83,30 @@ void main() {
           '${sha256.convert(utf8.encode("fixture"))}:$owner',
     });
     final local = MockClient((request) async {
+      if (request.url.path == '/v1/spaces') {
+        if (missingScope) throw const ApiFailure('offline');
+        return Response(
+          jsonEncode(
+            LocalFamilies(
+              items: [
+                const LocalFamily(
+                  familyId: 'private',
+                  member: 'me',
+                  name: 'home',
+                  names: 'fixture',
+                ),
+                LocalFamily(
+                  familyId: 'other',
+                  member: 'else',
+                  name: duplicateName ? 'home' : 'other',
+                  names: 'fixture',
+                ),
+              ],
+            ).toJson(),
+          ),
+          200,
+        );
+      }
       if (request.url.path == '/v1/rosters') {
         return Response(
           jsonEncode(
@@ -233,6 +263,9 @@ void main() {
     final old = await get(ChatSource.schedule);
     rosterVersion++;
     await expectLater(connection.send(model, question, review: old), fails);
+    connection = ChatConnection(repo, owner, createClient);
+    addTearDown(connection.close);
+    await connection.load();
     final revoked = await get(ChatSource.book);
     shared = false;
     await expectLater(connection.send(model, question, review: revoked), fails);
@@ -248,6 +281,183 @@ void main() {
         {'role': 'user', 'content': '${entry.value}\n\n本次问题：\n$question'},
       ]);
     }
+  });
+  Future<void> whileChecking(
+    void Function() change, {
+    ChatReview? review,
+  }) async {
+    authGate = Completer<void>();
+    final before = checks;
+    final done = expectLater(
+      connection.send(model, question, review: review),
+      fails,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(checks, before + 1);
+    change();
+    authGate!.complete();
+    await done;
+    authGate = null;
+  }
+
+  test('核权等待时本人切家再切回，旧问题、旧引用、已确认内容均不发', () async {
+    await configure();
+    void roundTrip() {
+      connection.switchHome('private');
+      connection.switchHome(null);
+    }
+
+    await whileChecking(roundTrip);
+    final book = (await connection.preview(
+      model,
+      question,
+      ChatSource.book,
+    )).single;
+    await whileChecking(roundTrip, review: book);
+    expect(requests, isEmpty);
+    await connection.send(model, question);
+    final reply = connection.lastReply!;
+    final cite = (await connection.preview(
+      model,
+      question,
+      ChatSource.quote,
+      quote: reply,
+    )).single;
+    await whileChecking(roundTrip, review: cite);
+    await expectLater(
+      connection.preview(model, question, ChatSource.quote, quote: reply),
+      fails,
+    );
+    expect(requests, hasLength(1));
+  });
+  test('核权等待中撤回共享或家庭版本改变，未调用模型', () async {
+    await configure();
+    final book = (await connection.preview(
+      model,
+      question,
+      ChatSource.book,
+    )).single;
+    await whileChecking(() => shared = false, review: book);
+    await whileChecking(() => rosterVersion++);
+    expect(requests, isEmpty);
+  });
+  test('同名家庭即使只有一个有日程，按家筛选和本人预览都停发', () async {
+    duplicateName = true;
+    await configure();
+    for (final id in [null, 'private']) {
+      connection.switchHome(id);
+      await expectLater(
+        connection.preview(model, question, ChatSource.schedule),
+        fails,
+      );
+    }
+    expect(requests, isEmpty);
+  });
+  test('按家庭成员编号过滤日程，无法分家的汇总停发', () async {
+    await configure();
+    connection.switchHome('other');
+    expect(
+      await connection.preview(model, question, ChatSource.schedule),
+      isEmpty,
+    );
+    for (final s in [ChatSource.book, ChatSource.todo]) {
+      await expectLater(connection.preview(model, question, s), fails);
+    }
+    connection.switchHome('private');
+    final selected = (await connection.preview(
+      model,
+      question,
+      ChatSource.schedule,
+    )).single;
+    expect(selected.content, '本人日程数：1\n\n本次问题：\n$question');
+    missingScope = true;
+    await expectLater(
+      connection.send(model, question, review: selected),
+      fails,
+    );
+    await expectLater(connection.send(model, question), fails);
+    expect(requests, isEmpty);
+    expect((await connection.load())?.enabled, isFalse);
+    await connection.erase();
+  });
+  test('同文回复分开核对，多次引用继承最初账本授权', () async {
+    await configure();
+    final book = (await connection.preview(
+      model,
+      question,
+      ChatSource.book,
+    )).single;
+    await connection.send(model, question, review: book);
+    final first = connection.lastReply!;
+    Future<ChatReview> cite(ChatReply r) async => (await connection.preview(
+      model,
+      question,
+      ChatSource.quote,
+      quote: r,
+    )).single;
+    await connection.send(model, question, review: await cite(first));
+    final second = connection.lastReply!;
+    await connection.send(model, question);
+    final plain = connection.lastReply!;
+    expect(plain.text, first.text);
+    final again = await cite(second);
+    await whileChecking(() => shared = false, review: again);
+    await expectLater(cite(first), fails);
+    await expectLater(cite(second), fails);
+    await cite(plain);
+    expect(requests, hasLength(3));
+  });
+  test('已发出后撤权丢弃迟到结果，不重发', () async {
+    await configure();
+    final book = (await connection.preview(
+      model,
+      question,
+      ChatSource.book,
+    )).single;
+    gate = Completer<void>();
+    final done = expectLater(
+      connection.send(model, question, review: book),
+      fails,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(requests, hasLength(1));
+    shared = false;
+    gate!.complete();
+    await done;
+    expect(connection.lastReply, isNull);
+    expect(requests, hasLength(1));
+  });
+  test('普通输入、附加与真实返回的引用统一筛查', () async {
+    await configure();
+    for (final value in [
+      '只存本机',
+      '我的娃在星光学校',
+      '110101199901010012',
+      '密码 abc',
+      'api key xyz',
+      '私人日记原文',
+      '照片',
+      '我的血糖',
+      '31.2222 121.1111',
+    ]) {
+      await expectLater(connection.send(model, value), fails);
+      await expectLater(
+        connection.preview(model, value, ChatSource.preference),
+        fails,
+      );
+      responseText = value;
+      await connection.send(model, question);
+      await expectLater(
+        connection.preview(
+          model,
+          question,
+          ChatSource.quote,
+          quote: connection.lastReply,
+        ),
+        fails,
+      );
+    }
+    expect(requests, hasLength(9));
   });
   test('允许一般知识问题，阻止个人健康、日记、儿童资料及凭据', () async {
     await configure();
@@ -341,7 +551,7 @@ void main() {
         model,
         next,
         ChatSource.quote,
-        quote: reply,
+        quote: reopened.lastReply,
       )).single,
     );
     expect(
@@ -419,7 +629,7 @@ void main() {
     ]) {
       await expectLater(connection.send(model, value), fails);
       await expectLater(
-        connection.preview(model, question, ChatSource.quote, quote: value),
+        connection.preview(model, question, ChatSource.quote),
         fails,
       );
     }
