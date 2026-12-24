@@ -29,6 +29,8 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
   );
 });
 
+enum PersonalStage { off, preparing, pregnant }
+
 class IdentityRepository {
   IdentityRepository(this._api, this._store);
 
@@ -558,6 +560,43 @@ class IdentityRepository {
     return binding.substring(prefix.length);
   }
 
+  Future<PersonalStage> personalStage(
+    String owner,
+    int revision, {
+    PersonalStage? select,
+  }) async {
+    final scope = receiptScope.value;
+    var result = PersonalStage.off;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      if (scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+      final key = '${_localKey(owner)}.entry';
+      if (select == null) {
+        final value = await _store.read(key: key);
+        result = PersonalStage.values.firstWhere(
+          (item) => item.name == value,
+          orElse: () => PersonalStage.off,
+        );
+      } else {
+        if (select == PersonalStage.off) {
+          await _store.delete(key: key);
+        } else {
+          await _store.write(key: key, value: select.name);
+        }
+        await _flushLocal();
+        final saved = await _store.read(key: key);
+        if (saved != (select == PersonalStage.off ? null : select.name)) {
+          throw StateError('个人设置保存失败');
+        }
+        result = select;
+      }
+      await _verifyOwner(owner, revision);
+    });
+    return result;
+  }
+
   // Only a session-bound eligibility receipt may be reused offline.
   Future<String?> dailyPlans(
     String owner, {
@@ -765,6 +804,7 @@ class IdentityRepository {
       sessionRevision.value++;
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: '${_localKey(owner)}.entry');
         await _store.delete(key: '${_localKey(owner)}.receipts');
         await _flushLocal();
         await _store.delete(key: _localKey(owner));

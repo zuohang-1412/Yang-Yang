@@ -1,5 +1,6 @@
 import '../../assistant.dart' show AssistantButton;
 import '../../daily_plan.dart';
+import '../../personal_tools.dart';
 import '../../service_exit.dart';
 import '../../care/presentation/care_screen.dart';
 import '../../family/presentation/content_screen.dart';
@@ -268,6 +269,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           ReminderBell(owner, repo, key: ValueKey(owner)),
                         if (!_busy) const AssistantButton(localOnly: true),
                         if (!_busy) PlanEntry(owner, repo),
+                        if (!_busy) PersonalTools(owner, repo),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                           onPressed: () => Navigator.of(context).push(
