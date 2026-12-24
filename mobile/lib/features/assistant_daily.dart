@@ -9,7 +9,8 @@ class _DailyAssistant extends ConsumerStatefulWidget {
   ConsumerState<_DailyAssistant> createState() => _DailyAssistantState();
 }
 
-class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
+class _DailyAssistantState extends ConsumerState<_DailyAssistant>
+    with WidgetsBindingObserver {
   late final repo = ref.read(identityProvider);
   late final owner = prepare();
   ChatConnection? connection;
@@ -91,11 +92,43 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(reset);
     checkDevice();
   }
 
+  Route<dynamic>? reviewRoute;
+  int reviewVersion = 0;
+
+  void dismissReview() {
+    reviewVersion++;
+    final route = reviewRoute;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      dismissReview();
+      if (writing || answering) connection?.cancel();
+    }
+  }
+
+  Future<T?> reviewDialog<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) async {
+    final route = DialogRoute<T>(context: context, builder: builder);
+    reviewRoute = route;
+    try {
+      return await Navigator.of(context, rootNavigator: true).push(route);
+    } finally {
+      if (identical(route, reviewRoute)) reviewRoute = null;
+    }
+  }
+
   void reset() {
+    dismissReview();
     connection?.close();
     quote = null;
     choice = null;
@@ -128,6 +161,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(reset);
     connection?.close();
     scroll.dispose();
@@ -147,9 +181,9 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     if (turns.length > 60) turns.removeAt(0);
   }
 
-  Future<bool> confirmQuote(String cited, String input) async {
+  Future<bool> confirmReview(ChatReview review) async {
     focus.unfocus();
-    final ok = await showDialog<bool>(
+    final ok = await reviewDialog<bool>(
       context: context,
       builder: (c) => ValueListenableBuilder(
         valueListenable: IdentityRepository.sessionRevision,
@@ -157,17 +191,16 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
             ? const SizedBox.shrink()
             : AlertDialog(
                 scrollable: true,
-                title: const Text('带上这条回复？'),
+                title: const Text('发送前核对'),
                 content: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('硅基流动 · ${choice!.model} · 可能计费', style: Leaf.caption),
                     const Divider(),
-                    const Text('引用的回复', style: Leaf.caption),
-                    Text(cited),
-                    const SizedBox(height: 14),
-                    const Text('这次的问题', style: Leaf.caption),
-                    Text(input),
+                    Text('范围（不发送）：${review.scope}'),
+                    const Divider(),
+                    const Text('仅本次发送以下内容', style: Leaf.caption),
+                    Text(review.content),
                   ],
                 ),
                 actions: [
@@ -186,9 +219,14 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     return ok == true && active;
   }
 
-  Future<void> submit(String id) async {
+  Future<void> submit(String id, [ChatSource? source]) async {
     final text = field.text.trim();
-    if (blocked || !active || text.isEmpty) return;
+    if (blocked || !active) return;
+    if (text.isEmpty) {
+      setState(() => error = '请先输入问题，再选择附加内容。');
+      focus.requestFocus();
+      return;
+    }
     final task = RegExp(
       r'^(?:请)?(?:帮我)?(?:记一下|记一件事|记个待办|提醒我|(?:时间)?(?:改到|改成|改为|换到|推迟到))',
     ).hasMatch(text);
@@ -202,7 +240,55 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
       latest();
       return;
     }
-    if (cited != null && !await confirmQuote(cited, text)) return;
+    ChatReview? review;
+    if (cited != null) source = ChatSource.quote;
+    if (source != null) {
+      if (!external) return;
+      focus.unfocus();
+      final version = reviewVersion;
+      setState(() => writing = true);
+      try {
+        final options = await connection!.preview(
+          choice!.model,
+          text,
+          source,
+          quote: cited,
+        );
+        if (!mounted || !active || version != reviewVersion) return;
+        if (options.isEmpty) throw const ChatIssue('没有可附加的已授权记录。');
+        review = options.length == 1
+            ? options.single
+            : await reviewDialog<ChatReview>(
+                context: context,
+                builder: (c) => SimpleDialog(
+                  title: Text('选择${source!.label}'),
+                  children: [
+                    for (final option in options)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(c, option),
+                        child: Text(option.scope),
+                      ),
+                  ],
+                ),
+              );
+        if (!active ||
+            version != reviewVersion ||
+            review == null ||
+            !await confirmReview(review) ||
+            version != reviewVersion ||
+            field.text.trim() != text) {
+          connection?.cancel();
+          return;
+        }
+      } catch (e) {
+        if (active) {
+          setState(() => error = e is ChatIssue ? e.message : '无法核对资料或权限，未发送。');
+        }
+        return;
+      } finally {
+        if (active) setState(() => writing = false);
+      }
+    }
     if (!active || blocked) return;
     final request = ++sequence;
     bool current() => active && request == sequence;
@@ -211,9 +297,9 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
       quote = null;
       say(text, mine: true);
       error = saved = null;
-      if (cited == null && parsed != null && (task || parsed.exact)) {
+      if (review == null && parsed != null && (task || parsed.exact)) {
         draft = parsed;
-      } else if (cited == null && task && !question) {
+      } else if (review == null && task && !question) {
         say('还没记下来。请把时间和要做的事写在一起，比如「明天上午十点买花」。');
       } else {
         answering = true;
@@ -229,7 +315,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     try {
       if (!await verify(id) || !current()) return;
       if (external) {
-        answer = await connection!.send(choice!.model, text, quote: cited);
+        answer = await connection!.send(choice!.model, text, review: review);
       } else {
         final prompt = turns.reversed
             .take(8)
@@ -552,6 +638,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                   enableSuggestions: false,
                                   autocorrect: false,
                                   enabled: !writing,
+                                  readOnly: answering,
                                   textInputAction: TextInputAction.send,
                                   maxLength: 500,
                                   minLines: 1,
@@ -562,6 +649,26 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                     hintText: draft == null
                                         ? '说点什么…'
                                         : '还可以调整时间…',
+                                    prefixIcon: online && quote == null
+                                        ? PopupMenuButton<ChatSource>(
+                                            tooltip: '附加内容',
+                                            enabled: !blocked,
+                                            icon: const Icon(
+                                              Icons.add_circle_outline,
+                                            ),
+                                            onSelected: (source) =>
+                                                submit(id, source),
+                                            itemBuilder: (_) => [
+                                              for (final source
+                                                  in ChatSource.values)
+                                                if (source != ChatSource.quote)
+                                                  PopupMenuItem(
+                                                    value: source,
+                                                    child: Text(source.label),
+                                                  ),
+                                            ],
+                                          )
+                                        : null,
                                     suffixIcon: Padding(
                                       padding: const EdgeInsets.all(5),
                                       child: IconButton.filled(
@@ -587,8 +694,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                 Text(
                                   online
                                       ? (quote == null
-                                            ? '硅基流动 · 只发送本条输入 · 可能计费'
-                                            : '硅基流动 · 含引用，发送前可核对 · 可能计费')
+                                            ? '硅基流动 · ${choice!.model} · 只发送本条输入 · 可能计费'
+                                            : '硅基流动 · ${choice!.model} · 含引用，发送前可核对 · 可能计费')
                                       : '仅在本机处理 · 离开后清空对话',
                                   style: Leaf.caption.copyWith(fontSize: 12),
                                   textAlign: TextAlign.center,

@@ -487,3 +487,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 在「我的助手」顶部点模型名进入设置。改用本机模式后可从「选择模型」重新进入删除。删除只作用于本机，吊销请到服务商操作。保存新设置后清空当前对话和引用，避免沿用旧上下文。
 
 integration_test/model_settings_test.dart 使用独立回环身份服务与注入的固定模型响应。先用默认参数构建，再保持同一安装和服务源以 RESTORE=true 构建重启。仅用隔离模拟器和虚构账号。切换服务商、并发清理及注销回执用 chat_service_test.dart 和 identity_repository_test.dart 验证。
+
+## v0.12.5 发送前核对
+
+在线「我的助手」输入问题后点加号，选择一项，阅读本次范围和正文再确认。直接发送不沿用上次附加内容。仅本机偏好不参与选择。
+
+在隔离模拟器和临时身份服务运行 `flutter test integration_test/model_settings_test.dart -d 设备号 --dart-define=YY_API_ORIGIN=本地服务根地址`。仅用虚构账号和注入客户端。检查 REVIEW_OK（三个单条请求、取消不增加请求）及 CHANGE_OK（换号隔离）。来源权限、两连接换钥、超时等见 `flutter test test/chat_service_test.dart`。
