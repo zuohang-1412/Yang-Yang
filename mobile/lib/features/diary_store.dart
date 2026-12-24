@@ -2465,6 +2465,7 @@ Future<List<BagLine>> hospitalBag(
   String owner,
   Future<bool> Function() verify, {
   BagNeed? add,
+  BagLine? revise,
   BagLine? toggle,
   int? prepared,
   BagLine? remove,
@@ -2482,10 +2483,12 @@ Future<List<BagLine>> hospitalBag(
         add.count > 99999999) {
       throw StateError('input');
     }
-    await db.customStatement(
-      'INSERT INTO bag_items(name,count,unit) VALUES(?,?,?)',
-      [add.name, add.count, add.unit],
-    );
+    if (revise == null) {
+      await db.customStatement(
+        'INSERT INTO bag_items(name,count,unit) VALUES(?,?,?)',
+        [add.name, add.count, add.unit],
+      );
+    }
   }
   Future<List<BagLine>> read() async {
     final completed = await db
@@ -2531,11 +2534,23 @@ Future<List<BagLine>> hospitalBag(
   }
 
   var lines = await read();
-  final old = buy ?? toggle ?? remove;
+  final old = revise ?? buy ?? toggle ?? remove;
   if (old != null) {
     if (!lines.contains(old)) throw StateError('stale');
     final n = old.need;
-    if (buy != null) {
+    if (revise != null) {
+      if (add == null ||
+          add.name != n.name ||
+          add.unit != n.unit ||
+          add.count < old.packed ||
+          old.pending) {
+        throw StateError('changed');
+      }
+      await db.customStatement('UPDATE bag_items SET count=? WHERE name=?', [
+        add.count,
+        n.name,
+      ]);
+    } else if (buy != null) {
       final gap = bagGap(old, overlap);
       if ((old.purchases != "[]" && reviewed != old.purchases) ||
           old.mixed ||
@@ -2597,3 +2612,51 @@ Future<void> _avoidBagDuplicate(
     }
   }
 }
+
+typedef BagPlan = ({
+  String season,
+  String hospital,
+  String family,
+  String names,
+});
+const emptyPlan = (season: '未定', hospital: '', family: '', names: '');
+const bagSeasons = ['未定', '春', '夏', '秋', '冬'];
+
+bool validPlan(BagPlan plan) =>
+    bagSeasons.contains(plan.season) &&
+    plan.hospital.length <= 600 &&
+    plan.family.length <= 600 &&
+    plan.names.length <= 120;
+
+Future<BagPlan> bagPlan(
+  String owner,
+  Future<bool> Function() verify, {
+  BagPlan? expected,
+  BagPlan? save,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS bag_plan(id INTEGER PRIMARY KEY CHECK(id=1),season TEXT NOT NULL,hospital TEXT NOT NULL,family TEXT NOT NULL,names TEXT NOT NULL)',
+  );
+  final r = await db
+      .customSelect('SELECT * FROM bag_plan WHERE id=1')
+      .getSingleOrNull();
+  final plan = r == null
+      ? emptyPlan
+      : (
+          season: r.read<String>('season'),
+          hospital: r.read<String>('hospital'),
+          family: r.read<String>('family'),
+          names: r.read<String>('names'),
+        );
+  if (!validPlan(plan)) throw StateError('invalid');
+  if (save != null) {
+    if (expected != plan || !validPlan(save)) throw StateError('changed');
+    await db.customStatement(
+      'INSERT OR REPLACE INTO bag_plan(id,season,hospital,family,names) VALUES(1,?,?,?,?)',
+      [save.season, save.hospital, save.family, save.names],
+    );
+  }
+  if (!await verify()) throw StateError('session');
+  return save ?? plan;
+});

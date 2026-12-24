@@ -1,3 +1,4 @@
+import 'package:yangyang/features/diary_store.dart' show bagPlan, emptyPlan;
 import 'package:yangyang/features/preparation_record.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
@@ -25,7 +26,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      '手册私密|日历私密|iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '虚构资料准备|手册私密|日历私密|iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -142,6 +143,24 @@ void main() {
         account,
         version,
         select: PersonalStage.pregnant,
+      );
+      await bagPlan(
+        account,
+        () async => await repo.diaryOwner() == account,
+        expected: emptyPlan,
+        save: (
+          season: '冬',
+          hospital: '虚构资料准备医院',
+          family: '虚构资料准备分工',
+          names: '虚构资料准备名字',
+        ),
+      );
+      await repo.letters(
+        account,
+        version,
+        expected: [],
+        body: '虚构资料准备信件',
+        active: () => true,
       );
       Future<String> guide({
         String? expected,
@@ -382,6 +401,7 @@ void main() {
       check,
       '手册私密',
       '日历私密',
+      '虚构资料准备',
       '虚构资料小风筝',
       '隐私来源',
       '2032-02',

@@ -28,6 +28,7 @@ class _HospitalBagState extends State<HospitalBag> {
   List<BagLine> lines = [];
   final overlaps = <BagLine, int?>{};
   bool busy = false;
+  BagLine? editing;
   (BagLine, String, int?)? review;
   final session = IdentityRepository.sessionRevision.value;
   final scope = IdentityRepository.receiptScope.value;
@@ -54,6 +55,9 @@ class _HospitalBagState extends State<HospitalBag> {
     bool confirm = false,
   }) async {
     if (busy || !active) return;
+    if (editing != null && (buy != null || toggle != null || remove != null)) {
+      return;
+    }
     final previous = review;
     review = null;
     setState(() {
@@ -104,6 +108,7 @@ class _HospitalBagState extends State<HospitalBag> {
         widget.owner,
         current,
         add: add,
+        revise: add == null ? null : editing,
         toggle: toggle,
         prepared: prepared,
         remove: remove,
@@ -114,7 +119,12 @@ class _HospitalBagState extends State<HospitalBag> {
       );
       if (!mounted) return;
       overlaps.clear();
+      if (editing != null && add == null && !lines.contains(editing)) {
+        cancelEdit();
+        message = '库存或待办已变化，请重新核对数量';
+      }
       if (add != null) {
+        editing = null;
         name.clear();
         count.clear();
         unit.clear();
@@ -134,13 +144,23 @@ class _HospitalBagState extends State<HospitalBag> {
     }
   }
 
+  void cancelEdit() {
+    editing = null;
+    name.clear();
+    unit.clear();
+    count.clear();
+    message = '';
+    review = null;
+  }
+
   Widget line(BagLine row) {
+    final blocked = busy || editing != null;
     final n = row.need, gap = bagGap(row, overlaps[row]);
     return Column(
       children: [
         CheckboxListTile(
           value: row.packed == n.count,
-          onChanged: busy ? null : (_) => update(toggle: row),
+          onChanged: blocked ? null : (_) => update(toggle: row),
           title: Text('${n.name} · 需要 ${n.count} ${n.unit}'),
           subtitle: Text(
             row.packed == n.count
@@ -158,7 +178,7 @@ class _HospitalBagState extends State<HospitalBag> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             IconButton(
-              onPressed: busy || row.packed == 0
+              onPressed: blocked || row.packed == 0
                   ? null
                   : () => update(toggle: row, prepared: row.packed - 1),
               icon: const Icon(Icons.remove),
@@ -166,7 +186,7 @@ class _HospitalBagState extends State<HospitalBag> {
             ),
             Text('已备 ${row.packed} ${n.unit}'),
             IconButton(
-              onPressed: busy || row.packed == n.count
+              onPressed: blocked || row.packed == n.count
                   ? null
                   : () => update(toggle: row, prepared: row.packed + 1),
               icon: const Icon(Icons.add),
@@ -206,16 +226,30 @@ class _HospitalBagState extends State<HospitalBag> {
             child: const Text('返回核对'),
           ),
           FilledButton(
-            onPressed: busy ? null : () => update(buy: row, confirm: true),
+            onPressed: blocked ? null : () => update(buy: row, confirm: true),
             child: const Text('已核对，仍需补购'),
           ),
         ] else if (!row.mixed && gap != null && gap > 0)
           TextButton(
-            onPressed: busy ? null : () => update(buy: row),
+            onPressed: blocked ? null : () => update(buy: row),
             child: Text('加入本人待办 · ${n.name} × $gap ${n.unit}'),
           ),
+        if (!row.pending)
+          TextButton(
+            onPressed: busy || editing != null
+                ? null
+                : () => setState(() {
+                    review = null;
+                    editing = row;
+                    name.text = n.name;
+                    unit.text = n.unit;
+                    count.text = n.count.toString();
+                    message = '请在上方修改数量，不能少于已备量';
+                  }),
+            child: Text('调整${n.name}数量'),
+          ),
         TextButton(
-          onPressed: busy ? null : () => update(remove: row),
+          onPressed: busy || editing != null ? null : () => update(remove: row),
           child: const Text('移出清单（保留待办）'),
         ),
       ],
@@ -239,7 +273,10 @@ class _HospitalBagState extends State<HospitalBag> {
       TextField(
         key: const ValueKey('bagname'),
         controller: name,
-        enabled: !busy,
+        enableSuggestions: false,
+        autocorrect: false,
+        enableIMEPersonalizedLearning: false,
+        enabled: !busy && editing == null,
         maxLength: 24,
         decoration: const InputDecoration(labelText: '物品名（中文或字母）'),
       ),
@@ -259,7 +296,7 @@ class _HospitalBagState extends State<HospitalBag> {
             child: TextField(
               key: const ValueKey('bagunit'),
               controller: unit,
-              enabled: !busy,
+              enabled: !busy && editing == null,
               maxLength: 4,
               decoration: const InputDecoration(labelText: '中文单位'),
             ),
@@ -276,8 +313,17 @@ class _HospitalBagState extends State<HospitalBag> {
                   unit: unit.text.trim(),
                 ),
               ),
-        child: const Text('添加到本人清单'),
+        child: Text(editing == null ? '添加到本人清单' : '保存需要数量'),
       ),
+      if (editing != null)
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  cancelEdit();
+                }),
+          child: const Text('取消调整'),
+        ),
       TextButton(
         onPressed: busy ? null : () => update(),
         child: const Text('刷新清单与库存'),
