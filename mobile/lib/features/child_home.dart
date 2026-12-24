@@ -1,3 +1,5 @@
+import 'feeding.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'diary.dart';
@@ -274,7 +276,23 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 title: Text(
                   entry == HomeEntry.reading ? '首页入口 · 阅读' : '首页入口 · 喂养',
                 ),
-                subtitle: Text('${row.key.label}\n已保留入口，记录功能尚未开放。'),
+                onTap: entry == HomeEntry.feeding
+                    ? () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => FeedingPage(
+                            widget.repo,
+                            row.key.target,
+                            row.key.label,
+                          ),
+                        ),
+                      )
+                    : null,
+                subtitle: Text(
+                  entry == HomeEntry.feeding
+                      ? row.key.label
+                      : '${row.key.label}\n已保留入口，记录功能尚未开放。',
+                ),
               ),
         TextButton.icon(
           onPressed: busy ? null : () => load(ticket, edit: !editing),
@@ -293,7 +311,7 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
         else if ((editing || recording) && !busy) ...[
           Text(
             recording
-                ? '仅本人在本机可见。切换孩子可保留草稿，收起后清空。'
+                ? '自定义记录仅本人在本机可见。切换孩子可保留草稿，收起后清空。'
                 : '仅在本机为自己设置。切换入口不会改变家人的首页或权限。',
           ),
           if (rows.isEmpty) const Text('暂无可代管的未绑定孩子档案'),
@@ -305,6 +323,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
             ),
           if (recording && child != null) ...[
             Text('正在记录 · ${child.label}'),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      FeedingPage(widget.repo, child.target, child.label),
+                ),
+              ),
+              child: const Text('记录一次喂养（按授权共享）'),
+            ),
             Wrap(
               spacing: 8,
               children: [

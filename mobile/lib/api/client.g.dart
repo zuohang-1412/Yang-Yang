@@ -2736,6 +2736,120 @@ final class FamilyRename {
   };
 }
 
+final class FeedEntry {
+  const FeedEntry({
+    required this.occurred,
+    required this.amount,
+    required this.unit,
+    required this.note,
+    required this.feeder,
+    required this.id,
+    required this.recorded,
+    required this.author,
+    required this.mergedInto,
+  });
+  final String occurred;
+  final double amount;
+  final String unit;
+  final String note;
+  final String feeder;
+  final String id;
+  final String recorded;
+  final String author;
+  final String mergedInto;
+  factory FeedEntry.fromJson(Map<String, dynamic> data) => FeedEntry(
+    occurred: data['occurred'] as String,
+    amount: data['amount'] as double,
+    unit: data['unit'] as String,
+    note: data['note'] as String,
+    feeder: data['feeder'] as String,
+    id: data['id'] as String,
+    recorded: data['recorded'] as String,
+    author: data['author'] as String,
+    mergedInto: data['mergedInto'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'occurred': occurred,
+    'amount': amount,
+    'unit': unit,
+    'note': note,
+    'feeder': feeder,
+    'id': id,
+    'recorded': recorded,
+    'author': author,
+    'mergedInto': mergedInto,
+  };
+}
+
+final class FeedHistory {
+  const FeedHistory({required this.items, required this.conflict});
+  final List<FeedEntry> items;
+  final String conflict;
+  factory FeedHistory.fromJson(Map<String, dynamic> data) => FeedHistory(
+    items: (data['items'] as List)
+        .map((item) => FeedEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    conflict: data['conflict'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'conflict': conflict,
+  };
+}
+
+final class FeedRequest {
+  const FeedRequest({
+    required this.occurred,
+    required this.amount,
+    required this.unit,
+    required this.note,
+    required this.feeder,
+    required this.target,
+    required this.requestId,
+    required this.decision,
+    required this.candidate,
+  });
+  final String occurred;
+  final double amount;
+  final String unit;
+  final String note;
+  final String feeder;
+  final String target;
+  final String requestId;
+  final String decision;
+  final String candidate;
+  factory FeedRequest.fromJson(Map<String, dynamic> data) => FeedRequest(
+    occurred: data['occurred'] as String,
+    amount: data['amount'] as double,
+    unit: data['unit'] as String,
+    note: data['note'] as String,
+    feeder: data['feeder'] as String,
+    target: data['target'] as String,
+    requestId: data['requestId'] as String,
+    decision: data['decision'] as String,
+    candidate: data['candidate'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'occurred': occurred,
+    'amount': amount,
+    'unit': unit,
+    'note': note,
+    'feeder': feeder,
+    'target': target,
+    'requestId': requestId,
+    'decision': decision,
+    'candidate': candidate,
+  };
+}
+
+final class FeedScope {
+  const FeedScope({required this.target});
+  final String target;
+  factory FeedScope.fromJson(Map<String, dynamic> data) =>
+      FeedScope(target: data['target'] as String);
+  Map<String, dynamic> toJson() => {'target': target};
+}
+
 final class ForegroundSample {
   const ForegroundSample({required this.scope, required this.upload});
   final LifeScope scope;
@@ -8258,6 +8372,28 @@ final class ApiClient {
   Future<ManagedChildren> managedChildren(String token) async {
     return ManagedChildren.fromJson(
       await transport.send('GET', '/v1/managed-children', token: token),
+    );
+  }
+
+  Future<FeedHistory> feedHistory(FeedScope body, String token) async {
+    return FeedHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/feed-history',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<FeedHistory> feedRecord(FeedRequest body, String token) async {
+    return FeedHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/feed-record',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 }

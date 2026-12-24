@@ -1,3 +1,4 @@
+import 'package:yangyang/features/feeding.dart';
 import 'package:yangyang/features/child_home.dart';
 import 'package:yangyang/features/birth_story.dart';
 import 'package:yangyang/features/week_book.dart';
@@ -161,7 +162,77 @@ class _Vault implements FlutterSecureStorage {
   }
 }
 
+class _Feeds extends Transport {
+  String? failure;
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (failure != null) throw ApiFailure(failure!);
+    return {'items': [], 'conflict': ''};
+  }
+}
+
 void main() {
+  testWidgets('喂养草稿先核权，故障保留，撤权清屏', (t) async {
+    final vault = _Vault();
+    final link = _Feeds();
+    final repo = IdentityRepository(ApiClient(link), vault);
+    final revision = IdentityRepository.sessionRevision.value;
+    final draft = FeedRequest(
+      occurred: DateTime.now().toUtc().toIso8601String(),
+      amount: 120,
+      unit: '毫升',
+      note: '豆豆专属',
+      feeder: '姥姥',
+      target: 'a',
+      requestId: 'one',
+      candidate: '',
+      decision: 'check',
+    );
+    await repo.feedingDraft('a', revision, save: draft);
+    await expectLater(
+      repo.feedingDraft('a', revision, save: draft),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(await repo.feedingDraft('b', revision), isNull);
+    void login(String token, String owner) {
+      vault.data[IdentityRepository.sessionKey] = token;
+      vault.data[IdentityRepository.bindingKey] =
+          '${sha256.convert(utf8.encode(token))}:$owner';
+    }
+
+    login('other', 'peer');
+    expect(await repo.feedingDraft('a', revision), isNull);
+    login('fresh', 'owner');
+    expect((await repo.feedingDraft('a', revision))!.note, '豆豆专属');
+    await repo.feedingDraft('a', revision, remove: 'older');
+    link.failure = 'service_error';
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    expect(find.text('豆豆专属'), findsNothing);
+    expect(await repo.feedingDraft('a', revision), isNotNull);
+    link.failure = null;
+    await t.tap(find.text('重新核权'));
+    await t.pumpAndSettle();
+    expect(find.text('豆豆专属'), findsOneWidget);
+    link.failure = 'network';
+    await t.ensureVisible(find.text('确认保存本次喂养'));
+    await t.tap(find.text('确认保存本次喂养'));
+    await t.pumpAndSettle();
+    expect((await repo.feedingDraft('a', revision))!.requestId, 'one');
+    link.failure = 'care_unavailable';
+    await t.ensureVisible(find.text('确认保存本次喂养'));
+    await t.tap(find.text('确认保存本次喂养'));
+    await t.pumpAndSettle();
+    expect(find.text('豆豆专属'), findsNothing);
+    expect(find.text('姥姥'), findsNothing);
+    expect(await repo.feedingDraft('a', revision), isNull);
+  });
+
   late _Vault vault;
   late IdentityRepository repo;
   late int revision;
@@ -1311,13 +1382,23 @@ void main() {
     final old = t
         .widget<FilledButton>(find.widgetWithText(FilledButton, '新建并记一次'))
         .onPressed!;
-    await tap(find.byType(OutlinedButton).last);
+    await tap(
+      find.ancestor(
+        of: find.textContaining('档案 2 ·'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
     old();
     await t.pumpAndSettle();
     expect(find.text('洗澡'), findsNothing);
     await tap(find.byType(OutlinedButton).first);
     expect(find.text('洗澡'), findsOneWidget);
-    await tap(find.byType(OutlinedButton).last);
+    await tap(
+      find.ancestor(
+        of: find.textContaining('档案 2 ·'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
     await t.enterText(find.byType(TextField), '散步');
     final save = t
         .widget<FilledButton>(find.widgetWithText(FilledButton, '新建并记一次'))
@@ -1541,7 +1622,12 @@ void main() {
           .onSelected!;
       switch (action) {
         case '切换':
-          await tap(find.byType(OutlinedButton).last);
+          await tap(
+            find.ancestor(
+              of: find.textContaining('档案 2 ·'),
+              matching: find.byType(OutlinedButton),
+            ),
+          );
         case '收起':
           await tap(find.text('收起设置'));
         case '切家':

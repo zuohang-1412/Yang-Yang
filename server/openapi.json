@@ -3760,6 +3760,179 @@
         "title": "FamilyRename",
         "type": "object"
       },
+      "FeedEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Amount",
+            "type": "number"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "feeder": {
+            "maxLength": 40,
+            "title": "Feeder",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mergedInto": {
+            "title": "Mergedinto",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "recorded": {
+            "format": "date-time",
+            "title": "Recorded",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "毫升",
+              "克"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurred",
+          "amount",
+          "unit",
+          "note",
+          "feeder",
+          "id",
+          "recorded",
+          "author",
+          "mergedInto"
+        ],
+        "title": "FeedEntry",
+        "type": "object"
+      },
+      "FeedHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "conflict"
+        ],
+        "title": "FeedHistory",
+        "type": "object"
+      },
+      "FeedRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Amount",
+            "type": "number"
+          },
+          "candidate": {
+            "maxLength": 36,
+            "title": "Candidate",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "check",
+              "keep",
+              "merge"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "feeder": {
+            "maxLength": 40,
+            "title": "Feeder",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 110,
+            "title": "Target",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "毫升",
+              "克"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurred",
+          "amount",
+          "unit",
+          "note",
+          "feeder",
+          "target",
+          "requestId",
+          "decision",
+          "candidate"
+        ],
+        "title": "FeedRequest",
+        "type": "object"
+      },
+      "FeedScope": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "maxLength": 110,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "FeedScope",
+        "type": "object"
+      },
       "ForegroundSample": {
         "additionalProperties": false,
         "properties": {
@@ -15027,6 +15200,172 @@
           }
         ],
         "summary": "Family Relations"
+      }
+    },
+    "/v1/feed-history": {
+      "post": {
+        "operationId": "feedHistory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Feed History"
+      }
+    },
+    "/v1/feed-record": {
+      "post": {
+        "operationId": "feedRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Feed Record"
       }
     },
     "/v1/growth": {

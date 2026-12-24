@@ -1,0 +1,337 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import '../api/client.g.dart';
+import '../api/transport.dart';
+import 'identity/data/identity_repository.dart';
+
+class FeedingPage extends StatefulWidget {
+  const FeedingPage(
+    this.repo,
+    this.target,
+    this.label, {
+    super.key,
+    this.write = true,
+    this.endsAt,
+  });
+  final IdentityRepository repo;
+  final String target, label;
+  final bool write;
+  final DateTime? endsAt;
+  @override
+  State<FeedingPage> createState() => _FeedingState();
+}
+
+class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
+  final amount = TextEditingController(),
+      note = TextEditingController(),
+      feeder = TextEditingController();
+  String unit = '毫升', message = '', requestId = const Uuid().v4();
+  bool denied = false;
+  String? draftId;
+  Timer? expiry;
+  DateTime occurred = DateTime.now();
+  FeedHistory? history;
+  bool busy = true, closed = false;
+  final revision = IdentityRepository.sessionRevision.value;
+  final scope = IdentityRepository.receiptScope.value;
+  bool get live =>
+      mounted &&
+      !closed &&
+      revision == IdentityRepository.sessionRevision.value &&
+      scope == IdentityRepository.receiptScope.value &&
+      !(widget.endsAt?.isBefore(DateTime.now()) ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    IdentityRepository.sessionRevision.addListener(close);
+    IdentityRepository.receiptScope.addListener(close);
+    final end = widget.endsAt;
+    if (end != null) expiry = Timer(end.difference(DateTime.now()), close);
+    run('load');
+  }
+
+  void close() {
+    if (!mounted || closed) return;
+    setState(() => closed = true);
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) close();
+  }
+
+  @override
+  void dispose() {
+    expiry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    IdentityRepository.sessionRevision.removeListener(close);
+    IdentityRepository.receiptScope.removeListener(close);
+    for (final c in [amount, note, feeder]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void edit([String? value]) {
+    setState(() {
+      requestId = const Uuid().v4();
+      message = '';
+      if (history?.conflict.isNotEmpty ?? false) history = null;
+    });
+  }
+
+  Future<void> run(String action) async {
+    if (!live) return;
+    final load = action == 'load';
+    final number = double.tryParse(amount.text.trim());
+    if (!load &&
+        (number == null || !number.isFinite || number <= 0 || number > 10000)) {
+      setState(() => message = '数量须大于 0，最多 10000');
+      return;
+    }
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      await widget.repo.authenticated((api, token) async {
+        if (!live) return;
+        if (load) {
+          history = await api.feedHistory(
+            FeedScope(target: widget.target),
+            token,
+          );
+          if (!live) return;
+          denied = false;
+          final draft = await widget.repo.feedingDraft(widget.target, revision);
+          if (!live) return;
+          draftId = draft?.requestId;
+          if (draft != null && widget.write) {
+            amount.text = draft.amount.toString();
+            feeder.text = draft.feeder;
+            note.text = draft.note;
+            unit = draft.unit;
+            occurred = DateTime.parse(draft.occurred).toLocal();
+            requestId = draft.requestId;
+            message = '待核验草稿，请核对后再保存';
+          }
+          return;
+        }
+        final body = FeedRequest(
+          target: widget.target,
+          occurred: occurred.toUtc().toIso8601String(),
+          amount: number!,
+          unit: unit,
+          feeder: feeder.text.trim(),
+          note: note.text.trim(),
+          requestId: requestId,
+          decision: action == 'draft' ? 'check' : action,
+          candidate: history?.conflict ?? '',
+        );
+        await widget.repo.feedingDraft(
+          widget.target,
+          revision,
+          save: body,
+          expectedId: draftId,
+        );
+        draftId = body.requestId;
+        if (!live) return;
+        if (action == 'draft') {
+          message = '仅存本机，待联网核验';
+          return;
+        }
+        final result = await api.feedRecord(body, token);
+        if (!live) return;
+        history = result;
+        if (result.conflict.isNotEmpty) {
+          message = '可能是同一次喂养，请核对后选择';
+          return;
+        }
+        await widget.repo.feedingDraft(
+          widget.target,
+          revision,
+          remove: body.requestId,
+        );
+        if (!live) return;
+        draftId = null;
+        amount.clear();
+        note.clear();
+        feeder.clear();
+        occurred = DateTime.now();
+        requestId = const Uuid().v4();
+        message = '喂养已保存';
+      });
+    } catch (e) {
+      if (!live) return;
+      history = null;
+      if (e is ApiFailure &&
+          ![
+            'network',
+            'care_time',
+            'request_mismatch',
+            'candidate_changed',
+          ].contains(e.code)) {
+        denied = true;
+        amount.clear();
+        feeder.clear();
+        note.clear();
+        occurred = DateTime.now();
+        unit = '毫升';
+        if (const {
+          'care_unavailable',
+          'care_expired',
+          'care_read_only',
+          'care_inactive',
+        }.contains(e.code)) {
+          await widget.repo.feedingDraft(
+            widget.target,
+            revision,
+            remove: 'all',
+          );
+        }
+      }
+      message = e is ApiFailure && e.code == 'draft_changed'
+          ? '已有其他草稿，请重新核权后核对'
+          : e is ApiFailure && e.code == 'network'
+          ? '网络不可用，请联网核权后重试'
+          : e is ApiFailure && e.code == 'care_time'
+          ? '请核对时间，不能晚于现在或早于授权'
+          : '无法核验，请检查原授权和记录时间';
+    } finally {
+      if (live) setState(() => busy = false);
+    }
+  }
+
+  Future<void> pick() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: occurred,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+    );
+    if (date == null || !mounted || !live) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(occurred),
+    );
+    if (time == null || !live) return;
+    occurred = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    edit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!live) return const SizedBox.shrink();
+    final conflict = history?.conflict ?? '';
+    return Scaffold(
+      appBar: AppBar(
+        leading: TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('返回'),
+        ),
+        title: const Text('喂养记录'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(widget.label),
+          if (widget.write && !denied) ...[
+            TextButton(
+              onPressed: busy ? null : pick,
+              child: Text('喂养时间 · ${occurred.toString().substring(0, 16)}'),
+            ),
+            TextField(
+              controller: amount,
+              enabled: !busy,
+              onChanged: edit,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: '数量'),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final u in ['毫升', '克'])
+                  ChoiceChip(
+                    label: Text(u),
+                    selected: unit == u,
+                    onSelected: busy
+                        ? null
+                        : (_) {
+                            unit = u;
+                            edit();
+                          },
+                  ),
+              ],
+            ),
+            TextField(
+              controller: feeder,
+              enabled: !busy,
+              onChanged: edit,
+              maxLength: 40,
+              decoration: const InputDecoration(labelText: '实际喂养人（可选）'),
+            ),
+            TextField(
+              controller: note,
+              enabled: !busy,
+              onChanged: edit,
+              maxLength: 300,
+              decoration: const InputDecoration(labelText: '备注（可选）'),
+            ),
+            const Text(
+              '保存后以登录账号署名。本家该孩子的代管人和时段内获准查看饮食的照护人可见本条及备注。暂存仅留本机，不自动提交。',
+            ),
+            if (conflict.isEmpty)
+              FilledButton(
+                onPressed: busy ? null : () => run('check'),
+                child: const Text('确认保存本次喂养'),
+              ),
+            TextButton(
+              onPressed: busy ? null : () => run('draft'),
+              child: const Text('暂存喂养草稿'),
+            ),
+          ],
+          Text(message),
+          if (!busy && history == null)
+            TextButton(onPressed: () => run('load'), child: const Text('重新核权')),
+          for (final r in history?.items ?? <FeedEntry>[]) ...[
+            ListTile(
+              title: Text(
+                '${r.mergedInto.isEmpty ? "" : "合并来源 · "}${r.amount} ${r.unit} · ${DateTime.parse(r.occurred).toLocal()}',
+              ),
+              subtitle: Text(
+                '记录人 · ${r.author}\n实际喂养人 · ${r.feeder.isEmpty ? "未填" : r.feeder}\n备注 · ${r.note}\n记录时间 · ${DateTime.parse(r.recorded).toLocal()}',
+              ),
+            ),
+            if (r.id == conflict)
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: busy ? null : () => run('merge'),
+                    child: const Text('合并到这次并保留署名'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => run('keep'),
+                    child: const Text('分别保留'),
+                  ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -1110,6 +1110,43 @@ class IdentityRepository {
     return result;
   }
 
+  Future<FeedRequest?> feedingDraft(
+    String target,
+    int revision, {
+    FeedRequest? save,
+    String? expectedId,
+    String? remove,
+  }) async {
+    FeedRequest? result;
+    await _change(() async {
+      final owner = await diaryOwner() ?? '';
+      await _verifyOwner(owner, revision);
+      final key = _letterKey(owner, 'feeding-drafts');
+      final drafts = jsonDecode(
+        await _store.read(key: key) ?? '{}',
+      ) as Map<String, dynamic>;
+      if (drafts[target] != null) result = FeedRequest.fromJson(drafts[target]);
+      if (save != null) {
+        if (result?.requestId != expectedId || save.target != target) {
+          throw const ApiFailure('draft_changed');
+        }
+        drafts[target] = save.toJson();
+      } else if (remove != null &&
+          (remove == 'all' || result?.requestId == remove)) {
+        drafts.remove(target);
+      } else {
+        return;
+      }
+      await _verifyOwner(owner, revision);
+      if (drafts.isEmpty) {
+        await _store.delete(key: key);
+      } else {
+        await _store.write(key: key, value: jsonEncode(drafts));
+      }
+    });
+    return result;
+  }
+
   Future<List<LetterChild>> letterChildren(String owner, int revision) async {
     final scope = receiptScope.value;
     final token = await _store.read(key: sessionKey);
@@ -1983,6 +2020,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
+        await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
         await _store.delete(key: _letterKey(owner, 'personal-links'));
         await _store.delete(key: _letterKey(owner, 'home-choices'));
         await _store.delete(key: _letterKey(owner, 'birth-stories'));
