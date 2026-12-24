@@ -536,6 +536,32 @@ void main() {
         index: 0,
       );
       expect(next.records.single.image, png);
+      await repo.personalStage(
+        'owner',
+        revision,
+        select: PersonalStage.pregnant,
+      );
+      final report = await repo.preparation(
+        'owner',
+        revision,
+        active: () => true,
+        report: true,
+      );
+      await repo.preparation(
+        'owner',
+        revision,
+        active: () => true,
+        report: true,
+        expected: report.version,
+        record: PreparationRecord(
+          ['问题', '', '', '', '', '', ''],
+          png,
+          rows: [
+            ['隐私项目', '1.5', 'mg'],
+          ],
+        ),
+      );
+
       await repo.personalStage('owner', revision, select: PersonalStage.period);
       const date = '2024-02-29';
       final rows = await repo.periods(
@@ -553,65 +579,184 @@ void main() {
       final version = await prepare();
       expect((await folder()).records.single.image, png);
       await folder(expected: version, index: 0);
+      expect((await folder()).records, isEmpty);
+      await repo.personalStage(
+        'owner',
+        revision,
+        select: PersonalStage.pregnant,
+      );
+      final kept = await repo.preparation(
+        'owner',
+        revision,
+        active: () => true,
+        report: true,
+      );
+      expect(kept.records.single.image, png);
+      expect(kept.records.single.checked!.single.first, '隐私项目');
+      await repo.preparation(
+        'owner',
+        revision,
+        active: () => true,
+        report: true,
+        expected: kept.version,
+        index: 0,
+      );
       expect(vault.data.values.join(), isNot(contains(png)));
     });
   });
-  for (final event in ['撤权', '切家', '暂停重选', '返回']) {
-    testWidgets('选图整页遮挡和迟到回调 · $event', (t) async {
-      final result = Completer<Object?>();
-      const channel = MethodChannel('yangyang/reminders');
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (call) async => call.method == 'journalPhoto' ? result.future : null,
-      );
-      addTearDown(
-        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        ),
-      );
-      await prepare();
-      await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
-      );
-      Future<void> hit(String label) async {
-        final target = find.text(label);
-        await Scrollable.ensureVisible(t.element(target), alignment: 0.5);
-        await t.pumpAndSettle();
-        await t.tap(target);
-        await t.pumpAndSettle();
+
+  test('报告只取完整单行，保留精度，不把单列和参考范围拼接', () {
+    expect(reportCandidates('甲 0.050 mg/L\n乙\n25\ng\n参考 3-5 mg\nBETA 2.0%'), [
+      ['甲', '0.050', 'mg/L'],
+      ['BETA', '2.0', '%'],
+    ]);
+    expect(
+      reportCandidates(List.filled(21, '甲 1 mg').join('\n')),
+      hasLength(20),
+    );
+  });
+  testWidgets('孕期报告原图独立留存，拒绝跨号和过时写入，写后失效回滚', (t) async {
+    await t.runAsync(() async {
+      Future<void> stage(PersonalStage v) async {
+        await repo.personalStage('owner', revision, select: v);
       }
 
-      for (final l in ['小家 · 个人工具', '打开资料夹', '添加资料']) {
-        await hit(l);
+      Future<PreparationFolder> reports({
+        String? expected,
+        List<List<String>>? rows,
+        String owner = 'owner',
+      }) => repo.preparation(
+        owner,
+        revision,
+        active: () => true,
+        report: true,
+        expected: expected,
+        record: rows == null
+            ? null
+            : PreparationRecord(
+                ['问题', '', '', '', '', '', ''],
+                png,
+                rows: rows,
+              ),
+      );
+      await stage(PersonalStage.pregnant);
+      final first = await reports(
+        expected: (await reports()).version,
+        rows: [],
+      );
+      expect(first.records.single.image, png);
+      expect(first.records.single.checked, isEmpty);
+      final before = Map.of(vault.data);
+      await expectLater(reports(owner: 'other'), throwsA(isA<ApiFailure>()));
+      await expectLater(
+        reports(
+          expected: first.version,
+          rows: [
+            ['甲', '误', 'mg'],
+          ],
+        ),
+        throwsFormatException,
+      );
+      for (final fail in [true, false]) {
+        vault.afterWrite = () {
+          if (fail) throw StateError('写后失败');
+          IdentityRepository.receiptScope.value++;
+        };
+        await expectLater(
+          reports(
+            expected: first.version,
+            rows: [
+              ['甲', '0.5', 'mg'],
+            ],
+          ),
+          fail ? throwsStateError : throwsA(isA<ApiFailure>()),
+        );
+        expect(vault.data, before);
       }
-      await t.enterText(find.byKey(const ValueKey('prep0')), '旧草稿');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await t.pumpAndSettle();
-      await hit('选择原报告');
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await t.pump();
-      expect(find.text('当前入口 · 备孕'), findsNothing);
-      expect(find.text('旧草稿'), findsNothing);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      if (event == '撤权') IdentityRepository.sessionRevision.value++;
-      if (event == '切家') IdentityRepository.receiptScope.value++;
-      if (event == '暂停重选') {
-        await repo.personalStage('owner', revision, select: PersonalStage.off);
-        await prepare();
-      }
-      if (event == '返回') await t.pageBack();
-      await t.pumpAndSettle();
-      result.complete(null);
-      await t.pumpAndSettle();
-      if (event == '暂停重选') await hit('重新核对并继续填写');
-      expect(find.text('旧草稿'), findsNothing);
-      if (event != '返回') expect(find.text('请返回后重新打开个人工具'), findsOneWidget);
+      await stage(PersonalStage.off);
+      await expectLater(reports(), throwsA(isA<ApiFailure>()));
+      await stage(PersonalStage.pregnant);
+      await expectLater(
+        reports(expected: first.version, rows: []),
+        throwsStateError,
+      );
+      expect((await reports()).records.single.image, png);
     });
+  });
+  for (final report in [true, false]) {
+    Future<void> select() async {
+      await repo.personalStage(
+        'owner',
+        revision,
+        select: report ? PersonalStage.pregnant : PersonalStage.preparing,
+      );
+    }
+
+    for (final event in ['撤权', '切家', '暂停重选', '返回']) {
+      testWidgets('$report 选图整页遮挡和迟到回调 · $event', (t) async {
+        final result = Completer<Object?>();
+        const channel = MethodChannel('yangyang/reminders');
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method == 'journalPhoto' ? result.future : null,
+        );
+        addTearDown(
+          () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+        await select();
+        await t.pumpWidget(
+          MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+        );
+        Future<void> hit(String label) async {
+          final target = find.text(label);
+          await Scrollable.ensureVisible(t.element(target), alignment: 0.5);
+          await t.pumpAndSettle();
+          await t.tap(target);
+          await t.pumpAndSettle();
+        }
+
+        for (final l in [
+          '小家 · 个人工具',
+          report ? '打开检查报告' : '打开资料夹',
+          report ? '添加检查报告' : '添加资料',
+        ]) {
+          await hit(l);
+        }
+        await t.enterText(find.byKey(const ValueKey('prep0')), '旧草稿');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pumpAndSettle();
+        await hit('选择原报告');
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await t.pump();
+        expect(find.text(report ? '当前入口 · 孕期' : '当前入口 · 备孕'), findsNothing);
+        expect(find.text('旧草稿'), findsNothing);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        if (event == '撤权') IdentityRepository.sessionRevision.value++;
+        if (event == '切家') IdentityRepository.receiptScope.value++;
+        if (event == '暂停重选') {
+          await repo.personalStage(
+            'owner',
+            revision,
+            select: PersonalStage.off,
+          );
+          await select();
+        }
+        if (event == '返回') await t.pageBack();
+        await t.pumpAndSettle();
+        result.complete(null);
+        await t.pumpAndSettle();
+        if (event == '暂停重选') await hit('重新核对并继续填写');
+        expect(find.text('旧草稿'), findsNothing);
+        if (event != '返回') expect(find.text('请返回后重新打开个人工具'), findsOneWidget);
+      });
+    }
   }
   final sample = ['少', '轻', '36.52', '未观察', '平静', '未测', '', '本人手记'];
   Future<CycleLog> diary({

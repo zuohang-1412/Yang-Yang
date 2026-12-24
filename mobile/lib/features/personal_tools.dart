@@ -69,7 +69,9 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           pickingReport = false;
-          if (!locked && stage == PersonalStage.preparing) {
+          if (!locked &&
+              (stage == PersonalStage.preparing ||
+                  stage == PersonalStage.pregnant)) {
             resumeReport = resume;
           }
         });
@@ -266,13 +268,16 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   history: stage == PersonalStage.off,
                   enabled: !busy,
                 ),
-              if (stage == PersonalStage.preparing)
+              if (stage == PersonalStage.preparing ||
+                  stage == PersonalStage.pregnant)
                 PreparationPanel(
                   widget.entry.repository,
                   widget.entry.owner,
                   revision,
                   () => mounted && !locked && !busy,
                   protectReport,
+                  key: ValueKey(('folder', stage)),
+                  report: stage == PersonalStage.pregnant,
                 ),
               BabyLetters(
                 key: ValueKey(stage),

@@ -17,10 +17,29 @@ class PreparationRecord {
   ];
   final List<String> fields;
   final String image;
-  PreparationRecord(List<String> values, this.image)
-    : fields = List.unmodifiable(values);
+  final List<List<String>>? checked;
+  PreparationRecord(List<String> values, this.image, {List<List<String>>? rows})
+    : checked = rows == null
+          ? null
+          : List.unmodifiable(rows.map((r) => List<String>.unmodifiable(r))),
+      fields = List.unmodifiable(values);
 
   Future<void> validate() async {
+    if (checked != null) {
+      if (image.isEmpty ||
+          checked!.length > 20 ||
+          fields.skip(1).any((e) => e.isNotEmpty)) {
+        throw const FormatException();
+      }
+      for (final row in checked!) {
+        if (row.length != 3 ||
+            row.any((v) => v.isEmpty || v.trim() != v || v.length > 100) ||
+            !RegExp(r'^[+-]?[0-9]+(?:\.[0-9]+)?$').hasMatch(row[1]) ||
+            double.tryParse(row[1])?.isFinite != true) {
+          throw const FormatException('请核对项目、数字和单位');
+        }
+      }
+    }
     if (fields.length != labels.length ||
         fields.any((s) => s.length > 500 || s.trim() != s)) {
       throw const FormatException();
@@ -36,7 +55,9 @@ class PreparationRecord {
             double.tryParse(value)?.isFinite != true)) {
       throw const FormatException('请核对检验项目、数字和单位');
     }
-    if ((item.isNotEmpty || image.isNotEmpty) && source.isEmpty) {
+    if ((item.isNotEmpty || image.isNotEmpty) &&
+        checked == null &&
+        source.isEmpty) {
       throw const FormatException('请填写检验或报告来源');
     }
     if (date.isNotEmpty &&
@@ -56,7 +77,11 @@ class PreparationRecord {
     }
   }
 
-  Map<String, dynamic> toJson() => {'fields': fields, 'image': image};
+  Map<String, dynamic> toJson() => {
+    'fields': fields,
+    'image': image,
+    if (checked != null) 'checked': checked,
+  };
 }
 
 typedef PreparationFolder = ({String version, List<PreparationRecord> records});
@@ -76,7 +101,13 @@ Future<PreparationFolder> decodeFolder(String? raw) async {
     version: version,
     records: List<PreparationRecord>.unmodifiable(
       entries.map(
-        (e) => PreparationRecord(List<String>.from(e['fields']), e['image']),
+        (e) => PreparationRecord(
+          List<String>.from(e['fields']),
+          e['image'],
+          rows: (e['checked'] as List?)
+              ?.map((r) => List<String>.from(r))
+              .toList(),
+        ),
       ),
     ),
   );
@@ -87,4 +118,17 @@ Future<PreparationFolder> decodeFolder(String? raw) async {
     await entry.validate();
   }
   return folder;
+}
+
+// Only suggest complete single lines. Never join columns across rows.
+List<List<String>> reportCandidates(String text) {
+  final line = RegExp(
+    r'^([A-Za-z一-龥][A-Za-z一-龥0-9 ()_-]{0,59}?)\s+([+-]?\d{1,16}(?:\.\d{1,12})?)\s*([a-zA-Zμµ%‰一-龥][a-zA-Zμµ%‰一-龥0-9/^.·-]{0,29})$',
+  );
+  return [
+    for (final raw in text.split('\n').take(500))
+      if (raw.length <= 160)
+        if (line.firstMatch(raw.trim()) case final RegExpMatch match)
+          [match[1]!.trim(), match[2]!, match[3]!],
+  ].take(20).toList();
 }

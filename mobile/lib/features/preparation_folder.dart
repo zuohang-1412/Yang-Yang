@@ -18,7 +18,9 @@ class PreparationPanel extends StatefulWidget {
     this.active,
     this.picking, {
     super.key,
+    this.report = false,
   });
+  final bool report;
   final IdentityRepository repository;
   final String owner;
   final int revision;
@@ -30,6 +32,8 @@ class PreparationPanel extends StatefulWidget {
 }
 
 class _Panel extends State<PreparationPanel> {
+  final rows = <_Row>[];
+  bool get report => widget.report;
   final input = [
     for (final _ in PreparationRecord.labels) TextEditingController(),
   ];
@@ -49,6 +53,7 @@ class _Panel extends State<PreparationPanel> {
   }
 
   void reset() {
+    rows.clear();
     for (final c in input) {
       c.clear();
     }
@@ -68,8 +73,21 @@ class _Panel extends State<PreparationPanel> {
       if (!resume) message = null;
     });
     try {
+      if (save && rows.any((r) => r.saved && !r.checked)) {
+        setState(() => message = '请重新核对已有项目，或明确移除该项');
+        return;
+      }
       final entry = save
-          ? PreparationRecord(input.map((e) => e.text.trim()).toList(), image)
+          ? PreparationRecord(
+              input.map((e) => e.text.trim()).toList(),
+              image,
+              rows: report
+                  ? [
+                      for (final r in rows)
+                        if (r.checked) r.values,
+                    ]
+                  : null,
+            )
           : null;
       if (entry != null) {
         try {
@@ -84,6 +102,7 @@ class _Panel extends State<PreparationPanel> {
         widget.owner,
         widget.revision,
         active: active,
+        report: report,
         expected: save || delete ? folder!.version : null,
         index: delete
             ? removing
@@ -132,7 +151,23 @@ class _Panel extends State<PreparationPanel> {
               .invokeMethod<Uint8List>('journalPhoto');
           if (bytes == null || !active()) return;
           final encoded = await readPhoto(XFile.fromData(bytes));
-          if (active()) image = encoded;
+          if (!active()) return;
+          image = encoded;
+          if (report) {
+            rows.clear();
+            try {
+              final text = await const MethodChannel('yangyang/reminders')
+                  .invokeMethod<String>('receiptOCR', bytes)
+                  .timeout(const Duration(seconds: 20));
+              if (!active()) return;
+              for (final row in reportCandidates(text ?? '')) {
+                rows.add(_Row(row));
+              }
+            } catch (_) {
+              /* The original remains available for manual review. */
+            }
+            if (active() && rows.isEmpty) message = '未识别到完整项目，可手填或只保留原图';
+          }
         } catch (_) {
           if (active()) message = '未更换报告，请选择有效的 PNG 或 JPEG 原图';
         } finally {
@@ -160,6 +195,13 @@ class _Panel extends State<PreparationPanel> {
           input[n].text = entry.fields[n];
         }
         image = entry.image;
+        for (final row in entry.checked ?? const <List<String>>[]) {
+          rows.add(
+            _Row(row)
+              ..checked = true
+              ..saved = true,
+          );
+        }
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -180,14 +222,20 @@ class _Panel extends State<PreparationPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Divider(),
-        Text('备孕资料夹', style: Theme.of(context).textTheme.titleLarge),
-        const Text('仅本人本机可见，暂停后保留。复查日期只作记录，不提醒、不推断怀孕，不提供诊疗建议。'),
+        Text(
+          report ? '检查报告整理' : '备孕资料夹',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        if (report)
+          const Text('只在本人本机识别和保存，不上传、不诊断。请逐行对照原图，漏项可手填，暂停后保留。')
+        else
+          const Text('仅本人本机可见，暂停后保留。复查日期只作记录，不提醒、不推断怀孕，不提供诊疗建议。'),
         if (message != null) Text(message!),
         if (folder == null)
-          button('打开资料夹', load)
+          button(report ? '打开检查报告' : '打开资料夹', load)
         else if (editing) ...[
           Text(index == null ? '新增资料' : '更正资料', key: form),
-          for (var i = 0; i < input.length; i++)
+          for (var i = 0; i < (report ? 1 : input.length); i++)
             TextField(
               key: ValueKey('prep$i'),
               controller: input[i],
@@ -198,28 +246,84 @@ class _Panel extends State<PreparationPanel> {
               maxLength: 500,
               maxLines: i == 6 || i == 0 ? 3 : 1,
               decoration: InputDecoration(
-                labelText: PreparationRecord.labels[i],
+                labelText: report ? "待问问题（选填）" : PreparationRecord.labels[i],
               ),
             ),
-          const Text('检验请手动核对项目、数值、单位及来源。报告须注明来源，支持 PNG 或 JPEG，单张最多 4 MB。'),
+          if (report)
+            const Text('选择一张 PNG 或 JPEG，最多 4 MB。仅提取前 20 条完整单行，识别可能有误。')
+          else
+            const Text('检验请手动核对项目、数值、单位及来源。报告须注明来源，支持 PNG 或 JPEG，单张最多 4 MB。'),
           if (image.isNotEmpty) ...[
             _Original(image),
-            button('移除所附报告', () => setState(() => image = '')),
+            if (!report) button('移除所附报告', () => setState(() => image = '')),
           ],
-          button(image.isEmpty ? '选择原报告' : '替换原报告', pick),
+          if (report && image.isNotEmpty) ...[
+            for (final (i, r) in rows.indexed)
+              Column(
+                key: ObjectKey(r),
+                children: [
+                  for (var j = 0; j < 3; j++)
+                    TextFormField(
+                      key: ValueKey('row$i-$j'),
+                      initialValue: r.values[j],
+                      enabled: !busy,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      enableIMEPersonalizedLearning: false,
+                      maxLength: 100,
+                      decoration: InputDecoration(
+                        labelText: ['项目', '数值', '单位'][j],
+                      ),
+                      onChanged: (v) => setState(() {
+                        r.values[j] = v.trim();
+                        r.checked = false;
+                      }),
+                    ),
+                  CheckboxListTile(
+                    value: r.checked,
+                    title: Text('已核对第 ${i + 1} 项'),
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => r.checked = v == true),
+                  ),
+                  button(
+                    '移除第 ${i + 1} 项',
+                    () => setState(() => rows.remove(r)),
+                  ),
+                ],
+              ),
+            if (rows.length < 20)
+              button(
+                '手动添加项目',
+                () => setState(() => rows.add(_Row(['', '', '']))),
+              ),
+            Text(
+              '将保存原图、待问问题和 ${rows.where((r) => r.checked).length} 个已核对项目。未勾选内容将丢弃，不进入趋势。',
+            ),
+          ],
+          if (!report || image.isEmpty)
+            button(image.isEmpty ? '选择原报告' : '替换原报告', pick),
           FilledButton(
-            onPressed: busy || !widget.active() ? null : () => load(save: true),
+            onPressed: busy || !widget.active() || (report && image.isEmpty)
+                ? null
+                : () => load(save: true),
             child: const Text('保存资料'),
           ),
           button('取消填写', () => setState(reset)),
         ] else ...[
-          button('添加资料', edit),
+          button(report ? '添加检查报告' : '添加资料', edit),
           if (folder!.records.isEmpty) const Text('尚未添加资料'),
           for (final (i, entry) in folder!.records.indexed) ...[
             const Divider(),
             for (final (n, value) in entry.fields.indexed)
               if (value.isNotEmpty)
-                Text('${PreparationRecord.labels[n]} · $value'),
+                Text(
+                  '${report ? "待问问题" : PreparationRecord.labels[n]} · $value',
+                ),
+            if (report) ...[
+              if (entry.checked!.isEmpty) const Text('已留原图，暂无核对值'),
+              for (final row in entry.checked!) Text('已核对 · ${row.join(" ")}'),
+            ],
             if (entry.image.isNotEmpty) ...[
               button(
                 viewing == i ? '收起原报告' : '查看原报告',
@@ -286,4 +390,10 @@ class _Preview extends State<_Original> {
             child: RawImage(image: image, fit: BoxFit.contain),
           ),
         );
+}
+
+class _Row {
+  _Row(List<String> input) : values = List.of(input);
+  final List<String> values;
+  bool checked = false, saved = false;
 }

@@ -924,6 +924,7 @@ class IdentityRepository {
     String? expected,
     int? index,
     PreparationRecord? record,
+    bool report = false,
   }) async {
     final scope = receiptScope.value;
     late PreparationFolder result;
@@ -933,18 +934,23 @@ class IdentityRepository {
         await _verifyOwner(owner, revision);
         if (!active() ||
             scope != receiptScope.value ||
-            stage != PersonalStage.preparing.name) {
+            stage !=
+                (report ? PersonalStage.pregnant : PersonalStage.preparing)
+                    .name) {
           throw const ApiFailure('session_changed');
         }
       }
 
       await verify();
-      final key = _letterKey(owner, 'preparation');
+      final key = _letterKey(owner, report ? 'reports' : 'preparation');
       final before = await _store.read(key: key);
       // A pause followed by a new selection must invalidate pending drafts.
       final epoch = await _store.read(key: _epochKey(owner)) ?? 'initial';
       Future<PreparationFolder> read(String? raw) async {
         final data = await decodeFolder(raw);
+        if (data.records.any((e) => (e.checked != null) != report)) {
+          throw const FormatException();
+        }
         return (version: '$epoch:${data.version}', records: data.records);
       }
 
@@ -953,6 +959,9 @@ class IdentityRepository {
       if (expected == null && index == null && record == null) return;
       if (expected != result.version) throw StateError('资料已变更');
       final next = result.records.toList();
+      if (record != null && (record.checked != null) != report) {
+        throw const FormatException();
+      }
       await record?.validate();
       if (index == null) {
         next.add(record!);
@@ -1640,6 +1649,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));
+        await _store.delete(key: _letterKey(owner, 'reports'));
         await _store.delete(key: _letterKey(owner, 'week-guide'));
         await _store.delete(key: _letterKey(owner, 'health-calendar'));
         await _store.delete(key: _epochKey(owner));
