@@ -332,6 +332,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         actions: [
           IconButton(
+            tooltip: '成员与退出家庭',
+            onPressed: _busy ? null : () => _page(const RosterScreen()),
+            icon: const Icon(Icons.groups_outlined),
+          ),
+          IconButton(
             onPressed: _busy ? null : _refresh,
             tooltip: '刷新邀请',
             icon: const Icon(Icons.refresh_rounded, size: 21),

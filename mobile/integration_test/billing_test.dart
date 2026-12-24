@@ -14,7 +14,7 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
-  bool offline = false;
+  bool offline = false, dropExit = false, failRead = false;
   @override
   Future<Map<String, dynamic>> send(
     String method,
@@ -23,8 +23,13 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (offline) throw const ApiFailure('network');
+    if (failRead && path.endsWith('/export')) {
+      failRead = false;
+      throw const ApiFailure('network');
+    }
     final result = await super.send(method, path, body: body, token: token);
-    if (body?['action'] == 'take') {
+    if (body?['action'] == 'take' ||
+        (dropExit && path.endsWith('/rosters') && body?['action'] == 'leave')) {
       throw const ApiFailure('network');
     }
     return result;
@@ -94,9 +99,13 @@ void main() {
       expect(find.textContaining(text), findsWidgets, reason: text);
     }
 
+    const exits = bool.fromEnvironment('EXIT_CASE');
     const phase = int.fromEnvironment('BILL_PHASE');
-    if (phase == 0 || phase == 1 || phase == 4) {
-      await repo.login('1390014899${phase == 4 ? 2 : phase}', testPassword);
+    if (phase == 0 || phase == 1 || phase == 4 || phase == 7) {
+      await repo.login(
+        '${exits ? '1390014898' : '1390014899'}${phase >= 4 ? 2 : phase}',
+        testPassword,
+      );
     }
     link.offline = true;
     await t.pumpWidget(
@@ -109,6 +118,88 @@ void main() {
     );
     link.offline = false;
     await hit('重新连接');
+    Future<void> depart(int after) async {
+      await hit('家人');
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('成员与退出家庭'));
+      await t.pumpAndSettle();
+      await hit('退出家庭');
+      await see('本人文件 1 份');
+      await see('→ $after 字节');
+      await hit('暂不退出');
+      await hit('退出家庭');
+      link.failRead = true;
+      await hit('迁移并核对');
+      await see('迁移未完成');
+      await hit('退出家庭');
+      await hit('迁移并核对');
+      await see('已读回核对 1 份');
+      if (phase == 6) {
+        await repo.authenticated(
+          (a, t) =>
+              a.uploadSample(const QuotaUpload(sample: 79, content: 'new'), t),
+        );
+        await hit('确认退出');
+        await see('退出结果待核对');
+        await t.tap(find.byTooltip('刷新家庭名单'));
+        await t.pumpAndSettle();
+        await hit('退出家庭');
+        await see('本人文件 2 份');
+        await hit('迁移并核对');
+        await see('已读回核对 2 份');
+      }
+      link.dropExit = phase == 10;
+      await hit('确认退出');
+      if (link.dropExit) {
+        await see('退出结果待核对');
+        await t.tap(find.byTooltip('刷新家庭名单'));
+        await t.pumpAndSettle();
+        await see('目前没有可管理或退出的家庭');
+      } else {
+        await see('已退出家庭');
+      }
+      expect(
+        (await repo.authenticated((a, t) => a.quotaUsage(t))).limitBytes,
+        after,
+      );
+    }
+
+    if (phase == 10) {
+      await depart(5000);
+      expect(
+        (await repo.authenticated(
+          (a, t) => a.exportSample(const QuotaSample(sample: 78), t),
+        )).content,
+        'private-name.jpg|preview-data|story'.padRight(6000, 'z'),
+      );
+      return;
+    }
+    if (exits && phase >= 4 && phase != 5 && phase != 6) {
+      await hit('家人');
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('成员与退出家庭'));
+      await t.pumpAndSettle();
+      link.offline = true;
+      await hit('查看本人退家副本');
+      if (phase >= 8) {
+        final title = find.textContaining('样本 #${phase == 8 ? 77 : 78}');
+        expect(title, findsOneWidget);
+        await t.tap(title);
+        await t.pumpAndSettle();
+        expect(find.byType(SelectableText), findsOneWidget);
+        expect(
+          t.widget<SelectableText>(find.byType(SelectableText)).data,
+          'private-name.jpg|preview-data|story'.padRight(6000, 'z'),
+        );
+      } else {
+        await see('本账号暂无本机副本');
+      }
+      return;
+    }
+    if (phase == 6) {
+      await depart(205000);
+      return;
+    }
     for (final name in ['提醒与免打扰', '免费额度']) {
       debugPrint('icon $name');
       final f = find.byTooltip(name);
@@ -128,6 +219,12 @@ void main() {
 
     await see('个人云空间 · 5 GB');
     if (phase == 0 || phase == 2) {
+      if (exits && phase == 2) {
+        expect(
+          (await repo.authenticated((a, t) => a.quotaUsage(t))).limitBytes,
+          5000,
+        );
+      }
       await hit('自愿扩容 · 模拟账单');
       await hit(
         phase == 0 ? '暂估 +200 GB · 月付 · 虚构 ¥9' : '暂估 +200 GB · 年付 · 虚构 ¥90',
@@ -151,11 +248,36 @@ void main() {
       );
       expect(replay.receipt, s.receipt);
     }
+    if (exits && phase == 5) {
+      await hit('自愿扩容 · 模拟账单');
+      await see('生效中');
+    }
     await hit('家庭共享空间');
     final sample = 'private-name.jpg|preview-data|story'.padRight(6000, 'z');
+    Future<void> cancel() async {
+      await hit('刷新共享空间');
+      await hit('退订模拟套餐');
+      await see('预计本人超额 1000 字节');
+      await hit('暂不退订');
+      await hit('退订模拟套餐');
+      await hit('确认退订');
+      await see('已退订');
+      expect(
+        (await repo.authenticated((a, t) => a.quotaUsage(t))).limitBytes,
+        205000,
+      );
+    }
+
     switch (phase) {
       case 0:
         await see('剩余 200000 字节');
+        if (exits) {
+          await repo.authenticated(
+            (a, t) =>
+                a.uploadSample(QuotaUpload(sample: 77, content: sample), t),
+          );
+          await cancel();
+        }
       case 2:
         await see('禾乙');
         await hit('设限邀请');
@@ -185,7 +307,7 @@ void main() {
         expect(pending.bills.single.payer, isNot(pending.owner));
         expect(
           DateTime.parse(pending.bills.single.effective),
-          DateTime.utc(2027, 1, 26),
+          exits ? DateTime.utc(2026, 11, 26) : DateTime.utc(2027, 1, 26),
         );
       case 3:
         await see('付费人已变更');
@@ -198,9 +320,20 @@ void main() {
           ),
           throwsA(isA<ApiFailure>()),
         );
+        if (exits) {
+          await repo.authenticated(
+            (a, t) =>
+                a.uploadSample(QuotaUpload(sample: 78, content: sample), t),
+          );
+          await see('付费人已变更');
+          return;
+        }
         await hit('退出共享');
         await see('付费人已变更');
       case 5:
+        if (exits) {
+          await cancel();
+        }
         await see('付费人已变更');
         expect(
           (await repo.authenticated(
@@ -208,6 +341,7 @@ void main() {
           )).content,
           sample,
         );
+      case 7:
       case 4:
         await see('暂无共享邀请');
         expect(

@@ -1,5 +1,6 @@
 """Small local billing simulation. Only sum byte counts across accounts."""
 
+from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -30,7 +31,16 @@ class PoolSlot(Model):
     used: int
 
 
+class Term(Model):
+    version: str
+    expires: str
+    over: int
+    cancelled: bool
+    extra: int
+
+
 class PoolView(Model):
+    terms: list[Term]
     owner: str
     personal: int
     shared: int
@@ -38,6 +48,18 @@ class PoolView(Model):
     remaining: int
     bills: list[Bill]
     slots: list[PoolSlot]
+
+
+def term_version(order, now, total):
+    snapshot = (
+        order.receipt,
+        order.expires,
+        order.billing,
+        effective(order, now),
+        order.shares,
+        total,
+    )
+    return sha256(str(snapshot).encode()).hexdigest()
 
 
 def usage(db, owner):
@@ -82,6 +104,7 @@ def pool(db, account, change=None):
 
     me = account.account_id
     offers = []
+    terms = []
     decision = None
     slots = []
     limit = 5000
@@ -109,6 +132,32 @@ def pool(db, account, change=None):
     ).all()
     for order in orders:
         manager = order.owner == me
+        if manager:
+            # The purchaser controls renewal. Billing transfers only this term.
+            version = term_version(order, now, total)
+            terms.append(
+                Term(
+                    version=version,
+                    expires=order.expires.isoformat(),
+                    over=max(0, total - 5000),
+                    cancelled=order.cancelled,
+                    extra=order.extra,
+                )
+            )
+            if change and change.action == "unsubscribe":
+                if (
+                    change.owner != account.public_id
+                    or change.version != version
+                    or change.key != "term"
+                ):
+                    raise HTTPException(409, "refresh_pool")
+                db.refresh(order, with_for_update=True)
+                if capacity.clock() >= order.expires or version != term_version(
+                    order, capacity.clock(), total
+                ):
+                    raise HTTPException(409, "refresh_pool")
+                order.cancelled = True
+                return pool(db, account)
         if order.extra == 50:
             if manager:
                 occupied = True
@@ -193,6 +242,7 @@ def pool(db, account, change=None):
         change_slot(order, slot, change, occupied, available, max(0, total - 5000))
         return pool(db, account)
     return PoolView(
+        terms=terms,
         owner=account.public_id,
         personal=min(total, 5000),
         shared=shared,

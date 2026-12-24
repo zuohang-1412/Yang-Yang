@@ -30,6 +30,59 @@ class IdentityRepository {
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
+
+  Future<int> migrateForExit(ExitPlan plan, int revision) async {
+    void guard() {
+      if (sessionRevision.value != revision) throw StateError('会话已变化');
+    }
+
+    await _verifyOwner(plan.owner, revision);
+    final bytes = utf8.encode(plan.stamp).toList();
+    for (final file in plan.files) {
+      guard();
+      final copy = await authenticated((api, t) {
+        guard();
+        return api.exportSample(QuotaSample(sample: file.sample), t);
+      });
+      guard();
+      final key = '$_scope.exit.${plan.owner}.${file.sample}.${file.checksum}';
+      if (sha256.convert(utf8.encode(copy.content)).toString() !=
+          file.checksum) {
+        throw StateError('文件已变化');
+      }
+      await _store.write(key: key, value: copy.content);
+      final read = await _store.read(key: key);
+      guard();
+      if (read != copy.content) throw StateError('无法读回');
+      bytes.addAll(utf8.encode(read!));
+    }
+    return int.parse(
+          sha256.convert(bytes).toString().substring(0, 15),
+          radix: 16,
+        ) +
+        1;
+  }
+
+  Future<Map<String, String>> exitCopies() async {
+    final revision = sessionRevision.value;
+    final owner = await diaryOwner();
+    if (owner == null) throw const ApiFailure('session_changed');
+    final prefix = '$_scope.exit.$owner.';
+    final result = <String, String>{};
+    for (final entry in (await _store.readAll()).entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final parts = entry.key.substring(prefix.length).split('.');
+      if (parts.length != 2 ||
+          sha256.convert(utf8.encode(entry.value)).toString() != parts.last) {
+        throw StateError('本机副本校验失败');
+      }
+      result['样本 #${parts.first} · ${parts.last.substring(0, 12)}'] =
+          entry.value;
+    }
+    await _verifyOwner(owner, revision);
+    return result;
+  }
+
   Future<bool> amountsHidden(String owner) async {
     final revision = sessionRevision.value;
     final value = await _store.read(key: '$_scope.hideAmounts.$owner');

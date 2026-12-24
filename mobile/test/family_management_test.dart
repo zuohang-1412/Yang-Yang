@@ -61,6 +61,7 @@ void main() {
                 'target': me['yangyangId'],
                 'rosterVersion': version,
                 'action': 'leave',
+                'proof': greaterThan(0),
               });
               left = true;
             }
@@ -75,6 +76,16 @@ void main() {
                     'grantsName': false,
                   },
               ],
+            });
+          case '/v1/departures/preview':
+            return ok({
+              'owner': me['yangyangId'],
+              'files': [],
+              'used': 0,
+              'before': 5000,
+              'after': 5000,
+              'stamp': 'fixture',
+              'handover': false,
             });
           case '/v1/departures':
             return ok({
@@ -153,7 +164,7 @@ void main() {
         await tapText(t, '家庭管理');
         await tapText(t, '退出家庭');
         expect(find.text('只有你离开'), findsOneWidget);
-        await tapText(t, '退出家庭');
+        await tapText(t, '迁移并核对');
         expect(left, false);
         await tapText(t, '确认退出');
         expect(left, true);

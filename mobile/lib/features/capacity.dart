@@ -88,6 +88,7 @@ class _CapacityPanelState extends State<CapacityPanel> {
                 : '刷新模拟账单',
           ),
         ),
+        if (s?.active == true) const Text("退订请打开家庭共享空间，个人档也可在此办理。"),
         FamilySpace(
           widget.repo,
           widget.owner,
@@ -162,6 +163,7 @@ class _FamilySpaceState extends State<FamilySpace> {
     String action = '',
     int gb = 0,
     Bill? bill,
+    Term? term,
   ]) async {
     if (!valid || busy) return;
     setState(() {
@@ -171,13 +173,13 @@ class _FamilySpaceState extends State<FamilySpace> {
     try {
       final result = await widget.repo.authenticated((a, t) {
         if (!valid) throw StateError('会话变化');
-        return slot == null && bill == null
+        return slot == null && bill == null && term == null
             ? a.familyPool(t)
             : a.changePool(
                 PoolChange(
                   owner: widget.owner,
-                  key: bill?.key ?? slot!.key,
-                  version: bill?.version ?? slot!.version,
+                  key: term != null ? "term" : bill?.key ?? slot!.key,
+                  version: term?.version ?? bill?.version ?? slot!.version,
                   action: action,
                   gb: gb,
                 ),
@@ -193,6 +195,35 @@ class _FamilySpaceState extends State<FamilySpace> {
     } finally {
       if (valid) setState(() => busy = false);
     }
+  }
+
+  Future<void> unsubscribe(Term term) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => ValueListenableBuilder(
+        valueListenable: IdentityRepository.sessionRevision,
+        builder: (_, value, child) =>
+            value == revision && mounted ? child! : const SizedBox.shrink(),
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('核对退订影响'),
+          content: Text(
+            '本期 +${term.extra} GB 仍可用至 ${DateTime.parse(term.expires).toLocal()}（本地时间）。到期降至本人 5 GB，按当前用量预计本人超额 ${term.over} 字节。家庭档到期同时停用共享池。超额从到期起宽限 90 天，暂停新增，可导出，不删原件。仅记录模拟退订，不改变本期付费交接、家庭成员或文件权限。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('暂不退订'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('确认退订'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (valid && ok == true) await load(null, 'unsubscribe', 0, null, term);
   }
 
   String terms(Bill b) =>
@@ -295,6 +326,16 @@ class _FamilySpaceState extends State<FamilySpace> {
           if (!v.enabled && v.slots.isEmpty)
             const Text('暂无共享邀请。购买模拟家庭档后可邀请家人。'),
           const Text('先用本人 5 GB。接受后，超出部分计入共享池，购买者仅能查看共享用量。退出或到期保留个人额度和原有导出权。'),
+          for (final term in v.terms)
+            if (term.cancelled)
+              Text(
+                '已退订 · 本期仍可用至 ${DateTime.parse(term.expires).toLocal()}，届时降至 5 GB',
+              )
+            else
+              OutlinedButton(
+                onPressed: busy ? null : () => unsubscribe(term),
+                child: const Text('退订模拟套餐'),
+              ),
           for (final b in v.bills) ...[
             const Divider(),
             Text('${b.sender ? "接手账号" : "来自"} · ${b.label}'),
