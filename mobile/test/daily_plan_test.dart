@@ -14,6 +14,80 @@ import 'package:yangyang/features/plan.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('回顾跨午夜自动移窗，后台、拒绝和换号清除旧统计', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = 'YY0000000003';
+    var allowed = true;
+    final client = MockClient(
+      (r) async =>
+          http.Response(jsonEncode({'eligible': allowed, 'owner': owner}), 200),
+    );
+    addTearDown(client.close);
+    final repo = IdentityRepository(
+      ApiClient(Transport(client)),
+      const FlutterSecureStorage(),
+    );
+    Future<void> login(String id, String token) async {
+      await repo.saveSession(
+        SignIn(
+          token: token,
+          profile: Profile(yangyangId: id, nickname: '虚构'),
+          created: false,
+        ),
+      );
+    }
+
+    await login(owner, 'before');
+    const store = FlutterSecureStorage();
+    await repo.dailyPlans(
+      owner,
+      save: DailyPlan(planDay(DateTime.now()), '散步', 0, 20),
+    );
+    final key = (await store.readAll()).keys.singleWhere(
+      (k) => k.endsWith('.plans'),
+    );
+    await store.write(
+      key: key,
+      value: '[["2026-12-25","散步",0,20,["complete",20,""]],["2026-12-31","拉伸",0,20,["partial",12,""]]]',
+    );
+    var now = DateTime(2026, 12, 31, 23, 59, 50);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanEntry(owner, repo, now: () => now)),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+
+    await tap('小家 · 运动');
+    await tap('我已成年，查看本人计划');
+    await tap('回顾七天进展');
+    expect(find.text('七天实练 32 分钟'), findsOneWidget);
+    now = DateTime(2027, 1, 1);
+    await t.pump(const Duration(seconds: 10));
+    expect(find.text('2026-12-26 至 2027-01-01'), findsOneWidget);
+    expect(find.text('七天实练 12 分钟'), findsOneWidget);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.textContaining('七天实练'), findsNothing);
+    allowed = false;
+    await tap('我已成年，查看本人计划');
+    expect(find.textContaining('暂时无法打开'), findsOneWidget);
+    expect(find.textContaining('拉伸'), findsNothing);
+    expect(find.textContaining('七天实练'), findsNothing);
+    allowed = true;
+    await tap('我已成年，查看本人计划');
+    await tap('回顾七天进展');
+    expect(find.text('七天实练 12 分钟'), findsOneWidget);
+    await login('YY0000000004', 'different');
+    await t.pumpAndSettle();
+    expect(find.textContaining('七天实练'), findsNothing);
+    expect(find.textContaining('拉伸'), findsNothing);
+    expect(find.text('账号已切换，请返回。'), findsOneWidget);
+  });
   testWidgets('编辑中换号立即关闭旧表单，同账号重登也不恢复草稿', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     const owner = 'YY0000000003';

@@ -116,3 +116,19 @@ String recordTraining(
 int totalMinutes(String? raw) =>
     decodePlans(raw).values
         .fold(0, (sum, p) => sum + (p.training?.minutes ?? 0));
+
+class TrainingWeek {
+  final days = <String, DailyPlan?>{};
+  TrainingWeek(String? raw, DateTime today) {
+    final plans = decodePlans(raw);
+    for (var i = 0; i < 7; i++) {
+      final day = planDay(DateTime(today.year, today.month, today.day - i));
+      days[day] = plans[day];
+    }
+  }
+  Iterable<Training> get records =>
+      days.values.map((p) => p?.training).nonNulls;
+  int count(Outcome outcome) =>
+      records.where((t) => t.outcome == outcome).length;
+  int get minutes => records.fold(0, (sum, t) => sum + t.minutes);
+}

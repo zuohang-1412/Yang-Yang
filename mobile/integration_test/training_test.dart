@@ -1,6 +1,9 @@
 import 'accounts.dart';
 
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:yangyang/features/plan.dart';
 
 import 'package:yangyang/api/client.g.dart' hide Archive;
 import 'package:yangyang/api/transport.dart';
@@ -29,12 +32,14 @@ class _Link extends Transport {
   }
 }
 
-void main() {
+void main() => trainingFlow(weekly: false);
+
+void trainingFlow({required bool weekly}) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
   });
-  testWidgets('本人登记实练', (t) async {
+  testWidgets(weekly ? '回顾七天进展' : '本人登记实练', (t) async {
     t.testTextInput.register();
     addTearDown(t.testTextInput.unregister);
     const vault = FlutterSecureStorage(
@@ -96,7 +101,9 @@ void main() {
     if (mode == 'start') {
       await testAccount(
         repo,
-        Platform.isIOS ? '13900149300' : '13900149301',
+        weekly
+            ? (Platform.isIOS ? '13900149400' : '13900149401')
+            : (Platform.isIOS ? '13900149300' : '13900149301'),
         '虚构小禾',
       );
     } else {
@@ -112,6 +119,11 @@ void main() {
     const summary = '散步 · 18:00–18:20 · 20 分钟';
     if (mode == 'start') {
       link.offline = true;
+      if (weekly) {
+        await hit('回顾七天进展');
+        await see('这七天还没有计划');
+        await hit('返回日计划');
+      }
       await hit('手动安排一天');
       await hit('散步');
       await hit('选择开始时间');
@@ -120,6 +132,68 @@ void main() {
       await hit('保存计划');
       await see(summary);
       await see('累计实练 0 分钟');
+      if (weekly) {
+        // Seed only historical plans. The three outcomes are entered through the UI.
+        final key = (await vault.readAll()).keys.singleWhere(
+          (k) => k.endsWith('.plans'),
+        );
+        final rows = jsonDecode((await vault.read(key: key))!) as List;
+        final now = DateTime.now();
+        for (var i = 1; i <= 3; i++) {
+          rows.add([
+            planDay(DateTime(now.year, now.month, now.day - i)),
+            '散步',
+            1080,
+            20,
+          ]);
+        }
+        await vault.write(key: key, value: jsonEncode(rows));
+      }
+    }
+    if (weekly) {
+      final now = DateTime.now();
+      String row(int i) =>
+          '${planDay(DateTime(now.year, now.month, now.day - i))} · 散步';
+      if (mode == 'start') {
+        for (var i = 0; i < 3; i++) {
+          await hit('回顾七天进展');
+          await hit(row(i));
+          await see(summary);
+          await hit('登记实练');
+          await hit(['全部完成', '部分完成', '跳过'][i]);
+          if (i != 2) {
+            await t.enterText(
+              find.byType(TextField).first,
+              i == 0 ? '20' : '12',
+            );
+          }
+          await t.enterText(find.byType(TextField).last, '感受$i');
+          await hit('保存实练');
+          await see('感受$i');
+        }
+      }
+      await hit('回顾七天进展');
+      await see('七天实练 32 分钟');
+      for (final o in Outcome.values) {
+        await see('${o.label} 1 次');
+      }
+      await see('尚未登记');
+      for (final i in [0, 2, 1]) {
+        await hit(row(i));
+        await see(summary);
+        await see('感受$i');
+        if (i == 1 && mode != 'start') {
+          await hit('更正实练');
+          await t.enterText(find.byType(TextField).first, '15');
+          await hit('保存实练');
+        }
+        await hit('回顾七天进展');
+      }
+      await see(mode == 'start' ? '七天实练 32 分钟' : '七天实练 35 分钟');
+      await see('部分完成 1 次');
+      return;
+    }
+    if (mode == 'start') {
       await hit('登记实练');
       await hit('部分完成');
       await t.enterText(find.byType(TextField).first, '12');
