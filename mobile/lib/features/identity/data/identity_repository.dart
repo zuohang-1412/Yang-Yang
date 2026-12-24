@@ -1,3 +1,4 @@
+import '../../health_log.dart';
 import '../../preparation_record.dart';
 
 import 'package:flutter/widgets.dart' show StringCharacters;
@@ -775,6 +776,79 @@ class IdentityRepository {
     if (await _store.read(key: key) != value) throw StateError('保存失败');
   }
 
+  Future<HealthLog> healthLog(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    String? expected,
+    String? original,
+    String? date,
+    List<String>? notes,
+  }) async {
+    final scope = receiptScope.value;
+    final draft = notes?.toList();
+    late HealthLog result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active() || scope != receiptScope.value) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'health-calendar');
+      final before = await _store.read(key: key);
+      final stage = await _store.read(key: '${_localKey(owner)}.entry');
+      final epoch = await _store.read(key: _epochKey(owner));
+      HealthLog read(String? raw) {
+        try {
+          return readHealthLog(raw, '$epoch:$stage');
+        } catch (_) {
+          throw StateError('无法读取日历');
+        }
+      }
+
+      result = read(before);
+      await verify();
+      if (original == null && date == null && draft == null) return;
+      final days = {...result.days};
+      if (expected != result.version ||
+          (original != null && days.remove(original) == null)) {
+        throw StateError('记录已变化');
+      }
+      if (date != null && draft != null) {
+        validateDay(date, draft);
+        if (days.containsKey(date)) {
+          throw const FormatException('当天已有记录，请更正原记录');
+        }
+        days[date] = draft;
+      } else if (original == null || date != null || draft != null) {
+        throw StateError('操作不完整');
+      }
+      final encoded = jsonEncode({'version': const Uuid().v4(), 'days': days});
+      try {
+        await _store.write(key: key, value: encoded);
+        await _flushLocal();
+        final saved = await _store.read(key: key);
+        if (saved != encoded) throw StateError('写入失败');
+        result = read(saved);
+        await verify();
+      } catch (_) {
+        // The identity queue also serializes rollback with sign-out and closure.
+        if (before == null) {
+          await _store.delete(key: key);
+        } else {
+          await _store.write(key: key, value: before);
+        }
+        await _flushLocal();
+        if (await _store.read(key: key) != before) throw StateError('请重新核对资料');
+        rethrow;
+      }
+    });
+    return result;
+  }
+
   Future<PreparationFolder> preparation(
     String owner,
     int revision, {
@@ -1498,6 +1572,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));
+        await _store.delete(key: _letterKey(owner, 'health-calendar'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
         for (final part in ['days', 'forecast', 'prompt']) {

@@ -136,6 +136,28 @@ void main() {
       await t.enterText(find.byKey(ValueKey('prep$i')), value);
     }
 
+    await hit('长期个人健康日历');
+    if (!restore) {
+      await hit('新增一天');
+      for (final (i, value) in [
+        '2024-02-29',
+        '隐私样例感受',
+        '隐私样例睡眠',
+        '隐私样例就诊',
+      ].indexed) {
+        await t.enterText(find.byKey(ValueKey('health$i')), value);
+      }
+      await hit('保存当天记录');
+      await hit('2024-02-29');
+      await hit('更正当天记录');
+      await t.enterText(find.byKey(const ValueKey('health2')), '隐私样例睡眠更正');
+      await hit('保存当天记录');
+    }
+    await hit('2024-02-29');
+    await see('隐私样例睡眠更正');
+    await see('隐私样例感受');
+    await see('隐私样例就诊');
+    await hit('收起长期日历');
     if (!restore) await hit('选择备孕');
     await see('当前入口 · 备孕');
     await hit('打开资料夹');
@@ -190,6 +212,12 @@ void main() {
     await hit('重新连接');
     await hit('小家 · 个人工具');
     await see('入口已关闭');
+    await hit('长期个人健康日历');
+    await hit('2024-02-29');
+    await see('隐私样例睡眠更正');
+    await hit('删除当天记录');
+    await hit('确认删除当天记录');
+    await see('还没有个人健康记录');
     await hit('选择备孕');
     await hit('打开资料夹');
     await see('隐私样例改后');

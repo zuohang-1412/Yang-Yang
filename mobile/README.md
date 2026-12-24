@@ -633,3 +633,11 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 - preparation 使用偶数 9400 至 9418，首次自动注册下一号码。本人从实际入口操作，选图通道注入虚构 PNG，核对冷启读回的全部字节及原图宽度。断网与通知通道由驱动模拟。
 - companion_time 使用偶数 9300 至 9318，先在隔离服务用 tests.test_child_registration.pair 建虚构伴侣。通过资料仓库预置报告，检查陪同邀请字段、收件及家庭搜索。
 - personal_tools_test.dart 覆盖选图失活及迟到回调、换号、写入回滚、注销清理和周期导出。不要用真实健康资料、相册或生产服务测试。
+
+### v0.13.11 长期个人健康日历
+
+沿用上版两套命令与不同虚构号码，保留安装，各端分别以 start、restore 运行。使用独立 PostgreSQL 临时容器与 schema，服务测试副本须含 mobile/integration_test/backup_sample.dart。
+
+- preparation 先在未选阶段时打开长期个人健康日历，填写虚构感受、睡眠、问题并更正。离线冷启读回，暂停重连后核对并确认删除，再查原资料夹。
+- companion_time 从本人仓库预置手记，切到另一个虚构家庭成员的真实首页，检查阶段词与正文，随后核对陪同邀请和家庭搜索。拦截请求并统计通知展示调用。
+- flutter test --no-pub test/personal_tools_test.dart 覆盖月份定位、冲突、损坏、迟到写、注销、周期导出与提醒回归。只用模拟存储和虚构数据。
