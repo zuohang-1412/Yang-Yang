@@ -677,3 +677,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 首页展开「按人选择首页」，按小家和档案选孩子，再选阅读或喂养。收起设置，核对每个入口下的对象。偏好只在本人本机生效，联网确认代管后展示，暂不能从入口新增记录。
 
 在隔离的本地模拟服务运行 integration_test/child_home_test.dart。为每端指定不同虚构 PHONE 和回环 YY_API_ORIGIN，首次注册后分别给首次建家和第二个孩子注入单次测试同意。两轮均用 flutter test --no-uninstall，第二轮同设备加 --dart-define=RESTORE=true，校验安全存储中的会话摘要并直接查看首页。可选 CHECK_EXPIRY=true 在断网等待期间仅于临时库结束豆豆代管，重连应仅见弟弟。禁止使用真实账号或原库。
+
+## v0.14.2 自定义常用记录
+
+首页点「常用记录」，核对小家和孩子，输入洗澡后点「新建并记一次」。切换孩子试填不同名称，切回检查草稿归属。收起清空草稿。次日重选原档案，点「记一次 · 洗澡」，核对各条时间和其他类别。
+
+沿用上节的隔离服务、两次单次同意、两端各自虚构号码和同设备两轮命令。两轮均加 `--dart-define=CUSTOM=true` 和 `--no-uninstall`。第二轮另加 `--dart-define=RESTORE=true`。只注入记录时钟，首轮 2026-12-31 23:59，次轮 2027-01-01 00:01。服务核权仍用数据库时间。可选 CHECK_EXPIRY 在第二轮等待期间结束测试代管。
