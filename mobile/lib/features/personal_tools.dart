@@ -1,3 +1,5 @@
+import 'preparation_folder.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'cycle_trends.dart';
@@ -50,6 +52,44 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     error = null;
   }
 
+  bool pickingReport = false;
+  Future<bool> Function()? resumeReport;
+
+  Future<void> protectReport(
+    Future<void> Function() pick,
+    Future<bool> Function() resume,
+  ) async {
+    if (busy || locked || pickingReport) return;
+    setState(() => pickingReport = true);
+    try {
+      await pick();
+    } finally {
+      if (mounted) {
+        setState(() {
+          pickingReport = false;
+          if (!locked && stage == PersonalStage.preparing) {
+            resumeReport = resume;
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> uncover() async {
+    final check = resumeReport;
+    if (check == null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    final valid = await check();
+    if (!mounted || locked) return;
+    if (!valid) {
+      lock();
+      return;
+    }
+    setState(() => resumeReport = null);
+  }
+
   bool busy = false, locked = false, failed = false;
 
   @override
@@ -61,6 +101,8 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   }
 
   void lock() => setState(() {
+    pickingReport = false;
+    resumeReport = null;
     locked = true;
     rows = [];
     clearDraft();
@@ -69,7 +111,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) lock();
+    if (!pickingReport && state != AppLifecycleState.resumed) lock();
   }
 
   @override
@@ -86,7 +128,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     List<PeriodDates>? changes,
     TimerKind? selected,
   ]) async {
-    if (busy || locked) return;
+    if (busy || locked || pickingReport || resumeReport != null) return;
     setState(() {
       busy = true;
       failed = false;
@@ -147,7 +189,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('个人工具')),
-    body: SafeArea(
+    body: shield(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -211,6 +253,14 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   key: ValueKey(('checks', stage)),
                   history: stage == PersonalStage.off,
                   enabled: !busy,
+                ),
+              if (stage == PersonalStage.preparing)
+                PreparationPanel(
+                  widget.entry.repository,
+                  widget.entry.owner,
+                  revision,
+                  () => mounted && !locked && !busy,
+                  protectReport,
                 ),
               BabyLetters(
                 key: ValueKey(stage),
@@ -452,6 +502,27 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
           ],
         ),
       ),
+    ),
+  );
+
+  Widget shield({required Widget child}) => SafeArea(
+    child: Stack(
+      children: [
+        ExcludeFocus(
+          excluding: pickingReport || resumeReport != null,
+          child: Offstage(
+            offstage: pickingReport || resumeReport != null,
+            child: child,
+          ),
+        ),
+        if (resumeReport != null)
+          Center(
+            child: OutlinedButton(
+              onPressed: uncover,
+              child: const Text('重新核对并继续填写'),
+            ),
+          ),
+      ],
     ),
   );
 }

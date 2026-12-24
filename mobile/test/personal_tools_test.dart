@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:yangyang/features/preparation_record.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'dart:io';
@@ -115,6 +119,7 @@ class _Vault implements FlutterSecureStorage {
         '${sha256.convert(utf8.encode('fixture'))}:owner',
     'personal.record': 'keep',
   };
+  void Function()? afterWrite;
   Symbol? failure;
   String target = '.entry';
   String delayKey = '.entry';
@@ -138,6 +143,9 @@ class _Vault implements FlutterSecureStorage {
       data.remove(key);
     } else if (call.memberName == #write) {
       data[key] = call.namedArguments[#value] as String;
+      final hook = afterWrite;
+      afterWrite = null;
+      hook?.call();
     } else {
       return super.noSuchMethod(call);
     }
@@ -156,6 +164,183 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+  const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
+  Future<PreparationFolder> folder({
+    String? expected,
+    PreparationRecord? record,
+    int? index,
+  }) => repo.preparation(
+    'owner',
+    revision,
+    active: () => true,
+    expected: expected,
+    index: index,
+    record: record,
+  );
+  final fields = ['虚构问题', '样例', '0.1', 'mg', '私密来源', '2024-02-29', '私密笔记'];
+  final record = PreparationRecord(fields, '');
+  Future<String> prepare() async {
+    await repo.personalStage(
+      'owner',
+      revision,
+      select: PersonalStage.preparing,
+    );
+    return (await folder()).version;
+  }
+
+  test('本人备孕资料拒绝旧版本、换号、暂停重选前草稿和损坏内容', () async {
+    final first = await prepare();
+    final saved = await folder(expected: first, record: record);
+    await expectLater(
+      folder(expected: first, record: record),
+      throwsStateError,
+    );
+    await expectLater(
+      repo.preparation('other', revision, active: () => true),
+      throwsA(isA<ApiFailure>()),
+    );
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await expectLater(folder(), throwsA(isA<ApiFailure>()));
+    await prepare();
+    await expectLater(
+      folder(expected: saved.version, index: 0),
+      throwsStateError,
+    );
+    expect((await folder()).records.single.fields, fields);
+    final key = vault.data.keys.singleWhere(
+      (k) => vault.data[k]!.contains('私密来源'),
+    );
+    vault.data[key] = vault.data[key]!.replaceFirst('私密来源', '其他来源');
+    final before = Map.of(vault.data);
+    await expectLater(folder(), throwsFormatException);
+    expect(vault.data, before);
+  });
+  test('写入过程中切家，回滚并拒绝旧请求', () async {
+    final saved = await folder(expected: await prepare(), record: record);
+    final before = Map.of(vault.data);
+    vault.afterWrite = () {
+      IdentityRepository.receiptScope.value++;
+    };
+    await expectLater(
+      folder(expected: saved.version, index: 0),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(vault.data, before);
+    expect((await folder()).records.single.fields, fields);
+  });
+  test('数值、来源、日期及报告校验', () async {
+    for (final (i, v) in [(2, 'NaN'), (3, ''), (4, ''), (5, '2027-02-29')]) {
+      await expectLater(
+        PreparationRecord([...fields]..[i] = v, '').validate(),
+        throwsFormatException,
+      );
+    }
+    await expectLater(
+      PreparationRecord(fields, base64Encode([0, 1, 2])).validate(),
+      throwsFormatException,
+    );
+    await expectLater(
+      PreparationRecord(fields, 'A' * 5592412).validate(),
+      throwsFormatException,
+    );
+  });
+  testWidgets('大图写后失败保留原资料，删除清除图片，周期 JSON 不带报告', (t) async {
+    await t.runAsync(() async {
+      final saved = await folder(expected: await prepare(), record: record);
+      final original = Map.of(vault.data);
+      final bytes = Uint8List(4194304)..setAll(0, base64Decode(png));
+      final photo = PreparationRecord(fields, base64Encode(bytes));
+      vault.afterWrite = () {
+        throw StateError('写后失败');
+      };
+      await expectLater(
+        folder(expected: saved.version, record: photo, index: 0),
+        throwsStateError,
+      );
+      expect(vault.data, original);
+      final next = await folder(
+        expected: saved.version,
+        record: PreparationRecord(fields, png),
+        index: 0,
+      );
+      expect(next.records.single.image, png);
+      await repo.personalStage('owner', revision, select: PersonalStage.period);
+      const date = '2024-02-29';
+      final rows = await repo.periods(
+        'owner',
+        revision,
+        expected: [],
+        replacement: [(date, '')],
+      );
+      final log = await repo.cycleLog('owner', revision, active: () => true);
+      final body = cycleFile(rows, log.days, {date}, {'开始日', '来源'});
+      expect(jsonDecode(body), {
+        date: {'开始日': date},
+      });
+      final version = await prepare();
+      expect((await folder()).records.single.image, png);
+      await folder(expected: version, index: 0);
+      expect(vault.data.values.join(), isNot(contains(png)));
+    });
+  });
+  for (final event in ['撤权', '切家', '暂停重选', '返回']) {
+    testWidgets('选图整页遮挡和迟到回调 · $event', (t) async {
+      final result = Completer<Object?>();
+      const channel = MethodChannel('yangyang/reminders');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'journalPhoto' ? result.future : null,
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await prepare();
+      await t.pumpWidget(
+        MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+      );
+      Future<void> hit(String label) async {
+        final target = find.text(label);
+        await Scrollable.ensureVisible(t.element(target), alignment: 0.5);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      for (final l in ['小家 · 个人工具', '打开资料夹', '添加资料']) {
+        await hit(l);
+      }
+      await t.enterText(find.byKey(const ValueKey('prep0')), '旧草稿');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await hit('选择原报告');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump();
+      expect(find.text('当前入口 · 备孕'), findsNothing);
+      expect(find.text('旧草稿'), findsNothing);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      if (event == '撤权') IdentityRepository.sessionRevision.value++;
+      if (event == '切家') IdentityRepository.receiptScope.value++;
+      if (event == '暂停重选') {
+        await repo.personalStage('owner', revision, select: PersonalStage.off);
+        await prepare();
+      }
+      if (event == '返回') await t.pageBack();
+      await t.pumpAndSettle();
+      result.complete(null);
+      await t.pumpAndSettle();
+      if (event == '暂停重选') await hit('重新核对并继续填写');
+      expect(find.text('旧草稿'), findsNothing);
+      if (event != '返回') expect(find.text('请返回后重新打开个人工具'), findsOneWidget);
+    });
+  }
   final sample = ['少', '轻', '36.52', '未观察', '平静', '未测', '', '本人手记'];
   Future<CycleLog> diary({
     CycleLog? expected,
@@ -1095,6 +1280,7 @@ void main() {
     final link = _Closure();
     addTearDown(link.close);
     final closing = IdentityRepository(ApiClient(link), vault);
+    await folder(expected: await prepare(), record: record);
     await closing.personalStage(
       'owner',
       revision,

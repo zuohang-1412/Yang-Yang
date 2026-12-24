@@ -1,3 +1,4 @@
+import 'package:yangyang/features/preparation_record.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import 'package:yangyang/api/client.g.dart' hide Archive;
@@ -24,7 +25,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      '虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      'iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -128,7 +129,31 @@ void main() {
       await repo.login('1390000$id', 'fictional-test-$id');
     }
 
-    if (!restore) await login(n + 1);
+    if (!restore) {
+      await login(n + 1);
+      final account = (await repo.diaryOwner())!;
+      final version = IdentityRepository.sessionRevision.value;
+      await repo.personalStage(
+        account,
+        version,
+        select: PersonalStage.preparing,
+      );
+      final empty = await repo.preparation(
+        account,
+        version,
+        active: () => true,
+      );
+      await repo.preparation(
+        account,
+        version,
+        active: () => true,
+        expected: empty.version,
+        record: PreparationRecord(
+          ['虚构资料报告', '隐私来源项目', '0.070', 'mg', '隐私来源', '2032-02-29', '隐私来源笔记'],
+          'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==',
+        ),
+      );
+    }
     link.offline = restore;
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
@@ -293,6 +318,8 @@ void main() {
     for (final hidden in [
       check,
       '虚构资料小风筝',
+      '隐私来源',
+      '2032-02',
       '周期',
       '2024-04',
       '2024-05',
