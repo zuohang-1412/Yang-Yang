@@ -4797,6 +4797,70 @@
         "title": "LocalFamily",
         "type": "object"
       },
+      "ManagedChild": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "childNumber": {
+            "title": "Childnumber",
+            "type": "integer"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "familyName",
+          "rosterVersion",
+          "childRef",
+          "childName",
+          "childNumber",
+          "authorizationRef"
+        ],
+        "title": "ManagedChild",
+        "type": "object"
+      },
+      "ManagedChildren": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedChild"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ManagedChildren",
+        "type": "object"
+      },
       "ManagerSummary": {
         "additionalProperties": false,
         "properties": {
@@ -15980,6 +16044,79 @@
           }
         ],
         "summary": "Verify Scope"
+      }
+    },
+    "/v1/managed-children": {
+      "get": {
+        "operationId": "managedChildren",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedChildren"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Managed Children"
       }
     },
     "/v1/me": {

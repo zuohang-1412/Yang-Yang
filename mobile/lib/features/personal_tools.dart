@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'baby_letters.dart';
 import 'identity/data/identity_repository.dart';
 
 class PersonalTools extends StatelessWidget {
@@ -31,6 +32,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     IdentityRepository.receiptScope,
   ]);
   PersonalStage? stage;
+  bool reminder = false;
   List<PeriodDates> rows = [];
   TimerKind kind = TimerKind.movement;
   final editor = GlobalKey();
@@ -95,6 +97,14 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
               select: choice,
             );
       if (!mounted || locked) return;
+      final prompt =
+          value == PersonalStage.pregnant &&
+          await entry.repository.letterReminder(
+            entry.owner,
+            revision,
+            active: () => mounted && !locked,
+          );
+      if (!mounted || locked) return;
       final current = selected ?? kind;
       final records =
           value == PersonalStage.period || value == PersonalStage.pregnant
@@ -109,6 +119,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
           : <PeriodDates>[];
       if (mounted && !locked) {
         setState(() {
+          reminder = prompt;
           kind = current;
           stage = value;
           rows = records;
@@ -179,6 +190,19 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   onPressed: busy ? null : () => update(PersonalStage.off),
                   child: const Text('暂停并关闭入口'),
                 ),
+              if (stage == PersonalStage.pregnant)
+                const Text('切换或暂停会关闭书信回看提醒，保留原信。'),
+              BabyLetters(
+                key: ValueKey(stage),
+                repository: widget.entry.repository,
+                owner: widget.entry.owner,
+                revision: revision,
+                pregnant: stage == PersonalStage.pregnant,
+                reminder: reminder,
+                enabled: !busy,
+                active: () => mounted && !locked && !busy,
+                onReminder: (v) => setState(() => reminder = v),
+              ),
               if (stage == PersonalStage.pregnant) ...[
                 const Text(
                   '本人手动计时 · 北京时间（UTC+8）\n切换、暂停或退出只保留已记时间，不会自动结束。设备时钟改变后请核对。仅本机保存，不备份，不提供诊断或就医判断。',

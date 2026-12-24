@@ -3493,6 +3493,57 @@ final class LocalFamily {
   };
 }
 
+final class ManagedChild {
+  const ManagedChild({
+    required this.familyId,
+    required this.familyName,
+    required this.rosterVersion,
+    required this.childRef,
+    required this.childName,
+    required this.childNumber,
+    required this.authorizationRef,
+  });
+  final String familyId;
+  final String familyName;
+  final int rosterVersion;
+  final String childRef;
+  final String childName;
+  final int childNumber;
+  final String authorizationRef;
+  factory ManagedChild.fromJson(Map<String, dynamic> data) => ManagedChild(
+    familyId: data['familyId'] as String,
+    familyName: data['familyName'] as String,
+    rosterVersion: data['rosterVersion'] as int,
+    childRef: data['childRef'] as String,
+    childName: data['childName'] as String,
+    childNumber: data['childNumber'] as int,
+    authorizationRef: data['authorizationRef'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'familyName': familyName,
+    'rosterVersion': rosterVersion,
+    'childRef': childRef,
+    'childName': childName,
+    'childNumber': childNumber,
+    'authorizationRef': authorizationRef,
+  };
+}
+
+final class ManagedChildren {
+  const ManagedChildren({required this.items});
+  final List<ManagedChild> items;
+  factory ManagedChildren.fromJson(Map<String, dynamic> data) =>
+      ManagedChildren(
+        items: (data['items'] as List)
+            .map((item) => ManagedChild.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ManagerSummary {
   const ManagerSummary({
     required this.nickname,
@@ -8197,6 +8248,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<ManagedChildren> managedChildren(String token) async {
+    return ManagedChildren.fromJson(
+      await transport.send('GET', '/v1/managed-children', token: token),
     );
   }
 }

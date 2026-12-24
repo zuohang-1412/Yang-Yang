@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import '../../plan.dart';
 import '../../diary_store.dart' show pruneVideos;
 
@@ -28,6 +30,9 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
     ),
   );
 });
+
+typedef BabyLetter = ({String body, String date, String? target});
+typedef LetterChild = ({String target, String label, int version});
 
 enum PersonalStage { off, preparing, pregnant, period }
 
@@ -661,6 +666,17 @@ class IdentityRepository {
           orElse: () => PersonalStage.off,
         );
       } else {
+        if (select != PersonalStage.pregnant) {
+          await _store.delete(key: _letterKey(owner, 'prompt'));
+          await _flushLocal();
+          if (await _store.read(key: _letterKey(owner, 'prompt')) != null) {
+            throw StateError('关闭失败');
+          }
+          await _verifyOwner(owner, revision);
+          if (scope != receiptScope.value) {
+            throw const ApiFailure('session_changed');
+          }
+        }
         if (select == PersonalStage.off) {
           await _store.delete(key: key);
         } else {
@@ -676,6 +692,134 @@ class IdentityRepository {
       await _verifyOwner(owner, revision);
     });
     return result;
+  }
+
+  static String _letterKey(String owner, String slot) =>
+      '${sha256.convert(utf8.encode("${_localKey(owner)}.$slot"))}.data';
+
+  Future<bool> letterReminder(
+    String owner,
+    int revision, {
+    bool? enable,
+    bool Function()? active,
+  }) async {
+    final scope = receiptScope.value;
+    var result = false;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (scope != receiptScope.value || active?.call() == false) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'prompt');
+      if (await _store.read(key: '${_localKey(owner)}.entry') !=
+          PersonalStage.pregnant.name) {
+        throw const ApiFailure('session_changed');
+      }
+      await verify();
+      if (enable != null) {
+        await _store.write(key: key, value: enable ? '1' : '0');
+        await _flushLocal();
+      }
+      result = await _store.read(key: key) == '1';
+      await verify();
+      if (enable != null && result != enable) throw StateError('提醒未保存');
+    });
+    return result;
+  }
+
+  Future<List<LetterChild>> letterChildren(String owner, int revision) async {
+    final scope = receiptScope.value;
+    final token = await _store.read(key: sessionKey);
+    await _verifyOwner(owner, revision);
+    if (token == null || scope != receiptScope.value) {
+      throw const ApiFailure('session_changed');
+    }
+    final items = (await _api.managedChildren(token)).items;
+    await _verifyOwner(owner, revision);
+    if (scope != receiptScope.value) throw const ApiFailure('session_changed');
+    return [
+      for (final c in items)
+        (
+          target: '${c.familyId}/${c.childRef}/${c.authorizationRef}',
+          label:
+              '${c.familyName}（${c.familyId.substring(0, 8)}） · 档案 ${c.childNumber} · ${c.childName}（${c.childRef.substring(0, 8)}）',
+          version: c.rosterVersion,
+        ),
+    ];
+  }
+
+  Future<List<BabyLetter>> letters(
+    String owner,
+    int revision, {
+    List<BabyLetter>? expected,
+    String? body,
+    int? index,
+    LetterChild? child,
+    bool Function()? active,
+  }) async {
+    final scope = receiptScope.value;
+    final before = expected?.toList();
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (scope != receiptScope.value || active?.call() == false) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    if (child != null) {
+      await verify();
+      if (index == null ||
+          !(await letterChildren(owner, revision)).contains(child)) {
+        throw StateError('请重新核对档案');
+      }
+    }
+    late List<BabyLetter> rows;
+    await _change(() async {
+      await verify();
+      final key = _letterKey(owner, 'letters');
+      final raw = await _store.read(key: key);
+      rows = [
+        if (raw != null)
+          for (final row in jsonDecode(raw) as List)
+            switch (row) {
+              [String text, String date, String? target] => (
+                body: text,
+                date: date,
+                target: target,
+              ),
+              _ => throw StateError('无法核对原信'),
+            },
+      ];
+      await verify();
+      if (body == null && index == null) return;
+      if (!listEquals(before, rows)) throw StateError('请重新读取');
+      if (index != null) {
+        final old = rows[index];
+        rows[index] = (body: old.body, date: old.date, target: child?.target);
+      } else {
+        final text = body!.trim();
+        if (text.isEmpty || text.characters.length > 2000) {
+          throw const FormatException('请写下 1 至 2000 字');
+        }
+        rows.add((
+          body: text,
+          date: DateTime.now().toIso8601String().split('T').first,
+          target: null,
+        ));
+      }
+      final encoded = jsonEncode([
+        for (final r in rows) [r.body, r.date, r.target],
+      ]);
+      await _store.write(key: key, value: encoded);
+      await _flushLocal();
+      if (await _store.read(key: key) != encoded) throw StateError('无法核对信件');
+      await verify();
+    });
+    return List.unmodifiable(rows);
   }
 
   // The vault encrypts values but may expose key names in preferences.
@@ -961,6 +1105,8 @@ class IdentityRepository {
       sessionRevision.value++;
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: _letterKey(owner, 'prompt'));
+        await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _periodKey(owner));
         for (final kind in TimerKind.values) {
           await _store.delete(key: _timerKey(owner, kind));
