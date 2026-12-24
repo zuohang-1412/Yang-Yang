@@ -25,7 +25,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      'iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '日历私密|iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -137,6 +137,15 @@ void main() {
         account,
         version,
         select: PersonalStage.preparing,
+      );
+      final health = await repo.healthLog(account, version, active: () => true);
+      await repo.healthLog(
+        account,
+        version,
+        active: () => true,
+        expected: health.version,
+        date: '2024-02-29',
+        notes: ['虚构资料日历私密', '日历私密睡眠', '日历私密就诊'],
       );
       final empty = await repo.preparation(
         account,
@@ -303,6 +312,11 @@ void main() {
         child: const YangYangApp(),
       ),
     );
+    await see('小家 · 个人工具');
+    await t.pumpAndSettle();
+    for (final hidden in ['日历私密', '备孕', '围绝经', '孕期', '经期', '虚构资料']) {
+      expect(find.textContaining(hidden, skipOffstage: false), findsNothing);
+    }
     await calendar();
     await see('收到 · 等待接受');
     await see(leave);
@@ -317,6 +331,7 @@ void main() {
     await hit('搜索');
     for (final hidden in [
       check,
+      '日历私密',
       '虚构资料小风筝',
       '隐私来源',
       '2032-02',

@@ -1,3 +1,5 @@
+import 'package:yangyang/features/health_log.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel;
@@ -164,6 +166,125 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+  Future<HealthLog> health({
+    String? expected,
+    String? original,
+    String? date,
+    List<String>? notes,
+  }) => repo.healthLog(
+    'owner',
+    revision,
+    active: () => true,
+    expected: expected,
+    original: original,
+    date: date,
+    notes: notes,
+  );
+  Future<HealthLog> addHealth([String day = '2024-02-29']) async => health(
+    expected: (await health()).version,
+    date: day,
+    notes: ['', '独立睡眠', ''],
+  );
+  test('长期日历跨年、冲突、旧快照和暂停不丢原记录', () async {
+    expect((await health()).days, isEmpty);
+    final old = await addHealth();
+    final next = await addHealth('2025-01-01');
+    await expectLater(
+      health(expected: old.version, original: '2024-02-29'),
+      throwsStateError,
+    );
+    for (final day in ['2025-01-01', '2025-02-29']) {
+      await expectLater(
+        health(
+          expected: next.version,
+          original: '2024-02-29',
+          date: day,
+          notes: ['新', '', ''],
+        ),
+        throwsFormatException,
+      );
+    }
+    expect((await health()).days, next.days);
+    final moved = await health(
+      expected: next.version,
+      original: '2024-02-29',
+      date: '2023-12-31',
+      notes: ['新', '', ''],
+    );
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await expectLater(
+      health(expected: moved.version, original: '2023-12-31'),
+      throwsStateError,
+    );
+    expect(
+      (await health()).days.keys,
+      unorderedEquals(['2025-01-01', '2023-12-31']),
+    );
+  });
+  test('长期日历拒绝换号、撤权、写后失败和切家迟到写', () async {
+    final saved = await addHealth();
+    final before = Map.of(vault.data);
+    Future<HealthLog> remove() =>
+        health(expected: saved.version, original: '2024-02-29');
+    await expectLater(
+      repo.healthLog('other', revision, active: () => true),
+      throwsA(isA<ApiFailure>()),
+    );
+    vault.afterWrite = () => throw StateError('failed');
+    await expectLater(remove(), throwsStateError);
+    expect(vault.data, before);
+    vault.afterWrite = () {
+      IdentityRepository.receiptScope.value++;
+    };
+    await expectLater(remove(), throwsA(isA<ApiFailure>()));
+    expect(vault.data, before);
+    vault.data.remove(IdentityRepository.bindingKey);
+    await expectLater(remove(), throwsA(isA<ApiFailure>()));
+  });
+  testWidgets('损坏的日历不回显原始错误或覆盖正文', (t) async {
+    await addHealth();
+    final key = vault.data.keys.singleWhere(
+      (k) => vault.data[k]!.contains('独立睡眠'),
+    );
+    vault.data[key] = '损坏私密原文';
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    await t.tap(find.text('小家 · 个人工具'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('长期个人健康日历'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('损坏私密原文'), findsNothing);
+    expect(find.textContaining('无法确认记录'), findsOneWidget);
+    expect(vault.data[key], '损坏私密原文');
+  });
+  testWidgets('长期日历只显示所选月份，撤权关闭', (t) async {
+    await addHealth();
+    await addHealth('2025-01-01');
+    await addHealth('2025-01-02');
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    Future<void> hit(String label) async {
+      final f = find.text(label).last;
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await hit('小家 · 个人工具');
+    await hit('长期个人健康日历');
+    expect(find.text('2025-01-01'), findsOneWidget);
+    expect(find.text('2025-01-02'), findsOneWidget);
+    expect(find.text('2024-02-29'), findsNothing);
+    await hit('2024-02');
+    await hit('2024-02-29');
+    expect(find.text('独立睡眠'), findsOneWidget);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('独立睡眠'), findsNothing);
+  });
   const png =
       'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==';
   Future<PreparationFolder> folder({
@@ -274,6 +395,7 @@ void main() {
         replacement: [(date, '')],
       );
       final log = await repo.cycleLog('owner', revision, active: () => true);
+      await addHealth(date);
       final body = cycleFile(rows, log.days, {date}, {'开始日', '来源'});
       expect(jsonDecode(body), {
         date: {'开始日': date},
@@ -431,6 +553,7 @@ void main() {
     expect(await read(), isNull);
     await expectLater(read(set: '25:00 测试'), throwsFormatException);
     await read(set: '12:34 虚构');
+    await addHealth();
     expect(await read(), '12:34 虚构');
     final binding = vault.data.remove(IdentityRepository.bindingKey)!;
     await expectLater(read(), throwsA(isA<ApiFailure>()));
@@ -1280,6 +1403,7 @@ void main() {
     final link = _Closure();
     addTearDown(link.close);
     final closing = IdentityRepository(ApiClient(link), vault);
+    await addHealth();
     await folder(expected: await prepare(), record: record);
     await closing.personalStage(
       'owner',

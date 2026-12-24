@@ -1,4 +1,5 @@
 import 'preparation_folder.dart';
+import 'health_calendar.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -215,6 +216,16 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
               const SizedBox(height: 8),
               const Text('不会通知家人、创建孩子档案或开启健康共享。选择仅用于显示入口，不作健康判断。'),
               const SizedBox(height: 24),
+              HealthCalendar(
+                widget.entry.repository,
+                widget.entry.owner,
+                revision,
+                key: ValueKey(('health', stage)),
+                enabled: !busy,
+                active: () => mounted && !locked && !busy,
+              ),
+              if (stage != PersonalStage.off)
+                const Text('停用生育提醒可点下方「暂停并关闭入口」。周期、孕检和书信提醒会关闭，记录保留，长期日历仍可用。'),
               for (final item in [
                 PersonalStage.preparing,
                 PersonalStage.pregnant,
