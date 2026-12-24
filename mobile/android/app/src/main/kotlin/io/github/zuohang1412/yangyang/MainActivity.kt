@@ -82,12 +82,66 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private var speech: android.speech.SpeechRecognizer? = null
+    private var pendingVoice: MethodChannel.Result? = null
+    private fun finishVoice(text: String? = null) {
+        val reply = pendingVoice
+        pendingVoice = null
+        val current = speech
+        speech = null
+        try { current?.cancel() } finally { current?.destroy() }
+        reply?.success(text)
+    }
+    override fun onPause() {
+        finishVoice()
+        super.onPause()
+    }
+    private fun voice(method: String, reply: MethodChannel.Result) {
+        if (method == "cancel") { finishVoice(); reply.success(null); return }
+        val available = Build.VERSION.SDK_INT >= 31 &&
+            android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        if (method == "available") { reply.success(available); return }
+        if (method != "listen" || !available || Build.VERSION.SDK_INT < 31 ||
+            !hasWindowFocus() || pendingVoice != null) { reply.success(null); return }
+        val permission = android.Manifest.permission.RECORD_AUDIO
+        if (checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(permission), 761)
+            reply.success(null)
+            return
+        }
+        pendingVoice = reply
+        try {
+            val local = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            speech = local
+            local.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onResults(data: android.os.Bundle?) {
+                    if (speech === local) finishVoice(data?.getStringArrayList(
+                        android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                }
+                override fun onError(error: Int) { if (speech === local) finishVoice() }
+                override fun onReadyForSpeech(params: android.os.Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rms: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partial: android.os.Bundle?) {}
+                override fun onEvent(type: Int, params: android.os.Bundle?) {}
+            })
+            local.startListening(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+        } catch (_: RuntimeException) { finishVoice() }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
         // flutter_secure_storage 10.3.4 uses apply() on the default preferences.
         // Wait for pending writes off the UI thread before acknowledging a plan.
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "yangyang/voice").setMethodCallHandler { call, reply ->
+            voice(call.method, reply)
+        }
         MethodChannel(
             messenger, "yangyang/plan-storage",
             io.flutter.plugin.common.StandardMethodCodec.INSTANCE,

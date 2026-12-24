@@ -2411,3 +2411,20 @@ Future<void> saveShopping(
   }
   if (!await verify()) throw StateError('session');
 });
+
+Future<void> saveVoiceTodo(
+  String owner,
+  String title,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (todoTitle(title) != title || !await verify()) throw StateError('invalid');
+  final count = await db.customUpdate(
+    'INSERT INTO todos(id,author,title) SELECT ?,?,? WHERE NOT EXISTS '
+    '(SELECT 1 FROM todos WHERE author=? AND title=? AND deleted_ms=0 AND mine=0 AND peer=0)',
+    variables: [
+      for (final value in [const Uuid().v4(), owner, title, owner, title])
+        Variable.withString(value),
+    ],
+  );
+  if (count != 1 || !await verify()) throw StateError('duplicate or stale');
+});

@@ -1391,6 +1391,72 @@ void main() {
     }
     expect(await UsageLedger(owner).read(), isEmpty);
   });
+  test('F10 隔离连接串联普通提问、账本、超时、换服务商、停用和预算', () async {
+    await configure(test: true);
+    expect(body(requests.single)['messages'].single['content'], '请只回复“你好”。');
+    await configure();
+    await connection.preview(model, question, ChatSource.book);
+    connection.cancel();
+    expect(requests, hasLength(1));
+    await connection.send(model, question);
+    expect(body(requests.last)['messages'], [
+      {'role': 'user', 'content': question},
+    ]);
+    final review = (await connection.preview(
+      model,
+      question,
+      ChatSource.book,
+    )).single;
+    await connection.send(model, question, review: review);
+    expect(
+      body(requests.last)['messages'].single['content'],
+      '家庭账本净支出合计：12.34 元\n\n本次问题：\n$question',
+    );
+    status = 408;
+    await expectLater(
+      connection.send(model, question),
+      throwsA(
+        isA<ChatIssue>().having((e) => e.message, '超时', contains('可能已计费')),
+      ),
+    );
+    expect(requests, hasLength(4));
+    final rows = await UsageLedger(owner).read();
+    expect(rows.first['total'], isNull);
+    for (final secret in [question, reply, fake, '12.34']) {
+      expect(jsonEncode(rows), isNot(contains(secret)));
+    }
+    status = 200;
+    final other = ChatConnection.switched(
+      connection,
+      ChatProvider.fixture,
+      createClient,
+    );
+    addTearDown(other.close);
+    expect(await other.load(), isNull);
+    await expectLater(other.send(model, question), fails);
+    const newKey = 'sk-fixture-second';
+    await expectLater(
+      other.configure(model, newKey, adultConsent: false),
+      fails,
+    );
+    await other.configure(model, newKey, adultConsent: true);
+    gate = Completer<void>();
+    final pending = expectLater(other.send(model, question), fails);
+    await Future<void>.delayed(Duration.zero);
+    expect(requests, hasLength(5));
+    expect(requests.last.headers['Authorization'], 'Bearer $newKey');
+    await other.disable();
+    gate!.complete();
+    await pending;
+    expect(other.lastReply, isNull);
+    final budget = MonthlyBudget(owner);
+    await budget.configure(model, 10, 0, 1, 1, supplement: 10);
+    final back = ChatConnection.switched(other, silicon, createClient);
+    addTearDown(back.close);
+    await back.configure(model, fake, adultConsent: true);
+    await expectLater(back.send(model, question), fails);
+    expect(requests, hasLength(5));
+  });
   test('切换服务商即使目标已有配置也须重填和重新同意', () async {
     await configure();
     var active = connection;

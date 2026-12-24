@@ -537,3 +537,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 在 mobile 目录用独立回环服务与空白虚构账号。Android 反向转发同端口。两端串行执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18177 integration_test/local_receipt_test.dart`。保留安装，进程退出后加 `--dart-define=READ_BACK=true` 复查并删除。驱动注入合成 PNG、空字节和取消结果，原生识别及存储走真实实现。单测见 test/local_receipt_test.dart。收货关联付款仍使用 integration_test/receipt_test.dart。
 
 另测系统选图时在隔离模拟器相册预放商户为「月亮商店」、实付 39.07 元的合成票据，以 `--dart-define=SYSTEM_PICKER=true` 运行首轮命令，在系统选择器点选该图。测试结束移除合成图片。
+
+## v0.12.16 AI 语音记小事
+
+在 mobile 目录用新的回环测试服务及空白测试安装，Android 先反向转发同端口。依次执行 `yangyang --here flutter test --no-pub -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18178 --dart-define=VOICE=true integration_test/model_settings_test.dart`。先读原生 available，再替换语音通道，模拟权限拒绝、虚构转写和迟到回调。禁止在此流程采集环境声音。模型使用 MockClient，核对调用正文、重复待办、收音取消以及家庭与账号版本变化。测试设备报告支持不代表有可用语言包或完成真实转写。
