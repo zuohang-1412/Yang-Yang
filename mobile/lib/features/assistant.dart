@@ -7,6 +7,7 @@ import 'identity/data/identity_repository.dart';
 import 'assistant_draft.dart';
 import 'chat_service.dart';
 import 'chat_settings.dart';
+import 'chat_usage.dart';
 import 'calendar.dart' show localMinute;
 import 'diary_store.dart';
 import 'task_week.dart';
