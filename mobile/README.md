@@ -641,3 +641,7 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 - preparation 先在未选阶段时打开长期个人健康日历，填写虚构感受、睡眠、问题并更正。离线冷启读回，暂停重连后核对并确认删除，再查原资料夹。
 - companion_time 从本人仓库预置手记，切到另一个虚构家庭成员的真实首页，检查阶段词与正文，随后核对陪同邀请和家庭搜索。拦截请求并统计通知展示调用。
 - flutter test --no-pub test/personal_tools_test.dart 覆盖月份定位、冲突、损坏、迟到写、注销、周期导出与提醒回归。只用模拟存储和虚构数据。
+
+### v0.13.12 孕周手册
+
+沿用 v0.13.10 的回环服务和串行命令。SUITE=week_guide，PAIR 取 9500 至 9518 中未用的偶数，start 注册下一号码，保留安装以 restore 冷启。图文正向测试要求设备日期在资料有效期内，过期先复核来源。另用 companion_time 和独立 9300 段虚构伴侣组，按上版方法建家，预置两对象笔记后核对邀请、接收和搜索。服务测试副本包含 mobile/integration_test/backup_sample.dart。禁止在原数据库做迁移测试。

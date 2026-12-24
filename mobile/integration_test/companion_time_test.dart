@@ -25,7 +25,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      '日历私密|iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '手册私密|日历私密|iVBORw0K|虚构资料报告|隐私来源|2032-02|虚构资料小风筝|虚构温度计|周期|推测|附件|2024-04|2024-05|checks|remind|虚构书信小风筝|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       leaked = true;
       fail('意外外发个人选择');
@@ -133,6 +133,35 @@ void main() {
       await login(n + 1);
       final account = (await repo.diaryOwner())!;
       final version = IdentityRepository.sessionRevision.value;
+      await repo.personalStage(
+        account,
+        version,
+        select: PersonalStage.preparing,
+      );
+      await repo.personalStage(
+        account,
+        version,
+        select: PersonalStage.pregnant,
+      );
+      Future<String> guide({
+        String? expected,
+        String? base,
+        String? subject,
+      }) async => (await repo.weekBook(
+        account,
+        version,
+        active: () => true,
+        expected: expected,
+        base: base,
+        note: subject == null
+            ? null
+            : (subject: subject, date: '2024-03-07', text: '虚构资料手册私密$subject'),
+      )).version;
+      final first = await guide(expected: await guide(), base: '2024-02-29');
+      await guide(
+        expected: await guide(expected: first, subject: 'A'),
+        subject: 'B',
+      );
       await repo.personalStage(
         account,
         version,
@@ -314,7 +343,7 @@ void main() {
     );
     await see('小家 · 个人工具');
     await t.pumpAndSettle();
-    for (final hidden in ['日历私密', '备孕', '围绝经', '孕期', '经期', '虚构资料']) {
+    for (final hidden in ['手册私密', '日历私密', '备孕', '围绝经', '孕期', '经期', '虚构资料']) {
       expect(find.textContaining(hidden, skipOffstage: false), findsNothing);
     }
     await calendar();
@@ -331,6 +360,7 @@ void main() {
     await hit('搜索');
     for (final hidden in [
       check,
+      '手册私密',
       '日历私密',
       '虚构资料小风筝',
       '隐私来源',

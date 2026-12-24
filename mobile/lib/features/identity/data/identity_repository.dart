@@ -1,3 +1,4 @@
+import '../../week_book.dart';
 import '../../health_log.dart';
 import '../../preparation_record.dart';
 
@@ -774,6 +775,73 @@ class IdentityRepository {
     await _store.write(key: key, value: value);
     await _flushLocal();
     if (await _store.read(key: key) != value) throw StateError('保存失败');
+  }
+
+  Future<WeekBook> weekBook(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    String? expected,
+    String? base,
+    WeekNote? note,
+    bool? hidden,
+  }) async {
+    final scope = receiptScope.value;
+    late WeekBook result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active() || scope != receiptScope.value) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'week-guide');
+      final before = await _store.read(key: key);
+      final stage = await _store.read(key: '${_localKey(owner)}.entry');
+      final epoch = await _store.read(key: _epochKey(owner));
+      WeekBook read(String? raw) {
+        try {
+          return WeekBook.read(raw, '$epoch:$stage');
+        } catch (_) {
+          throw StateError('无法读取手册');
+        }
+      }
+
+      if (stage != PersonalStage.pregnant.name) {
+        throw const ApiFailure('session_changed');
+      }
+      result = read(before);
+      await verify();
+      if (base == null && note == null && hidden == null) return;
+      if (expected != result.version) throw StateError('手册已变化');
+      final encoded = result.append(
+        const Uuid().v4(),
+        base: base,
+        note: note,
+        hidden: hidden,
+      );
+      try {
+        await _store.write(key: key, value: encoded);
+        await _flushLocal();
+        final saved = await _store.read(key: key);
+        if (saved != encoded) throw StateError('写入失败');
+        result = read(saved);
+        await verify();
+      } catch (_) {
+        // The identity queue also serializes rollback with sign-out and closure.
+        if (before == null) {
+          await _store.delete(key: key);
+        } else {
+          await _store.write(key: key, value: before);
+        }
+        await _flushLocal();
+        if (await _store.read(key: key) != before) throw StateError('请重新核对资料');
+        rethrow;
+      }
+    });
+    return result;
   }
 
   Future<HealthLog> healthLog(
@@ -1572,6 +1640,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));
+        await _store.delete(key: _letterKey(owner, 'week-guide'));
         await _store.delete(key: _letterKey(owner, 'health-calendar'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
