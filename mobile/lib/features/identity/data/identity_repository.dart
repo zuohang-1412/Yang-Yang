@@ -485,6 +485,7 @@ class IdentityRepository {
   Future<String?> dailyPlans(
     String owner, {
     DailyPlan? save,
+    Training? training,
     String? original,
     String? expected,
   }) async {
@@ -510,9 +511,14 @@ class IdentityRepository {
       await _verifyOwner(owner, revision);
       final key = '${_localKey(owner)}.plans';
       result = await _store.read(key: key);
-      if (save != null) {
+      if (save != null || training != null) {
+        if (training != null && (save != null || original == null)) {
+          throw const FormatException();
+        }
         if (expected != result) throw StateError('计划已变化，请重新打开');
-        result = revisePlans(result, original, save, DateTime.now());
+        result = training != null
+            ? recordTraining(result, original!, training, DateTime.now())
+            : revisePlans(result, original, save!, DateTime.now());
         await _verifyOwner(owner, revision);
         await _store.write(key: key, value: result);
       }

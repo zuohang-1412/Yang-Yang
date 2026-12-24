@@ -467,3 +467,7 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 驱动注册虚构成人，点击首页「小家 · 运动」，核对资格后注入身份传输断网。填写散步 18:00 起 20 分钟，取消瑜伽修改，再改至明天。重启后从恢复登录页同名入口核对今天为空、明天原时段仍在。结束后关闭测试服务、转发和临时实例。账号隔离、重登与撤销另见 test/daily_plan_test.dart。
+
+## v0.12.1 登记一次实际训练
+
+沿用上节隔离回环服务与双端串行方式，目标换为 `integration_test/training_test.dart`。每端用独立的虚构账号和空白安装，MODE=start 从首页建今天的计划并记实练。保留安装后 MODE=resume 从离线恢复页核对计划、感受和累计，再更正为全部完成或跳过。传输断网由驱动注入。旧四字段升级、历史日期、换号和冲突用 `flutter test --no-pub test/daily_plan_test.dart` 验证。

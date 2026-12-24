@@ -71,6 +71,15 @@ test('board counts only versions recorded in the changelog', async () => {
   assert.ok((await source('docs/versions.html')).includes('正式验收 <b>' + tags.length + '</b> 项'));
   const total = tags.length + ' / ' + rows.length;
   assert.ok((await source('docs/PROGRESS.md')).includes('正式验收 ' + total + '，'));
+  const progress = await source('docs/PROGRESS.md');
+  const counts = stages.map(stage => {
+    const items = stage.branches.flatMap(b => b.rows);
+    return [stage.id, stage.branches.length, items.length, items.filter(r => r.accepted).length];
+  });
+  counts.push(['合计', stages.flatMap(s => s.branches).length, rows.length, tags.length]);
+  const table = [...progress.matchAll(/^\| (?:\[.*?\]\(versions\.html#(v\d+)\)|(合计)) \| (\d+) \| (\d+) \| (\d+) \|/gm)];
+  assert.deepEqual(table.map(([, id, sum, groups, planned, done]) =>
+    [id ?? sum, Number(groups), Number(planned), Number(done)]), counts);
   assert.ok((await source('docs/HANDOFF.md')).includes('应用验收 ' + total + '，'));
   assert.ok((await source('docs/PRD.md')).includes('正式应用验收 ' + total + '，'));
 });

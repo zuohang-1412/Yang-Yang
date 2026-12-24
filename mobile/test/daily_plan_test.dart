@@ -54,6 +54,151 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(await repo.dailyPlans(owner), isNull);
   });
+  test('旧四字段跨午夜与闰日，重复、改期和分钟边界', () {
+    const old = '[["2028-02-29","散步",1080,20],["2028-03-01","骑行",0,1]]';
+    final midnight = DateTime(2028, 3, 1);
+    final part = Training(Outcome.partial, 12, ' 轻松 ');
+    const day = '2028-02-29';
+    expect(totalMinutes(old), 0);
+    expect(
+      () => recordTraining(
+        old,
+        '2028-03-01',
+        part,
+        midnight.subtract(const Duration(seconds: 1)),
+      ),
+      throwsStateError,
+    );
+    expect(
+      () => recordTraining(old, '2028-02-28', part, midnight),
+      throwsStateError,
+    );
+    final saved = recordTraining(old, day, part, midnight);
+    expect(recordTraining(saved, day, part, midnight), saved);
+    expect(totalMinutes(saved), 12);
+    expect(decodePlans(saved)[day]!.minutes, 20);
+    expect(decodePlans(saved)[day]!.training!.note, '轻松');
+    expect(
+      () => revisePlans(
+        saved,
+        day,
+        DailyPlan('2028-03-02', '瑜伽', 0, 5),
+        midnight,
+      ),
+      throwsStateError,
+    );
+    final both = recordTraining(
+      saved,
+      '2028-03-01',
+      Training(Outcome.complete, 1440, ''),
+      midnight,
+    );
+    expect(totalMinutes(both), 1452);
+    expect(
+      totalMinutes(
+        recordTraining(both, day, Training(Outcome.skipped, 0, ''), midnight),
+      ),
+      1440,
+    );
+    for (final n in [-1, 0, 1441]) {
+      expect(() => Training(Outcome.partial, n, ''), throwsFormatException);
+    }
+    expect(() => Training(Outcome.skipped, 1, ''), throwsFormatException);
+    expect(
+      () => Training(Outcome.complete, 1, '感' * 201),
+      throwsFormatException,
+    );
+    expect(
+      () => decodePlans('[["2028-02-29","散步",0,20,null]]'),
+      throwsFormatException,
+    );
+  });
+  testWidgets('历史入口可补记更正，未来不可登记，过期编辑和儿童不可写', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const owner = 'YY0000000005';
+    var child = false;
+    final client = MockClient((r) async {
+      expect(r.body, isEmpty);
+      expect(r.url.path, endsWith('chat-eligibility'));
+      return http.Response(
+        jsonEncode({'eligible': !child, 'owner': owner}),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    const store = FlutterSecureStorage();
+    final repo = IdentityRepository(ApiClient(Transport(client)), store);
+    await repo.saveSession(
+      SignIn(
+        token: 'test',
+        profile: Profile(yangyangId: owner, nickname: '虚构'),
+        created: false,
+      ),
+    );
+    await repo.dailyPlans(
+      owner,
+      save: DailyPlan(planDay(DateTime.now()), '散步', 0, 20),
+    );
+    final key = (await store.readAll()).keys.singleWhere(
+      (k) => k.endsWith('.plans'),
+    );
+    const legacy = '[["2020-01-01","散步",0,20],["2099-01-01","骑行",0,1]]';
+    await store.write(key: key, value: legacy);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PlanEntry(owner, repo))),
+    );
+    Future<void> tap(String label) async {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+
+    await tap('小家 · 运动');
+    await tap('我已成年，查看本人计划');
+    await tap('查看 2099-01-01 的计划');
+    expect(find.text('登记实练'), findsNothing);
+    await tap('查看 2020-01-01 的计划');
+    expect(find.text('修改或改期'), findsNothing);
+    await tap('登记实练');
+    await tap('部分完成');
+    await t.enterText(find.byType(TextField).first, '12');
+    await t.enterText(find.byType(TextField).last, '轻松');
+    await tap('保存实练');
+    expect(find.text('累计实练 12 分钟'), findsOneWidget);
+    final saved = await repo.dailyPlans(owner);
+    Future<String?> skip(String? expected) => repo.dailyPlans(
+      owner,
+      original: '2020-01-01',
+      training: Training(Outcome.skipped, 0, ''),
+      expected: expected,
+    );
+    await expectLater(skip(legacy), throwsStateError);
+    await tap('更正实练');
+    await tap('跳过');
+    await tap('保存实练');
+    expect(find.text('累计实练 0 分钟'), findsOneWidget);
+    await expectLater(skip(saved), throwsStateError);
+    final current = await repo.dailyPlans(owner);
+    child = true;
+    await expectLater(skip(current), throwsA(isA<ApiFailure>()));
+    expect(await store.read(key: key), current);
+    child = false;
+    await tap('更正实练');
+    await t.enterText(find.byType(TextField).last, '私人草稿');
+    await repo.saveSession(
+      SignIn(
+        token: 'other',
+        profile: Profile(yangyangId: 'YY0000000006', nickname: '虚构乙'),
+        created: false,
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('私人草稿'), findsNothing);
+    expect(find.text('轻松'), findsNothing);
+    expect(find.text('账号已切换，请返回。'), findsOneWidget);
+    await expectLater(skip(current), throwsA(isA<ApiFailure>()));
+    expect(await store.read(key: key), current);
+  });
   test('自然日、分钟、改期冲突与跨年', () {
     final now = DateTime(2028, 2, 28, 23, 59);
     DailyPlan day(String date) => DailyPlan(date, '散步', 1439, 1);
