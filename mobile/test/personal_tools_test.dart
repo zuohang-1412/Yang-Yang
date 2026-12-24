@@ -1,3 +1,4 @@
+import 'package:yangyang/features/birth_story.dart';
 import 'package:yangyang/features/week_book.dart';
 import 'package:yangyang/features/week_guide.dart' show guideAvailable;
 import 'package:yangyang/features/health_log.dart';
@@ -103,6 +104,7 @@ class _Choices extends Transport {
         if (!revoked)
           for (final n in [1, 2])
             {
+              'storyRef': 'person-$n',
               'childName': '同名',
               'familyName': '小家',
               'familyId': home,
@@ -1206,6 +1208,134 @@ void main() {
     expect(link.calls, ['family-a/read', 'family-b/read', 'family-b/cancel']);
   });
 
+  test('同名档案的并发提交、重复、换号与重授权隔离', () async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final children = await repo.letterChildren('owner', revision);
+    final a = children.first, b = children.last;
+    Future<List<String>> read(LetterChild child) =>
+        repo.birthStories('owner', revision, child, active: () => true);
+    Future<List<String>> write(List<String> before, String body) =>
+        repo.birthStories(
+          'owner',
+          revision,
+          a,
+          active: () => true,
+          expected: before,
+          body: body,
+        );
+    final first = write([], '晨光');
+    final second = write([], '另一个版本');
+    await expectLater(second, throwsStateError);
+    expect(await first, ['晨光']);
+    await expectLater(write(['晨光'], '晨光'), throwsStateError);
+    expect(await read(b), isEmpty);
+    await expectLater(
+      repo.birthStories('other', revision, a, active: () => true),
+      throwsA(anything),
+    );
+    link.version++;
+    await expectLater(read(a), throwsStateError);
+    expect(await read((await repo.letterChildren('owner', revision)).first), [
+      '晨光',
+    ]);
+    link.grant = 'new';
+    await expectLater(read(a), throwsStateError);
+    expect(
+      await read((await repo.letterChildren('owner', revision)).first),
+      isEmpty,
+    );
+    link.home = 'family-0002';
+    await expectLater(read(a), throwsStateError);
+  });
+
+  test('写后撤权或切家恢复原值，注销清除失权档案且不影响他人', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final child = (await repo.letterChildren('owner', revision)).first;
+    Future<List<String>> write(List<String> before, String text) =>
+        repo.birthStories(
+          'owner',
+          revision,
+          child,
+          active: () => true,
+          expected: before,
+          body: text,
+        );
+    final empty = Map.of(vault.data);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(write([], '失败'), throwsStateError);
+    expect(vault.data, empty);
+    link.revoked = false;
+    final saved = await write([], '原始故事');
+    final original = Map.of(vault.data);
+    vault.afterWrite = () => IdentityRepository.receiptScope.value++;
+    await expectLater(write(saved, '失败'), throwsA(isA<ApiFailure>()));
+    expect(vault.data, original);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(write(saved, '撤权'), throwsStateError);
+    expect(vault.data, original);
+    await expectLater(
+      repo.storyLetters('owner', revision, child, active: () => true),
+      throwsStateError,
+    );
+    final close = _Closure();
+    addTearDown(close.close);
+    vault.data['other.data'] = '其他故事';
+    await IdentityRepository(
+      ApiClient(close),
+      vault,
+    ).decideClosure(const Decision(ticket: 'fixture', confirmed: true));
+    expect(vault.data.values.any((s) => s.contains('原始故事')), isFalse);
+    expect(vault.data['other.data'], '其他故事');
+  });
+
+  testWidgets('同名切换保留原草稿，新授权不能回看旧信或草稿', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final children = await repo.letterChildren('owner', revision);
+    final rows = await repo.letters(
+      'owner',
+      revision,
+      expected: [],
+      body: '原信',
+    );
+    await repo.letters(
+      'owner',
+      revision,
+      expected: rows,
+      index: 0,
+      child: children.first,
+    );
+    await t.pumpWidget(MaterialApp(home: BirthStory(repo, 'owner')));
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+
+    await tap(children.first.label);
+    await t.enterText(find.byType(TextField), '甲的草稿');
+    await tap(children.last.label);
+    expect(find.text('甲的草稿'), findsNothing);
+    await tap('查看本人已关联的信件');
+    expect(find.textContaining('原信'), findsNothing);
+    await tap(children.first.label);
+    expect(find.text('甲的草稿'), findsOneWidget);
+    await tap('查看本人已关联的信件');
+    expect(find.textContaining('原信'), findsOneWidget);
+    link.grant = 'new';
+    await tap('重新查找已有档案');
+    await tap(children.first.label);
+    expect(find.text('甲的草稿'), findsNothing);
+    await tap('查看本人已关联的信件');
+    expect(find.textContaining('原信'), findsNothing);
+  });
   test('同名按完整标识关联，切家、换授权、撤权和名册变化拒绝原选择', () async {
     final choices = _Choices();
     addTearDown(choices.close);

@@ -1,12 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
 from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
 from yangyang.family.models import Family, Membership
-from yangyang.identity.api import DB, Current
+from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Problem
 
@@ -317,11 +317,12 @@ def child_positions(current: Current):
 
 
 @router.get("/managed-children", operation_id="managedChildren")
-def managed_children(current: Current, db: DB) -> ManagedChildren:
+def managed_children(request: Request, current: Current, db: DB) -> ManagedChildren:
     positions = child_positions(current)
     now = func.statement_timestamp()
     rows = (
         select(
+            Person.person_id,
             Family.family_id,
             Family.name.label("family_name"),
             Family.roster_version,
@@ -354,4 +355,13 @@ def managed_children(current: Current, db: DB) -> ManagedChildren:
         )
         .order_by(Family.family_id, positions.c.child_number)
     )
-    return ManagedChildren(items=[ManagedChild(**row) for row in db.execute(rows).mappings()])
+    items = []
+    for row in db.execute(rows).mappings():
+        fields = dict(row)
+        person = fields.pop("person_id")
+        # Stable within this account and family, independent of roster order and grants.
+        story_ref = digest(
+            request, "birth-story", f"{current[1].account_id}:{row.family_id}:{person}"
+        ).hex()
+        items.append(ManagedChild(story_ref=story_ref, **fields))
+    return ManagedChildren(items=items)

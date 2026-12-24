@@ -134,6 +134,7 @@ def test_other_parent_accepts_with_no_automatic_partnership_or_management(client
     ]
     assert {m["relation"] for m in after["members"]} == {"me", "parent"}
     assert not roles(client, mom) and not families(client, mom)
+    assert not client.get("/v1/managed-children", headers=bearer(mom)).json()["items"]
     assert inbox(client, mom)[0]["status"] == "accepted"
     assert inbox(client, mom)[0]["confirmedRole"] == "mother"
     graph(client, mom, after, 404)
@@ -336,11 +337,29 @@ def test_managed_choices(client, engine):
     (first,) = choices(owner)
     body = form(client, engine, owner, home(client, owner), "father")
     post(client, owner, CREATE, body | {"nickname": "小满"})
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE child_origins SET birth_date='2024-01-01'
+                 WHERE created_by=:id"""),
+            {"id": actor_id(conn, owner)},
+        )
     a, b = choices(owner)
     assert a["childName"] == b["childName"] == "小满"
     assert (a["childNumber"], b["childNumber"]) == (1, 2)
+    assert first["storyRef"] == a["storyRef"] != b["storyRef"]
     assert first["childRef"] == a["childRef"] != b["childRef"]
     assert first["rosterVersion"] != a["rosterVersion"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE child_managers SET authorization_ref=gen_random_uuid()
+                    WHERE authorization_ref=:ref"""),
+            {"ref": a["authorizationRef"]},
+        )
+    renewed, same = choices(owner)
+    assert renewed["storyRef"] == a["storyRef"]
+    assert renewed["authorizationRef"] != a["authorizationRef"]
+    assert same == b
+    a = renewed
     assert not choices(other)
     with engine.begin() as conn:
         conn.execute(

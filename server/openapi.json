@@ -4830,9 +4830,14 @@
           "rosterVersion": {
             "title": "Rosterversion",
             "type": "integer"
+          },
+          "storyRef": {
+            "title": "Storyref",
+            "type": "string"
           }
         },
         "required": [
+          "storyRef",
           "familyId",
           "familyName",
           "rosterVersion",
