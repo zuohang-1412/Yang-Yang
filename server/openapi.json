@@ -2571,6 +2571,109 @@
         "title": "Departure",
         "type": "object"
       },
+      "DepartureCard": {
+        "additionalProperties": false,
+        "properties": {
+          "incoming": {
+            "title": "Incoming",
+            "type": "boolean"
+          },
+          "peer": {
+            "title": "Peer",
+            "type": "string"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "incoming",
+          "peer",
+          "start",
+          "place",
+          "state"
+        ],
+        "title": "DepartureCard",
+        "type": "object"
+      },
+      "DepartureDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "nonce": {
+            "format": "uuid",
+            "title": "Nonce",
+            "type": "string"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "place": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "start": {
+            "exclusiveMaximum": 4200000000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "token": {
+            "maxLength": 64,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "owner",
+          "recipient",
+          "start",
+          "place",
+          "token"
+        ],
+        "title": "DepartureDraft",
+        "type": "object"
+      },
+      "DepartureList": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/DepartureCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cards"
+        ],
+        "title": "DepartureList",
+        "type": "object"
+      },
       "Departures": {
         "additionalProperties": false,
         "properties": {
@@ -10798,6 +10901,152 @@
           }
         ],
         "summary": "Common"
+      }
+    },
+    "/v1/calendar/departure": {
+      "post": {
+        "operationId": "departurePreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartureDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartureCard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Departure Preview"
+      }
+    },
+    "/v1/calendar/departures": {
+      "post": {
+        "operationId": "departureTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartureList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Departure Tasks"
       }
     },
     "/v1/calendar/invitations": {

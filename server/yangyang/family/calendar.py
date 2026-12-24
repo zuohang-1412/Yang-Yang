@@ -757,3 +757,142 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
     result = ScheduleBox(family=family.name, cards=cards)
     db.commit()
     return result
+
+
+class DepartureDraft(Model):
+    nonce: UUID
+    owner: UUID
+    recipient: UUID
+    start: int = Field(gt=0, lt=4200000000000)
+    place: str = Field(min_length=1, max_length=100)
+    token: str = Field(max_length=64)
+
+
+class DepartureCard(Model):
+    token: str
+    incoming: bool
+    peer: str
+    start: int
+    place: str
+    state: str
+
+
+class DepartureList(Model):
+    cards: list[DepartureCard]
+
+
+def departure_token(request, family, sender, target, start, place, db):
+    context = meal_token(request, family, sender, target, start, db)
+    return digest(request, "departure-v1", context + place).hex()
+
+
+@router.post("/departure", operation_id="departurePreview")
+def departure_preview(
+    body: DepartureDraft, current: Current, db: DB, request: Request
+) -> DepartureCard:
+    family, people, me, allowed = invitation_members(body, current, db)
+    target = people.get(body.recipient)
+    if (
+        not allowed
+        or not target
+        or target == me
+        or not body.place.strip()
+        or not body.place.isprintable()
+    ):
+        raise HTTPException(409, "refresh")
+    token = departure_token(
+        request, family, me, target, body.start, str(body.nonce) + body.place, db
+    )
+    if body.start <= time() * 1000:
+        raise HTTPException(409, "refresh")
+    state = "preview"
+    if body.token:
+        if body.token != token:
+            raise HTTPException(409, "refresh")
+        record = me.departures.get(token)
+        if record:
+            state = record["state"]
+        else:
+            if any(
+                r["nonce"] == str(body.nonce)
+                or (
+                    r["state"] in ("pending", "accepted")
+                    and r["recipient"] == str(target.member_ref)
+                    and r["start"] == body.start
+                    and r["place"] == body.place
+                )
+                for r in me.departures.values()
+            ):
+                raise HTTPException(409, "refresh")
+            state = "pending"
+            me.departures = {
+                **me.departures,
+                token: {
+                    "nonce": str(body.nonce),
+                    "recipient": str(target.member_ref),
+                    "start": body.start,
+                    "place": body.place,
+                    "state": state,
+                },
+            }
+    card = DepartureCard(
+        token=token,
+        incoming=False,
+        peer=identity(db, target),
+        start=body.start if state in ("preview", "pending", "accepted") else 0,
+        place=body.place if state in ("preview", "pending", "accepted") else "",
+        state=state,
+    )
+    db.commit()
+    return card
+
+
+@router.post("/departures", operation_id="departureTasks")
+def departure_tasks(
+    body: ScheduleRequest, current: Current, db: DB, request: Request
+) -> DepartureList:
+    _family, people, me, allowed = invitation_members(body, current, db)
+    if not allowed:
+        raise HTTPException(409, "refresh")
+    cards = []
+    matched = False
+    for sender in people.values():
+        for token, entry in sender.departures.items():
+            target = people.get(UUID(entry["recipient"]))
+            if not target or me not in (sender, target):
+                continue
+            start, place = entry["start"], entry["place"]
+
+            incoming = me == target
+            state = entry["state"]
+            if state == "pending" and start <= time() * 1000:
+                state = "expired"
+            if body.action != "read" and body.token == token:
+                matched = True
+                transition = {
+                    ("pending", True, "accept"): "accepted",
+                    ("pending", True, "decline"): "declined",
+                    ("pending", False, "withdraw"): "withdrawn",
+                    ("accepted", True, "cancel"): "cancelled",
+                    ("accepted", False, "cancel"): "cancelled",
+                }.get((state, incoming, body.action))
+                if not transition:
+                    raise HTTPException(409, "refresh")
+                state = transition
+                sender.departures = {**sender.departures, token: {**entry, "state": state}}
+            if state not in ("pending", "accepted"):
+                start, place = 0, ""
+            cards.append(
+                DepartureCard(
+                    token=token,
+                    incoming=incoming,
+                    peer=identity(db, sender if incoming else target),
+                    start=start,
+                    place=place,
+                    state=state,
+                )
+            )
+    if body.action != "read" and not matched:
+        raise HTTPException(409, "refresh")
+    db.commit()
+    return DepartureList(cards=cards)

@@ -28,6 +28,22 @@ class CalendarTransport extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path.endsWith('/departures')) {
+      await delay?.future;
+      if (revoked) throw const ApiFailure('revoked');
+      return DepartureList(
+        cards: [
+          DepartureCard(
+            token: 'opaque',
+            incoming: true,
+            peer: '远',
+            start: 1900000000000,
+            place: '${body!["owner"]}门口',
+            state: 'pending',
+          ),
+        ],
+      ).toJson();
+    }
     if (path.endsWith('/meal-invite')) {
       expect(body!['ref'], 'first-guest');
       if (body['token'] != '') writes++;
@@ -433,6 +449,62 @@ void main() {
     expect(find.textContaining('YY001'), findsNothing);
     expect(find.text('个人视图'), findsNothing);
     expect(transport.writes, 0);
+  });
+
+  testWidgets('陪同任务切家、撤权和换号丢弃迟到响应', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'test',
+    });
+
+    final transport = CalendarTransport()..mealMode = true;
+    addTearDown(transport.close);
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SharedCalendar(repo: repo, verify: () async => true),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final f = find.text(label).first;
+      await t.pumpAndSettle();
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('共享日历');
+
+    await tap('陪同任务');
+    expect(find.textContaining('first门口'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('departurePlace')), '未发地点');
+    await t.pump(const Duration(seconds: 15));
+    await t.pumpAndSettle();
+    expect(find.text('未发地点'), findsOneWidget);
+    await tap('家 · other');
+    expect(find.textContaining('first门口'), findsNothing);
+    await tap('陪同任务');
+    expect(find.text('未发地点'), findsNothing);
+    expect(find.textContaining('other门口'), findsOneWidget);
+    transport.revoked = true;
+    await tap('刷新陪同任务');
+    expect(find.textContaining('other门口'), findsNothing);
+    transport.revoked = false;
+    transport.delay = Completer<void>();
+    await tap('刷新陪同任务');
+    IdentityRepository.sessionRevision.value++;
+    await t.pump();
+    transport.delay!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('other门口'), findsNothing);
+    expect(find.text('共享日历'), findsOneWidget);
   });
 
   testWidgets('F05 切家丢弃迟到搜索，断网和换号清空', (t) async {
