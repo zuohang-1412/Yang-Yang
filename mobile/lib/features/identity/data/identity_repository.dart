@@ -69,6 +69,10 @@ extension StoryScope on LetterChild {
   String get storySlot => '$storyRef/${target.split('/').last}';
 }
 
+enum HomeEntry { reading, feeding }
+
+typedef HomeChoice = ({HomeEntry? entry, int version});
+
 enum PersonalStage { off, preparing, pregnant, period, recovery }
 
 // Local civil dates. Empty end means unknown, never an inferred range.
@@ -1147,6 +1151,119 @@ class IdentityRepository {
     return rows.where((row) => row.target == child.target).toList();
   }
 
+  Future<void> _saveChildBook(
+    String key,
+    String? raw,
+    String encoded,
+    String owner,
+    int revision,
+    LetterChild child,
+    Future<void> Function() verify,
+  ) async {
+    try {
+      await _store.write(key: key, value: encoded);
+      await _flushLocal();
+      if (await _store.read(key: key) != encoded) {
+        throw StateError('无法核对本机保存结果');
+      }
+      await _checkStoryAccess(owner, revision, child);
+      await verify();
+    } catch (_) {
+      if (raw == null) {
+        await _store.delete(key: key);
+      } else {
+        await _store.write(key: key, value: raw);
+      }
+      await _flushLocal();
+      if (await _store.read(key: key) != raw) {
+        throw StateError('请重新核对资料');
+      }
+      rethrow;
+    }
+  }
+
+  String _homeSlot(LetterChild child) =>
+      '${child.target.split('/').first}/${child.storySlot}';
+  HomeChoice _choice(Map<String, dynamic> book, LetterChild child) {
+    final slot = _homeSlot(child);
+    final row = book[slot] as Map<String, dynamic>?;
+    return row == null
+        ? (entry: null, version: 0)
+        : (
+            entry: HomeEntry.values.byName(row['entry'] as String),
+            version: row['version'] as int,
+          );
+  }
+
+  Future<Map<LetterChild, HomeChoice>> homeChoices(
+    String owner,
+    int revision, {
+    bool settings = false,
+  }) async {
+    final scope = receiptScope.value;
+    final result = <LetterChild, HomeChoice>{};
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final raw = await _store.read(key: _letterKey(owner, 'home-choices'));
+      if (!settings && raw == null) return;
+      final book = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      for (final child in await letterChildren(owner, revision)) {
+        result[child] = _choice(book, child);
+      }
+      if (scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    });
+    return result;
+  }
+
+  Future<HomeChoice> homeChoice(
+    String owner,
+    int revision,
+    LetterChild child, {
+    required bool Function() active,
+    required HomeChoice expected,
+    required HomeEntry choose,
+  }) async {
+    final scope = receiptScope.value;
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (!active() || scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    late HomeChoice result;
+    await _change(() async {
+      await verify();
+      final key = _letterKey(owner, 'home-choices');
+      final raw = await _store.read(key: key);
+      final book = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      final slot = _homeSlot(child);
+      result = _choice(book, child);
+      await _checkStoryAccess(owner, revision, child);
+      await verify();
+      if (result.entry == choose) return;
+      if (expected != result) throw StateError('请重新核对首页');
+      result = (entry: choose, version: result.version + 1);
+      book[slot] = {'entry': choose.name, 'version': result.version};
+      await _saveChildBook(
+        key,
+        raw,
+        jsonEncode(book),
+        owner,
+        revision,
+        child,
+        verify,
+      );
+    });
+    return result;
+  }
+
   Future<List<String>> birthStories(
     String owner,
     int revision,
@@ -1185,27 +1302,15 @@ class IdentityRepository {
         throw StateError('请先回看已有故事');
       }
       book[slot] = rows..add(text);
-      final encoded = jsonEncode(book);
-      try {
-        await _store.write(key: key, value: encoded);
-        await _flushLocal();
-        if (await _store.read(key: key) != encoded) {
-          throw StateError('无法核对出生故事');
-        }
-        await _checkStoryAccess(owner, revision, child);
-        await verify();
-      } catch (_) {
-        if (raw == null) {
-          await _store.delete(key: key);
-        } else {
-          await _store.write(key: key, value: raw);
-        }
-        await _flushLocal();
-        if (await _store.read(key: key) != raw) {
-          throw StateError('请重新核对资料');
-        }
-        rethrow;
-      }
+      await _saveChildBook(
+        key,
+        raw,
+        jsonEncode(book),
+        owner,
+        revision,
+        child,
+        verify,
+      );
     });
     return List.unmodifiable(rows);
   }
@@ -1756,6 +1861,7 @@ class IdentityRepository {
       if (owner != null) {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
+        await _store.delete(key: _letterKey(owner, 'home-choices'));
         await _store.delete(key: _letterKey(owner, 'birth-stories'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));

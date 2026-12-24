@@ -1,0 +1,212 @@
+import 'accounts.dart';
+
+import 'package:crypto/crypto.dart';
+
+import 'package:uuid/uuid.dart';
+
+import 'package:yangyang/api/client.g.dart' hide Archive;
+import 'package:yangyang/api/transport.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/app/yangyang_app.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+class _Link extends Transport {
+  bool offline = false;
+
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (RegExp(
+      'reading|feeding|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+    ).hasMatch('$path $body')) {
+      fail('意外外发个人选择');
+    }
+    if (offline) throw const ApiFailure('network');
+
+    return super.send(method, path, body: body, token: token);
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  });
+  testWidgets('孩子首页', (t) async {
+    t.testTextInput.register();
+    addTearDown(t.testTextInput.unregister);
+    const vault = FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+    final link = _Link();
+    addTearDown(link.close);
+    final c = ProviderContainer(
+      overrides: [
+        identityProvider.overrideWithValue(
+          IdentityRepository(ApiClient(link), vault),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    final repo = c.read(identityProvider);
+    Future<void> hit(String label) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+      await t.pump(const Duration(milliseconds: 400));
+      final f = find.text(label);
+      for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(f, findsWidgets, reason: label);
+      await Scrollable.ensureVisible(t.element(f.last), alignment: 0.5);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+      await t.tap(f.last);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+    }
+
+    Future<void> see(String text) async {
+      for (
+        var i = 0;
+        i < 100 && find.textContaining(text).evaluate().isEmpty;
+        i++
+      ) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining(text), findsWidgets, reason: text);
+    }
+
+    const restore = bool.fromEnvironment('RESTORE');
+    const phone = String.fromEnvironment('PHONE');
+    const marker = 'home-choice-session-check';
+    if (!restore) {
+      await testAccount(repo, phone, '小禾');
+      await repo.authenticated((api, token) async {
+        for (var i = 0; i < 90; i++) {
+          final kids = (await api.managedChildren(token)).items;
+          if (kids.length == 2) return;
+          try {
+            if (kids.isEmpty) {
+              final consent = await api.checkSoloChild(token);
+              await api.registerSoloChild(
+                SoloChildRequest(
+                  consentId: consent.consentId,
+                  requestId: const Uuid().v4(),
+                  nickname: '豆豆',
+                  parentRole: 'mother',
+                ),
+                token,
+              );
+            } else {
+              final kid = kids.single;
+              final consent = await api.checkChildRegistration(
+                RosterCheck(
+                  familyId: kid.familyId,
+                  rosterVersion: kid.rosterVersion,
+                ),
+                token,
+              );
+              await api.registerChild(
+                ChildRequest(
+                  familyId: kid.familyId,
+                  rosterVersion: kid.rosterVersion,
+                  consentId: consent.consentId,
+                  requestId: const Uuid().v4(),
+                  nickname: '弟弟',
+                  parentRole: 'mother',
+                ),
+                token,
+              );
+            }
+          } on ApiFailure catch (e) {
+            if (e.code != 'registration_consent_required') rethrow;
+            await t.pump(const Duration(seconds: 1));
+          }
+        }
+        fail('缺少模拟同意');
+      });
+    }
+    final token = (await vault.read(key: IdentityRepository.sessionKey))!;
+    final digest = sha256.convert(token.codeUnits).toString();
+    if (restore) {
+      expect(await vault.read(key: marker) == digest, isTrue);
+    } else {
+      await vault.write(key: marker, value: digest);
+    }
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await see('按人选择首页');
+    if (restore) {
+      await see('首页入口 · 阅读');
+      await see('首页入口 · 喂养');
+      expect(find.text('收起设置'), findsNothing);
+      if (const bool.fromEnvironment('CHECK_EXPIRY')) {
+        link.offline = true;
+        await hit('按人选择首页');
+        await see('无法确认权限');
+        expect(find.textContaining('豆豆'), findsNothing);
+        debugPrint('等待撤回豆豆代管');
+        await t.pump(const Duration(seconds: 8));
+        link.offline = false;
+        await hit('按人选择首页');
+        await see('首页入口 · 喂养');
+        expect(find.textContaining('豆豆'), findsNothing);
+        expect(find.text('首页入口 · 阅读'), findsNothing);
+      }
+      await vault.delete(key: marker);
+      return;
+    }
+    await hit('按人选择首页');
+    await see(' · 豆豆（');
+    String label(String name) =>
+        t.widget<Text>(find.textContaining(' · $name（').first).data!;
+    final a = label('豆豆'), b = label('弟弟');
+    await hit(a);
+    await see('阅读');
+    {
+      link.offline = true;
+      await hit('阅读');
+      await see('无法确认权限');
+      expect(find.text(a), findsNothing);
+      link.offline = false;
+      await hit('按人选择首页');
+      await see(' · 豆豆（');
+      await hit(a);
+      await see('阅读');
+      await hit('阅读');
+    }
+    await see('首页入口 · 阅读');
+    await hit(b);
+    await see('正在设置 · $b');
+    expect(find.text('首页入口 · 阅读'), findsOneWidget);
+    await hit('喂养');
+    await see('首页入口 · 喂养');
+    await hit('收起设置');
+    await see('首页入口 · 阅读');
+    await see('首页入口 · 喂养');
+    expect(find.text('收起设置'), findsNothing);
+  });
+}

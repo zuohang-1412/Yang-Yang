@@ -174,6 +174,14 @@ def joint(client, engine, n, two=True):
 @pytest.mark.parametrize("two,n", [(True, 307), (False, 309)])
 def test_joint_requires_separate_recipient_and_one_or_all_guardians(client, engine, two, n):
     a, b, ref, _kid = joint(client, engine, n, two)
+
+    def choices(actor):
+        result = client.get("/v1/managed-children", headers=bearer(actor))
+        assert result.status_code == 200
+        return result.json()["items"]
+
+    (primary,) = choices(a)
+    assert not choices(b)  # Parent and even guardian status do not confer management.
     decide(client, b, ref, "father", 409)
     decide(client, a, ref, "accept_joint", 404)
     assert decide(client, b, ref, "accept_joint")["status"] == "pending"
@@ -187,6 +195,10 @@ def test_joint_requires_separate_recipient_and_one_or_all_guardians(client, engi
         results = list(pool.map(lambda _: decide(client, a, ref, "approve"), range(2)))
     assert all(r["status"] == "accepted" for r in results)
     assert [m["role"] for m in roles(client, b)[0]["managers"]] == ["primary", "joint"]
+    (other,) = choices(b)
+    assert primary["childRef"] == other["childRef"]
+    assert primary["storyRef"] != other["storyRef"]
+    assert primary["authorizationRef"] != other["authorizationRef"]
     assert roles(client, b)[0]["canConfirmAsGuardian"] is two
     assert not child(client, a)["canInviteJoint"]
     assert len(home(client, a)["members"]) == 2
