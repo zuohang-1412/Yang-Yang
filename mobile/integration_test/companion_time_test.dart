@@ -162,6 +162,26 @@ void main() {
         expected: await guide(expected: first, subject: 'A'),
         subject: 'B',
       );
+      final reports = await repo.preparation(
+        account,
+        version,
+        active: () => true,
+        report: true,
+      );
+      await repo.preparation(
+        account,
+        version,
+        active: () => true,
+        report: true,
+        expected: reports.version,
+        record: PreparationRecord(
+          ['虚构资料核对私密', '', '', '', '', '', ''],
+          'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUklEQVR4nO3PMQ0AAAgDMLQgDv8OhgQuviY10Mr0q568KgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywK9kHFpfO54dgAAAABJRU5ErkJggg==',
+          rows: [
+            ['隐私来源核对', '0.070', 'mg'],
+          ],
+        ),
+      );
       await repo.personalStage(
         account,
         version,

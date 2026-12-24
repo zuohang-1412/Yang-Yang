@@ -645,3 +645,7 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ### v0.13.12 孕周手册
 
 沿用 v0.13.10 的回环服务和串行命令。SUITE=week_guide，PAIR 取 9500 至 9518 中未用的偶数，start 注册下一号码，保留安装以 restore 冷启。图文正向测试要求设备日期在资料有效期内，过期先复核来源。另用 companion_time 和独立 9300 段虚构伴侣组，按上版方法建家，预置两对象笔记后核对邀请、接收和搜索。服务测试副本包含 mobile/integration_test/backup_sample.dart。禁止在原数据库做迁移测试。
+
+### v0.13.13 检查报告整理
+
+沿用 v0.13.10 的隔离服务与串行命令。SUITE=report，PAIR 取 9600 至 9618 中未用的偶数。每台模拟器用新号码，先 start 再保留安装以 restore 冷启。驱动绘制两条虚构完整项目及一条缺项，注入选图字节，receiptOCR 转发至原生通道。只允许记录此合成样例的识别结果。核对两项校正、移除首行、原有值防误删、取消、离线回看和暂停重连。另按 v0.13.10 运行 companion_time，预置本人核对值及原图。personal_tools_test.dart 覆盖无法识别、原图单存、范围失效、迟到回调、后台遮挡、回滚与私密导出。不要接入真实相册、健康资料或模型。
