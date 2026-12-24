@@ -199,6 +199,34 @@ class MainActivity : FlutterFragmentActivity() {
                             runOnUiThread { result.error("read", null, null) }
                         }
                     }.start()
+                    "receiptOCR" -> {
+                        val bytes = call.arguments as? ByteArray
+                        if (bytes == null || bytes.size > 4194304) {
+                            result.error("image", null, null)
+                        } else Thread {
+                            val text = runCatching {
+                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1; inJustDecodeBounds = true }
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                                require(opts.outWidth in 1..16000 && opts.outHeight in 1..16000)
+                                opts.inJustDecodeBounds = false
+                                while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 2400) opts.inSampleSize *= 2
+                                val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
+                                val rotation = androidx.exifinterface.media.ExifInterface(bytes.inputStream()).rotationDegrees
+                                val image = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, rotation)
+                                val config = com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions.Builder().build()
+                                val reader = com.google.mlkit.vision.text.TextRecognition.getClient(config)
+                                try {
+                                    com.google.android.gms.tasks.Tasks.await(reader.process(image)).text
+                                } finally {
+                                    reader.close()
+                                    bitmap.recycle()
+                                }
+                            }.getOrNull()
+                            runOnUiThread {
+                                if (text == null) result.error("ocr", null, null) else result.success(text)
+                            }
+                        }.start()
+                    }
                     "journalPhoto", "journalVideo" -> {
                         if (photoReply != null) result.error("busy", null, null)
                         else {

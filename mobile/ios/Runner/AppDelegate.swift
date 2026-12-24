@@ -1,3 +1,4 @@
+import Vision
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -199,6 +200,30 @@ import UserNotifications
             } catch {
               DispatchQueue.main.async { result(FlutterError(code: "read", message: nil, details: nil)) }
             }
+          }
+        case "receiptOCR":
+          guard let bytes = call.arguments as? FlutterStandardTypedData, bytes.data.count <= 4194304 else {
+            result(FlutterError(code: "image", message: nil, details: nil))
+            return
+          }
+          DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            request.usesLanguageCorrection = false
+            #if targetEnvironment(simulator)
+            request.usesCPUOnly = true
+            #endif
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: 2400] as CFDictionary
+            guard let source = CGImageSourceCreateWithData(bytes.data as CFData, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+                  (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else {
+              DispatchQueue.main.async { result(FlutterError(code: "ocr", message: nil, details: nil)) }
+              return
+            }
+            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            DispatchQueue.main.async { result(text) }
           }
         case "journalPhoto", "journalVideo":
           guard self.photoReply == nil,
