@@ -26,6 +26,16 @@ class _Plans extends StatefulWidget {
 
 class _PlansState extends State<_Plans> with WidgetsBindingObserver {
   final revision = IdentityRepository.sessionRevision.value;
+  final actual = TextEditingController(), feeling = TextEditingController();
+  Outcome? outcome;
+  bool logging = false;
+  void clearLog() {
+    logging = false;
+    outcome = null;
+    actual.clear();
+    feeling.clear();
+  }
+
   final duration = TextEditingController();
   DateTime view = DateUtils.dateOnly(DateTime.now());
   late DateTime target;
@@ -46,6 +56,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
   void lock() {
     epoch++;
     duration.clear();
+    clearLog();
     setState(() {
       raw = message = activity = null;
       start = null;
@@ -64,10 +75,12 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(lock);
     duration.dispose();
+    actual.dispose();
+    feeling.dispose();
     super.dispose();
   }
 
-  Future<void> run([DailyPlan? save]) async {
+  Future<void> run([DailyPlan? save, Training? training]) async {
     if (busy || !valid) return;
     final ticket = epoch;
     setState(() {
@@ -78,6 +91,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
       final data = await widget.entry.repo.dailyPlans(
         widget.entry.owner,
         save: save,
+        training: training,
         original: current?.day,
         expected: raw,
       );
@@ -85,11 +99,14 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
       decodePlans(data);
       raw = data;
       opened = true;
+      clearLog();
       editing = false;
       if (save != null) view = target;
     } on StateError catch (e) {
-      message = e.message;
+      if (valid && ticket == epoch) message = e.message;
     } catch (_) {
+      if (!valid || ticket != epoch) return;
+      clearLog();
       raw = null;
       opened = editing = false;
       message = '暂时无法打开，请联网核对本人成人资格和本机存储。';
@@ -140,6 +157,77 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
     }
   }
 
+  void beginLog() {
+    final t = current!.training;
+    setState(() {
+      logging = true;
+      message = null;
+      outcome = t?.outcome;
+      actual.text = t == null || t.outcome == Outcome.skipped
+          ? ''
+          : t.minutes.toString();
+      feeling.text = t?.note ?? '';
+    });
+  }
+
+  void submitLog() {
+    final status = outcome;
+    if (status == null) {
+      setState(() => message = '请选择完成情况。');
+      return;
+    }
+    final n = status == Outcome.skipped
+        ? 0
+        : RegExp(r'^[0-9]{1,4}$').hasMatch(actual.text)
+        ? int.parse(actual.text)
+        : -1;
+    try {
+      run(null, Training(status, n, feeling.text));
+    } on FormatException {
+      setState(() => message = '实练请填 1 至 1440 分钟，感受最多 200 个字符。');
+    }
+  }
+
+  List<Widget> logForm() => [
+    Text('${planDay(view)} · ${current!.summary}'),
+    const Text('按当天实际情况登记。保存后保留原计划，只能更正实练。'),
+    Wrap(
+      spacing: 8,
+      children: [
+        for (final status in Outcome.values)
+          ChoiceChip(
+            label: Text(status.label),
+            selected: status == outcome,
+            onSelected: (_) => setState(() {
+              outcome = status;
+              message = null;
+            }),
+          ),
+      ],
+    ),
+    if (outcome != Outcome.skipped)
+      TextField(
+        controller: actual,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: '实际时长（分钟）'),
+      ),
+    TextField(
+      key: const ValueKey('feeling'),
+      controller: feeling,
+      maxLength: 200,
+      enableSuggestions: false,
+      autocorrect: false,
+      decoration: const InputDecoration(labelText: '感受（选填）'),
+    ),
+    FilledButton(onPressed: submitLog, child: const Text('保存实练')),
+    TextButton(
+      onPressed: () => setState(() {
+        clearLog();
+        message = null;
+      }),
+      child: const Text('取消登记'),
+    ),
+  ];
   Widget dates() {
     final day = editing ? target : view;
     final today = DateUtils.dateOnly(DateTime.now());
@@ -164,9 +252,11 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
             final ticket = epoch;
             final date = await showDatePicker(
               context: context,
-              initialDate: day.isBefore(today) ? today : day,
-              firstDate: today,
-              lastDate: DateTime(today.year + 5, 12, 31),
+              initialDate: editing && day.isBefore(today) ? today : day,
+              firstDate: editing ? today : DateTime(1),
+              lastDate: day.year > today.year + 5
+                  ? day
+                  : DateTime(today.year + 5, 12, 31),
             );
             if (valid && epoch == ticket && date != null) choose(date);
           },
@@ -197,68 +287,88 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                   child: const Text('我已成年，查看本人计划'),
                 )
               else ...[
-                if (editing) const Text('安排日期与空闲时段'),
-                dates(),
-                const Divider(),
-                if (editing) ...[
-                  const Text('选择熟悉的项目'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final a in DailyPlan.activities)
-                        ChoiceChip(
-                          label: Text(a),
-                          selected: a == activity,
-                          onSelected: (_) => setState(() => activity = a),
+                if (logging)
+                  ...logForm()
+                else ...[
+                  if (editing) const Text('安排日期与空闲时段'),
+                  dates(),
+                  const Divider(),
+                  if (editing) ...[
+                    const Text('选择熟悉的项目'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final a in DailyPlan.activities)
+                          ChoiceChip(
+                            label: Text(a),
+                            selected: a == activity,
+                            onSelected: (_) => setState(() => activity = a),
+                          ),
+                      ],
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final ticket = epoch;
+                        final time = await showTimePicker(
+                          context: context,
+                          initialTime:
+                              start ?? const TimeOfDay(hour: 18, minute: 0),
+                        );
+                        if (valid && ticket == epoch && time != null) {
+                          setState(() => start = time);
+                        }
+                      },
+                      child: Text(start?.format(context) ?? '选择开始时间'),
+                    ),
+                    TextField(
+                      controller: duration,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: '可用时长（分钟）'),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(onPressed: save, child: const Text('保存计划')),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        editing = false;
+                        message = null;
+                      }),
+                      child: const Text('取消修改'),
+                    ),
+                  ] else ...[
+                    Text(
+                      current?.summary ?? '这天还没有计划',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 16),
+                    Text('累计实练 ${totalMinutes(raw)} 分钟'),
+                    if (current case final p?) ...[
+                      if (p.training case final t?) ...[
+                        Text('${t.outcome.label} · 实练 ${t.minutes} 分钟'),
+                        if (t.note.isNotEmpty) Text(t.note),
+                      ] else
+                        const Text('尚未登记'),
+                      if (p.day.compareTo(planDay(DateTime.now())) <= 0)
+                        FilledButton(
+                          onPressed: beginLog,
+                          child: Text(p.training == null ? '登记实练' : '更正实练'),
                         ),
                     ],
-                  ),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final ticket = epoch;
-                      final time = await showTimePicker(
-                        context: context,
-                        initialTime:
-                            start ?? const TimeOfDay(hour: 18, minute: 0),
-                      );
-                      if (valid && ticket == epoch && time != null) {
-                        setState(() => start = time);
-                      }
-                    },
-                    child: Text(start?.format(context) ?? '选择开始时间'),
-                  ),
-                  TextField(
-                    controller: duration,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: '可用时长（分钟）'),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: save, child: const Text('保存计划')),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      editing = false;
-                      message = null;
-                    }),
-                    child: const Text('取消修改'),
-                  ),
-                ] else ...[
-                  Text(
-                    current?.summary ?? '这天还没有计划',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: edit,
-                    child: Text(current == null ? '手动安排一天' : '修改或改期'),
-                  ),
-                  for (final d in (decodePlans(raw).keys.toList()..sort()))
-                    if (d != planDay(view) &&
-                        d.compareTo(planDay(DateTime.now())) >= 0)
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => view = DateTime.parse(d)),
-                        child: Text('查看 $d 的计划'),
+                    if (current?.training == null &&
+                        !view.isBefore(DateUtils.dateOnly(DateTime.now())))
+                      FilledButton(
+                        onPressed: edit,
+                        child: Text(current == null ? '手动安排一天' : '修改或改期'),
                       ),
+                    for (final d in (decodePlans(raw).keys.toList()..sort()))
+                      if (d != planDay(view))
+                        TextButton(
+                          onPressed: () => setState(() {
+                            view = DateTime.parse(d);
+                            message = null;
+                          }),
+                          child: Text('查看 $d 的计划'),
+                        ),
+                  ],
                 ],
               ],
               if (busy) const LinearProgressIndicator(),
