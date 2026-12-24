@@ -71,6 +71,9 @@ extension StoryScope on LetterChild {
 
 enum HomeEntry { reading, feeding }
 
+typedef CustomEvent = ({String name, DateTime time});
+typedef CustomAppend = ({String name, bool create, int version});
+
 typedef HomeChoice = ({HomeEntry? entry, int version});
 
 enum PersonalStage { off, preparing, pregnant, period, recovery }
@@ -159,7 +162,9 @@ void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
 typedef CycleLog = ({String raw, Map<String, List<String>> days, bool predict});
 
 class IdentityRepository {
-  IdentityRepository(this._api, this._store);
+  IdentityRepository(this._api, this._store, {DateTime Function()? eventClock})
+    : _eventClock = eventClock ?? DateTime.now;
+  final DateTime Function() _eventClock;
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
@@ -1219,6 +1224,67 @@ class IdentityRepository {
     return result;
   }
 
+  Future<List<CustomEvent>> customEvents(
+    String owner,
+    int revision,
+    LetterChild child, {
+    required bool Function() active,
+    CustomAppend? append,
+  }) async {
+    final scope = receiptScope.value;
+    final time = _eventClock().toLocal();
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (!active() || scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    final result = <CustomEvent>[];
+    await _change(() async {
+      await verify();
+      await _checkStoryAccess(owner, revision, child);
+      final key = _letterKey(owner, 'custom-events');
+      final raw = await _store.read(key: key);
+      final book = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      final slot = _homeSlot(child);
+      final rows = (book[slot] as List<dynamic>?) ?? <dynamic>[];
+      for (final row in rows) {
+        result.add((
+          name: row['name'] as String,
+          time: DateTime.parse(row['time'] as String),
+        ));
+      }
+      await verify();
+      if (append == null) return;
+      final name = append.name.trim();
+      if (name.isEmpty ||
+          name.characters.length > 20 ||
+          const {'阅读', '喂养'}.contains(name)) {
+        throw ArgumentError();
+      }
+      if (append.version != rows.length ||
+          append.create == result.any((e) => e.name == name)) {
+        throw StateError('请重新核对常用记录');
+      }
+      rows.add({'name': name, 'time': time.toIso8601String()});
+      book[slot] = rows;
+      await _saveChildBook(
+        key,
+        raw,
+        jsonEncode(book),
+        owner,
+        revision,
+        child,
+        verify,
+      );
+      result.add((name: name, time: time));
+    });
+    return result;
+  }
+
   Future<HomeChoice> homeChoice(
     String owner,
     int revision,
@@ -1861,6 +1927,7 @@ class IdentityRepository {
       if (owner != null) {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
+        await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'home-choices'));
         await _store.delete(key: _letterKey(owner, 'birth-stories'));
         await _store.delete(key: _letterKey(owner, 'checks'));

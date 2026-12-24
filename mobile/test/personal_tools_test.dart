@@ -98,9 +98,9 @@ class _Choices extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    expect(path, '/v1/managed-children');
-    expect(method, 'GET');
-    expect(body, isNull);
+    expectSync(path, '/v1/managed-children');
+    expectSync(method, 'GET');
+    expectSync(body, isNull);
     return {
       'items': [
         if (!revoked)
@@ -1208,6 +1208,127 @@ void main() {
     expect(find.textContaining('未能核实安排'), findsOneWidget);
     expect(find.textContaining('安排编号'), findsNothing);
     expect(link.calls, ['family-a/read', 'family-b/read', 'family-b/cancel']);
+  });
+
+  test('常用记录按授权隔离，跨日追加、冲突和写后失败保护原历史', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    var now = DateTime(2026, 12, 31, 23, 59);
+    repo = IdentityRepository(ApiClient(link), vault, eventClock: () => now);
+    var owner = 'owner';
+    Future<LetterChild> first() async =>
+        (await repo.letterChildren(owner, revision)).first;
+    final a = await first();
+    Future<List<CustomEvent>> read(LetterChild child) =>
+        repo.customEvents(owner, revision, child, active: () => true);
+    Future<List<CustomEvent>> save(
+      String name,
+      int count, {
+      bool create = true,
+    }) => repo.customEvents(
+      owner,
+      revision,
+      a,
+      active: () => true,
+      append: (name: name, create: create, version: count),
+    );
+    for (final name in ['  ', '阅读', '喂养']) {
+      await expectLater(save(name, 0), throwsArgumentError);
+    }
+    final pending = save(' 洗澡 ', 0);
+    await expectLater(save('洗澡', 0), throwsStateError);
+    expect((await pending).single.name, '洗澡');
+    await expectLater(save('洗澡', 1), throwsStateError);
+    final prior = await save('散步', 1);
+    expect(prior.first.time, now);
+    now = DateTime(2027, 1, 1, 0, 1);
+    final next = await save('洗澡', 2, create: false);
+    expect(next.take(2), prior);
+    expect(next.last.time, now);
+    expect(next.map((e) => e.name), ['洗澡', '散步', '洗澡']);
+    expect(
+      await read((await repo.letterChildren(owner, revision)).last),
+      isEmpty,
+    );
+    final snapshot = Map.of(vault.data);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(save('游泳', 3), throwsStateError);
+    expect(vault.data, snapshot);
+    await expectLater(read(a), throwsStateError);
+    link.revoked = false;
+    vault.afterWrite = () => throw StateError('write');
+    await expectLater(save('游泳', 3), throwsStateError);
+    expect(vault.data, snapshot);
+    link.grant = 'new';
+    expect(await read(await first()), isEmpty);
+    link.grant = 'grant-a';
+    link.home = 'family-0002';
+    expect(await read(await first()), isEmpty);
+    link.home = 'family-0001';
+    void bind(String id) {
+      owner = id;
+      vault.data[IdentityRepository.bindingKey] =
+          '${sha256.convert(utf8.encode('fixture'))}:$id';
+    }
+
+    bind('other');
+    expect(await read(a), isEmpty);
+    await save('玩水', 0);
+    bind('owner');
+    expect(await read(a), next);
+    final close = _Closure();
+    addTearDown(close.close);
+    await IdentityRepository(
+      ApiClient(close),
+      vault,
+    ).decideClosure(const Decision(ticket: 'fixture', confirmed: true));
+    expect(vault.data.values.join(), isNot(contains('洗澡')));
+    expect(vault.data.values.join(), contains('玩水'));
+  });
+
+  testWidgets('切换档案分别保留常用记录草稿，旧按钮和重复点击无效', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: ChildHome(repo, 'owner')),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.text('常用记录'));
+    await tap(find.byType(OutlinedButton).first);
+    await t.enterText(find.byType(TextField), '洗澡');
+    final old = t
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '新建并记一次'))
+        .onPressed!;
+    await tap(find.byType(OutlinedButton).last);
+    old();
+    await t.pumpAndSettle();
+    expect(find.text('洗澡'), findsNothing);
+    await tap(find.byType(OutlinedButton).first);
+    expect(find.text('洗澡'), findsOneWidget);
+    await tap(find.byType(OutlinedButton).last);
+    await t.enterText(find.byType(TextField), '散步');
+    final save = t
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '新建并记一次'))
+        .onPressed!;
+    save();
+    save();
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 2 次'), findsNothing);
+    IdentityRepository.receiptScope.value++;
+    await t.pumpAndSettle();
+    expect(find.textContaining('散步'), findsNothing);
   });
 
   test('首页选择按人、家庭、档案和授权分开，改序不串档且并发不覆盖', () async {

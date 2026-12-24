@@ -26,7 +26,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      'reading|feeding|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '洗澡|散步|reading|feeding|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       fail('意外外发个人选择');
     }
@@ -51,10 +51,18 @@ void main() {
     );
     final link = _Link();
     addTearDown(link.close);
+    const restore = bool.fromEnvironment('RESTORE');
+    const custom = bool.fromEnvironment('CUSTOM');
     final c = ProviderContainer(
       overrides: [
         identityProvider.overrideWithValue(
-          IdentityRepository(ApiClient(link), vault),
+          IdentityRepository(
+            ApiClient(link),
+            vault,
+            eventClock: () => restore
+                ? DateTime(2027, 1, 1, 0, 1)
+                : DateTime(2026, 12, 31, 23, 59),
+          ),
         ),
       ],
     );
@@ -98,7 +106,6 @@ void main() {
       expect(find.textContaining(text), findsWidgets, reason: text);
     }
 
-    const restore = bool.fromEnvironment('RESTORE');
     const phone = String.fromEnvironment('PHONE');
     const marker = 'home-choice-session-check';
     if (!restore) {
@@ -159,22 +166,64 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await see('按人选择首页');
+    Future<void> records() async {
+      await hit('常用记录');
+      await see(' · 豆豆（');
+      final label = t.widget<Text>(find.textContaining(' · 豆豆（').last).data!;
+      await hit(label);
+      await see('新建并记一次');
+      if (!restore) {
+        for (final name in ['洗澡', '散步']) {
+          await t.enterText(find.byType(TextFormField).last, name);
+          await hit('新建并记一次');
+          await see('记一次 · $name');
+        }
+      } else {
+        await see('记一次 · 洗澡');
+        await hit('记一次 · 洗澡');
+        await see('第 3 次 · 洗澡 · 2027-01-01 00:01:00');
+      }
+      await see('第 1 次 · 洗澡 · 2026-12-31 23:59:00');
+      await see('第 2 次 · 散步 · 2026-12-31 23:59:00');
+      await see('首页入口 · 阅读');
+      await see('首页入口 · 喂养');
+      link.offline = true;
+      await hit('记一次 · 洗澡');
+      await see('无法确认权限');
+      expect(find.textContaining('洗澡'), findsNothing);
+      link.offline = false;
+      await hit('常用记录');
+      await see(label);
+      await hit(label);
+      await see('记一次 · 洗澡');
+      expect(find.textContaining(restore ? '第 4 次' : '第 3 次'), findsNothing);
+      await hit('收起常用记录');
+      await see('首页入口 · 阅读');
+    }
+
     if (restore) {
       await see('首页入口 · 阅读');
       await see('首页入口 · 喂养');
       expect(find.text('收起设置'), findsNothing);
+      if (custom) await records();
       if (const bool.fromEnvironment('CHECK_EXPIRY')) {
         link.offline = true;
         await hit('按人选择首页');
         await see('无法确认权限');
         expect(find.textContaining('豆豆'), findsNothing);
         debugPrint('等待撤回豆豆代管');
-        await t.pump(const Duration(seconds: 8));
+        await t.pump(const Duration(seconds: 15));
         link.offline = false;
         await hit('按人选择首页');
         await see('首页入口 · 喂养');
         expect(find.textContaining('豆豆'), findsNothing);
         expect(find.text('首页入口 · 阅读'), findsNothing);
+        if (custom) {
+          await hit('常用记录');
+          await see(' · 弟弟（');
+          expect(find.textContaining('豆豆'), findsNothing);
+          expect(find.textContaining('洗澡'), findsNothing);
+        }
       }
       await vault.delete(key: marker);
       return;
@@ -208,5 +257,6 @@ void main() {
     await see('首页入口 · 阅读');
     await see('首页入口 · 喂养');
     expect(find.text('收起设置'), findsNothing);
+    if (custom) await records();
   });
 }
