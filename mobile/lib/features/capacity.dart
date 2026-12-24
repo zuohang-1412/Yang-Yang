@@ -89,6 +89,12 @@ class _CapacityPanelState extends State<CapacityPanel> {
           ),
         ),
         if (s?.active == true) const Text("退订请打开家庭共享空间，个人档也可在此办理。"),
+        _Migration(
+          widget.repo,
+          widget.owner,
+          widget.refresh,
+          key: ValueKey(('migration', widget.owner, s)),
+        ),
         FamilySpace(
           widget.repo,
           widget.owner,
@@ -98,7 +104,7 @@ class _CapacityPanelState extends State<CapacityPanel> {
         if (note.isNotEmpty) Text(note),
         if (s != null && s.number > 0)
           Text(
-            '模拟单 #${s.number} · ${s.receipt}\n+${s.extra} GB · 虚构 ¥${s.cents ~/ 100} / ${s.months} 个月 · ${s.active ? "生效中" : "已降回 5 GB"}\n到期 ${DateTime.parse(s.expires).toLocal()}，若超额，迁移宽限至 ${DateTime.parse(s.graceEnd).toLocal()}。',
+            '模拟单 #${s.number} · ${s.receipt}\n+${s.extra} GB · 虚构 ¥${s.cents ~/ 100} / ${s.months} 个月 · ${s.active ? "生效中" : "本人此单已到期"}\n到期 ${DateTime.parse(s.expires).toLocal()}。实际额度和期限请查降级迁移。',
           ),
         if (s != null && !busy && !s.active && d == null && pending == null)
           for (final (gb, m, price) in const [
@@ -126,7 +132,7 @@ class _CapacityPanelState extends State<CapacityPanel> {
             '${widget.owner} · ${d.extra == 50 ? "个人" : "家庭共享（含本人，共用一池）"}\n免费 5 GB + 暂估 ${d.extra} GB，虚构示例 ¥${d.cents ~/ 100} / ${d.months} 个月。仅模拟，不扣款。',
           ),
           const Text(
-            '确认起按 UTC 自然月或年计算，月底无对应日取月末。当期有效，到期降至 5 GB。不自动续购或扩容，不按超额收费。超额暂停新增，给 90 天迁移宽限，期间及之后均可按原权限查看、导出，模拟不删文件。全部功能免费，内容权限不变。',
+            '确认起按 UTC 自然月或年计算，月底无对应日取月末。当期有效，到期降至 5 GB。不自动续购或扩容，不按超额收费。超额暂停新增，给 90 天迁移宽限，期间及之后均可按原权限查看、导出，模拟不删文件。$_rule全部功能免费，内容权限不变。',
           ),
           FilledButton(
             onPressed: () => check(submit: true),
@@ -208,7 +214,7 @@ class _FamilySpaceState extends State<FamilySpace> {
           scrollable: true,
           title: const Text('核对退订影响'),
           content: Text(
-            '本期 +${term.extra} GB 仍可用至 ${DateTime.parse(term.expires).toLocal()}（本地时间）。到期降至本人 5 GB，按当前用量预计本人超额 ${term.over} 字节。家庭档到期同时停用共享池。超额从到期起宽限 90 天，暂停新增，可导出，不删原件。仅记录模拟退订，不改变本期付费交接、家庭成员或文件权限。',
+            '本期 +${term.extra} GB 仍可用至 ${DateTime.parse(term.expires).toLocal()}（本地时间）。到期降至本人 5 GB，按当前用量预计本人超额 ${term.over} 字节。家庭档到期同时停用共享池。超额从到期起宽限 90 天，暂停新增，可导出，不删原件。$_rule 仅记录模拟退订，不改变本期付费交接、家庭成员或文件权限。',
           ),
           actions: [
             TextButton(
@@ -403,6 +409,121 @@ class _FamilySpaceState extends State<FamilySpace> {
                 child: const Text('退出共享'),
               ),
           ],
+        ],
+      ],
+    );
+  }
+}
+
+const _rule =
+    '仅模拟云副本。宽限期内本人两次确认同一清单和规则（至少间隔 24 小时），到期仍超额才可手动复核。按样本编号从大到小整份隔离至不再超额，可能多出部分空间。隔离后不计用量，仍可导出，额度足够可全部恢复。不动手机、自有设备或原件。';
+
+class _Migration extends StatefulWidget {
+  const _Migration(this.repo, this.owner, this.refresh, {super.key});
+  final IdentityRepository repo;
+  final String owner;
+  final VoidCallback refresh;
+  @override
+  State<_Migration> createState() => _MigrationState();
+}
+
+class _MigrationState extends State<_Migration> {
+  final revision = IdentityRepository.sessionRevision.value;
+  bool get valid =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
+  MigrationView? view;
+  bool busy = false;
+  int count = 0;
+  String error = '';
+  Future<void> run(String action) async {
+    if (!valid || busy) return;
+    setState(() {
+      busy = true;
+      error = '';
+      count = 0;
+    });
+    try {
+      final result = await widget.repo.authenticated((api, t) {
+        if (!valid) throw StateError('会话已变化');
+        return api.reviewMigration(
+          MigrationRequest(
+            owner: widget.owner,
+            version: view?.version ?? '',
+            action: action == 'export' ? 'view' : action,
+          ),
+          t,
+        );
+      });
+      if (!valid || result.owner != widget.owner) return;
+      final changed = view?.version != result.version;
+      setState(() => view = result);
+      if (action == 'hold' || action == 'restore') widget.refresh();
+      if (action == 'export' && changed) throw StateError('清单变化');
+      await widget.repo.exportRisk(result, revision, (n) {
+        if (valid) setState(() => count = n);
+      }, download: action == 'export');
+    } catch (_) {
+      if (action != 'export') view = null;
+      error = action == 'export'
+          ? '导出中断或清单变化，请核对后重试。'
+          : '未能核对。提醒确认需间隔 24 小时，请刷新迁移清单。';
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = view;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          onPressed: busy ? null : () => run('remind'),
+          child: Text(v == null ? '降级迁移与提醒' : '刷新迁移清单'),
+        ),
+        if (error.isNotEmpty) Text(error),
+        if (v != null) ...[
+          const Text(_rule),
+          Text(
+            v.deadline.isEmpty
+                ? (v.excess > 0 ? '超额但无法核实降级期限，暂停处理' : '当前未超额')
+                : '超额 ${v.excess} 字节 · ${v.days > 0
+                      ? "剩余 ${v.days} 天"
+                      : v.ready
+                      ? "已到期，可复核"
+                      : "已到期，条件不足，不处理"}\n截止 ${DateTime.parse(v.deadline).toLocal()}（本地时间）',
+          ),
+          for (final f in v.files)
+            Text('${f.held ? "已隔离" : "受影响"} · 样本 #${f.sample} · ${f.size} 字节'),
+          Text('应用内提醒记录 ${v.alerts.length} 条（不代表送达）'),
+          for (final n in v.alerts)
+            Text('生成提醒 · ${DateTime.parse(n.at).toLocal()}'),
+          Text('已确认提醒 ${v.notices.length} 次'),
+          for (final n in v.notices)
+            Text('本人确认 · ${DateTime.parse(n.at).toLocal()}'),
+          if (v.days > 0)
+            TextButton(
+              onPressed: busy ? null : () => run('ack'),
+              child: const Text('已阅读规则和本次提醒'),
+            ),
+          if (v.files.isNotEmpty) ...[
+            Text('本机已读回核对 $count / ${v.files.length} 份，不计异机备份'),
+            TextButton(
+              onPressed: busy ? null : () => run('export'),
+              child: const Text('导出或重试未完成项'),
+            ),
+          ],
+          if (v.ready)
+            OutlinedButton(
+              onPressed: busy ? null : () => run('hold'),
+              child: const Text('复核并隔离超额模拟副本'),
+            ),
+          if (v.restorable)
+            TextButton(
+              onPressed: busy ? null : () => run('restore'),
+              child: const Text('恢复全部隔离副本'),
+            ),
         ],
       ],
     );

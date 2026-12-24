@@ -64,7 +64,12 @@ def term_version(order, now, total):
 
 def usage(db, owner):
     return (
-        db.scalar(select(func.sum(CloudSample.size_bytes)).where(CloudSample.owner == owner)) or 0
+        db.scalar(
+            select(func.sum(CloudSample.size_bytes)).where(
+                CloudSample.owner == owner, ~CloudSample.held
+            )
+        )
+        or 0
     )
 
 
@@ -240,6 +245,8 @@ def pool(db, account, change=None):
             raise HTTPException(409, "refresh_pool")
         order, slot, available = target
         change_slot(order, slot, change, occupied, available, max(0, total - 5000))
+        if change.action == "accept":
+            account.migration = {"receipt": order.receipt, "key": slot.key}
         return pool(db, account)
     return PoolView(
         terms=terms,

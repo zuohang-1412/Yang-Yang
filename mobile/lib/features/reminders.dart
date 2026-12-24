@@ -27,7 +27,8 @@ import 'anniversary.dart';
 
 import 'dart:io';
 
-import '../api/client.g.dart' show QuotaSample, QuotaUpload, Usage;
+import '../api/client.g.dart'
+    show QuotaSample, QuotaUpload, Usage, MigrationRequest, MigrationView;
 import 'family_space.dart';
 import 'backup_scope.dart';
 import '../api/client.g.dart' show LifeBoard, BackupInfo;
@@ -911,6 +912,8 @@ class _QuotaPageState extends State<_QuotaPage> {
   PersonalQuota? quota;
   int? free;
   Usage? usage;
+  MigrationView? alert;
+  int checkNumber = 0;
   String cloudStatus = '';
   bool get active =>
       mounted && revision == IdentityRepository.sessionRevision.value;
@@ -1003,13 +1006,36 @@ class _QuotaPageState extends State<_QuotaPage> {
   }
 
   Future<void> checkGrant() async {
+    final check = ++checkNumber;
     try {
       final value = await widget.repo.freeGB();
       if (!active) return;
       setState(() => free = value);
       final result = await widget.repo.authenticated((a, t) => a.quotaUsage(t));
       if (active && result.owner == await widget.repo.diaryOwner() && active) {
-        setState(() => usage ??= result);
+        if (check != checkNumber) return;
+        setState(() {
+          usage ??= result;
+          alert = null;
+        });
+        if (result.usedBytes > result.limitBytes) {
+          final reminder = await widget.repo.authenticated(
+            (a, t) => a.reviewMigration(
+              MigrationRequest(
+                owner: result.owner,
+                action: 'remind',
+                version: '',
+              ),
+              t,
+            ),
+          );
+          if (active &&
+              check == checkNumber &&
+              reminder.owner == result.owner &&
+              reminder.excess > 0) {
+            setState(() => alert = reminder);
+          }
+        }
       }
     } catch (_) {
       // Local choices remain available even when the service is unreachable.
@@ -1298,9 +1324,25 @@ class _QuotaPageState extends State<_QuotaPage> {
                 ),
                 const SizedBox(height: 12),
                 const Text('每个账号独享一份，加入多个家庭不叠加。只建档未开账号不分配额度。全部功能免费，无需扩容。'),
+                if (alert case final reminder?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      reminder.deadline.isEmpty
+                          ? '超额提醒 · 降级时间待核对，保留副本，可导出'
+                          : '超额提醒 · ${reminder.days == 0
+                                ? "迁移期已到"
+                                : reminder.days == 1
+                                ? "最后一天"
+                                : "剩余 ${reminder.days} 天"} · 请查看降级迁移清单，截止 ${DateTime.parse(reminder.deadline).toLocal()}',
+                    ),
+                  ),
                 CapacityPanel(widget.repo, q.owner, () {
                   if (active) {
-                    setState(() => usage = null);
+                    setState(() {
+                      usage = null;
+                      alert = null;
+                    });
                     checkGrant();
                   }
                 }, key: ValueKey('capacity-${q.owner}')),

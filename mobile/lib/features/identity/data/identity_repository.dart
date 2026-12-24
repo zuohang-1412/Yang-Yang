@@ -31,6 +31,35 @@ class IdentityRepository {
   final ApiClient _api;
   final FlutterSecureStorage _store;
 
+  Future<void> exportRisk(
+    MigrationView plan,
+    int revision,
+    void Function(int) progress, {
+    required bool download,
+  }) async {
+    await _verifyOwner(plan.owner, revision);
+    var count = 0;
+    for (final file in plan.files) {
+      final key = '$_scope.exit.${plan.owner}.${file.sample}.${file.checksum}';
+      bool matches(String? text) =>
+          text != null &&
+          sha256.convert(utf8.encode(text)).toString() == file.checksum;
+      if (!matches(await _store.read(key: key))) {
+        if (!download) continue;
+        final copy = await authenticated((api, t) {
+          if (sessionRevision.value != revision) throw StateError('会话已变化');
+          return api.exportSample(QuotaSample(sample: file.sample), t);
+        });
+        await _verifyOwner(plan.owner, revision);
+        if (!matches(copy.content)) throw StateError('清单已变化');
+        await _store.write(key: key, value: copy.content);
+        if (!matches(await _store.read(key: key))) throw StateError('无法读回');
+      }
+      await _verifyOwner(plan.owner, revision);
+      progress(++count);
+    }
+  }
+
   Future<int> migrateForExit(ExitPlan plan, int revision) async {
     void guard() {
       if (sessionRevision.value != revision) throw StateError('会话已变化');

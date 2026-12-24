@@ -329,13 +329,14 @@ def exit_plan(db, current, body):
                 [(t.extra, t.expires, t.cancelled) for t in view.terms],
                 limit,
                 files,
+                [r.sample for r in rows if r.held],
             )
         ).encode()
     ).hexdigest()
     plan = ExitPlan(
         owner=view.owner,
         files=files,
-        used=sum(r.size_bytes for r in rows),
+        used=sum(r.size_bytes for r in rows if not r.held),
         before=limit,
         after=5000 if loses else limit,
         stamp=stamp,

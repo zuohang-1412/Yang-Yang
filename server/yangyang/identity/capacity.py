@@ -83,6 +83,7 @@ def capacity(db, account, request=None):
                 expires=expiry(now, request.months),
             )
             db.add(last)
+            account.migration = {"receipt": last.receipt}
     return CapacityState(
         owner=account.public_id,
         receipt=last.receipt if last else "",
