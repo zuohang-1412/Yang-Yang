@@ -13,7 +13,8 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/chat_service.dart';
 import 'package:yangyang/features/chat_settings.dart';
-import 'package:yangyang/features/chat_vault.dart' show ChatVault;
+import 'package:yangyang/features/chat_vault.dart' show ChatVault, UsageLedger;
+import 'package:yangyang/features/chat_usage.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -256,6 +257,186 @@ void main() {
     addTearDown(connection.close);
   });
   final fails = throwsA(isA<ChatIssue>());
+  test('连接测试、拒发、超时、错误和成功仅记实际调用，不保存输入、返回或凭据', () async {
+    final ledger = UsageLedger(owner);
+    await configure(test: true);
+    await configure();
+    eligible = false;
+    await expectLater(connection.send(model, question), fails);
+    eligible = true;
+    for (status in [408, 401]) {
+      await expectLater(connection.send(model, question), fails);
+    }
+    status = 200;
+    await connection.send(model, question);
+    final rows = await ledger.read();
+    expect(rows.map((r) => r['state']), ['成功', '错误', '超时 · 费用待核对', '成功']);
+    expect(rows.last['basis'], '本人测试连接');
+    expect(rows.first['total'], isNull);
+    for (final value in [fake, question, reply]) {
+      expect(jsonEncode(rows), isNot(contains(value)));
+    }
+    expect(await UsageLedger('other').read(), isEmpty);
+  });
+  test('写前无法读账本则停止，核权中取消移除待发', () async {
+    final ledger = UsageLedger(owner);
+    await configure();
+    await ChatVault.storage.write(key: ledger.key, value: 'invalid');
+    await expectLater(connection.send(model, question), fails);
+    await ChatVault.storage.delete(key: ledger.key);
+    authGate = Completer<void>();
+    final result = expectLater(connection.send(model, question), fails);
+    await Future<void>.delayed(Duration.zero);
+    expect((await ledger.read()).single['state'], '结果未知');
+    connection.cancel();
+    authGate!.complete();
+    await result;
+    expect(await ledger.read(), isEmpty);
+    expect(requests, isEmpty);
+  });
+  test('跨月分页、并发回执去重、矛盾分量、清除后的迟到回执', () async {
+    final ledger = UsageLedger(owner);
+    final pages = await Future.wait([
+      for (var i = 0; i < 12; i++)
+        ledger.start(
+          '$i',
+          DateTime(2026, 12, 31, 23, i + 55),
+          silicon,
+          model,
+          '本次问题',
+          '本人点击发送',
+        ),
+    ]);
+    expect(pages.last, 1);
+    await Future.wait([
+      for (var i = 0; i < 12; i++)
+        for (final total in [9, 27])
+          UsageLedger(owner).finish(pages[i], '$i', '成功', {
+            'prompt_tokens': i,
+            'total_tokens': total,
+          }),
+    ]);
+    final rows = await UsageLedger(owner).read();
+    expect(rows, hasLength(12));
+    expect(rows.where((r) => r['time'].startsWith('2027-01')), hasLength(7));
+    expect(rows.last['total'], 9);
+    expect(rows.first['total'], isNull);
+    expect(rows.first['input'], isNull);
+    final page = await ledger.start(
+      'late',
+      DateTime.now(),
+      silicon,
+      model,
+      '固定问候',
+      '本人测试连接',
+    );
+    await ChatVault.eraseFor(owner);
+    await ledger.finish(page, 'late', '成功', null);
+    expect(await ledger.read(), isEmpty);
+    expect(usageEstimate(100, 200, '1', '2'), '¥0.000500');
+    expect(usageEstimate(null, 200, '1', '2'), '未知');
+    expect(usageEstimate(10, 200, '', '2'), '未知');
+  });
+  test('待发送写入回调失败不调用模型，清理时正在核权的发送失效', () async {
+    final ledger = UsageLedger(owner);
+    await configure();
+    final key = '${ledger.key}.0';
+    void failWrite(String? _) => throw StateError('fixture');
+    ChatVault.storage.registerListener(key: key, listener: failWrite);
+    try {
+      await expectLater(configure(test: true), fails);
+    } finally {
+      ChatVault.storage.unregisterListener(key: key, listener: failWrite);
+    }
+    expect(requests, isEmpty);
+    await ledger.clear();
+    authGate = Completer<void>();
+    final response = expectLater(connection.send(model, question), fails);
+    await Future<void>.delayed(Duration.zero);
+    await ledger.clear();
+    authGate!.complete();
+    await response;
+    expect(requests, isEmpty);
+    expect(await ledger.read(), isEmpty);
+  });
+  testWidgets('本人按月核对，缺项不作零，试算和清除须确认', (t) async {
+    final ledger = UsageLedger(owner);
+    final now = DateTime.now();
+    final last = DateTime(now.year, now.month - 1);
+    for (final time in [last, now]) {
+      final id = time.toIso8601String();
+      final page = await ledger.start(
+        id,
+        time,
+        silicon,
+        model,
+        '本次问题',
+        '本人点击发送',
+      );
+      await ledger.finish(
+        page,
+        id,
+        '成功',
+        time == now ? {'prompt_tokens': 100, 'completion_tokens': 200} : null,
+      );
+    }
+    await t.pumpWidget(
+      MaterialApp(home: ChatUsage(connection, const ChatChoice(model, true))),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('调用 1 次 · Token 300'), findsOneWidget);
+    await t.tap(find.text('按服务商单价试算'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '1');
+    await t.enterText(find.byType(TextField).last, '2');
+    await t.pump();
+    expect(find.text('费用估算 · ¥0.000500'), findsOneWidget);
+    await t.tap(find.byType(DropdownButton<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text(last.toIso8601String().substring(0, 7)).last);
+    await t.pumpAndSettle();
+    expect(find.text('调用 1 次 · Token 未知'), findsOneWidget);
+    await t.ensureVisible(find.text('清除本机全部用量记录'));
+    await t.tap(find.text('清除本机全部用量记录'));
+    await t.pumpAndSettle();
+    expect(await ledger.read(), hasLength(2));
+    await t.ensureVisible(find.text('确认清除'));
+    await t.tap(find.text('确认清除'));
+    await t.pumpAndSettle();
+    expect(await ledger.read(), isEmpty);
+  });
+  testWidgets('本月无调用也能从历史月返回，切月取消清除确认', (t) async {
+    final ledger = UsageLedger(owner);
+    final now = DateTime.now();
+    final last = DateTime(now.year, now.month - 1);
+    final page = await ledger.start(
+      'id',
+      last,
+      silicon,
+      model,
+      '本次问题',
+      '本人点击发送',
+    );
+    await ledger.finish(page, 'id', '成功', null);
+    await t.pumpWidget(MaterialApp(home: ChatUsage(connection, null)));
+    await t.pumpAndSettle();
+    for (final time in [last, now]) {
+      await t.tap(find.byType(DropdownButton<String>));
+      await t.pumpAndSettle();
+      await t.tap(find.text(time.toIso8601String().substring(0, 7)).last);
+      await t.pumpAndSettle();
+      if (time == last) {
+        await t.ensureVisible(find.text('清除本机全部用量记录'));
+        await t.tap(find.text('清除本机全部用量记录'));
+        await t.pumpAndSettle();
+        expect(find.text('确认清除'), findsOneWidget);
+        await t.ensureVisible(find.byType(DropdownButton<String>));
+      }
+    }
+    expect(find.text('确认清除'), findsNothing);
+    expect(find.text('该月暂无调用记录'), findsOneWidget);
+    expect(await ledger.read(), hasLength(1));
+  });
   test('日程不带他人、标题或位置，账本只发有效共同账本净额，切家或撤权停发', () async {
     await configure();
     Future<ChatReview> get(ChatSource source) async =>
@@ -759,6 +940,7 @@ void main() {
       expect(await connection.load(), isNull);
       requests.clear();
     }
+    expect(await UsageLedger(owner).read(), isEmpty);
   });
   test('切换服务商即使目标已有配置也须重填和重新同意', () async {
     await configure();

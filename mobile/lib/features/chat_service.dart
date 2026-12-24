@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/testing.dart' show MockClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -278,11 +280,11 @@ class ChatConnection {
     cancel();
     final current = _generation;
     final secret = await _resolve(current, model, replacement);
-    await _eligible(current);
-    await _scope(current);
     if (test) {
       await _request(current, model, secret, '请只回复“你好”。', test: true);
     } else {
+      await _eligible(current);
+      await _scope(current);
       await _store(current, model, secret, true);
       _needsKey = false;
     }
@@ -363,7 +365,6 @@ class ChatConnection {
         .contains(settings.secret)) {
       throw const ChatIssue('不能发送密钥。');
     }
-    await _eligible(current);
     Future<void> validate() async {
       if (review != null) {
         final fresh = await _project(review._source, review._quote);
@@ -375,8 +376,14 @@ class ChatConnection {
       _check(current);
     }
 
-    await validate();
-    final answer = await _request(current, model, settings.secret, content);
+    final answer = await _request(
+      current,
+      model,
+      settings.secret,
+      content,
+      source: review?._source,
+      validate: validate,
+    );
     try {
       await _eligible(current);
       await validate();
@@ -399,6 +406,8 @@ class ChatConnection {
     String secret,
     String text, {
     bool test = false,
+    ChatSource? source,
+    Future<void> Function()? validate,
   }) async {
     _check(current);
     final client = createClient();
@@ -420,7 +429,41 @@ class ChatConnection {
           if (model == provider.recommended) 'enable_thinking': false,
         }),
       );
+    final ledger = UsageLedger(owner);
+    final id = const Uuid().v4();
+    final usageRevision = ledger.revision;
+    var state = '错误';
+    Object? usage;
+    late int page;
     try {
+      page = await ledger.start(
+        id,
+        DateTime.now(),
+        provider,
+        model,
+        test
+            ? '固定问候'
+            : source == null
+            ? '本次问题'
+            : '本次问题 + ${source.label}',
+        test
+            ? '本人测试连接'
+            : source == null
+            ? '本人点击发送'
+            : '本人逐次确认',
+      );
+    } catch (_) {
+      client.close();
+      if (identical(client, _pending)) _pending = null;
+      throw const ChatIssue('无法保存用量记录，未发送。');
+    }
+    var sent = false;
+    try {
+      await _eligible(current);
+      await (validate?.call() ?? _scope(current));
+      _check(current);
+      if (usageRevision != ledger.revision) throw _changed;
+      sent = true;
       final response = await client
           .send(request)
           .timeout(const Duration(seconds: 45));
@@ -448,6 +491,7 @@ class ChatConnection {
           .timeout(const Duration(seconds: 15));
       await _verify(current);
       final result = jsonDecode(utf8.decode(bytes)) as Map;
+      usage = result['usage'];
       final content = result['choices'][0]['message']['content'];
       if (content is! String ||
           content.trim().isEmpty ||
@@ -455,10 +499,12 @@ class ChatConnection {
           content.length > 12000) {
         throw const FormatException();
       }
+      state = '成功';
       return content.trim();
     } on ChatIssue {
       rethrow;
     } on TimeoutException {
+      state = '超时 · 费用待核对';
       throw const ChatIssue('请求超时，可能已计费。未自动重试。');
     } on http.ClientException {
       throw const ChatIssue('无法连接硅基流动，请检查网络。未自动重试。');
@@ -467,6 +513,12 @@ class ChatConnection {
     } finally {
       client.close();
       if (identical(client, _pending)) _pending = null;
+      try {
+        await ledger.finish(page, id, sent ? state : null, usage);
+      } catch (_) {
+        if (!sent) throw const ChatIssue('未发送，记录清理失败。');
+        throw const ChatIssue('请求已发出，用量记录失败，请核对服务商账单。');
+      }
     }
   }
 }

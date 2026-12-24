@@ -499,3 +499,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 沿用上节的本地身份服务和模拟传输，在隔离的全新测试安装上执行。驱动为首个虚构账号准备家庭，首页打开「我的助手」，同机按甲、乙、甲顺序使用自定义模型。核对 REVIEW_OK、SCOPE_OK、CHANGE_OK。共五次模拟请求，包含甲的三次普通或偏好提问、乙的秋风和甲的冬雪。敏感输入、带引用的敏感提问及指定家庭下无法归属的账本均不得增加调用。换号由驱动执行，选择家庭、设置虚构密钥、发送和引用走页面。测试用不同回环端口隔离安全存储。不得用真实密钥或启用实际传输。
 
 专项测试 `flutter test --no-pub test/chat_service_test.dart` 另以可控等待检查发送前切换、撤权、家庭版本、回复来源和迟到结果。本人模式下按日程所属成员、有效共同账本和本人已接受待办分别核对。选定家庭后禁用无法按家核实的两种汇总。
+
+### v0.12.7 AI 使用中心
+
+使用隔离回环身份服务、全新模拟安装及注入的模型客户端。先运行 `flutter test --no-uninstall integration_test/model_settings_test.dart -d 设备号 --dart-define=YY_API_ORIGIN=回环服务地址`，再用同一服务加 `--dart-define=RESTORE=true` 核对重启。USAGE_OK 表示从首页进入本人的使用中心，五次模拟请求中仅四次归属当前账号。按月筛选、临时单价、重复回执、异常与清除见 `test/chat_service_test.dart`。

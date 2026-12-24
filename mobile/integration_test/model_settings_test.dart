@@ -44,6 +44,7 @@ void main() {
             return http.Response.bytes(
               utf8.encode(
                 jsonEncode({
+                  'usage': {'prompt_tokens': 8, 'completion_tokens': 4},
                   'choices': [
                     {
                       'message': {'content': '模拟回复成功'},
@@ -142,6 +143,12 @@ void main() {
     );
     await hit('我的助手');
     if (restore) {
+      await see("demo");
+      await t.tap(find.byTooltip("AI 使用中心"));
+      await see("调用 4 次 · Token 48");
+      await t.pumpAndSettle();
+      await t.tap(find.byType(BackButton).hitTestable());
+      await t.pumpAndSettle();
       await hit('demo');
       await hit('删除本机密钥');
       await hit('取消');
@@ -347,6 +354,11 @@ void main() {
         {'role': 'user', 'content': r == calls.last ? '描写冬雪' : '描写秋风'},
       ]);
     }
+    await t.tap(find.byTooltip('AI 使用中心'));
+    await see('调用 4 次 · Token 48');
+    await see('本人逐次确认');
+    await see('费用估算 · 未知');
+    debugPrint('USAGE_OK');
     debugPrint('SCOPE_OK');
     debugPrint('CHANGE_OK');
   });

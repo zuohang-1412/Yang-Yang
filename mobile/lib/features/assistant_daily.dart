@@ -473,6 +473,18 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
               return Scaffold(
                 appBar: AppBar(
                   toolbarHeight: 72,
+                  actions: [
+                    IconButton(
+                      tooltip: "AI 使用中心",
+                      icon: const Icon(Icons.bar_chart),
+                      onPressed: writing || answering || connection == null
+                          ? null
+                          : () => reviewDialog<void>(
+                              context: context,
+                              builder: (_) => ChatUsage(connection!, choice),
+                            ),
+                    ),
+                  ],
                   title: TextButton(
                     onPressed: writing ? null : settings,
                     style: TextButton.styleFrom(
