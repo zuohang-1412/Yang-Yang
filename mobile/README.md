@@ -585,3 +585,13 @@ done
 ```sh
 yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18184 --dart-define=PHONE="$PHONE" --dart-define=MODE="$MODE" integration_test/baby_letters_test.dart
 ```
+
+### v0.13.6 暂停孕期安排
+
+打开「小家 · 个人工具 → 暂停并关闭入口」。可点「只读查看原记录」。联网点「联网核对我发出的陪同」，按家庭和编号逐条保留、撤回邀请或取消陪同。对方从「待办 → 家庭日程与指派 → 共享日历 → 陪同任务」刷新核对。
+
+隔离服务用 tests.test_child_registration.pair 创建两组虚构伴侣，Android 用 9186，iOS 用 9188。Android 将 18185 反向转发到本机同端口。每台保留安装，依次运行 MODE=start、restore，重测使用新的 PAIR 和下一号码。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18185 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/pause_review_test.dart
+```

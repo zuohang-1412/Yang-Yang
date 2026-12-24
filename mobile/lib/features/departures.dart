@@ -146,6 +146,13 @@ class _DeparturesState extends State<_Departures> {
             Text(
               '${c.incoming ? "收到" : "发出"} · ${const {"pending": "等待接受", "accepted": "已约好", "declined": "已拒绝", "withdrawn": "已撤回", "cancelled": "已取消", "expired": "已过期"}[c.state]}',
             ),
+            if (c.incoming &&
+                (c.state == 'cancelled' || c.state == 'withdrawn'))
+              Text('安排变更 · ${c.token.substring(0, c.token.length.clamp(0, 8))}')
+            else if (c.start != 0)
+              Text(
+                '安排编号 · ${c.token.substring(0, c.token.length.clamp(0, 8))}',
+              ),
             Text(c.start == 0 ? c.peer : details(c)),
             if (c.state == 'pending' && c.incoming)
               Wrap(
