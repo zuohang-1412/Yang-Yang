@@ -152,7 +152,7 @@ class _ClosureState extends ConsumerState<ClosureScreen> {
                 else ...[
                   const Note(
                     Icons.warning_amber_rounded,
-                    '提交后立即停止账号访问，不能再登录。确认申请注销本人账号？',
+                    '提交后立即停止账号访问，不能再登录。确认提交后，即使未收到回执，也会清除本账号的本机模型密钥。服务商处仍需另行吊销。确认申请注销本人账号？',
                     title: '请确认注销影响',
                     tone: Leaf.clay,
                     tint: Leaf.blush,

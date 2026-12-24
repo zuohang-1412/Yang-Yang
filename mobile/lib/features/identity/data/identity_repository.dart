@@ -657,16 +657,24 @@ class IdentityRepository {
     await _store.delete(key: prefix);
   }
 
-  Future<void> _clear(int revision, {bool closed = false}) => _change(() async {
-    if (revision != sessionRevision.value) return;
-    final owner = closed ? await diaryOwner() : null;
-    await _clearPhotos();
-    await _store.delete(key: sessionKey);
-    sessionRevision.value++;
-    await _store.delete(key: bindingKey);
-    if (owner != null) {
-      await ChatVault.eraseFor(owner);
-      await _store.delete(key: _localKey(owner));
+  Future<void> _clear(
+    int revision, {
+    String? clearChatFor,
+    bool closed = false,
+  }) => _change(() async {
+    try {
+      if (revision != sessionRevision.value) return;
+      final owner = closed ? clearChatFor : null;
+      await _clearPhotos();
+      await _store.delete(key: sessionKey);
+      sessionRevision.value++;
+      await _store.delete(key: bindingKey);
+      if (owner != null) {
+        await _store.delete(key: _localKey(owner));
+      }
+    } finally {
+      // A delayed closure receipt belongs to the submitting account only.
+      if (clearChatFor != null) await ChatVault.eraseFor(clearChatFor);
     }
   });
 
@@ -744,9 +752,15 @@ class IdentityRepository {
     if (token == null || revision != sessionRevision.value) {
       throw const ApiFailure('sign_in_required');
     }
+    final owner = await diaryOwner();
+    if (revision != sessionRevision.value) {
+      throw const ApiFailure('session_changed');
+    }
     try {
       final receipt = await _api.closureDecision(decision, token);
-      if (receipt.submitted) await _clear(revision, closed: true);
+      if (receipt.submitted) {
+        await _clear(revision, closed: true, clearChatFor: owner);
+      }
       if (sessionRevision.value != revision + (receipt.submitted ? 1 : 0) ||
           (receipt.submitted && await _store.read(key: sessionKey) != null)) {
         throw const ApiFailure('session_changed');
@@ -759,7 +773,7 @@ class IdentityRepository {
             'service_error',
             'sign_in_required',
           }.contains(error.code)) {
-        await _clear(revision);
+        await _clear(revision, clearChatFor: owner);
       }
       rethrow;
     }

@@ -59,10 +59,9 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     }
     if (!active) return;
     setState(() {
-      if (choice?.model != next?.model || choice?.enabled != next?.enabled) {
-        turns.clear();
-        quote = null;
-      }
+      // A new credential can use the same model name.
+      turns.clear();
+      quote = null;
       choice = next;
       error = null;
     });

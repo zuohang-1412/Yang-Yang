@@ -481,3 +481,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 首页 → 我的助手 → 选择模型。默认 DeepSeek-V4.1-Flash，也可选自定义并填写硅基流动对话模型 ID。填写该服务商的 API Key，确认成年和外发范围后保存。测试可跳过，测试与发送可能由硅基流动计费。离线或核权失败可继续手动操作。
 
 模拟器回归使用 integration_test/model_settings_test.dart，指定隔离回环 YY_API_ORIGIN。首次加 --no-uninstall 保留测试应用，再以相同地址加 --dart-define=RESTORE=true 重启，核对并删除虚构密钥。模型传输由测试替换。
+
+## v0.12.4 更换或清除密钥
+
+在「我的助手」顶部点模型名进入设置。改用本机模式后可从「选择模型」重新进入删除。删除只作用于本机，吊销请到服务商操作。保存新设置后清空当前对话和引用，避免沿用旧上下文。
+
+integration_test/model_settings_test.dart 使用独立回环身份服务与注入的固定模型响应。先用默认参数构建，再保持同一安装和服务源以 RESTORE=true 构建重启。仅用隔离模拟器和虚构账号。切换服务商、并发清理及注销回执用 chat_service_test.dart 和 identity_repository_test.dart 验证。
