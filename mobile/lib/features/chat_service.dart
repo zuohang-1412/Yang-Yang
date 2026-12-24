@@ -105,6 +105,9 @@ class ChatConnection {
     previous.close();
     _needsKey = true;
   }
+  Future<bool> Function(String)? confirmBudget;
+  bool Function() foreground = () => true;
+  DateTime Function() clock = DateTime.now;
   bool _needsKey = false;
   final IdentityRepository repo;
   final String owner;
@@ -334,7 +337,13 @@ class ChatConnection {
     }
   }
 
-  Future<String> send(String model, String input, {ChatReview? review}) async {
+  Future<String> send(
+    String model,
+    String input, {
+    ChatReview? review,
+    bool automatic = false,
+    bool background = false,
+  }) async {
     _check(_generation);
     if (review != null) {
       final used = review._used;
@@ -381,6 +390,8 @@ class ChatConnection {
       model,
       settings.secret,
       content,
+      automatic: automatic,
+      background: background,
       source: review?._source,
       validate: validate,
     );
@@ -406,6 +417,8 @@ class ChatConnection {
     String secret,
     String text, {
     bool test = false,
+    bool automatic = false,
+    bool background = false,
     ChatSource? source,
     Future<void> Function()? validate,
   }) async {
@@ -434,11 +447,29 @@ class ChatConnection {
     final usageRevision = ledger.revision;
     var state = '错误';
     Object? usage;
+    final budget = MonthlyBudget(owner);
+    final epoch = budget.slot.epoch;
+    final time = clock();
     late int page;
+    var reserved = false;
     try {
+      final notice = await budget.reserve(
+        id,
+        time,
+        provider == silicon ? model : '${provider.name}/$model',
+        utf8.encode(text).length,
+        test ? 128 : 1024,
+        automatic: automatic,
+        background: background,
+      );
+      reserved = true;
+      if (notice != null && !(await confirmBudget?.call(notice) ?? false)) {
+        throw const BudgetStop('已取消，未发送。');
+      }
+      _check(current);
       page = await ledger.start(
         id,
-        DateTime.now(),
+        time,
         provider,
         model,
         test
@@ -452,17 +483,27 @@ class ChatConnection {
             ? '本人点击发送'
             : '本人逐次确认',
       );
-    } catch (_) {
+    } catch (e) {
       client.close();
       if (identical(client, _pending)) _pending = null;
+      if (reserved) await budget.settle(id, time, false, null);
+      if (e is BudgetStop) throw ChatIssue(e.message);
+      if (e is ChatIssue) rethrow;
       throw const ChatIssue('无法保存用量记录，未发送。');
     }
     var sent = false;
     try {
       await _eligible(current);
       await (validate?.call() ?? _scope(current));
+      // Drain policy edits and receipts queued while checking authority.
+      await budget.slot.serial(() async {});
       _check(current);
       if (usageRevision != ledger.revision) throw _changed;
+      if (!foreground() ||
+          epoch != budget.slot.epoch ||
+          MonthlyBudget.month(time) != MonthlyBudget.month(clock())) {
+        throw const ChatIssue('月份或预算已变更，请重新核对。');
+      }
       sent = true;
       final response = await client
           .send(request)
@@ -514,6 +555,7 @@ class ChatConnection {
       client.close();
       if (identical(client, _pending)) _pending = null;
       try {
+        await budget.settle(id, time, sent, usage);
         await ledger.finish(page, id, sent ? state : null, usage);
       } catch (_) {
         if (!sent) throw const ChatIssue('未发送，记录清理失败。');

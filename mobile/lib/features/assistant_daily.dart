@@ -22,7 +22,37 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   Future<String?> prepare() async {
     final id = await repo.diaryOwner();
     if (!active || id == null) return null;
-    connection = ChatConnection(repo, id, ref.read(chatClientFactory));
+    connection = ChatConnection(repo, id, ref.read(chatClientFactory))
+      ..foreground = (() =>
+          active &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed)
+      ..confirmBudget = (notice) async {
+        if (!active ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) {
+          return false;
+        }
+        final ok = await reviewDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('月度预算提醒'),
+            content: Text(notice),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('确认本次调用'),
+              ),
+            ],
+          ),
+        );
+        return active &&
+            ok == true &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      };
     try {
       choice = await connection!.load();
     } catch (_) {
@@ -112,7 +142,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       dismissReview();
-      if (writing || answering) connection?.cancel();
+      connection?.cancel();
     }
   }
 

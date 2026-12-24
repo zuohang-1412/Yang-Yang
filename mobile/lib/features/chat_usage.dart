@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_service.dart';
-import 'chat_vault.dart' show UsageLedger;
+import 'chat_vault.dart' show UsageLedger, MonthlyBudget, BudgetData;
 
 typedef _Row = Map<String, dynamic>;
 
@@ -63,12 +63,13 @@ class _ChatUsageState extends State<ChatUsage> {
                   removing = false;
                 }),
               ),
+              _BudgetPanel(widget.connection, widget.choice?.model),
               if (groups.isEmpty) const Text('该月暂无调用记录'),
               for (final g in groups.entries)
                 _ModelUsage(g.key, g.value, key: ValueKey(month + g.key)),
               if (all.isNotEmpty) ...[
                 if (removing)
-                  const Text('清除本人本机全部月份的用量和授权记录？此操作无法撤销，不影响服务商账单。'),
+                  const Text('清除本人本机全部月份的用量和授权记录？此操作无法撤销，保留预算累计与在途，不影响服务商账单。'),
                 if (removing)
                   TextButton(
                     onPressed: () => setState(() => removing = false),
@@ -194,4 +195,127 @@ class _ModelUsageState extends State<_ModelUsage> {
       ),
     );
   }
+}
+
+class _BudgetPanel extends StatefulWidget {
+  const _BudgetPanel(this.connection, this.model);
+  final ChatConnection connection;
+  final String? model;
+  @override
+  State<_BudgetPanel> createState() => _BudgetPanelState();
+}
+
+class _BudgetPanelState extends State<_BudgetPanel> {
+  late final budget = MonthlyBudget(widget.connection.owner);
+  late Future<BudgetData> data = budget.read();
+  final fields = List.generate(5, (_) => TextEditingController());
+  bool busy = false;
+  String note = '';
+  @override
+  void dispose() {
+    for (final f in fields) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (busy || widget.model == null) return;
+    final values = fields.map((f) {
+      final v = f.text.trim();
+      if (v.isEmpty) return 0;
+      if (!RegExp(r'^\d{1,5}(\.\d{1,2})?$').hasMatch(v)) return -1;
+      return (double.parse(v) * 100).round();
+    }).toList();
+    setState(() => busy = true);
+    try {
+      if (fields[2].text.trim().isEmpty || fields[3].text.trim().isEmpty) {
+        throw const FormatException();
+      }
+      if (!mounted ||
+          await widget.connection.repo.diaryOwner() !=
+              widget.connection.owner ||
+          !mounted) {
+        return;
+      }
+      await budget.configure(
+        widget.model!,
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        supplement: values[4],
+      );
+      if (!mounted) return;
+      fields[4].clear();
+      note = '已保存月度预算';
+      data = budget.read();
+    } catch (_) {
+      note = '请核对限额、提醒和两项单价，最多两位小数，单项不超过一万元。';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: data,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Text('无法核对预算，暂停发送');
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final d = snapshot.requireData;
+      final p = d['policy'];
+      final month = MonthlyBudget.month(DateTime.now());
+      final b = d[month] as BudgetData?;
+      String yuan(int cents) => (cents / 100).toStringAsFixed(2);
+      return ExpansionTile(
+        title: const Text('月度预算与提醒'),
+        subtitle: Text(
+          p == null ? '未设置限额' : '每月 ¥${yuan(p["limit"])} · ${p["model"]}',
+        ),
+        children: [
+          Text(
+            '$month · 已计 ${MonthlyBudget.amount(b?["spent"] ?? 0)} · 在途或中断 ${MonthlyBudget.amount(b == null ? 0 : MonthlyBudget.held(b))}',
+          ),
+          if (b != null && MonthlyBudget.uncertain(b))
+            const Text('有费用未知，暂停自动调用。请核对账单，按需补记差额。'),
+          if (p != null)
+            Text(
+              '提醒 ¥${yuan(p["alert"])} · 每百万 Token 输入 ¥${yuan(p["input"])}，输出 ¥${yuan(p["output"])}',
+            ),
+          const Text(
+            '仅限制本机本人由秧秧发起的调用。按本地自然月重算，设置沿用。请按服务商报价填写，和下方试算独立。输入按正文 UTF-8 字节数加 64 估计，输出按上限 1024（测试 128）预留。按回执 Token 结算，缺失保留预留。估算可能偏低，以账单为准。',
+          ),
+          if (widget.model == null)
+            const Text('请先保存模型')
+          else ...[
+            Text('为 ${widget.model} 设置（元）'),
+            for (var i = 0; i < fields.length; i++)
+              TextField(
+                key: ValueKey('monthly-$i'),
+                controller: fields[i],
+                enabled: !busy,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: const [
+                    '每月限额',
+                    '达到时提醒（留空关闭）',
+                    '每百万输入 Token 单价',
+                    '每百万输出 Token 单价',
+                    '补记本月差额（只增加，选填）',
+                  ][i],
+                ),
+              ),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: const Text('保存月度预算'),
+            ),
+            Text(note),
+          ],
+        ],
+      );
+    },
+  );
 }

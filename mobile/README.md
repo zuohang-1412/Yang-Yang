@@ -503,3 +503,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.7 AI 使用中心
 
 使用隔离回环身份服务、全新模拟安装及注入的模型客户端。先运行 `flutter test --no-uninstall integration_test/model_settings_test.dart -d 设备号 --dart-define=YY_API_ORIGIN=回环服务地址`，再用同一服务加 `--dart-define=RESTORE=true` 核对重启。USAGE_OK 表示从首页进入本人的使用中心，五次模拟请求中仅四次归属当前账号。按月筛选、临时单价、重复回执、异常与清除见 `test/chat_service_test.dart`。
+
+### v0.12.8 按月提醒并限制费用
+
+沿用上一节的双次运行。BUDGET_OK 检查虚构单价下的提醒取消、调低限额后拒发，两者均无新增模型调用。RESTORE_OK 另查重启后的限额、拒发及删除测试密钥。仅在隔离环境运行，不接真实模型。更换模型后可先跳过测试保存，再从使用中心按新报价设置。试算区临时单价不改变预算。
