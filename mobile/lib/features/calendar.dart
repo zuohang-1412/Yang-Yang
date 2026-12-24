@@ -909,11 +909,14 @@ class _CalendarState extends State<SharedCalendar>
           ...overview(data!),
         ],
         if (home case final h?) ...[
-          _Departures(
-            key: ValueKey(('departures', roster(h))),
-            home: h,
-            repo: widget.repo,
-            verify: widget.verify,
+          ValueListenableBuilder(
+            valueListenable: IdentityRepository.receiptScope,
+            builder: (_, scope, _) => _Departures(
+              key: ValueKey(('departures', roster(h), scope)),
+              home: h,
+              repo: widget.repo,
+              verify: widget.verify,
+            ),
           ),
           ...view(h),
           commonPanel(h, busy, () => load()),

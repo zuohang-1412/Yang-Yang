@@ -15,6 +15,57 @@ class _Departures extends StatefulWidget {
 }
 
 class _DeparturesState extends State<_Departures> {
+  final revision = IdentityRepository.sessionRevision.value;
+  final scope = IdentityRepository.receiptScope.value;
+  bool get current =>
+      mounted &&
+      revision == IdentityRepository.sessionRevision.value &&
+      scope == IdentityRepository.receiptScope.value;
+  CheckCalendar? choices;
+  String? selected, owner;
+  bool picking = false;
+  Future<void> pick() async {
+    clear();
+    setState(() {
+      busy = true;
+      editing = false;
+      note = '';
+    });
+    try {
+      if (!await widget.verify() || !current) throw StateError('session');
+      owner = await widget.repo.diaryOwner();
+      if (!current || owner == null) throw StateError('owner');
+      choices = await widget.repo.checks(
+        owner!,
+        revision,
+        active: () => current,
+      );
+      if (!current) return;
+      picking = true;
+    } catch (_) {
+      note = '没有可用的个人时间，请手填';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void invalidate() {
+    if (mounted) {
+      setState(() {
+        open = false;
+        cards = [];
+        clear();
+        timer?.cancel();
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    IdentityRepository.sessionRevision.addListener(invalidate);
+  }
+
   bool editing = true;
   bool open = false, busy = false;
   String? recipient;
@@ -26,6 +77,7 @@ class _DeparturesState extends State<_Departures> {
   Timer? timer;
   @override
   void dispose() {
+    IdentityRepository.sessionRevision.removeListener(invalidate);
     timer?.cancel();
     when.dispose();
     where.dispose();
@@ -33,6 +85,9 @@ class _DeparturesState extends State<_Departures> {
   }
 
   void clear() {
+    picking = false;
+    selected = owner = null;
+    choices = null;
     preview = null;
     nonce = const Uuid().v4();
     recipient = null;
@@ -41,7 +96,7 @@ class _DeparturesState extends State<_Departures> {
   }
 
   Future<void> run([String action = 'read', String token = '']) async {
-    if (busy) return;
+    if (busy || !current) return;
     final h = widget.home;
     final draft = action == 'preview' || action == 'send';
     final date = DateTime.tryParse(when.text.trim());
@@ -56,6 +111,15 @@ class _DeparturesState extends State<_Departures> {
       setState(() => note = '请选择陪同人，填写未来的出发时间和地点（最多 100 字）');
       return;
     }
+    if (draft && selected != null && checkMinute(selected!) == null) {
+      clear();
+      setState(() => note = '本地时间已变化，请重新选择');
+      return;
+    }
+    if (draft && selected != null && date!.isAfter(checkMinute(selected!)!)) {
+      setState(() => note = '出发时间不能晚于检查时间');
+      return;
+    }
     setState(() {
       editing = action == 'read';
       busy = true;
@@ -63,6 +127,7 @@ class _DeparturesState extends State<_Departures> {
     });
     try {
       if (!await widget.verify() || !mounted) throw StateError('session');
+      if (!current) throw StateError('session');
       if (draft) {
         final body = DepartureDraft(
           owner: h.selfRef,
@@ -72,10 +137,27 @@ class _DeparturesState extends State<_Departures> {
           place: place,
           token: token,
         );
-        final result = await widget.repo.authenticated(
-          (a, t) => a.departurePreview(body, t),
-        );
-        if (!mounted || !await widget.verify() || !mounted) {
+        final result = await widget.repo.authenticated((a, t) async {
+          if (!current) throw StateError('session');
+          if (selected case final time?) {
+            final latest = await widget.repo.checks(
+              owner!,
+              revision,
+              active: () => current,
+              expected: choices!.version,
+            );
+            final check = checkMinute(time)!;
+            if (!current ||
+                !latest.times.contains(time) ||
+                !check.isAfter(DateTime.now()) ||
+                !date.isAfter(DateTime.now()) ||
+                date.isAfter(check)) {
+              throw StateError('changed');
+            }
+          }
+          return a.departurePreview(body, t);
+        });
+        if (!current || !await widget.verify() || !current) {
           throw StateError("session");
         }
         if (action == 'preview') {
@@ -92,7 +174,7 @@ class _DeparturesState extends State<_Departures> {
       final result = await widget.repo.authenticated(
         (a, t) => a.departureTasks(request, t),
       );
-      if (!mounted || !await widget.verify() || !mounted) {
+      if (!current || !await widget.verify() || !current) {
         throw StateError('session');
       }
       cards = result.cards.reversed.toList();
@@ -178,6 +260,24 @@ class _DeparturesState extends State<_Departures> {
             ),
             button('确认发送陪同邀请', () => run('send', p.token)),
           ] else ...[
+            if (!picking && selected == null) button('从个人日历选择时间', pick),
+            if (picking) ...[
+              const Text('本人点选一项，仅取时间。没有未来的检查日可改用手填。'),
+              for (final time in choices!.times)
+                if (checkMinute(time)?.isAfter(DateTime.now()) ?? false)
+                  button(
+                    '检查 · $time',
+                    () => setState(() {
+                      selected = time;
+                      picking = false;
+                      when.text = time;
+                    }),
+                  ),
+            ],
+            if (selected != null)
+              Text('检查时间 $selected（仅本人可见）\n请核对下方出发时间，可提前，不能晚于检查。'),
+            if (picking || selected != null)
+              button('清空并手填', () => setState(clear)),
             for (final person in h.people)
               if (person.ref != h.selfRef)
                 ChoiceChip(
@@ -205,7 +305,7 @@ class _DeparturesState extends State<_Departures> {
               autocorrect: false,
               decoration: const InputDecoration(labelText: '出发地点'),
             ),
-            button('预览陪同邀请', () => run('preview')),
+            if (!picking) button('预览陪同邀请', () => run('preview')),
           ],
         ],
       ],

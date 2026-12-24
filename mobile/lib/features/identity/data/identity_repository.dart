@@ -8,6 +8,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart' show MethodChannel;
 
+import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,26 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../../chat_vault.dart';
 import 'local_profile.dart';
+
+typedef CheckCalendar = ({List<String> times, bool remind, String version});
+
+bool checkTomorrow(List<String> times, DateTime today) {
+  final tomorrow = DateTime(
+    today.year,
+    today.month,
+    today.day + 1,
+  ).toString().substring(0, 10);
+  return times.any(
+    (time) => time.startsWith('$tomorrow ') && checkMinute(time) != null,
+  );
+}
+
+DateTime? checkMinute(String text) {
+  final time = DateTime.tryParse(text);
+  return time != null && !time.isUtc && time.toString().substring(0, 16) == text
+      ? time
+      : null;
+}
 
 final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
   final transport = Transport();
@@ -667,6 +688,14 @@ class IdentityRepository {
         );
       } else {
         if (select != PersonalStage.pregnant) {
+          // Rotate independently of unreadable or locally invalid appointment text.
+          final epochKey = _epochKey(owner);
+          final epoch = const Uuid().v4();
+          await _store.write(key: epochKey, value: epoch);
+          await _flushLocal();
+          if (await _store.read(key: epochKey) != epoch) {
+            throw StateError('暂停失败');
+          }
           await _store.delete(key: _letterKey(owner, 'prompt'));
           await _flushLocal();
           if (await _store.read(key: _letterKey(owner, 'prompt')) != null) {
@@ -696,6 +725,95 @@ class IdentityRepository {
 
   static String _letterKey(String owner, String slot) =>
       '${sha256.convert(utf8.encode("${_localKey(owner)}.$slot"))}.data';
+
+  static String _epochKey(String owner) =>
+      "${_letterKey(owner, 'epoch')}.epoch";
+
+  Future<CheckCalendar> _readChecks(String owner) async {
+    final epoch = await _store.read(key: _epochKey(owner)) ?? 'initial';
+    final raw = await _store.read(key: _letterKey(owner, 'checks'));
+    if (raw == null) {
+      return (times: const <String>[], remind: false, version: epoch);
+    }
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final times = List<String>.from(data['times'] as List);
+    // Validate stored wall-clock fields independently of the current zone.
+    if (times.any(
+      (e) => DateTime.tryParse('${e}Z')?.toString().substring(0, 16) != e,
+    )) {
+      throw const FormatException();
+    }
+    return (
+      times: List<String>.unmodifiable(times),
+      remind: data['remind'] as bool && data['epoch'] == epoch,
+      version: '$epoch:${data["id"] as String}',
+    );
+  }
+
+  Future<void> _saveChecks(String owner, CheckCalendar next) async {
+    final key = _letterKey(owner, 'checks');
+    final value = jsonEncode({
+      'times': next.times,
+      'remind': next.remind,
+      'epoch': next.version.split(':').first,
+      'id': const Uuid().v4(),
+    });
+    await _store.write(key: key, value: value);
+    await _flushLocal();
+    if (await _store.read(key: key) != value) throw StateError('保存失败');
+  }
+
+  Future<CheckCalendar> checks(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    bool history = false,
+    String? expected,
+    List<String>? replace,
+    bool? remind,
+  }) async {
+    final scope = receiptScope.value;
+    late CheckCalendar result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active() || scope != receiptScope.value) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final stage = await _store.read(key: '${_localKey(owner)}.entry');
+      if (history ? stage != null : stage != PersonalStage.pregnant.name) {
+        throw StateError('入口已变化');
+      }
+      result = await _readChecks(owner);
+      await verify();
+      if (expected != null && result.version != expected) {
+        throw StateError('记录已变化');
+      }
+      if (replace != null || remind != null) {
+        final times = List.of(replace ?? result.times)..sort();
+        if (history ||
+            expected == null ||
+            times.length > 100 ||
+            times.toSet().length != times.length ||
+            times.any(
+              (e) => !result.times.contains(e) && checkMinute(e) == null,
+            )) {
+          throw StateError('请核对时间');
+        }
+        await _saveChecks(owner, (
+          times: times,
+          remind: times.isNotEmpty && (remind ?? result.remind),
+          version: result.version,
+        ));
+        result = await _readChecks(owner);
+        await verify();
+      }
+    });
+    return result;
+  }
 
   Future<bool> letterReminder(
     String owner,
@@ -1112,6 +1230,8 @@ class IdentityRepository {
       if (owner != null) {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
+        await _store.delete(key: _letterKey(owner, 'checks'));
+        await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
         for (final kind in TimerKind.values) {
           await _store.delete(key: _timerKey(owner, kind));
