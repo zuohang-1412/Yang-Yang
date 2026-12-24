@@ -595,3 +595,11 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```sh
 yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18185 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/pause_review_test.dart
 ```
+
+### v0.13.7 只提取陪同时间
+
+按[操作路径](../docs/PRD.md#v0137-只提取陪同时间)核对本人日历和陪同两端。仅在隔离测试库用 tests.test_child_registration.pair 准备虚构伴侣，每轮用新号码，Android 9304、iOS 9302。服务监听本机 18186，Android 反向转发同端口。同一设备在同一本地日期保留安装，依次运行 start、restore。前一轮保存明天检查时间并开启提醒，后一轮离线恢复，联网后核对预览、过时确认、接收与搜索。不要使用真实资料。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18186 --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" integration_test/companion_time_test.dart
+```

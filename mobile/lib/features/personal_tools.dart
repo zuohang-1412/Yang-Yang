@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'check_calendar.dart';
 import 'baby_letters.dart';
 import 'pause_review.dart';
 import 'identity/data/identity_repository.dart';
@@ -199,7 +200,16 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                   enabled: !busy,
                 ),
               if (stage == PersonalStage.pregnant)
-                const Text('切换或暂停会关闭书信回看提醒，保留原信。'),
+                const Text('切换或暂停会关闭检查和书信回看提醒，保留原信。'),
+              if (stage == PersonalStage.pregnant || stage == PersonalStage.off)
+                CheckDates(
+                  widget.entry.repository,
+                  widget.entry.owner,
+                  revision,
+                  key: ValueKey(('checks', stage)),
+                  history: stage == PersonalStage.off,
+                  enabled: !busy,
+                ),
               BabyLetters(
                 key: ValueKey(stage),
                 repository: widget.entry.repository,

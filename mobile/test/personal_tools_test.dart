@@ -149,6 +149,93 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+  test('检查前一天按本地自然日判断，拒绝缺时、滚日和带偏移输入', () {
+    for (final invalid in [
+      '',
+      '2027-01-01',
+      '2027-02-29 10:00',
+      '2027-01-01 00:00Z',
+      '2027-01-01 24:00',
+    ]) {
+      expect(checkMinute(invalid), isNull);
+    }
+    const dates = ['2027-01-01 10:00'];
+    expect(checkTomorrow(dates, DateTime(2026, 12, 31, 23, 59)), isTrue);
+    expect(checkTomorrow(dates, DateTime(2027)), isFalse);
+    expect(checkTomorrow(dates, DateTime(2026, 12, 30)), isFalse);
+  });
+  test('改期和暂停重开使旧确认失效，原记录可查且不恢复提醒', () async {
+    Future<void> stage(PersonalStage choice) async {
+      await repo.personalStage('owner', revision, select: choice);
+    }
+
+    await stage(PersonalStage.pregnant);
+    Future<CheckCalendar> read({
+      String? expected,
+      List<String>? times,
+      bool history = false,
+    }) => repo.checks(
+      'owner',
+      revision,
+      active: () => true,
+      expected: expected,
+      replace: times,
+      history: history,
+    );
+    final first = await repo.checks(
+      'owner',
+      revision,
+      active: () => true,
+      expected: (await read()).version,
+      replace: ['2031-01-01 12:00'],
+      remind: true,
+    );
+    final latest = await read(
+      expected: first.version,
+      times: ['2031-01-01 13:00'],
+    );
+    expect(latest.remind, isTrue);
+    await expectLater(read(expected: first.version), throwsStateError);
+    await expectLater(
+      read(expected: latest.version, times: [...latest.times, ...latest.times]),
+      throwsStateError,
+    );
+    await stage(PersonalStage.off);
+    expect((await read(history: true)).times, latest.times);
+    await expectLater(read(expected: latest.version), throwsStateError);
+    await stage(PersonalStage.pregnant);
+    await expectLater(read(expected: latest.version), throwsStateError);
+    expect((await read()).remind, isFalse);
+    await expectLater(
+      repo.checks('owner', revision, active: () => false),
+      throwsA(isA<ApiFailure>()),
+    );
+    await expectLater(
+      repo.checks('other', revision, active: () => true),
+      throwsA(isA<ApiFailure>()),
+    );
+  });
+  test('损坏检查记录不阻止暂停，不覆盖原值', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    final first = await repo.checks('owner', revision, active: () => true);
+    await repo.checks(
+      'owner',
+      revision,
+      active: () => true,
+      expected: first.version,
+      replace: ['2031-01-01 12:00'],
+      remind: true,
+    );
+    final key = vault.data.keys.singleWhere((k) => k.endsWith('.data'));
+    vault.data[key] = '{';
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    expect(await repo.personalStage('owner', revision), PersonalStage.off);
+    await expectLater(
+      repo.checks('owner', revision, active: () => true, history: true),
+      throwsFormatException,
+    );
+    expect(vault.data[key], '{');
+  });
   testWidgets('关闭时分类隔离损坏记录，只读回看不恢复阶段，切家清空', (t) async {
     await repo.personalStage('owner', revision, select: PersonalStage.period);
     await repo.periods(
@@ -725,6 +812,14 @@ void main() {
       'owner',
       revision,
       select: PersonalStage.pregnant,
+    );
+    final empty = await closing.checks('owner', revision, active: () => true);
+    await closing.checks(
+      'owner',
+      revision,
+      active: () => true,
+      expected: empty.version,
+      replace: ['2031-01-01 12:00'],
     );
     for (final timer in TimerKind.values) {
       await closing.periods(
