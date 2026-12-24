@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
 import 'plan.dart';
 
 class PlanEntry extends StatelessWidget {
-  const PlanEntry(this.owner, this.repo, {super.key});
+  const PlanEntry(this.owner, this.repo, {super.key, this.now = DateTime.now});
+  final DateTime Function() now;
   final String owner;
   final IdentityRepository repo;
   @override
@@ -37,11 +40,24 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
   }
 
   final duration = TextEditingController();
-  DateTime view = DateUtils.dateOnly(DateTime.now());
+  late DateTime view = DateUtils.dateOnly(widget.entry.now());
   late DateTime target;
   String? raw, activity, message;
   TimeOfDay? start;
   bool opened = false, busy = false, editing = false;
+  bool reviewing = false;
+  Timer? midnight;
+  void watchDay() {
+    final now = widget.entry.now();
+    midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now),
+      () {
+        setState(() {});
+        watchDay();
+      },
+    );
+  }
+
   int epoch = 0;
   bool get valid =>
       mounted && revision == IdentityRepository.sessionRevision.value;
@@ -49,6 +65,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    watchDay();
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(lock);
   }
@@ -60,8 +77,8 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
     setState(() {
       raw = message = activity = null;
       start = null;
-      opened = editing = busy = false;
-      view = DateUtils.dateOnly(DateTime.now());
+      reviewing = opened = editing = busy = false;
+      view = DateUtils.dateOnly(widget.entry.now());
     });
   }
 
@@ -74,6 +91,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(lock);
+    midnight?.cancel();
     duration.dispose();
     actual.dispose();
     feeling.dispose();
@@ -108,7 +126,7 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
       if (!valid || ticket != epoch) return;
       clearLog();
       raw = null;
-      opened = editing = false;
+      reviewing = opened = editing = false;
       message = '暂时无法打开，请联网核对本人成人资格和本机存储。';
     } finally {
       if (valid && ticket == epoch) {
@@ -228,9 +246,56 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
       child: const Text('取消登记'),
     ),
   ];
+  List<Widget> review() {
+    final week = TrainingWeek(raw, widget.entry.now());
+    return [
+      Text(
+        '${week.days.keys.last} 至 ${week.days.keys.first}',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      Text(
+        '七天实练 ${week.minutes} 分钟',
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      Wrap(
+        spacing: 12,
+        children: [
+          for (final o in Outcome.values) Text('${o.label} ${week.count(o)} 次'),
+        ],
+      ),
+      const Divider(),
+      if (week.days.values.nonNulls.isEmpty)
+        const Text('这七天还没有计划')
+      else
+        for (final entry in week.days.entries)
+          if (entry.value case final p?)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${p.day} · ${p.activity}'),
+              subtitle: Text(
+                p.training == null
+                    ? '尚未登记'
+                    : '${p.training!.outcome.label} · 实练 ${p.training!.minutes} 分钟',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => setState(() {
+                view = DateTime.parse(p.day);
+                reviewing = false;
+                message = null;
+              }),
+            )
+          else
+            Text('${entry.key} · 无计划'),
+      TextButton(
+        onPressed: () => setState(() => reviewing = false),
+        child: const Text('返回日计划'),
+      ),
+    ];
+  }
+
   Widget dates() {
     final day = editing ? target : view;
-    final today = DateUtils.dateOnly(DateTime.now());
+    final today = DateUtils.dateOnly(widget.entry.now());
     void choose(DateTime d) => setState(() {
       if (editing) {
         target = d;
@@ -287,9 +352,25 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                   child: const Text('我已成年，查看本人计划'),
                 )
               else ...[
-                if (logging)
+                if (reviewing)
+                  ...review()
+                else if (logging)
                   ...logForm()
                 else ...[
+                  if (!editing)
+                    OutlinedButton(
+                      onPressed: () async {
+                        final ticket = epoch;
+                        await run();
+                        if (valid &&
+                            ticket == epoch &&
+                            opened &&
+                            message == null) {
+                          setState(() => reviewing = true);
+                        }
+                      },
+                      child: const Text('回顾七天进展'),
+                    ),
                   if (editing) const Text('安排日期与空闲时段'),
                   dates(),
                   const Divider(),
@@ -347,14 +428,14 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                         if (t.note.isNotEmpty) Text(t.note),
                       ] else
                         const Text('尚未登记'),
-                      if (p.day.compareTo(planDay(DateTime.now())) <= 0)
+                      if (p.day.compareTo(planDay(widget.entry.now())) <= 0)
                         FilledButton(
                           onPressed: beginLog,
                           child: Text(p.training == null ? '登记实练' : '更正实练'),
                         ),
                     ],
                     if (current?.training == null &&
-                        !view.isBefore(DateUtils.dateOnly(DateTime.now())))
+                        !view.isBefore(DateUtils.dateOnly(widget.entry.now())))
                       FilledButton(
                         onPressed: edit,
                         child: Text(current == null ? '手动安排一天' : '修改或改期'),

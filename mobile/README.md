@@ -471,3 +471,7 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ## v0.12.1 登记一次实际训练
 
 沿用上节隔离回环服务与双端串行方式，目标换为 `integration_test/training_test.dart`。每端用独立的虚构账号和空白安装，MODE=start 从首页建今天的计划并记实练。保留安装后 MODE=resume 从离线恢复页核对计划、感受和累计，再更正为全部完成或跳过。传输断网由驱动注入。旧四字段升级、历史日期、换号和冲突用 `flutter test --no-pub test/daily_plan_test.dart` 验证。
+
+## v0.12.2 回顾七天进展
+
+沿用 v0.12.0 的隔离回环服务、双端串行命令和两次启动方式，目标换为 `integration_test/week_test.dart`。先从首页核对空状态并创建今天的计划，驱动向该虚构账号的安全存储补入三条历史计划，再从回顾逐日登记。重启从恢复页复查并更正。传输离线由驱动注入。运行 `flutter test --no-pub test/week_test.dart test/daily_plan_test.dart` 核对日期窗口、模拟午夜、换号、后台锁定和资格拒绝。
