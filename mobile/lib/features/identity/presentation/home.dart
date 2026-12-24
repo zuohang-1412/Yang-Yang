@@ -1,5 +1,6 @@
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
+import '../../personal_tools.dart';
 import '../../receipt.dart';
 import '../../reminders.dart';
 
@@ -463,6 +464,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                         ReceiptEntry(profile.yangyangId, widget.repository),
                         PlanEntry(profile.yangyangId, widget.repository),
+                        PersonalTools(profile.yangyangId, widget.repository),
                         _Heading('今日待办', '全部待办', () => _switch(2)),
                         if (summary != null)
                           Padding(

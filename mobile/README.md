@@ -541,3 +541,13 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ## v0.12.16 AI 语音记小事
 
 在 mobile 目录用新的回环测试服务及空白测试安装，Android 先反向转发同端口。依次执行 `yangyang --here flutter test --no-pub -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18178 --dart-define=VOICE=true integration_test/model_settings_test.dart`。先读原生 available，再替换语音通道，模拟权限拒绝、虚构转写和迟到回调。禁止在此流程采集环境声音。模型使用 MockClient，核对调用正文、重复待办、收音取消以及家庭与账号版本变化。测试设备报告支持不代表有可用语言包或完成真实转写。
+
+## v0.13.0 自选备孕与孕期入口
+
+使用全新隔离回环服务和虚构家庭。先为测试本人和伴侣建家，在服务副本用 `python -m tests.seed_registration_consent 虚构本人ID` 准备一次同意。驱动在进入产品前为长辈关系准备虚构孩子，已有该关系时直接复用。Android 反向转发同端口。两端分别在 mobile 内保留安装，按 start、pause、restore 顺序运行，每轮退出进程。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18179 --dart-define=MODE=start integration_test/personal_tools_test.dart
+```
+
+第二轮阻断身份请求，冷启读回已选入口并暂停。第三轮仍离线，确认关闭后恢复回环请求，点「重新连接」再查。切家信号和提醒通道由驱动注入，不能替代系统通知或真机验证。
