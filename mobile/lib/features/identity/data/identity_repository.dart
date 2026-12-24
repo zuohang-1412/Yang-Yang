@@ -31,6 +31,77 @@ class IdentityRepository {
   final ApiClient _api;
   final FlutterSecureStorage _store;
 
+  Future<ExitBatch> exitBatch(
+    String owner,
+    int revision,
+    String section, {
+    String stamp = '',
+    String item = '',
+  }) async {
+    await _verifyOwner(owner, revision);
+    final result = await authenticated(
+      (api, t) => api.serviceExit(
+        ExitQuery(section: section, stamp: stamp, item: item),
+        t,
+      ),
+    );
+    await _verifyOwner(owner, revision);
+    if (result.owner != owner || (stamp.isNotEmpty && result.stamp != stamp)) {
+      throw StateError('changed');
+    }
+    return result;
+  }
+
+  static Future<void> _exitTail = Future.value();
+
+  Future<String> exitPart(
+    ExitBatch plan,
+    String section,
+    ExitEntry entry,
+    int revision,
+  ) {
+    final work = _exitTail.then(
+      (_) => _readExitPart(plan, section, entry, revision),
+    );
+    _exitTail = work.then<void>((_) {}, onError: (Object _) {});
+    return work;
+  }
+
+  Future<String> _readExitPart(
+    ExitBatch plan,
+    String section,
+    ExitEntry entry,
+    int revision,
+  ) async {
+    final owner = plan.owner;
+    final key =
+        '$_scope.serviceExit.$owner.$section.${plan.stamp}.${entry.item}';
+    bool valid(String? data) =>
+        data != null &&
+        utf8.encode(data).length == entry.size &&
+        sha256.convert(utf8.encode(data)).toString() == entry.checksum;
+    await _verifyOwner(owner, revision);
+    var value = await _store.read(key: key);
+    if (valid(value)) {
+      // A cached file alone cannot establish a live grant.
+      await exitBatch(owner, revision, section, stamp: plan.stamp);
+    } else {
+      final batch = await exitBatch(
+        owner,
+        revision,
+        section,
+        stamp: plan.stamp,
+        item: entry.item,
+      );
+      if (!valid(batch.body)) throw StateError('corrupt');
+      await _store.write(key: key, value: batch.body);
+      value = await _store.read(key: key);
+    }
+    await _verifyOwner(owner, revision);
+    if (!valid(value)) throw StateError('corrupt');
+    return value!;
+  }
+
   Future<void> exportRisk(
     MigrationView plan,
     int revision,

@@ -445,3 +445,15 @@ yangyang --here flutter test --no-pub -d "$DEVICE" --dart-define=OVER_QUOTA=true
 ```
 
 每端只在新 schema 中跑一次，虚构账号分别以 8960 和 8961 结尾。驱动注册账号、写样本、重放订单、推进模拟账单和注入一次导出中断。起点为 2026-10-24 05:00 UTC，第 31、120、122 天偏移对应降级开始、最后一天和截止后一天。实际点击购买和退订，再次进入免费额度页，先查顶部提示，再看清单、确认提醒、重试导出并隔离。停止服务请正常退出以清理 schema，移除转发与测试安装。没有真机、异机备份或外部推送结论。
+
+## v0.11.25 停服前带走资料
+
+在独立测试配置中设置 YY_ENV=test，在 server 目录运行 `python -m tests.exit_fixture`。只在回环 18765 使用随机 test schema 和内存中转，停止服务即丢弃。Android 只读实例使用 adb reverse，iOS 在默认设备集新建临时模拟器。用两端全新测试安装，按以下顺序串行运行。切换模式保留安装和会话。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18765 --dart-define=MODE="$MODE" integration_test/service_exit_test.dart
+```
+
+1. Android 先 start，再 resume。驱动注册虚构账号、注入本机日记、缺失照片、隔离云样本、家庭授权和查看样本。实际点击提醒与免打扰 → 免费额度 → 迁出个人资料。第二项响应返回后驱动丢弃。重启同一安装再迁出，两包分别复核并保存，首项不再下载。
+2. 空白 iOS 先 read，再 start 和 resume。read 由驱动取对端生成的两个 ZIP，注入文件选择器，在登录页断开测试传输，分别核验损坏副本和原包。另测的照片与短视频使用独立虚构样本。
+3. 清除 Android 专用测试安装后 read，核对 iOS 输出。测试文件交接替代系统分享，不向外部服务发送。结束后正常停止服务、移除转发、清理专用测试安装及临时设备。仅验证同一 Mac 上的隔离模拟环境。

@@ -545,3 +545,143 @@ def export_file(
         media_type="application/octet-stream",
         headers={"Content-Disposition": 'attachment; filename="spring.json"'},
     )
+
+
+class ExitQuery(Model):
+    section: Literal["personal", "family"]
+    stamp: str = Field(max_length=64)
+    item: str = Field(max_length=128)
+
+
+class ExitEntry(Model):
+    item: str
+    kind: str
+    checksum: str
+    size: int
+
+
+class ExitBatch(Model):
+    owner: str
+    stamp: str
+    entries: list[ExitEntry]
+    body: str
+
+
+@router.post("/service-exit", operation_id="serviceExit")
+def service_exit(query: ExitQuery, current: Current, db: DB) -> ExitBatch:
+    """Read-only. Rebuild from live rights even for retries and final checks."""
+    from yangyang.identity.api import cloud_owner
+    from yangyang.identity.models import CloudSample
+    from yangyang.timeline import archive_texts
+
+    from .expenses import books
+    from .life import life_board
+
+    account = cloud_owner(current)
+    files = {}
+
+    def add(item, kind, data, epoch=0):
+        value = (
+            data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, sort_keys=True)
+        )
+        raw = value.encode()
+        entry = ExitEntry(item=item, kind=kind, checksum=sha256(raw).hexdigest(), size=len(raw))
+        files[item] = (entry, value, epoch)
+
+    if query.section == "personal":
+        add("profile", "个人资料", {"昵称": current[2].nickname, "账号": account.public_id})
+        for gift in archive_texts(current, db).texts:
+            add(
+                "gift-" + gift.copy_id,
+                "成长礼",
+                "" if gift.missing else gift.model_dump(mode="json"),
+            )
+        for me in db.scalars(select(M).where(M.person_id == current[2].person_id)):
+            if adult(db, me):
+                for event in me.calendar.get("edit", {}).get("events", []):
+                    key = sha256(str(event["key"]).encode()).hexdigest()
+                    add(
+                        f"event-{me.member_ref}-{key}",
+                        "本人日程",
+                        {k: event[k] for k in ("title", "place", "start", "end", "day", "book")},
+                    )
+        for book in books(current, db).books:
+            for field in ("entries", "refunds", "reviews", "splits", "settlements"):
+                for record in getattr(book, field):
+                    if record.author == book.owner:
+                        add(
+                            f"{field}-{record.operation}",
+                            "本人账目",
+                            record.model_dump(mode="json"),
+                        )
+        for sample in db.scalars(
+            select(CloudSample).where(CloudSample.owner == account.account_id)
+        ):
+            add(f"cloud-{sample.sample}", "隔离样本" if sample.held else "云样本", sample.content)
+    else:
+        homes = select(M.family_id).where(M.person_id == current[2].person_id)
+        rows = db.scalars(
+            select(M)
+            .where(M.family_id.in_(homes))
+            .order_by(M.member_ref)
+            .with_for_update(read=True)
+        ).all()
+        refs = {
+            m.family_id: str(m.member_ref)
+            for m in rows
+            if m.person_id == current[2].person_id and adult(db, m)
+        }
+        for m in rows:
+            ref = refs.get(m.family_id)
+            if not ref or not adult(db, m):
+                continue
+            own = str(m.member_ref) == ref
+            for asset, title in (("spring", "春游"), ("home", "居家阅读"), ("group", "甲乙合影")):
+                data = m.sample if asset == "spring" else m.sample.get(asset, {})
+                if "trashed_at" in data or "erased" in data:
+                    continue
+                if own and asset == "group":
+                    continue
+                if not own and "export" not in effective(data, ref, asset):
+                    continue
+                add(
+                    f"{m.member_ref}-{asset}",
+                    "本人家庭素材" if own else "获准导出",
+                    {
+                        "family": str(m.family_id),
+                        "title": data.get("title", title),
+                        "note": data.get("note", ""),
+                        "likes": data.get("likes", 0),
+                    },
+                    (ref, revision(data, ref, "export")),
+                )
+        for row in life_board(current, db).items:
+            if row.incoming:
+                continue
+            key = f"{row.family}-{row.record}"
+            add(
+                key,
+                "本人分享引用",
+                {"family": str(row.family), "record": str(row.record), "version": row.version},
+            )
+    entries = [files[key][0] for key in sorted(files)]
+    stamp = sha256(
+        json.dumps(
+            [
+                account.public_id,
+                query.section,
+                [(e.model_dump(), files[e.item][2]) for e in entries],
+            ],
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    if (query.stamp or query.item) and (
+        query.stamp != stamp or (query.item and query.item not in files)
+    ):
+        raise HTTPException(409, "exit_changed")
+    return ExitBatch(
+        owner=account.public_id,
+        stamp=stamp,
+        entries=entries,
+        body=files[query.item][1] if query.item else "",
+    )
