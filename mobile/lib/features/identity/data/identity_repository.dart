@@ -74,7 +74,8 @@ enum HomeEntry { reading, feeding }
 typedef CustomEvent = ({String name, DateTime time});
 typedef CustomAppend = ({String name, bool create, int version});
 
-typedef HomeChoice = ({HomeEntry? entry, int version});
+typedef PersonalLinks = ({bool mood, bool anniversary, int version});
+typedef HomeChoice = ({HomeEntry? entry, bool hidden, int version});
 
 enum PersonalStage { off, preparing, pregnant, period, recovery }
 
@@ -1162,7 +1163,7 @@ class IdentityRepository {
     String encoded,
     String owner,
     int revision,
-    LetterChild child,
+    LetterChild? child,
     Future<void> Function() verify,
   ) async {
     try {
@@ -1171,7 +1172,7 @@ class IdentityRepository {
       if (await _store.read(key: key) != encoded) {
         throw StateError('无法核对本机保存结果');
       }
-      await _checkStoryAccess(owner, revision, child);
+      if (child != null) await _checkStoryAccess(owner, revision, child);
       await verify();
     } catch (_) {
       if (raw == null) {
@@ -1187,14 +1188,63 @@ class IdentityRepository {
     }
   }
 
+  Future<PersonalLinks> personalLinks(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    PersonalLinks? expected,
+    bool? mood,
+    bool? anniversary,
+  }) async {
+    final scope = receiptScope.value;
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (!active() || scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    late PersonalLinks result;
+    await _change(() async {
+      await verify();
+      final key = _letterKey(owner, 'personal-links');
+      final raw = await _store.read(key: key);
+      final row = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      result = (
+        mood: row['mood'] as bool? ?? false,
+        anniversary: row['anniversary'] as bool? ?? false,
+        version: row['version'] as int? ?? 0,
+      );
+      await verify();
+      if (expected == null) return;
+      final m = mood ?? expected.mood, a = anniversary ?? expected.anniversary;
+      if (result.mood == m && result.anniversary == a) return;
+      if (expected != result) throw StateError('请重新核对常用入口');
+      result = (mood: m, anniversary: a, version: result.version + 1);
+      await _saveChildBook(
+        key,
+        raw,
+        jsonEncode({'mood': m, 'anniversary': a, 'version': result.version}),
+        owner,
+        revision,
+        null,
+        verify,
+      );
+    });
+    return result;
+  }
+
   String _homeSlot(LetterChild child) =>
       '${child.target.split('/').first}/${child.storySlot}';
   HomeChoice _choice(Map<String, dynamic> book, LetterChild child) {
     final slot = _homeSlot(child);
     final row = book[slot] as Map<String, dynamic>?;
     return row == null
-        ? (entry: null, version: 0)
+        ? (entry: null, hidden: false, version: 0)
         : (
+            hidden: row['hidden'] as bool? ?? false,
             entry: HomeEntry.values.byName(row['entry'] as String),
             version: row['version'] as int,
           );
@@ -1292,6 +1342,7 @@ class IdentityRepository {
     required bool Function() active,
     required HomeChoice expected,
     required HomeEntry choose,
+    bool hidden = false,
   }) async {
     final scope = receiptScope.value;
     Future<void> verify() async {
@@ -1313,10 +1364,14 @@ class IdentityRepository {
       result = _choice(book, child);
       await _checkStoryAccess(owner, revision, child);
       await verify();
-      if (result.entry == choose) return;
+      if (result.entry == choose && result.hidden == hidden) return;
       if (expected != result) throw StateError('请重新核对首页');
-      result = (entry: choose, version: result.version + 1);
-      book[slot] = {'entry': choose.name, 'version': result.version};
+      result = (entry: choose, hidden: hidden, version: result.version + 1);
+      book[slot] = {
+        'hidden': hidden,
+        'entry': choose.name,
+        'version': result.version,
+      };
       await _saveChildBook(
         key,
         raw,
@@ -1928,6 +1983,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
+        await _store.delete(key: _letterKey(owner, 'personal-links'));
         await _store.delete(key: _letterKey(owner, 'home-choices'));
         await _store.delete(key: _letterKey(owner, 'birth-stories'));
         await _store.delete(key: _letterKey(owner, 'checks'));

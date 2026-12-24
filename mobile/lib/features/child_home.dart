@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'diary.dart';
 import 'identity/data/identity_repository.dart';
 
 class ChildHome extends StatefulWidget {
@@ -15,6 +16,8 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
   int generation = 0;
   Map<LetterChild, HomeChoice> rows = {};
   LetterChild? selected;
+  PersonalLinks? links;
+  bool adjusting = false;
   bool custom = false;
   final drafts = <LetterChild, String>{};
   List<CustomEvent> events = [];
@@ -48,6 +51,8 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
   void clear() {
     generation++;
     setState(() {
+      links = null;
+      adjusting = false;
       settings = busy = failed = false;
       rows = {};
       events = [];
@@ -59,6 +64,10 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
 
   Future<void> load(
     int rendered, {
+    bool adjust = false,
+    bool hidden = false,
+    bool? mood,
+    bool? anniversary,
     bool edit = false,
     bool records = false,
     CustomAppend? append,
@@ -85,10 +94,21 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
       events = [];
       if (!records) drafts.clear();
       selected = null;
+      adjusting = adjust;
       settings = edit;
       custom = records;
     });
     try {
+      final personal = await widget.repo.personalLinks(
+        widget.owner,
+        revision,
+        active: active,
+        expected: mood != null || anniversary != null ? links : null,
+        mood: mood,
+        anniversary: anniversary,
+      );
+      if (!active()) return;
+      setState(() => links = personal);
       if (entry != null) {
         await widget.repo.homeChoice(
           widget.owner,
@@ -97,6 +117,7 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
           active: active,
           expected: expected!,
           choose: entry,
+          hidden: hidden,
         );
         if (!active()) return;
       }
@@ -127,8 +148,13 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
       }
     } catch (_) {
       if (active()) {
+        final personal = links;
         clear();
-        setState(() => failed = true);
+        setState(() {
+          failed = true;
+          links = personal;
+          adjusting = adjust;
+        });
       }
     }
   }
@@ -138,6 +164,19 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
     final child = selected;
     final before = rows[child];
     final ticket = generation;
+    final personal = links;
+    void open(DiaryView view) {
+      if (!mounted ||
+          busy ||
+          generation != ticket ||
+          revision != IdentityRepository.sessionRevision.value ||
+          !ModalRoute.of(context)!.isCurrent) {
+        return;
+      }
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => Diary(initialView: view)));
+    }
+
     final editing = settings;
     final recording = custom;
     final names = events.map((e) => e.name).toSet();
@@ -163,17 +202,80 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final row in rows.entries)
-          if (row.value.entry case final entry?)
-            ListTile(
-              leading: Icon(
-                entry == HomeEntry.reading ? Icons.menu_book : Icons.restaurant,
-              ),
-              title: Text(
-                entry == HomeEntry.reading ? '首页入口 · 阅读' : '首页入口 · 喂养',
-              ),
-              subtitle: Text('${row.key.label}\n已保留入口，记录功能尚未开放。'),
+        if (personal != null) ...[
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              if (personal.mood)
+                ActionChip(
+                  label: const Text('心情'),
+                  onPressed: () => open(DiaryView.write),
+                ),
+              if (personal.anniversary)
+                ActionChip(
+                  label: const Text('纪念日'),
+                  onPressed: () => open(DiaryView.anniversaries),
+                ),
+            ],
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.tune),
+            onPressed: busy ? null : () => load(ticket, adjust: !adjusting),
+            label: Text(adjusting ? '完成调整' : '调整常用入口'),
+          ),
+          if (adjusting) ...[
+            const Text('个人入口仅自己在本机可见。心情写入私人日记。隐藏入口会保留原选择和历史。'),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilterChip(
+                  label: const Text('显示心情'),
+                  selected: personal.mood,
+                  onSelected: busy
+                      ? null
+                      : (v) => load(ticket, adjust: true, mood: v),
+                ),
+                FilterChip(
+                  label: const Text('显示纪念日'),
+                  selected: personal.anniversary,
+                  onSelected: busy
+                      ? null
+                      : (v) => load(ticket, adjust: true, anniversary: v),
+                ),
+              ],
             ),
+            for (final item in rows.entries)
+              if (item.value.entry case final choice?)
+                SwitchListTile(
+                  title: Text(choice == HomeEntry.reading ? '显示阅读' : '显示喂养'),
+                  subtitle: Text(item.key.label),
+                  value: !item.value.hidden,
+                  onChanged: (v) => load(
+                    ticket,
+                    adjust: true,
+                    child: item.key,
+                    expected: item.value,
+                    entry: choice,
+                    hidden: !v,
+                  ),
+                ),
+          ],
+        ],
+        for (final row in rows.entries)
+          if (!row.value.hidden)
+            if (row.value.entry case final entry?)
+              ListTile(
+                leading: Icon(
+                  entry == HomeEntry.reading
+                      ? Icons.menu_book
+                      : Icons.restaurant,
+                ),
+                title: Text(
+                  entry == HomeEntry.reading ? '首页入口 · 阅读' : '首页入口 · 喂养',
+                ),
+                subtitle: Text('${row.key.label}\n已保留入口，记录功能尚未开放。'),
+              ),
         TextButton.icon(
           onPressed: busy ? null : () => load(ticket, edit: !editing),
           icon: const Icon(Icons.tune),

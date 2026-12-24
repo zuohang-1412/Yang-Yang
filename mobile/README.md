@@ -683,3 +683,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 首页点「常用记录」，核对小家和孩子，输入洗澡后点「新建并记一次」。切换孩子试填不同名称，切回检查草稿归属。收起清空草稿。次日重选原档案，点「记一次 · 洗澡」，核对各条时间和其他类别。
 
 沿用上节的隔离服务、两次单次同意、两端各自虚构号码和同设备两轮命令。两轮均加 `--dart-define=CUSTOM=true` 和 `--no-uninstall`。第二轮另加 `--dart-define=RESTORE=true`。只注入记录时钟，首轮 2026-12-31 23:59，次轮 2027-01-01 00:01。服务核权仍用数据库时间。可选 CHECK_EXPIRY 在第二轮等待期间结束测试代管。
+
+## v0.14.3 调整常用入口
+
+沿用上版隔离服务和 child_home_test.dart，两轮从第一轮起均加 --no-uninstall、--dart-define=COMMON=true 和 --dart-define=CUSTOM=true。首轮在未建家时打开两项个人入口，建档、记录并隐藏弟弟的喂养。第二轮在同一模拟器加 --dart-define=RESTORE=true，核对会话、重启后隐藏和恢复、原记录复用。仅需要测试重连撤权时再加 CHECK_EXPIRY=true，等待提示后在隔离库使豆豆的代管到期。
+
+另用两名全新虚构账号单轮运行 COMMON=true、PHONE 和 PARTNER。两人经邀请确认建家，无孩子。点进两项个人功能，换到伴侣账号复核两个开关均关闭。不要复用冷启动测试的账号或在两轮之间执行换号。

@@ -1331,6 +1331,118 @@ void main() {
     expect(find.textContaining('散步'), findsNothing);
   });
 
+  testWidgets('调整入口旧回调不能覆盖新选择或跨家打开私人页面', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: ChildHome(repo, 'owner')),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('调整常用入口'));
+    await t.pumpAndSettle();
+    final old = t
+        .widget<FilterChip>(find.widgetWithText(FilterChip, '显示心情'))
+        .onSelected!;
+    old(true);
+    old(false);
+    await t.pumpAndSettle();
+    old(false);
+    await t.pumpAndSettle();
+    final open = t
+        .widget<ActionChip>(find.widgetWithText(ActionChip, '心情'))
+        .onPressed!;
+    IdentityRepository.receiptScope.value++;
+    open();
+    await t.pumpAndSettle();
+    expect(find.text('私人日记'), findsNothing);
+    expect(find.text('心情'), findsNothing);
+  });
+
+  test('个人快捷入口无孩子也能保存，并发冲突、重复、切家回滚与换号隔离', () async {
+    Future<PersonalLinks> read(String owner) =>
+        repo.personalLinks(owner, revision, active: () => true);
+    Future<PersonalLinks> save(
+      PersonalLinks before,
+      bool mood,
+      bool anniversary,
+    ) => repo.personalLinks(
+      'owner',
+      revision,
+      active: () => true,
+      expected: before,
+      mood: mood,
+      anniversary: anniversary,
+    );
+    final initial = await read('owner');
+    final first = save(initial, true, false);
+    await expectLater(save(initial, false, true), throwsStateError);
+    final saved = await first;
+    expect(await save(initial, true, false), saved);
+    final snapshot = Map.of(vault.data);
+    vault.afterWrite = () => IdentityRepository.receiptScope.value++;
+    await expectLater(save(saved, true, true), throwsA(isA<ApiFailure>()));
+    expect(vault.data, snapshot);
+    vault.data[IdentityRepository.bindingKey] =
+        '${sha256.convert(utf8.encode('fixture'))}:other';
+    expect(await read('other'), initial);
+    await expectLater(read('owner'), throwsA(isA<ApiFailure>()));
+  });
+
+  test('同一档案隐藏喂养只改显示，撤权回滚，换授权不继承', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    Future<Map<LetterChild, HomeChoice>> read() =>
+        repo.homeChoices('owner', revision, settings: true);
+    final rows = await read();
+    final a = rows.keys.first;
+    Future<HomeChoice> save(HomeChoice before, bool hidden) => repo.homeChoice(
+      'owner',
+      revision,
+      a,
+      active: () => true,
+      expected: before,
+      choose: HomeEntry.feeding,
+      hidden: hidden,
+    );
+    final first = await save(rows[a]!, false);
+    await repo.customEvents(
+      'owner',
+      revision,
+      a,
+      active: () => true,
+      append: (name: '洗澡', create: true, version: 0),
+    );
+    final hidden = await save(first, true);
+    expect(await save(first, true), hidden);
+    expect((await read())[a]!.hidden, isTrue);
+    expect((await read()).values.last.hidden, isFalse);
+    link.home = 'family-0002';
+    expect((await read()).values.first.entry, isNull);
+    link.home = 'family-0001';
+    final snapshot = Map.of(vault.data);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(save(hidden, false), throwsStateError);
+    expect(vault.data, snapshot);
+    link.revoked = false;
+    link.grant = 'new';
+    expect((await read()).values.first.entry, isNull);
+    link.grant = 'grant-a';
+    expect((await save(hidden, false)).entry, HomeEntry.feeding);
+    expect(
+      (await repo.customEvents(
+        'owner',
+        revision,
+        a,
+        active: () => true,
+      )).single.name,
+      '洗澡',
+    );
+  });
+
   test('首页选择按人、家庭、档案和授权分开，改序不串档且并发不覆盖', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final link = _Choices();

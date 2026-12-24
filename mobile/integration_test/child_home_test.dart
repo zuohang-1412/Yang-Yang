@@ -106,10 +106,81 @@ void main() {
       expect(find.textContaining(text), findsWidgets, reason: text);
     }
 
+    const common = bool.fromEnvironment('COMMON');
+    Future<void> launch() async {
+      await t.pumpWidget(
+        UncontrolledProviderScope(container: c, child: const YangYangApp()),
+      );
+      await see('按人选择首页');
+    }
+
+    Future<void> visit() async {
+      for (final pair in [('心情', '私人日记'), ('纪念日', '纪念日历')]) {
+        await hit(pair.$1);
+        await see(pair.$2);
+        if (pair.$1 == "心情") await see("仅自己可见，保存后");
+        await Navigator.of(t.element(find.text(pair.$2).last)).maybePop();
+        await t.pumpAndSettle();
+      }
+    }
+
     const phone = String.fromEnvironment('PHONE');
     const marker = 'home-choice-session-check';
     if (!restore) {
-      await testAccount(repo, phone, '小禾');
+      final account = await testAccount(repo, phone, '小禾');
+      const partner = String.fromEnvironment('PARTNER');
+      if (partner.isNotEmpty) {
+        expect(common, isTrue);
+        final api = ApiClient(link);
+        final peer = await testSession(api, partner, '阿远');
+        final invite = await api.invitePartner(
+          PartnerRequest(
+            yangyangId: account.profile.yangyangId,
+            requestId: const Uuid().v4(),
+            intent: 'new_family',
+          ),
+          peer.token,
+        );
+        final family = await repo.authenticated(
+          (api, t) => api.acceptPartner(
+            InvitationAction(invitationId: invite.invitationId),
+            t,
+          ),
+        );
+        expect(family.members, hasLength(2));
+        expect(family.children, isEmpty);
+        expect(
+          (await api.myFamilies(peer.token)).items.single.familyId,
+          family.familyId,
+        );
+      }
+      if (common) {
+        await launch();
+        await hit('调整常用入口');
+        await hit('显示心情');
+        await hit('显示纪念日');
+        await hit('完成调整');
+        await visit();
+        if (partner.isNotEmpty) {
+          await t.pumpWidget(const SizedBox.shrink());
+          await repo.signOut();
+          await repo.login(partner, testPassword);
+          await launch();
+          await see('调整常用入口');
+          expect(find.text('心情'), findsNothing);
+          expect(find.text('纪念日'), findsNothing);
+          await hit('调整常用入口');
+          for (final name in ['显示心情', '显示纪念日']) {
+            expect(
+              t
+                  .widget<FilterChip>(find.widgetWithText(FilterChip, name))
+                  .selected,
+              isFalse,
+            );
+          }
+          return;
+        }
+      }
       await repo.authenticated((api, token) async {
         for (var i = 0; i < 90; i++) {
           final kids = (await api.managedChildren(token)).items;
@@ -162,10 +233,7 @@ void main() {
     } else {
       await vault.write(key: marker, value: digest);
     }
-    await t.pumpWidget(
-      UncontrolledProviderScope(container: c, child: const YangYangApp()),
-    );
-    await see('按人选择首页');
+    if (!common || restore) await launch();
     Future<void> records() async {
       await hit('常用记录');
       await see(' · 豆豆（');
@@ -202,6 +270,14 @@ void main() {
     }
 
     if (restore) {
+      if (common) {
+        await see('首页入口 · 阅读');
+        expect(find.text('首页入口 · 喂养'), findsNothing);
+        await visit();
+        await hit('调整常用入口');
+        await hit('显示喂养');
+        await hit('完成调整');
+      }
       await see('首页入口 · 阅读');
       await see('首页入口 · 喂养');
       expect(find.text('收起设置'), findsNothing);
@@ -258,5 +334,12 @@ void main() {
     await see('首页入口 · 喂养');
     expect(find.text('收起设置'), findsNothing);
     if (custom) await records();
+    if (common) {
+      await hit('调整常用入口');
+      await hit('显示喂养');
+      await hit('完成调整');
+      await see('首页入口 · 阅读');
+      expect(find.text('首页入口 · 喂养'), findsNothing);
+    }
   });
 }
