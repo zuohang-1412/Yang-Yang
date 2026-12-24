@@ -1,3 +1,8 @@
+import 'package:share_plus/share_plus.dart';
+
+import 'dart:io';
+
+import 'package:yangyang/features/cycle_privacy.dart';
 import 'package:yangyang/features/cycle_trends.dart';
 
 import 'dart:async';
@@ -165,6 +170,133 @@ void main() {
     predict: predict,
   );
 
+  test('逐端点和逐字段导出，撤权、取消和写后失败清理', () async {
+    final days = {'2024-02-29': sample, '2024-03-01': sample};
+    final body = cycleFile(
+      [('2024-01-31', '2024-02-29'), ('2024-03-01', '2024-03-02')],
+      days,
+      {'2024-02-29', '2024-03-01'},
+      {'结束日', '体温（℃）'},
+    );
+    expect(jsonDecode(body), {
+      '2024-02-29': {'结束日': '2024-02-29', '体温（℃）': '36.52'},
+      '2024-03-01': {'体温（℃）': '36.52'},
+    });
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final cache = await Directory('${dir.path}/share_plus').create();
+    final names = <String>{};
+    for (final mode in ['cancel', 'fail', 'revoke', 'success']) {
+      var checks = 0;
+      final run = deliverCycle(
+        dir,
+        body,
+        () async => ++checks == 1 || mode != 'revoke',
+        (file) async {
+          expect(mode, isNot('revoke'));
+          expect(await file.readAsString(), body);
+          final name = file.uri.pathSegments.last;
+          expect(names.add(name), isTrue);
+          await file.copy('${cache.path}/$name');
+          if (mode == 'fail') throw StateError('失败');
+          return ShareResult(
+            '',
+            mode == 'cancel'
+                ? ShareResultStatus.dismissed
+                : ShareResultStatus.success,
+          );
+        },
+      );
+      if (mode == 'cancel' || mode == 'success') {
+        expect(
+          await run,
+          mode == 'cancel'
+              ? ShareResultStatus.dismissed
+              : ShareResultStatus.success,
+        );
+      } else {
+        await expectLater(run, throwsStateError);
+      }
+      expect(dir.listSync(), hasLength(1));
+      expect(cache.listSync(), hasLength(mode == 'success' ? 1 : 0));
+    }
+    final orphan = await dir.createTemp('yy-local-json-');
+    final keep = File('${cache.path}/other.json');
+    await keep.writeAsString('other');
+    final complete = File('${cache.path}/${names.last}');
+    await complete.copy('${orphan.path}/${names.last}');
+    final partial = File('${cache.path}/${names.first}');
+    await partial.writeAsString('{');
+    await complete.copy('${orphan.path}/${names.first}');
+    await recoverCycleFiles(dir);
+    expect(await orphan.exists(), isFalse);
+    expect(await partial.exists(), isFalse);
+    expect(await complete.readAsString(), body);
+    for (final f in [complete, keep]) {
+      await f.setLastModified(DateTime(2020));
+    }
+    await recoverCycleFiles(dir);
+    expect(await complete.exists(), isFalse);
+    expect(await keep.readAsString(), 'other');
+  });
+  test('提醒按本人保存，撤权拒绝核对，暂停重开不恢复', () async {
+    Future<String?> read({String? set}) =>
+        repo.cyclePrompt('owner', revision, active: () => true, set: set);
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    expect(await read(), isNull);
+    await expectLater(read(set: '25:00 测试'), throwsFormatException);
+    await read(set: '12:34 虚构');
+    expect(await read(), '12:34 虚构');
+    final binding = vault.data.remove(IdentityRepository.bindingKey)!;
+    await expectLater(read(), throwsA(isA<ApiFailure>()));
+    vault.data[IdentityRepository.bindingKey] = binding;
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await expectLater(read(), throwsA(isA<ApiFailure>()));
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    expect(await read(), isNull);
+  });
+  test('导出复核旧日历、观察版本、换号及页面失效', () async {
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    await repo.cyclePrompt(
+      'owner',
+      revision,
+      active: () => true,
+      set: '10:00 本人',
+    );
+    var active = true;
+    Future<String?> check() => repo.cyclePrompt(
+      'owner',
+      revision,
+      active: () => active,
+      snapshot: (rows: <PeriodDates>[], days: '{}'),
+    );
+    expect(await check(), '10:00 本人');
+    active = false;
+    await expectLater(check(), throwsA(isA<ApiFailure>()));
+    active = true;
+    final log = await diary(
+      expected: await diary(),
+      days: {'2024-02-29': sample},
+    );
+    await expectLater(check(), throwsStateError);
+    await diary(expected: log, days: {});
+    await repo.periods(
+      'owner',
+      revision,
+      expected: [],
+      replacement: [('2024-02-29', '')],
+    );
+    await expectLater(check(), throwsStateError);
+    vault.data[IdentityRepository.bindingKey] = vault
+        .data[IdentityRepository.bindingKey]!
+        .replaceFirst(':owner', ':other');
+    await expectLater(check(), throwsA(isA<ApiFailure>()));
+    await repo.personalStage('other', revision, select: PersonalStage.period);
+    expect(
+      await repo.cyclePrompt('other', revision, active: () => true),
+      isNull,
+    );
+  });
   test('自然日跨闰日和夏令时，漏记间隔排除，最新区间缺失不外推', () {
     const rows = [
       ('2024-03-31', ''),
