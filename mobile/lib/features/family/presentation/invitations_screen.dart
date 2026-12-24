@@ -1,3 +1,5 @@
+import '../../birth_story.dart';
+
 import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -449,6 +451,21 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                     '孩子的档案',
                                     () => _open('/children'),
                                   ),
+                                  if (_owner != null)
+                                    FamilyLink(
+                                      Icons.auto_stories_outlined,
+                                      '给宝宝留出生故事',
+                                      () {
+                                        final owner = _owner!;
+                                        final repo = ref.read(identityProvider);
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                BirthStory(repo, owner),
+                                          ),
+                                        );
+                                      },
+                                    ),
                                   FamilyLink(
                                     Icons.shield_outlined,
                                     '照护权限',

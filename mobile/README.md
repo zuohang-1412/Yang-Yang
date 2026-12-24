@@ -665,3 +665,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 小家 → 个人工具 → 产后恢复与陪护。按示例填写本地时间，可单记心情，或为休息、随访开启页内提醒。切换或暂停后需要手动重开提醒。代班另选任务和时间，加入本人待办后，在待办开启指派同步，展开该项 → 指派负责人 → 选择一人 → 核对并确认。删除该待办停止共享。
 
 模拟回归使用 integration_test/postpartum_recovery_test.dart。每台模拟器用独立虚构 PAIR，首轮及第二轮都传 --no-uninstall，第二轮增加 --dart-define=RESTART=true。保留本机安装和同一隔离服务。
+
+### v0.14.0 给宝宝留出生故事
+
+「家人 → 给宝宝留出生故事」查现有档案，选豆豆，输入后保存，另点查看本人已关联的信件。无需开启孕期。只留本机，跨设备不合并。
+
+本机隔离模拟服务使用独立测试库和单次虚构建档同意。对同一设备连续执行两次 `flutter test --no-uninstall -d <设备> integration_test/birth_story_test.dart --dart-define=PHONE=<虚构手机号> --dart-define=YY_API_ORIGIN=<本机回环服务>`，第二轮追加 `--dart-define=RESTORE=true` 核实会话摘要。可选 CHECK_EXPIRY=true 仅用于隔离夹具，第二轮在等待提示出现时结束该测试档案的代管授权。Android 需先反向转发测试端口。

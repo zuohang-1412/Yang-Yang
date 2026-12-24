@@ -3495,6 +3495,7 @@ final class LocalFamily {
 
 final class ManagedChild {
   const ManagedChild({
+    required this.storyRef,
     required this.familyId,
     required this.familyName,
     required this.rosterVersion,
@@ -3503,6 +3504,7 @@ final class ManagedChild {
     required this.childNumber,
     required this.authorizationRef,
   });
+  final String storyRef;
   final String familyId;
   final String familyName;
   final int rosterVersion;
@@ -3511,6 +3513,7 @@ final class ManagedChild {
   final int childNumber;
   final String authorizationRef;
   factory ManagedChild.fromJson(Map<String, dynamic> data) => ManagedChild(
+    storyRef: data['storyRef'] as String,
     familyId: data['familyId'] as String,
     familyName: data['familyName'] as String,
     rosterVersion: data['rosterVersion'] as int,
@@ -3520,6 +3523,7 @@ final class ManagedChild {
     authorizationRef: data['authorizationRef'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'storyRef': storyRef,
     'familyId': familyId,
     'familyName': familyName,
     'rosterVersion': rosterVersion,

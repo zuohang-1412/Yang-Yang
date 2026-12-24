@@ -57,7 +57,17 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
 });
 
 typedef BabyLetter = ({String body, String date, String? target});
-typedef LetterChild = ({String target, String label, int version});
+typedef LetterChild = ({
+  String storyRef,
+  String target,
+  String label,
+  int version,
+});
+
+extension StoryScope on LetterChild {
+  // The permanent subject and the current authorization are independent.
+  String get storySlot => '$storyRef/${target.split('/').last}';
+}
 
 enum PersonalStage { off, preparing, pregnant, period, recovery }
 
@@ -1103,12 +1113,101 @@ class IdentityRepository {
     return [
       for (final c in items)
         (
+          storyRef: c.storyRef,
           target: '${c.familyId}/${c.childRef}/${c.authorizationRef}',
           label:
               '${c.familyName}（${c.familyId.substring(0, 8)}） · 档案 ${c.childNumber} · ${c.childName}（${c.childRef.substring(0, 8)}）',
           version: c.rosterVersion,
         ),
     ];
+  }
+
+  Future<void> _checkStoryAccess(
+    String owner,
+    int revision,
+    LetterChild child,
+  ) async {
+    if (!(await letterChildren(owner, revision)).contains(child)) {
+      throw StateError('请重新核对档案');
+    }
+  }
+
+  Future<List<BabyLetter>> storyLetters(
+    String owner,
+    int revision,
+    LetterChild child, {
+    required bool Function() active,
+  }) async {
+    final scope = receiptScope.value;
+    final rows = await letters(owner, revision, active: active);
+    await _checkStoryAccess(owner, revision, child);
+    if (!active() || scope != receiptScope.value) {
+      throw const ApiFailure('session_changed');
+    }
+    return rows.where((row) => row.target == child.target).toList();
+  }
+
+  Future<List<String>> birthStories(
+    String owner,
+    int revision,
+    LetterChild child, {
+    required bool Function() active,
+    List<String>? expected,
+    String? body,
+  }) async {
+    final scope = receiptScope.value;
+    final before = expected?.toList();
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (!active() || scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    late List<String> rows;
+    await _change(() async {
+      await verify();
+      final key = _letterKey(owner, 'birth-stories');
+      final raw = await _store.read(key: key);
+      final book = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      final slot = child.storySlot;
+      rows = List<String>.from(book[slot] as List? ?? []);
+      await _checkStoryAccess(owner, revision, child);
+      await verify();
+      if (body == null) return;
+      final text = body.trim();
+      if (text.isEmpty || text.characters.length > 2000) {
+        throw const FormatException('请写下 1 至 2000 字');
+      }
+      if (!listEquals(before, rows) || rows.contains(text)) {
+        throw StateError('请先回看已有故事');
+      }
+      book[slot] = rows..add(text);
+      final encoded = jsonEncode(book);
+      try {
+        await _store.write(key: key, value: encoded);
+        await _flushLocal();
+        if (await _store.read(key: key) != encoded) {
+          throw StateError('无法核对出生故事');
+        }
+        await _checkStoryAccess(owner, revision, child);
+        await verify();
+      } catch (_) {
+        if (raw == null) {
+          await _store.delete(key: key);
+        } else {
+          await _store.write(key: key, value: raw);
+        }
+        await _flushLocal();
+        if (await _store.read(key: key) != raw) {
+          throw StateError('请重新核对资料');
+        }
+        rethrow;
+      }
+    });
+    return List.unmodifiable(rows);
   }
 
   Future<List<BabyLetter>> letters(
@@ -1657,6 +1756,7 @@ class IdentityRepository {
       if (owner != null) {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
+        await _store.delete(key: _letterKey(owner, 'birth-stories'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));
         await _store.delete(key: _letterKey(owner, 'reports'));

@@ -104,6 +104,7 @@ class CareView(Model):
 
 
 class ManagedChild(Model):
+    story_ref: str
     family_id: UUID
     family_name: str
     roster_version: int
