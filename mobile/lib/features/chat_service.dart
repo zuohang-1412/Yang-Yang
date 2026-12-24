@@ -149,6 +149,7 @@ class ChatConnection {
     _check(_generation);
     if (id != null && !_homes.containsKey(id)) throw _changed;
     cancel();
+    IdentityRepository.receiptScope.value++;
     _home = id;
     _clearReplies();
   }

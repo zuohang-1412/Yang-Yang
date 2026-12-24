@@ -531,3 +531,9 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ## v0.12.14 在本机整理训练进展小结
 
 使用全新虚构账号和隔离的回环身份服务，Android 先反向转发 18176。在 mobile 目录分别执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18176 integration_test/week_test.dart`。保留安装、终止应用，加 `--dart-define=MODE=restore` 重跑。首轮补入历史计划，界面登记三次。两轮回查各条计划与感受，核对 32 分钟、上周空态和零模型请求，恢复轮更正为 35 分钟。跨期、组合训练、换号与成人限制见 test/week_test.dart 和 test/daily_plan_test.dart。
+
+## v0.12.15 票据识别草稿
+
+在 mobile 目录用独立回环服务与空白虚构账号。Android 反向转发同端口。两端串行执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18177 integration_test/local_receipt_test.dart`。保留安装，进程退出后加 `--dart-define=READ_BACK=true` 复查并删除。驱动注入合成 PNG、空字节和取消结果，原生识别及存储走真实实现。单测见 test/local_receipt_test.dart。收货关联付款仍使用 integration_test/receipt_test.dart。
+
+另测系统选图时在隔离模拟器相册预放商户为「月亮商店」、实付 39.07 元的合成票据，以 `--dart-define=SYSTEM_PICKER=true` 运行首轮命令，在系统选择器点选该图。测试结束移除合成图片。

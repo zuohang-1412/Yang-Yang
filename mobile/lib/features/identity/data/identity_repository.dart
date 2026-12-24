@@ -460,6 +460,80 @@ class IdentityRepository {
       _store.read(key: "$_scope.conflict.$member");
   Future<void> setConflictPreference(String member, String value) =>
       _store.write(key: "$_scope.conflict.$member", value: value);
+  Future<void> _flushLocal() async {
+    if (Platform.isAndroid &&
+        await const MethodChannel('yangyang/plan-storage')
+                .invokeMethod<bool>('flush') !=
+            true) {
+      throw StateError('保存未核实，请重新打开');
+    }
+  }
+
+  static final receiptScope = ValueNotifier(0);
+
+  Future<List<Map<String, dynamic>>> receipts(
+    String owner,
+    int revision,
+    int scope, {
+    String? remove,
+    String? operation,
+    String? merchant,
+    int? cents,
+  }) async {
+    late List<Map<String, dynamic>> rows;
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    await _change(() async {
+      await verify();
+      final key = '${_localKey(owner)}.receipts';
+      final raw = await _store.read(key: key);
+      rows = (jsonDecode(raw ?? '[]') as List)
+          .cast<Map<String, dynamic>>()
+          .toList();
+      if (remove != null && operation != null) throw const FormatException();
+      final existing = rows.where((r) => r['id'] == operation);
+      if (operation != null &&
+          existing.isNotEmpty &&
+          (existing.single['merchant'] != merchant?.trim() ||
+              existing.single['cents'] != cents)) {
+        throw StateError('原操作已入账，请重新核对');
+      }
+      if (remove != null) rows.removeWhere((r) => r['id'] == remove);
+      if (operation != null && existing.isEmpty) {
+        if (operation.isEmpty ||
+            merchant == null ||
+            merchant.trim().isEmpty ||
+            merchant.runes.length > 48 ||
+            merchant.contains(RegExp(r'[\r\n\x00]')) ||
+            cents == null ||
+            cents <= 0 ||
+            cents > 9999999999) {
+          throw const FormatException();
+        }
+        rows.insert(0, {
+          'id': operation,
+          'merchant': merchant.trim(),
+          'cents': cents,
+          'date': DateTime.now().toIso8601String(),
+        });
+      }
+      if (operation != null || remove != null) {
+        await verify();
+        final encoded = jsonEncode(rows);
+        await _store.write(key: key, value: encoded);
+        await _flushLocal();
+        if (await _store.read(key: key) != encoded) throw StateError('写入未核实');
+      }
+      await verify();
+    });
+    return rows;
+  }
+
   static final sessionRevision = ValueNotifier(0);
   // Do not restore SMS-era sessions or send another service's bearer token.
   static final _scope =
@@ -538,12 +612,7 @@ class IdentityRepository {
           throw StateError('草稿已过期，请重新生成');
         }
         await _store.write(key: key, value: result);
-        if (Platform.isAndroid &&
-            await const MethodChannel('yangyang/plan-storage')
-                    .invokeMethod<bool>('flush') !=
-                true) {
-          throw StateError('保存未核实，请重新打开');
-        }
+        await _flushLocal();
         if (await _store.read(key: key) != result) {
           throw StateError('保存未核实，请重新打开');
         }
@@ -696,6 +765,8 @@ class IdentityRepository {
       sessionRevision.value++;
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: '${_localKey(owner)}.receipts');
+        await _flushLocal();
         await _store.delete(key: _localKey(owner));
       }
     } finally {
