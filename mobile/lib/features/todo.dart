@@ -68,6 +68,17 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   // 隔离输入框滚动位置与外层折叠状态，避免读取到同一存储键。
   final calendarStorage = PageStorageBucket();
 
+  final shiftRevision = ValueNotifier(0);
+  void invalidateShift() {
+    shiftRevision.value++;
+    if (mounted) {
+      setState(() {
+        board = null;
+        choosing = null;
+      });
+    }
+  }
+
   Timer? tick;
   void refresh() {
     tick?.cancel();
@@ -83,6 +94,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) shiftRevision.value++;
     if (state == AppLifecycleState.resumed) refresh();
     if (state == AppLifecycleState.paused) tick?.cancel();
   }
@@ -183,6 +195,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    IdentityRepository.receiptScope.addListener(invalidateShift);
     WidgetsBinding.instance.addObserver(this);
     refresh();
     load();
@@ -190,6 +203,8 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    IdentityRepository.receiptScope.removeListener(invalidateShift);
+    shiftRevision.value++;
     WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
     date.dispose();
@@ -383,6 +398,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   final draft = TextEditingController();
 
   Future<void> change({
+    int? preview,
     AssignedTodo? join,
     SendTodo? purchase,
     AssignedTodo? withdraw,
@@ -401,6 +417,9 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
     EditTodo? edit,
   }) async {
     if (busy) return;
+    final scope = IdentityRepository.receiptScope.value;
+    Future<bool> valid() async =>
+        await current() && scope == IdentityRepository.receiptScope.value;
     final at = widget.clock().millisecondsSinceEpoch;
     setState(() {
       editing = null;
@@ -408,7 +427,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
       message = '';
     });
     try {
-      if (!await widget.verify() || !mounted) return;
+      if (!await valid() || !mounted) return;
       if (selfDone) {
         await transitionRestock(widget.owner, item!, current, completed: at);
         receiptEpoch++;
@@ -435,13 +454,27 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         draft.clear();
       } else {
         if (to != null) {
+          if (preview != null) {
+            final live = await widget.repo.authenticated(
+              (api, t) => api.todoBoard(t),
+            );
+            if (!await valid() ||
+                preview != shiftRevision.value ||
+                !live.people.any((p) => p.ref == to.ref && p.name == to.name) ||
+                !(await todoRows(widget.owner)).contains(item) ||
+                preview != shiftRevision.value) {
+              throw StateError('stale');
+            }
+          }
           await todoState(
             widget.owner,
             item!.id,
             assignmentMarker(item, to),
-            widget.verify,
+            () async =>
+                await valid() &&
+                (preview == null || shiftRevision.value == preview),
           );
-          if (!mounted || !await widget.verify() || !mounted) return;
+          if (!mounted || !await valid() || !mounted) return;
         }
         if (complete != null) {
           if (pending.containsKey(complete.requestId)) throw PendingStatus();
@@ -461,9 +494,9 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             verify: current,
           );
         }
-        if (!await current()) return;
+        if (!await valid()) return;
         final result = await widget.repo.authenticated((api, token) async {
-          if (!await widget.verify() || !mounted) throw StateError('identity');
+          if (!await valid() || !mounted) throw StateError('identity');
           if (join != null) {
             return api.joinPurchase(
               JoinPurchase(
@@ -493,7 +526,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                   fresh.deleted.any((d) => d.todo == item.id)) {
                 return fresh;
               }
-              if (!await current() ||
+              if (!await valid() ||
                   !fresh.people.any(
                     (p) =>
                         p.ref == purchase.recipient &&
@@ -510,7 +543,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 recipient: purchase.recipient,
               );
               receiptEpoch++;
-              if (!await current()) throw StateError('session');
+              if (!await valid()) throw StateError('session');
             }
             try {
               return await api.sendTodo(purchase, token);
@@ -551,7 +584,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
               to == null) {
             var live = await api.todoBoard(token);
             for (final entry in pending.entries.toList()) {
-              if (!await current()) throw StateError('identity');
+              if (!await valid()) throw StateError('identity');
               final data = jsonDecode(entry.value) as Map<String, dynamic>;
               final op = CompleteTodo.fromJson(data);
               final reopen = data['undo'] == true;
@@ -581,7 +614,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 op,
                 token,
               );
-              if (!await current()) throw StateError('identity');
+              if (!await valid()) throw StateError('identity');
               await discardStatus(entry.key, entry.value);
             }
             return live;
@@ -599,13 +632,29 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           if (to != null) {
             if (item!.state?.startsWith('retry:') == true) {
               final latest = await api.todoBoard(token);
-              if (!await current() ||
+              if (!await valid() ||
                   latest.deleted.any((d) => d.todo == item.id) ||
                   latest.items.any((r) => !r.incoming && r.todo == item.id) ||
                   !latest.people.any(
                     (p) => p.ref == to.ref && p.name == to.name,
                   )) {
                 return latest;
+              }
+            }
+            if (preview != null) {
+              final rows = await todoRows(widget.owner);
+              if (!await valid() ||
+                  preview != shiftRevision.value ||
+                  !rows.any(
+                    (r) =>
+                        r.id == item.id &&
+                        r.title == item.title &&
+                        r.due == item.due &&
+                        r.state == assignmentMarker(item, to) &&
+                        r.mine == 0 &&
+                        r.peer == 0,
+                  )) {
+                throw StateError('changed');
               }
             }
             return api.sendTodo(
@@ -620,7 +669,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           }
           return api.todoBoard(token);
         });
-        if (!await current()) return;
+        if (!await valid()) return;
         for (final r in result.items) {
           if (!r.incoming &&
               (r.rotated || r.planned > 0) &&
@@ -636,7 +685,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             );
           }
         }
-        if (!await current()) return;
+        if (!await valid()) return;
         for (final row in items) {
           final receipt = result.deleted
               .where((d) => d.todo == row.id)
@@ -698,13 +747,13 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             confirmed: true,
           );
         }
-        if (!await current()) return;
+        if (!await valid()) return;
         board = result;
       }
       choosing = null;
       await load();
     } on PendingStatus {
-      if (await current()) {
+      if (await valid()) {
         await load();
         if (mounted) setState(() => message = '请先核对或放弃这条待办的旧稿，再更改状态');
       }
@@ -955,6 +1004,42 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
   String assignmentMarker(TodoRow row, Candidate to) =>
       'retry:${to.ref}:${jsonEncode([to.name, row.id, row.title, row.due])}';
 
+  Future<void> invite(TodoRow row, Candidate person) async {
+    final preview = shiftTasks.contains(row.title) ? shiftRevision.value : null;
+    if (preview != null) {
+      final confirmed = await sessionConfirmation(
+        invalid: shiftRevision,
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('核对这一次代班'),
+          content: Text(
+            '${row.title}\n${dueLabel(row.due, widget.clock())}\n邀请 ${person.name}。对方可见发起人、任务、到期时间及双方完成情况。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确认发送代班请求'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !await current() ||
+          preview != shiftRevision.value ||
+          board?.people.any(
+                (p) => p.ref == person.ref && p.name == person.name,
+              ) !=
+              true) {
+        return;
+      }
+    }
+    await change(item: row, to: person, preview: preview);
+  }
+
   Future<void> previewHandoff(TodoRow row, Candidate person) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1068,7 +1153,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         Wrap(
           alignment: WrapAlignment.end,
           children: [
-            if ((sent?.planned ?? 0) == 0)
+            if ((sent?.planned ?? 0) == 0 && !shiftTasks.contains(row.title))
               IconButton(
                 tooltip: '修改内容 · ${row.title}',
                 onPressed: busy
@@ -1186,13 +1271,13 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
           '重新预览 · ${row.title} · ${dueLabel(row.due, widget.clock())} · ${target.name}',
         ),
         TextButton(
-          onPressed: busy ? null : () => change(item: row, to: target),
+          onPressed: busy ? null : () => invite(row, target),
           child: const Text('重新确认原负责人和内容'),
         ),
       ],
       if (sent == null && retry != null)
         TextButton(
-          onPressed: busy ? null : () => change(item: row, to: retry),
+          onPressed: busy ? null : () => invite(row, retry),
           child: Text('重试原申请给 ${retry.name}'),
         ),
       if (sent == null && editable)
@@ -1220,7 +1305,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
         if (board!.people.isEmpty) const Text('暂无符合条件的家庭成员'),
         for (final person in board!.people)
           TextButton(
-            onPressed: busy ? null : () => change(item: row, to: person),
+            onPressed: busy ? null : () => invite(row, person),
             child: Text('发送申请给 ${person.name}'),
           ),
       ],

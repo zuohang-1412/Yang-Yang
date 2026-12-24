@@ -5,10 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 
 // Remove only our own route, even if a different page is now above it.
-Future<bool?> _confirmation({
+Future<bool?> sessionConfirmation({
   required BuildContext context,
   required WidgetBuilder builder,
-  ValueNotifier<bool>? invalid,
+  Listenable? invalid,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final route = DialogRoute<bool>(context: context, builder: builder);
@@ -33,7 +33,7 @@ Future<bool?> confirmRemoval(
   bool localOnly = false,
   Widget? preview,
   ValueChanged<int>? onDays,
-}) => _confirmation(
+}) => sessionConfirmation(
   context: context,
   builder: (c) => AlertDialog(
     title: Text(localOnly ? '从我这里移除？' : '删除这条记录？'),
@@ -149,7 +149,7 @@ class _TrashTileState extends State<TrashTile> with WidgetsBindingObserver {
     final action = widget.onAction;
     final end = widget.end;
     invalid.value = false;
-    final ok = await _confirmation(
+    final ok = await sessionConfirmation(
       invalid: invalid,
       context: context,
       builder: (c) => AlertDialog(

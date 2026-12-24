@@ -59,7 +59,7 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
 typedef BabyLetter = ({String body, String date, String? target});
 typedef LetterChild = ({String target, String label, int version});
 
-enum PersonalStage { off, preparing, pregnant, period }
+enum PersonalStage { off, preparing, pregnant, period, recovery }
 
 // Local civil dates. Empty end means unknown, never an inferred range.
 typedef PeriodDates = (String, String);
@@ -739,6 +739,16 @@ class IdentityRepository {
 
   static String _letterKey(String owner, String slot) =>
       '${sha256.convert(utf8.encode("${_localKey(owner)}.$slot"))}.data';
+
+  Future<String> recoveryEpoch(String owner, int revision) async {
+    final epoch = await _store.read(key: _epochKey(owner));
+    if (epoch == null ||
+        await personalStage(owner, revision) != PersonalStage.recovery ||
+        epoch != await _store.read(key: _epochKey(owner))) {
+      throw StateError('inactive');
+    }
+    return epoch;
+  }
 
   static String _epochKey(String owner) =>
       "${_letterKey(owner, 'epoch')}.epoch";
