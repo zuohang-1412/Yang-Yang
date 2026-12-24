@@ -507,3 +507,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.8 按月提醒并限制费用
 
 沿用上一节的双次运行。BUDGET_OK 检查虚构单价下的提醒取消、调低限额后拒发，两者均无新增模型调用。RESTORE_OK 另查重启后的限额、拒发及删除测试密钥。仅在隔离环境运行，不接真实模型。更换模型后可先跳过测试保存，再从使用中心按新报价设置。试算区临时单价不改变预算。
+
+### v0.12.9 停用外部 AI
+
+在隔离模拟器中以同一回环地址、同一安装运行 integration_test/model_settings_test.dart。首次和 RESTORE=true 均带 --no-uninstall。先核对 DISABLE_OK，再核对 RESTORE_OK。随后断开身份服务，分别以 --dart-define=OFFLINE=save 和 --dart-define=OFFLINE=read 冷启动，核对离线改期、保存与跨进程读回。仅用虚构账号和模拟模型传输。test/chat_service_test.dart 覆盖并发停用、未知费用和模拟本机草稿，不加载模型。

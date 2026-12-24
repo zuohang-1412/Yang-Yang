@@ -56,6 +56,16 @@ abstract final class ChatVault {
 // for a writer and again after deletion to fence reads started in between.
 class VaultSlot {
   int epoch = 0;
+  bool stopping = false;
+  bool unsaved = false;
+  final interrupts = <void Function()>{};
+  void interrupt() {
+    epoch++;
+    for (final stop in interrupts.toList()) {
+      stop();
+    }
+  }
+
   Future<void>? _tail;
 
   Future<T> serial<T>(Future<T> Function() work) {
@@ -70,12 +80,29 @@ class VaultSlot {
     return result;
   }
 
-  Future<void> erase(String key) {
-    epoch++;
+  Future<int?> stop(Future<void> Function() persist) {
+    stopping = true;
+    interrupt();
+    final fence = epoch;
     return serial(() async {
-      await ChatVault.storage.delete(key: key);
-      epoch++;
+      try {
+        await persist();
+        unsaved = false;
+      } catch (_) {
+        unsaved = true;
+        rethrow;
+      } finally {
+        if (epoch == fence) {
+          stopping = false;
+          epoch++;
+        }
+      }
+      return stopping ? null : epoch;
     });
+  }
+
+  Future<void> erase(String key) async {
+    await stop(() => ChatVault.storage.delete(key: key));
   }
 }
 

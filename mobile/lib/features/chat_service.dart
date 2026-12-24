@@ -89,7 +89,9 @@ class ChatChoice {
 class ChatConnection {
   ChatConnection(this.repo, this.owner, this.createClient)
     : provider = silicon,
-      revision = IdentityRepository.sessionRevision.value;
+      revision = IdentityRepository.sessionRevision.value {
+    _epoch = _slot.epoch;
+  }
 
   // Production has no provider picker. Exercise switching only with a mock.
   @visibleForTesting
@@ -103,6 +105,7 @@ class ChatConnection {
       createClient = mock {
     if (previous._closed || previous.provider == provider) throw _changed;
     previous.close();
+    _epoch = _slot.epoch;
     _needsKey = true;
   }
   Future<bool> Function(String)? confirmBudget;
@@ -116,7 +119,11 @@ class ChatConnection {
   final http.Client Function() createClient;
   String get _key => ChatVault.slot(owner, provider);
   late final _slot = ChatVault.access(_key);
-  late int _epoch = _slot.epoch;
+  late int _epoch;
+  int get settingsVersion => _epoch;
+  bool get currentSettings =>
+      !_closed && !_slot.stopping && !_slot.unsaved && _epoch == _slot.epoch;
+  Completer<void>? _abort;
   int _generation = 0;
   bool _closed = false;
   http.Client? _pending;
@@ -128,7 +135,7 @@ class ChatConnection {
   Map<String, String> _members = const {};
   Object _conversation = Object();
   ChatReply? _lastReply;
-  ChatReply? get lastReply => _lastReply;
+  ChatReply? get lastReply => currentSettings ? _lastReply : null;
   void _clearReplies() {
     _conversation = Object();
     _lastReply = null;
@@ -174,7 +181,8 @@ class ChatConnection {
 
   void cancel() {
     _generation++;
-    _epoch = _slot.epoch;
+    _abort?.complete();
+    _abort = null;
     _pending?.close();
     _pending = null;
   }
@@ -186,7 +194,7 @@ class ChatConnection {
 
   void _check(int current) {
     if (_closed ||
-        _epoch != _slot.epoch ||
+        !currentSettings ||
         current != _generation ||
         revision != IdentityRepository.sessionRevision.value) {
       throw _changed;
@@ -232,6 +240,7 @@ class ChatConnection {
   }
 
   Future<ChatChoice?> load() async {
+    _epoch = _slot.epoch;
     cancel();
     final current = _generation;
     final choice = (await _read(current))?.choice;
@@ -248,25 +257,54 @@ class ChatConnection {
     return choice;
   }
 
-  Future<void> erase() async {
-    cancel();
-    final current = _generation;
-    // A concurrent save cannot veto a confirmed deletion.
-    if (owner.isEmpty ||
-        await repo.diaryOwner() != owner ||
-        _closed ||
-        revision != IdentityRepository.sessionRevision.value ||
-        current != _generation) {
+  Future<void> erase() => _stop(remove: true);
+  Future<void> disable() => _stop(remove: false);
+
+  // Fence every peer before the first await. Queue the persistent change
+  // behind any interrupted write and its rollback, never behind network IO.
+  Future<void> _stop({required bool remove}) async {
+    if (_closed ||
+        owner.isEmpty ||
+        revision != IdentityRepository.sessionRevision.value) {
       throw _changed;
     }
-    await _slot.erase(_key);
+    cancel();
+    _clearReplies();
+    try {
+      final saved = await _slot.stop(() async {
+        if (await repo.diaryOwner() != owner ||
+            revision != IdentityRepository.sessionRevision.value) {
+          throw _changed;
+        }
+        if (remove) {
+          await ChatVault.storage.delete(key: _key);
+        } else {
+          final raw = await ChatVault.storage.read(key: _key);
+          if (raw != null) {
+            final data = jsonDecode(raw) as Map;
+            data['enabled'] = false;
+            await ChatVault.storage.write(key: _key, value: jsonEncode(data));
+          }
+        }
+      });
+      if (saved != null) _epoch = saved;
+    } catch (_) {
+      throw const ChatIssue('本次已停止外发，未能保存停用或删除操作。请重试，重启后原设置可能仍有效。');
+    }
   }
 
-  Future<String> _resolve(int current, String model, String replacement) async {
+  Future<String> _resolve(
+    int current,
+    String model,
+    String replacement, {
+    required bool test,
+  }) async {
     if (!validModel(model)) throw const ChatIssue('请填写硅基流动模型 ID，无需填写网址。');
-    final secret = replacement.isEmpty
-        ? (await _read(current))?.secret
-        : replacement;
+    final saved = replacement.isEmpty ? await _read(current) : null;
+    if (test && saved?.choice.enabled == false) {
+      throw const ChatIssue('外部 AI 已关闭，请先保存并使用，再测试留存密钥。');
+    }
+    final secret = replacement.isEmpty ? saved?.secret : replacement;
     if (secret == null || !validKey(secret) || model.contains(secret)) {
       throw const ChatIssue('请粘贴完整的硅基流动 API Key，不要包含空格或 Bearer。');
     }
@@ -279,10 +317,11 @@ class ChatConnection {
     required bool adultConsent,
     bool test = false,
   }) async {
+    _check(_generation);
     if (!adultConsent) throw const ChatIssue('外部对话仅供成年人使用，请先确认。');
     cancel();
     final current = _generation;
-    final secret = await _resolve(current, model, replacement);
+    final secret = await _resolve(current, model, replacement, test: test);
     if (test) {
       await _request(current, model, secret, '请只回复“你好”。', test: true);
     } else {
@@ -291,6 +330,7 @@ class ChatConnection {
       await _store(current, model, secret, true);
       _needsKey = false;
     }
+    _check(current);
     return ChatChoice(model, true);
   }
 
@@ -326,15 +366,6 @@ class ChatConnection {
         rethrow;
       }
     });
-  }
-
-  Future<void> disable() async {
-    cancel();
-    final current = _generation;
-    final existing = await _read(current);
-    if (existing != null) {
-      await _store(current, existing.choice.model, existing.secret, false);
-    }
   }
 
   Future<String> send(
@@ -425,6 +456,23 @@ class ChatConnection {
     _check(current);
     final client = createClient();
     _pending = client;
+    final abort = _abort = Completer<void>();
+    void interrupt() {
+      if (identical(_abort, abort)) cancel();
+    }
+
+    _slot.interrupts.add(interrupt);
+    Future<T> guarded<T>(Future<T> work) =>
+        Future.any([work, abort.future.then<T>((_) => throw _changed)]);
+    void release() {
+      _slot.interrupts.remove(interrupt);
+      if (identical(_abort, abort)) _abort = null;
+      if (identical(client, _pending)) {
+        client.close();
+        _pending = null;
+      }
+    }
+
     final request = http.Request('POST', provider.endpoint)
       ..followRedirects = false
       ..headers.addAll({
@@ -463,7 +511,11 @@ class ChatConnection {
         background: background,
       );
       reserved = true;
-      if (notice != null && !(await confirmBudget?.call(notice) ?? false)) {
+      _check(current);
+      if (notice != null &&
+          !(await guarded(
+            confirmBudget?.call(notice) ?? Future.value(false),
+          ))) {
         throw const BudgetStop('已取消，未发送。');
       }
       _check(current);
@@ -484,8 +536,7 @@ class ChatConnection {
             : '本人逐次确认',
       );
     } catch (e) {
-      client.close();
-      if (identical(client, _pending)) _pending = null;
+      release();
       if (reserved) await budget.settle(id, time, false, null);
       if (e is BudgetStop) throw ChatIssue(e.message);
       if (e is ChatIssue) rethrow;
@@ -493,8 +544,8 @@ class ChatConnection {
     }
     var sent = false;
     try {
-      await _eligible(current);
-      await (validate?.call() ?? _scope(current));
+      await guarded(_eligible(current));
+      await guarded(validate?.call() ?? _scope(current));
       // Drain policy edits and receipts queued while checking authority.
       await budget.slot.serial(() async {});
       _check(current);
@@ -504,10 +555,11 @@ class ChatConnection {
           MonthlyBudget.month(time) != MonthlyBudget.month(clock())) {
         throw const ChatIssue('月份或预算已变更，请重新核对。');
       }
+      _check(current);
       sent = true;
-      final response = await client
-          .send(request)
-          .timeout(const Duration(seconds: 45));
+      final response = await guarded(
+        client.send(request).timeout(const Duration(seconds: 45)),
+      );
       _check(current);
       if (response.statusCode != 200) {
         throw ChatIssue(switch (response.statusCode) {
@@ -521,15 +573,17 @@ class ChatConnection {
         });
       }
       final bytes = <int>[];
-      await response.stream
-          .forEach((chunk) {
-            _check(current);
-            if (bytes.length + chunk.length > 256 * 1024) {
-              throw const FormatException();
-            }
-            bytes.addAll(chunk);
-          })
-          .timeout(const Duration(seconds: 15));
+      await guarded(
+        response.stream
+            .forEach((chunk) {
+              _check(current);
+              if (bytes.length + chunk.length > 256 * 1024) {
+                throw const FormatException();
+              }
+              bytes.addAll(chunk);
+            })
+            .timeout(const Duration(seconds: 15)),
+      );
       await _verify(current);
       final result = jsonDecode(utf8.decode(bytes)) as Map;
       usage = result['usage'];
@@ -552,8 +606,11 @@ class ChatConnection {
     } catch (_) {
       throw const ChatIssue('未收到可显示的回复，请检查服务商用量。未自动重试。');
     } finally {
-      client.close();
-      if (identical(client, _pending)) _pending = null;
+      if (sent && abort.isCompleted) {
+        state = "已停止 · 费用未知";
+        usage = null;
+      }
+      release();
       try {
         await budget.settle(id, time, sent, usage);
         await ledger.finish(page, id, sent ? state : null, usage);

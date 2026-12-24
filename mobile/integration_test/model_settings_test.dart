@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'accounts.dart';
 
 import 'package:uuid/uuid.dart';
@@ -8,6 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:yangyang/features/chat_service.dart';
+import 'package:yangyang/features/diary_store.dart' show todoRows;
 
 import 'package:yangyang/api/client.g.dart' hide Archive;
 import 'package:yangyang/api/transport.dart';
@@ -34,6 +37,7 @@ void main() {
       ),
     );
     final link = Transport();
+    Completer<void>? delay;
     final calls = <http.Request>[];
     addTearDown(link.close);
     final c = ProviderContainer(
@@ -41,6 +45,7 @@ void main() {
         chatClientFactory.overrideWithValue(
           () => MockClient((request) async {
             calls.add(request);
+            await delay?.future;
             return http.Response.bytes(
               utf8.encode(
                 jsonEncode({
@@ -102,7 +107,8 @@ void main() {
       expect(find.textContaining(text), findsWidgets, reason: text);
     }
 
-    const restore = bool.fromEnvironment('RESTORE');
+    const offline = String.fromEnvironment('OFFLINE');
+    const restore = bool.fromEnvironment('RESTORE') || offline != '';
     late String family;
     if (!restore) {
       await testAccount(
@@ -142,25 +148,45 @@ void main() {
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
     await hit('我的助手');
-    if (restore) {
-      await see("demo");
-      await t.tap(find.byTooltip("AI 使用中心"));
-      await see("调用 4 次 · Token 48");
-      await see("每月 ¥0.01");
-      await t.pumpAndSettle();
-      await t.tap(find.byType(BackButton).hitTestable());
-      await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), '描写山林');
-      await t.pumpAndSettle();
-      await t.tap(find.byTooltip('发送'));
-      await see('预计超出月度预算');
+    if (offline != '') {
+      await see('本机模式');
+      final id = (await repo.diaryOwner())!;
+      if (offline == 'save') {
+        await t.enterText(find.byType(TextField), '明天 11:00 去公园');
+        await t.tap(find.byTooltip('发送'));
+        await see('个人待办草稿');
+        await t.enterText(find.byType(TextField), '改到下午三点半');
+        await t.tap(find.byTooltip('发送'));
+        await see('15:30');
+        await hit('核对并保存');
+        await hit('保存待办');
+        await see('已加入个人待办');
+      }
+      final row = (await todoRows(id)).firstWhere((r) => r.title == '去公园');
+      final time = DateTime.fromMillisecondsSinceEpoch(row.due);
+      expect([time.hour, time.minute], [15, 30]);
       expect(calls, isEmpty);
-      await hit('demo');
-      await hit('删除本机密钥');
-      await hit('取消');
-      await hit('删除本机密钥');
-      await hit('确认删除');
+      debugPrint('OFFLINE_${offline}_OK');
+      return;
+    }
+    if (restore) {
       await see('选择模型');
+      await t.tap(find.byTooltip('AI 使用中心'));
+      await see('外部对话未开启');
+      await see('调用 5 次 · Token 未知');
+      await see('已停止 · 费用未知');
+      await hit('清除密钥');
+      await hit('保留密钥');
+      await hit('清除密钥');
+      await hit('确认删除');
+      await see('已删除本机密钥');
+      await hit('选择模型');
+      expect(find.textContaining('已保存在本机'), findsNothing);
+      await t.tap(find.byType(CloseButton).last);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '提醒我明天上午十点买花');
+      await t.tap(find.byTooltip('发送'));
+      await see('个人待办草稿');
       expect(calls, isEmpty);
       debugPrint('RESTORE_OK');
       return;
@@ -388,6 +414,33 @@ void main() {
     await sendText('描写山林');
     await see('预计超出月度预算');
     expect(calls, hasLength(5));
+    await t.tap(find.byTooltip('AI 使用中心'));
+    await policy('1');
+    await sendText('写一首小诗');
+    await see('达到提醒金额');
+    await hit('关闭外部 AI');
+    await see('已关闭外部 AI');
+    expect(calls, hasLength(5));
+    await hit('选择模型');
+    await see('已保存在本机');
+    await hit('保存并使用');
+    await see('demo');
+    delay = Completer<void>();
+    await sendText('描写初雪');
+    await see('达到提醒金额');
+    await hit('确认本次调用');
+    for (var i = 0; i < 100 && calls.length < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(calls, hasLength(6));
+    await t.tap(find.byTooltip('AI 使用中心'));
+    await hit('关闭外部 AI');
+    await see('已关闭外部 AI');
+    delay.complete();
+    await t.pumpAndSettle();
+    expect(find.text('引用回复'), findsNothing);
+    expect(calls, hasLength(6));
+    debugPrint('DISABLE_OK');
     debugPrint('BUDGET_OK');
     debugPrint('USAGE_OK');
     debugPrint('SCOPE_OK');

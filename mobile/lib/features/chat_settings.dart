@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/design.dart';
 import 'chat_service.dart';
+import 'chat_usage.dart';
 import 'identity/data/identity_repository.dart';
 
 class ChatSettings extends StatefulWidget {
@@ -23,12 +24,14 @@ class _ChatSettingsState extends State<ChatSettings>
   late bool agreed = widget.previous != null;
   bool busy = false, success = false;
   String? message;
+  late final int opened;
   int get revision => widget.connection.revision;
   bool get active =>
       mounted && revision == IdentityRepository.sessionRevision.value;
   @override
   void initState() {
     super.initState();
+    opened = widget.connection.settingsVersion;
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(accountChanged);
   }
@@ -111,6 +114,9 @@ class _ChatSettingsState extends State<ChatSettings>
   }
 
   Future<void> apply(bool test) => run(() async {
+    if (opened != widget.connection.settingsVersion) {
+      throw const ChatIssue("设置已变化，请返回后重新打开。");
+    }
     final value = replacing ? secret.text.trim() : '';
     if (replacing && value.isEmpty) throw const ChatIssue('请填写硅基流动的 API Key。');
     await widget.connection.configure(
@@ -325,6 +331,22 @@ class _ChatSettingsState extends State<ChatSettings>
                   style: Leaf.caption,
                   textAlign: TextAlign.center,
                 ),
+                if (busy)
+                  ExternalControls((remove) async {
+                    if (!active) return;
+                    try {
+                      if (remove) {
+                        await widget.connection.erase();
+                      } else {
+                        await widget.connection.disable();
+                      }
+                      if (context.mounted && active) {
+                        Navigator.pop(context, true);
+                      }
+                    } on ChatIssue catch (e) {
+                      if (active) setState(() => message = e.message);
+                    }
+                  }),
                 if (widget.previous != null) ...[
                   if (replacing)
                     TextButton(
