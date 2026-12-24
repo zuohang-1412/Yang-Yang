@@ -1,3 +1,4 @@
+import "../../voice_notes.dart";
 import '../../daily_plan.dart';
 import '../../receipt.dart';
 import '../../reminders.dart';
@@ -448,6 +449,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 9),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.mic_none),
+                          label: const Text("记一笔 · 语音记小事"),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => VoiceNotes(
+                                widget.repository,
+                                profile.yangyangId,
+                              ),
+                            ),
+                          ),
+                        ),
                         ReceiptEntry(profile.yangyangId, widget.repository),
                         PlanEntry(profile.yangyangId, widget.repository),
                         _Heading('今日待办', '全部待办', () => _switch(2)),

@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'dart:async';
 
 import 'accounts.dart';
@@ -162,6 +164,124 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
+    if (const bool.fromEnvironment('VOICE')) {
+      const channel = MethodChannel('yangyang/voice');
+      final supported = await channel.invokeMethod<bool>('available');
+      debugPrint('voice on-device capability $supported');
+      expect(supported, isNotNull);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var refused = true;
+      Completer<String>? lateText;
+      var stops = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'cancel') {
+          stops++;
+          return null;
+        }
+        if (refused) return null;
+        return lateText == null ? '买面包，然后取快递，孩子上学，已用药' : await lateText.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final owner = (await repo.diaryOwner())!;
+      final clean = ChatConnection(repo, owner, c.read(chatClientFactory));
+      await clean.erase();
+      clean.close();
+      await hit('记一笔 · 语音记小事');
+      const start = '开始本机转写（替换文字）';
+      await hit(start);
+      await see('未获权限');
+      refused = false;
+      await hit(start);
+      await see('请先校对');
+      await t.enterText(find.byType(TextField).last, '买纸巾，然后取快递，孩子上学，已用药，买纸巾');
+      await hit('本机拆分并核对');
+      await see('仅本机');
+      await hit('买纸巾');
+      await hit('核对外发正文');
+      await see('仍可手动');
+      expect(calls, isEmpty);
+      final setup = ChatConnection(repo, owner, c.read(chatClientFactory));
+      await setup.configure(
+        'fixture/demo',
+        'sk-unit-fake-12345',
+        adultConsent: true,
+      );
+      setup.close();
+      reply = '["采购"]';
+      await hit('买纸巾');
+      await hit('核对外发正文');
+      await see('本次外发预览');
+      await hit('取消');
+      expect(calls, isEmpty);
+      await hit('买纸巾');
+      await hit('核对外发正文');
+      await hit('确认授权并发送');
+      await see('分类仅供核对');
+      final body = utf8.decode(calls.single.bodyBytes);
+      expect(body, contains('买纸巾'));
+      for (final secret in ['孩子', '用药', '取快递', '面包']) {
+        expect(body, isNot(contains(secret)));
+      }
+      await hit('放弃此项');
+      await hit('放弃此项');
+      await hit('核对待办');
+      await hit('确认建立这一项');
+      await see('已建立一项');
+      await hit('核对待办');
+      await hit('取消');
+      await hit('核对待办');
+      await hit('确认建立这一项');
+      await hit('本机拆分并核对');
+      await hit('放弃此项');
+      await hit('放弃此项');
+      await hit('核对待办');
+      await hit('确认建立这一项');
+      await see('可能已有相同');
+      expect(
+        (await todoRows(owner))
+            .map((r) => r.title)
+            .where((e) => ['买纸巾', '取快递', '孩子上学', '已用药'].contains(e)),
+        unorderedEquals(['买纸巾', '取快递']),
+      );
+      await hit('核对待办');
+      await see('仅建立待办');
+      IdentityRepository.receiptScope.value++;
+      await t.pumpAndSettle();
+      await see('已失效，请重新核对');
+      expect(find.textContaining('买纸巾'), findsNothing);
+      expect(find.textContaining('取快递'), findsNothing);
+      expect(find.text('确认建立这一项'), findsNothing);
+      await hit('取消');
+      Navigator.of(t.element(find.text('账号或家庭已变化'))).pop();
+      await t.pumpAndSettle();
+      await hit('记一笔 · 语音记小事');
+      for (final event in ['cancel', 'background', 'family', 'session']) {
+        if (event == 'session') {
+          Navigator.of(t.element(find.text('账号或家庭已变化'))).pop();
+          await t.pumpAndSettle();
+          await hit('记一笔 · 语音记小事');
+        }
+        lateText = Completer<String>();
+        final before = stops;
+        await hit(start);
+        if (event == 'cancel') {
+          await hit('取消收音');
+        } else if (event == 'background') {
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        } else if (event == 'family') {
+          IdentityRepository.receiptScope.value++;
+        } else {
+          IdentityRepository.sessionRevision.value++;
+        }
+        lateText.complete('迟到文本');
+        await t.pumpAndSettle();
+        expect(stops, greaterThan(before));
+        expect(find.text('迟到文本'), findsNothing);
+      }
+      return;
+    }
     const adopt = bool.fromEnvironment('ADOPT');
     if (adopt && restore) {
       await hit('小家 · 运动');

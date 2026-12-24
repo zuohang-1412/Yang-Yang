@@ -1,3 +1,4 @@
+import Speech
 import Vision
 #if canImport(FoundationModels)
 import FoundationModels
@@ -86,7 +87,76 @@ import UserNotifications
     completionHandler([.alert, .sound])
   }
 
+  private var voiceResult: FlutterResult?
+  private var voiceTask: SFSpeechRecognitionTask?
+  private var voiceEngine: AVAudioEngine?
+  private var voiceID = UUID()
+  @objc private func stopVoice() { finishVoice(nil) }
+  private func finishVoice(_ text: String?) {
+    guard let reply = voiceResult else { return }
+    voiceResult = nil
+    voiceID = UUID()
+    if let engine = voiceEngine {
+      engine.stop()
+      engine.inputNode.removeTap(onBus: 0)
+      voiceEngine = nil
+    }
+    voiceTask?.cancel()
+    voiceTask = nil
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    reply(text)
+  }
+  private func voice(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "cancel" { stopVoice(); result(nil); return }
+    let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
+    let supported = recognizer?.supportsOnDeviceRecognition == true
+    if call.method == "available" { result(supported); return }
+    guard call.method == "listen", supported, let recognizer, recognizer.isAvailable,
+          voiceResult == nil, UIApplication.shared.applicationState == .active else { result(nil); return }
+    let audio = AVAudioSession.sharedInstance()
+    guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
+      if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+        SFSpeechRecognizer.requestAuthorization { _ in }
+      }
+      result(nil); return
+    }
+    guard audio.recordPermission == .granted else {
+      if audio.recordPermission == .undetermined { audio.requestRecordPermission { _ in } }
+      result(nil); return
+    }
+    voiceResult = result
+    let id = UUID()
+    voiceID = id
+    do {
+      try audio.setCategory(.record, mode: .measurement)
+      try audio.setActive(true)
+      let engine = AVAudioEngine()
+      let node = engine.inputNode
+      let format = node.outputFormat(forBus: 0)
+      guard format.sampleRate > 0, format.channelCount > 0 else { stopVoice(); return }
+      let request = SFSpeechAudioBufferRecognitionRequest()
+      request.requiresOnDeviceRecognition = true
+      request.shouldReportPartialResults = false
+      node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+      voiceEngine = engine
+      voiceTask = recognizer.recognitionTask(with: request) { [weak self] response, error in
+        DispatchQueue.main.async {
+          guard let self, self.voiceID == id else { return }
+          if error != nil { self.stopVoice() }
+          else if let response, response.isFinal { self.finishVoice(response.bestTranscription.formattedString) }
+        }
+      }
+      try engine.start()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        if self?.voiceID == id { engine.stop(); request.endAudio() }
+      }
+    } catch { stopVoice() }
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    NotificationCenter.default.addObserver(self, selector: #selector(stopVoice), name: UIApplication.willResignActiveNotification, object: nil)
+    FlutterMethodChannel(name: "yangyang/voice", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { [weak self] call, result in self?.voice(call, result: result) }
     // Stateless per request. Only the visible conversation crosses the bridge.
     FlutterMethodChannel(name: "yangyang/conversation", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
