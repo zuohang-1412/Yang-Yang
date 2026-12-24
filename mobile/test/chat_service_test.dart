@@ -13,7 +13,8 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/chat_service.dart';
 import 'package:yangyang/features/chat_settings.dart';
-import 'package:yangyang/features/chat_vault.dart' show ChatVault, UsageLedger;
+import 'package:yangyang/features/chat_vault.dart'
+    show ChatVault, UsageLedger, MonthlyBudget, BudgetStop;
 import 'package:yangyang/features/chat_usage.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
@@ -257,6 +258,139 @@ void main() {
     addTearDown(connection.close);
   });
   final fails = throwsA(isA<ChatIssue>());
+  for (final tokens in [null, 3000, 1]) {
+    test('核权中另一笔结算 $tokens，未知或超出预留须停止', () async {
+      await configure();
+      final a = MonthlyBudget(owner);
+      await a.configure(model, 100, 0, 1000, 1000);
+      final now = DateTime.now();
+      await a.reserve('earlier', now, model, 20, 128);
+      authGate = Completer<void>();
+      final send = connection.send(model, question, automatic: true);
+      final result = tokens == 1
+          ? send.then<void>((_) {})
+          : expectLater(send, fails);
+      await Future<void>.delayed(Duration.zero);
+      expect(await a.ledger.read(), hasLength(1));
+      await a.settle(
+        'earlier',
+        now,
+        true,
+        tokens == null
+            ? null
+            : {'prompt_tokens': tokens, 'completion_tokens': 1},
+      );
+      authGate!.complete();
+      await result;
+      expect(requests, hasLength(tokens == 1 ? 1 : 0));
+    });
+  }
+  test('跨连接并发预占，换价不重算，跨月和重复回执', () async {
+    final a = MonthlyBudget(owner), b = MonthlyBudget(owner);
+    final dec = DateTime(2026, 12, 31), jan = DateTime(2027, 1);
+    await a.configure(model, 1, 0, 1000, 1000);
+    final first = a.reserve('a', dec, model, 20, 800);
+    final second = expectLater(
+      b.reserve('b', dec, model, 20, 800),
+      throwsA(isA<BudgetStop>()),
+    );
+    await first;
+    await second;
+    await b.configure(model, 1, 0, 2000, 2000);
+    await b.reserve('c', jan, model, 20, 200);
+    for (final n in [100, 200]) {
+      await b.settle('a', dec, true, {
+        'prompt_tokens': n,
+        'completion_tokens': 3,
+      });
+    }
+    expect((await a.read())['2026-12']['spent'], 103000);
+    expect(MonthlyBudget.held((await a.read())['2027-01']), 568000);
+    expect((await MonthlyBudget('other').read())['policy'], isNull);
+    await ChatVault.eraseFor(owner);
+    await a.settle('c', jan, true, null);
+    expect(await a.read(), isEmpty);
+  });
+  test('重启遗留在途占额并阻止自动调用，核对后手动发送仍可用', () async {
+    await configure();
+    final a = MonthlyBudget(owner);
+    await a.configure(model, 2, 0, 1000, 1000);
+    final data = await a.read();
+    final month = MonthlyBudget.month(DateTime.now());
+    data[month]['pending']['interrupted'] = {
+      'cost': 1000000,
+      'i': 1000,
+      'o': 1000,
+    };
+    await ChatVault.storage.write(key: a.key, value: jsonEncode(data));
+    await a.ledger.clear();
+    await expectLater(connection.send(model, question), fails);
+    await a.configure(model, 3, 0, 1000, 1000);
+    await expectLater(connection.send(model, question, automatic: true), fails);
+    expect(requests, isEmpty);
+    connection.confirmBudget = (notice) async => notice.contains('费用未知');
+    await connection.send(model, question);
+    expect(requests, hasLength(1));
+    expect(MonthlyBudget.held((await a.read())[month]), 1000000);
+  });
+  test('历史未知与清除、达限后测试及普通发送零调用', () async {
+    await configure();
+    final a = MonthlyBudget(owner);
+    await a.ledger.start('legacy', DateTime.now(), silicon, model, '问题', '确认');
+    await a.ledger.clear();
+    await a.configure(model, 10, 0, 1, 1);
+    await expectLater(connection.send(model, question, automatic: true), fails);
+    await a.configure(model, 10, 0, 1, 1, supplement: 10);
+    await expectLater(configure(test: true), fails);
+    await expectLater(connection.send(model, question), fails);
+    expect(requests, isEmpty);
+  });
+  test('提醒后跨月、改价、退后台、取消均释放，后台须逐次确认', () async {
+    await configure();
+    final a = MonthlyBudget(owner);
+    await a.configure(model, 100, 1, 1000, 1000);
+    for (final action in ['month', 'rate', 'pause', 'cancel']) {
+      connection.clock = () => DateTime(2026, 12);
+      connection.foreground = () => true;
+      connection.confirmBudget = (message) async {
+        expect(message, contains('达到提醒'));
+        if (action == 'month') connection.clock = () => DateTime(2027, 1);
+        if (action == 'rate') await a.configure(model, 90, 1, 1100, 1100);
+        if (action == 'pause') connection.foreground = () => false;
+        return action != 'cancel';
+      };
+      await expectLater(connection.send(model, question), fails);
+      expect(MonthlyBudget.held((await a.read())['2026-12']), 0);
+    }
+    connection.confirmBudget = null;
+    await expectLater(
+      connection.send(model, question, background: true),
+      fails,
+    );
+    expect(requests, isEmpty);
+    connection.confirmBudget = (notice) async => notice.contains('后台');
+    await connection.send(model, question, background: true);
+    expect(requests, hasLength(1));
+  });
+  test('超时保留预留，清明细及切换模型不重置', () async {
+    await configure();
+    final a = MonthlyBudget(owner);
+    await a.configure(model, 2, 0, 1000, 1000);
+    status = 408;
+    await expectLater(connection.send(model, question), fails);
+    await a.ledger.clear();
+    status = 200;
+    await expectLater(connection.send(model, question), fails);
+    await expectLater(
+      connection.configure('new/model', fake, adultConsent: true, test: true),
+      fails,
+    );
+    expect(requests, hasLength(1));
+    final b = (await a.read())[MonthlyBudget.month(DateTime.now())];
+    expect(b['spent'], greaterThan(1000000));
+    expect(MonthlyBudget.uncertain(b), isTrue);
+  });
+
   test('连接测试、拒发、超时、错误和成功仅记实际调用，不保存输入、返回或凭据', () async {
     final ledger = UsageLedger(owner);
     await configure(test: true);
@@ -1020,6 +1154,7 @@ void main() {
     expect(requests, isEmpty);
   });
   testWidgets('从助手顶部设置，取消引用不调用，确认仅附选中回复，移除密钥回到本机', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     t.view.physicalSize = const Size(430, 930);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
