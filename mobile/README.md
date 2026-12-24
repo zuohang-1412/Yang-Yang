@@ -659,3 +659,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 「小家 · 个人工具 → 孕产饮食与课程」独立使用，不必选择孕期。新增收藏时填写标题和来源，餐食可展开「选择食材与用量」。展开已保存餐食，点「生成买菜单」，勾选并确认后到「待办」查看。个人禁忌不会自动筛选食材。音乐只记来源。
 
 用隔离模拟服务运行 flutter test --no-uninstall integration_test/meal_favorites_test.dart。每个平台使用不同的虚构 PAIR 九位前缀。保留安装与服务数据，以相同前缀加 --dart-define=RESTART=true 再跑一次，先核对离线重启再换到接收账号。测试会创建关系和采购邀请，仅用于一次性环境。
+
+### v0.13.16 产后恢复与陪护
+
+小家 → 个人工具 → 产后恢复与陪护。按示例填写本地时间，可单记心情，或为休息、随访开启页内提醒。切换或暂停后需要手动重开提醒。代班另选任务和时间，加入本人待办后，在待办开启指派同步，展开该项 → 指派负责人 → 选择一人 → 核对并确认。删除该待办停止共享。
+
+模拟回归使用 integration_test/postpartum_recovery_test.dart。每台模拟器用独立虚构 PAIR，首轮及第二轮都传 --no-uninstall，第二轮增加 --dart-define=RESTART=true。保留本机安装和同一隔离服务。

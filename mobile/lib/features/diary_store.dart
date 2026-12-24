@@ -34,6 +34,7 @@ import 'backup_manifest.dart';
 import 'archive_marks.dart';
 
 part 'favorite_store.dart';
+part 'recovery_store.dart';
 part 'story_export.dart';
 part 'migration_store.dart';
 part 'archive_source.dart';

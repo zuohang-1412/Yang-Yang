@@ -1,3 +1,4 @@
+import 'recovery.dart';
 import 'meal_favorites.dart';
 import 'family_preparation.dart';
 import 'week_guide.dart';
@@ -211,6 +212,7 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
               const Center(child: CircularProgressIndicator())
             else ...[
               Text(switch (stage!) {
+                PersonalStage.recovery => '当前入口 · 产后恢复',
                 PersonalStage.period => '当前入口 · 经期记录',
                 PersonalStage.off => '入口已关闭',
                 PersonalStage.preparing => '当前入口 · 备孕',
@@ -221,6 +223,18 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
               const SizedBox(height: 8),
               const Text('不会通知家人、创建孩子档案或开启健康共享。选择仅用于显示入口，不作健康判断。'),
               const SizedBox(height: 24),
+              if (stage != PersonalStage.recovery)
+                TextButton(
+                  onPressed: busy ? null : () => update(PersonalStage.recovery),
+                  child: const Text('产后恢复与陪护'),
+                )
+              else
+                Recovery(
+                  widget.entry.owner,
+                  widget.entry.repository,
+                  revision,
+                  () => mounted && !locked && !busy,
+                ),
               MealFavorites(
                 widget.entry.owner,
                 widget.entry.repository,
@@ -237,7 +251,9 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                 active: () => mounted && !locked && !busy,
               ),
               if (stage != PersonalStage.off)
-                const Text('停用生育提醒可点下方「暂停并关闭入口」。周期、孕检和书信提醒会关闭，记录保留，长期日历仍可用。'),
+                const Text(
+                  '停用生育提醒可点下方「暂停并关闭入口」。周期、孕检、恢复和书信提醒会关闭，记录保留，长期日历仍可用。',
+                ),
               for (final item in [
                 PersonalStage.preparing,
                 PersonalStage.pregnant,
