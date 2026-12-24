@@ -1,3 +1,4 @@
+import '../../plan.dart';
 import '../../diary_store.dart' show pruneVideos;
 
 import 'dart:convert';
@@ -478,6 +479,46 @@ class IdentityRepository {
       return null;
     }
     return binding.substring(prefix.length);
+  }
+
+  // Only a session-bound eligibility receipt may be reused offline.
+  Future<String?> dailyPlans(
+    String owner, {
+    DailyPlan? save,
+    String? original,
+    String? expected,
+  }) async {
+    final revision = sessionRevision.value;
+    String? result;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final token = (await _store.read(key: sessionKey))!;
+      final receipt = '$_scope.planAdult';
+      final binding = sha256.convert(utf8.encode('$token:$owner')).toString();
+      try {
+        final answer = await _api.chatEligibility(token);
+        final allowed = answer.owner == owner && answer.eligible;
+        await _store.write(key: receipt, value: allowed ? binding : null);
+        if (!allowed) throw const ApiFailure('restricted');
+      } on ApiFailure catch (e) {
+        if (e.code != 'network') {
+          await _store.delete(key: receipt);
+          rethrow;
+        }
+        if (await _store.read(key: receipt) != binding) rethrow;
+      }
+      await _verifyOwner(owner, revision);
+      final key = '${_localKey(owner)}.plans';
+      result = await _store.read(key: key);
+      if (save != null) {
+        if (expected != result) throw StateError('计划已变化，请重新打开');
+        result = revisePlans(result, original, save, DateTime.now());
+        await _verifyOwner(owner, revision);
+        await _store.write(key: key, value: result);
+      }
+      await _verifyOwner(owner, revision);
+    });
+    return result;
   }
 
   static String _localKey(String owner) =>
