@@ -1,3 +1,5 @@
+import 'package:yangyang/features/week_book.dart';
+import 'package:yangyang/features/week_guide.dart' show guideAvailable;
 import 'package:yangyang/features/health_log.dart';
 
 import 'dart:typed_data';
@@ -166,6 +168,116 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+
+  Future<WeekBook> guide({
+    String? expected,
+    String? base,
+    WeekNote? note,
+    bool? hidden,
+  }) => repo.weekBook(
+    'owner',
+    revision,
+    active: () => true,
+    expected: expected,
+    base: base,
+    note: note,
+    hidden: hidden,
+  );
+  Future<WeekBook> setupBook() async {
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    return guide(expected: (await guide()).version, base: '2024-02-29');
+  }
+
+  test('孕周按自然日计算，拒绝无效日期、过期内容', () {
+    expect(gestation('2024-02-29', '2024-03-06'), 6);
+    expect(weekLabel(gestation('2024-02-29', '2024-03-07')), '1 周 0 天');
+    expect(gestation('2023-12-31', '2024-01-01'), 1);
+    expect(gestation('2024-03-01', '2024-02-29'), -1);
+    expect(gestation('9999-12-31', '9999-12-31'), 0);
+    for (final bad in [
+      '2023-02-29',
+      '1900-02-29',
+      '2024-04-31',
+      '0000-01-01',
+      '2024-1-1',
+    ]) {
+      expect(() => guideDate(bad), throwsFormatException);
+    }
+    expect(guideAvailable(DateTime(2027, 6, 24)), isTrue);
+    expect(guideAvailable(DateTime(2027, 6, 25)), isFalse);
+  });
+  test('损坏手册拒绝覆盖', () async {
+    final old = await setupBook();
+    final key = vault.data.keys.singleWhere(
+      (k) => vault.data[k]!.contains('2024-02-29'),
+    );
+    final raw = vault.data[key]!;
+    for (final name in ['bases', 'notes', 'version', 'hidden']) {
+      final damaged = jsonEncode((jsonDecode(raw) as Map)..remove(name));
+      vault.data[key] = damaged;
+      await expectLater(
+        guide(expected: old.version, base: '2024-03-01'),
+        throwsStateError,
+      );
+      expect(vault.data[key], damaged);
+    }
+  });
+  test('手册改期保留原日期，停用与重新开启拒绝旧写入', () async {
+    final old = await setupBook();
+    final a = await guide(
+      expected: old.version,
+      note: (subject: 'A', date: '2024-03-07', text: '手册私密甲'),
+    );
+    final b = await guide(
+      expected: a.version,
+      note: (subject: 'B', date: '2024-03-07', text: '手册私密乙'),
+    );
+    final next = await guide(expected: b.version, base: '2024-03-01');
+    expect(next.bases, ['2024-02-29', '2024-03-01']);
+    expect(next.notes.map((r) => r.base), everyElement('2024-02-29'));
+    expect(next.notes.map((r) => r.note.subject), ['A', 'B']);
+    final stopped = await guide(expected: next.version, hidden: true);
+    await repo.personalStage('owner', revision, select: PersonalStage.period);
+    await expectLater(guide(), throwsA(isA<ApiFailure>()));
+    final log = await repo.cycleLog('owner', revision, active: () => true);
+    expect(log.days, isEmpty);
+    final file = cycleFile(
+      [('2024-02-29', '2024-03-07')],
+      log.days,
+      {'2024-03-07'},
+      {'结束日'},
+    );
+    expect(jsonDecode(file), {
+      '2024-03-07': {'结束日': '2024-03-07'},
+    });
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    await expectLater(
+      guide(expected: stopped.version, hidden: false),
+      throwsStateError,
+    );
+    expect((await guide()).hidden, isTrue);
+    expect((await guide()).notes, next.notes);
+  });
+  test('手册拒绝换号、撤权、迟到写，写后失败回滚', () async {
+    final old = await setupBook();
+    final before = Map.of(vault.data);
+    Future<WeekBook> write() =>
+        guide(expected: old.version, base: '2024-03-01');
+    await expectLater(
+      repo.weekBook('other', revision, active: () => true),
+      throwsA(isA<ApiFailure>()),
+    );
+    vault.afterWrite = () => throw StateError('模拟失败');
+    await expectLater(write(), throwsStateError);
+    expect(vault.data, before);
+    vault.afterWrite = () {
+      IdentityRepository.receiptScope.value++;
+    };
+    await expectLater(write(), throwsA(isA<ApiFailure>()));
+    expect(vault.data, before);
+    vault.data.remove(IdentityRepository.bindingKey);
+    await expectLater(write(), throwsA(isA<ApiFailure>()));
+  });
   Future<HealthLog> health({
     String? expected,
     String? original,
@@ -257,6 +369,44 @@ void main() {
     expect(find.textContaining('损坏私密原文'), findsNothing);
     expect(find.textContaining('无法确认记录'), findsOneWidget);
     expect(vault.data[key], '损坏私密原文');
+  });
+  testWidgets('手册预览锁定日期，草稿不跨对象或日期，撤权隐藏', (t) async {
+    await setupBook();
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: PersonalTools('owner', repo))),
+    );
+    Future<void> hit(String label) async {
+      final f = find.text(label).last;
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await hit('小家 · 个人工具');
+
+    await hit('孕周手册');
+    final date = find.byKey(const ValueKey('guideDate'));
+    final base = find.byKey(const ValueKey('guideBase'));
+    await t.enterText(date, '2024-03-07');
+    await t.pumpAndSettle();
+    await t.enterText(base, '2024-03-01');
+    await t.pumpAndSettle();
+    await hit('预览日期影响');
+    expect(t.widget<TextField>(date).enabled, isFalse);
+    expect(t.widget<TextField>(base).enabled, isFalse);
+    await hit('取消调整');
+    expect((await guide()).bases, ['2024-02-29']);
+    await t.enterText(find.byKey(const ValueKey('guideNote')), '手册私密草稿');
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(date).enabled, isFalse);
+    expect(t.widget<TextField>(base).enabled, isFalse);
+    await hit('查看对象 B');
+    expect(find.text('正在查看对象 A'), findsOneWidget);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.textContaining('手册私密草稿'), findsNothing);
+    expect(find.text('正在查看对象 A'), findsNothing);
   });
   testWidgets('长期日历只显示所选月份，撤权关闭', (t) async {
     await addHealth();
@@ -1410,6 +1560,12 @@ void main() {
       revision,
       select: PersonalStage.pregnant,
     );
+    final start = await setupBook();
+    await guide(
+      expected: start.version,
+      note: (subject: 'A', date: '2024-03-07', text: '注销手册样例'),
+    );
+    expect(vault.data.values.any((s) => s.contains('注销手册样例')), isTrue);
     final empty = await closing.checks('owner', revision, active: () => true);
     await closing.checks(
       'owner',
@@ -1448,6 +1604,7 @@ void main() {
     await closing.decideClosure(
       const Decision(ticket: 'fixture', confirmed: true),
     );
+    expect(vault.data.values.any((s) => s.contains('注销手册样例')), isFalse);
     expect(vault.data.keys.where((k) => k.endsWith('.data')), ['other.data']);
     expect(vault.data.keys.where((k) => k.endsWith('.entry')), ['other.entry']);
   });

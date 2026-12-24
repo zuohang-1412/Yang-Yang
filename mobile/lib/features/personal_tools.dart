@@ -1,3 +1,4 @@
+import 'week_guide.dart';
 import 'preparation_folder.dart';
 import 'health_calendar.dart';
 
@@ -285,6 +286,13 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
                 onReminder: (v) => setState(() => reminder = v),
               ),
               if (stage == PersonalStage.pregnant) ...[
+                WeekGuide(
+                  widget.entry.repository,
+                  widget.entry.owner,
+                  revision,
+                  enabled: !busy,
+                  active: () => mounted && !locked && !busy,
+                ),
                 const Text(
                   '本人手动计时 · 北京时间（UTC+8）\n切换、暂停或退出只保留已记时间，不会自动结束。设备时钟改变后请核对。仅本机保存，不备份，不提供诊断或就医判断。',
                 ),
