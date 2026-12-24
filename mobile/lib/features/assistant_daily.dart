@@ -1,7 +1,8 @@
 part of 'assistant.dart';
 
 class _DailyAssistant extends ConsumerStatefulWidget {
-  const _DailyAssistant(this.revision, this.onSaved);
+  const _DailyAssistant(this.revision, this.onSaved, this.localOnly);
+  final bool localOnly;
   final int revision;
   final VoidCallback? onSaved;
 
@@ -35,8 +36,12 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
         final ok = await reviewDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
+            scrollable: true,
             title: const Text('月度预算提醒'),
-            content: Text(notice),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text(notice), controls(c)],
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(c),
@@ -53,6 +58,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
             ok == true &&
             WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       };
+    if (widget.localOnly || local.adapter != null) return id;
     try {
       choice = await connection!.load();
     } catch (_) {
@@ -60,6 +66,41 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
     }
     return id;
   }
+
+  Future<void> stopExternal(BuildContext dialog, bool remove) async {
+    if (!active) return;
+    final service = connection!;
+    final model = choice?.model;
+    local.cancel();
+    final saving = remove ? service.erase() : service.disable();
+    Navigator.pop(dialog);
+    ++sequence;
+    reviewVersion++;
+    setState(() {
+      answering = false;
+      writing = false;
+      turns.clear();
+      quote = null;
+      choice = model == null ? null : ChatChoice(model, false);
+      error = '已停止外发，正在保存。已发请求可能计费。';
+    });
+    String message;
+    try {
+      await saving;
+      message = remove ? '已删除本机密钥。已发请求可能计费。' : '已关闭外部 AI，保留本机密钥。已发请求可能计费。';
+    } on ChatIssue catch (e) {
+      message = e.message;
+    }
+    if (active && !online) {
+      setState(() {
+        if (remove && service.currentSettings) choice = null;
+        error = message;
+      });
+    }
+  }
+
+  ExternalControls controls(BuildContext c) =>
+      ExternalControls((remove) => stopExternal(c, remove));
 
   Future<void> settings() async {
     final service = connection;
@@ -102,6 +143,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
 
   void stop() {
     sequence++;
+    local.cancel();
     connection?.cancel();
     if (active) {
       setState(() {
@@ -115,7 +157,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   final focus = FocusNode();
   final scroll = ScrollController();
   bool writing = false;
-  static const channel = MethodChannel('yangyang/conversation');
+  late final local = LocalDraft(ref.read(localDraftProvider));
   final turns = <({String text, bool mine, ChatReply? citation})>[];
   bool answering = false;
   bool? available;
@@ -142,6 +184,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       dismissReview();
+      if (answering) stop();
       connection?.cancel();
     }
   }
@@ -161,6 +204,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
 
   void reset() {
     dismissReview();
+    local.cancel();
     connection?.close();
     quote = null;
     choice = null;
@@ -173,14 +217,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   }
 
   Future<void> checkDevice() async {
-    bool enabled = false;
-    try {
-      enabled = await channel.invokeMethod<bool>('available') == true;
-    } on MissingPluginException {
-      // This platform offers the local task parser only.
-    } on PlatformException {
-      enabled = false;
-    }
+    final enabled = await local.ready();
     if (active) setState(() => available = enabled);
   }
 
@@ -195,6 +232,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(reset);
+    local.cancel();
     connection?.close();
     scroll.dispose();
     field.dispose();
@@ -215,6 +253,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
 
   Future<bool> confirmReview(ChatReview review) async {
     focus.unfocus();
+    final model = choice!.model;
     final ok = await reviewDialog<bool>(
       context: context,
       builder: (c) => ValueListenableBuilder(
@@ -227,12 +266,13 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                 content: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('硅基流动 · ${choice!.model} · 可能计费', style: Leaf.caption),
+                    Text('硅基流动 · $model · 可能计费', style: Leaf.caption),
                     const Divider(),
                     Text('范围（不发送）：${review.scope}'),
                     const Divider(),
                     const Text('仅本次发送以下内容', style: Leaf.caption),
                     Text(review.content),
+                    controls(c),
                   ],
                 ),
                 actions: [
@@ -300,6 +340,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                 builder: (c) => SimpleDialog(
                   title: Text('选择${source!.label}'),
                   children: [
+                    controls(c),
                     for (final option in options)
                       SimpleDialogOption(
                         onPressed: () => Navigator.pop(c, option),
@@ -318,7 +359,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
           return;
         }
       } catch (e) {
-        if (active) {
+        if (active && version == reviewVersion) {
           setState(() => error = e is ChatIssue ? e.message : '无法核对资料或权限，未发送。');
         }
         return;
@@ -360,16 +401,13 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
             .reversed
             .map((t) => (t.mine ? '我说：' : '助手：') + t.text)
             .join('\n');
-        final reply = available == false
-            ? null
-            : await channel
-                  .invokeMethod<String>('reply', prompt)
-                  .timeout(const Duration(seconds: 30));
+        final reply = await local.generate(prompt, current);
         answer = reply?.trim().isNotEmpty == true
             ? reply!.trim()
             : fallback(text);
       }
       if (!await verify(id) || !current()) return;
+      if (external && connection!.lastReply == null) return;
       setState(
         () => say(answer, citation: external ? connection!.lastReply : null),
       );
@@ -507,16 +545,20 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                     IconButton(
                       tooltip: "AI 使用中心",
                       icon: const Icon(Icons.bar_chart),
-                      onPressed: writing || answering || connection == null
+                      onPressed: connection == null
                           ? null
                           : () => reviewDialog<void>(
                               context: context,
-                              builder: (_) => ChatUsage(connection!, choice),
+                              builder: (c) => ChatUsage(
+                                connection!,
+                                choice,
+                                stop: (remove) => stopExternal(c, remove),
+                              ),
                             ),
                     ),
                   ],
                   title: TextButton(
-                    onPressed: writing ? null : settings,
+                    onPressed: writing || widget.localOnly ? null : settings,
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -536,6 +578,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                 child: Text(
                                   online
                                       ? choice!.model.split('/').last
+                                      : widget.localOnly
+                                      ? '本机模式'
                                       : '选择模型',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -640,6 +684,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                                     Text(
                                       online
                                           ? '仅发本次问题及确认内容。切换范围清空对话。勿输入凭据、照片、位置、日记、儿童或健康资料。'
+                                          : widget.localOnly
+                                          ? '离线时可手记待办、修改时间，仍可在使用中心停用外发。'
                                           : available == false
                                           ? '点上方「选择模型」开启在线对话。\n本机仍可记待办、改时间。'
                                           : '只聊你输入的内容，不读取日记或家庭资料。',

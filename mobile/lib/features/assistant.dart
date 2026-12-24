@@ -8,6 +8,7 @@ import 'assistant_draft.dart';
 import 'chat_service.dart';
 import 'chat_settings.dart';
 import 'chat_usage.dart';
+import 'local_draft.dart';
 import 'calendar.dart' show localMinute;
 import 'diary_store.dart';
 import 'task_week.dart';
@@ -15,8 +16,9 @@ import 'task_week.dart';
 part 'assistant_daily.dart';
 
 class AssistantButton extends StatelessWidget {
-  const AssistantButton({this.onSaved, super.key});
+  const AssistantButton({this.onSaved, this.localOnly = false, super.key});
   final VoidCallback? onSaved;
+  final bool localOnly;
 
   @override
   Widget build(BuildContext context) => FilledButton.tonalIcon(
@@ -36,7 +38,7 @@ class AssistantButton extends StatelessWidget {
       final revision = IdentityRepository.sessionRevision.value;
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => _DailyAssistant(revision, onSaved),
+          builder: (_) => _DailyAssistant(revision, onSaved, localOnly),
         ),
       );
     },

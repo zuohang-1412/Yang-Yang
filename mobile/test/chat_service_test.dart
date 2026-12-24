@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:yangyang/features/local_draft.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -17,6 +20,14 @@ import 'package:yangyang/features/chat_vault.dart'
     show ChatVault, UsageLedger, MonthlyBudget, BudgetStop;
 import 'package:yangyang/features/chat_usage.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+class _SlowOwner implements IdentityRepository {
+  final ready = Completer<String?>();
+  @override
+  Future<String?> diaryOwner() => ready.future;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1012,6 +1023,187 @@ void main() {
     await expectLater(connection.send(model, question), fails);
     expect(requests, hasLength(2));
   });
+  for (final erase in [true, false]) {
+    test('确认停用立即阻断跨连接待发，身份读取延迟 $erase', () async {
+      await configure();
+      final slow = _SlowOwner();
+      final other = ChatConnection(slow, owner, createClient);
+      addTearDown(other.close);
+      final confirm = Completer<bool>();
+      final ready = Completer<void>();
+      connection.confirmBudget = (_) {
+        ready.complete();
+        return confirm.future;
+      };
+      final budget = MonthlyBudget(owner);
+      await budget.configure(model, 100, 1, 1000, 1000);
+      final rejected = expectLater(connection.send(model, question), fails);
+      await ready.future;
+      final stopped = erase ? other.erase() : other.disable();
+      addTearDown(() {
+        if (!slow.ready.isCompleted) slow.ready.complete(owner);
+      });
+      await rejected.timeout(const Duration(seconds: 2));
+      expect(
+        MonthlyBudget.held(
+          (await budget.read())[MonthlyBudget.month(DateTime.now())],
+        ),
+        0,
+      );
+      confirm.complete(true);
+      slow.ready.complete(owner);
+      await stopped;
+      connection.cancel();
+      await expectLater(configure(), fails);
+      expect(requests, isEmpty);
+      expect((await connection.load())?.enabled, erase ? isNull : isFalse);
+    });
+  }
+  for (final remove in [true, false]) {
+    test('已核权即将发送时另一连接确认停用，慢读身份仍为零调用 $remove', () async {
+      await configure();
+      final slow = _SlowOwner();
+      final peer = ChatConnection(slow, owner, createClient);
+      addTearDown(peer.close);
+      late Future<void> stop;
+      connection.foreground = () {
+        stop = remove ? peer.erase() : peer.disable();
+        return true;
+      };
+      try {
+        await expectLater(connection.send(model, question), fails);
+        expect(requests, isEmpty);
+        expect(await UsageLedger(owner).read(), isEmpty);
+      } finally {
+        slow.ready.complete(owner);
+        await stop;
+      }
+    });
+  }
+  test('关闭后不能测试留存密钥，重新启用须本人保存', () async {
+    await configure();
+    await connection.disable();
+    await connection.load();
+    await expectLater(
+      connection.configure(model, '', adultConsent: true, test: true),
+      fails,
+    );
+    expect(requests, isEmpty);
+    await connection.configure(model, '', adultConsent: true);
+    await connection.send(model, question);
+    expect(requests, hasLength(1));
+  });
+  test('停用写回报错须告知未持久化，重试删除可恢复', () async {
+    await configure();
+    final key = ChatVault.slot(owner, silicon);
+    void failWrite(String? _) => throw StateError('fixture');
+    ChatVault.storage.registerListener(key: key, listener: failWrite);
+    try {
+      await expectLater(
+        connection.disable(),
+        throwsA(
+          isA<ChatIssue>().having((e) => e.message, '提示', contains('重启后')),
+        ),
+      );
+      await expectLater(connection.send(model, question), fails);
+    } finally {
+      ChatVault.storage.unregisterListener(key: key, listener: failWrite);
+    }
+    await connection.erase();
+    expect(await connection.load(), isNull);
+    expect(requests, isEmpty);
+  });
+  test('清理晚于停用、早于停用或在停用失败后都可恢复', () async {
+    await configure();
+    final slow = _SlowOwner();
+    final other = ChatConnection(slow, owner, createClient);
+    addTearDown(other.close);
+    final first = other.disable();
+    final clear = ChatVault.eraseFor(owner);
+    slow.ready.complete(owner);
+    await Future.wait([first, clear]);
+    expect(await connection.load(), isNull);
+    await configure();
+    final older = ChatVault.eraseFor(owner);
+    final slow2 = _SlowOwner();
+    final later = ChatConnection(slow2, owner, createClient);
+    addTearDown(later.close);
+    final stopped = later.disable();
+    await older;
+    await expectLater(connection.load(), fails);
+    slow2.ready.complete(owner);
+    await stopped;
+    expect(await connection.load(), isNull);
+    await configure();
+    final key = ChatVault.slot(owner, silicon);
+    await ChatVault.storage.write(key: key, value: 'broken');
+    await expectLater(
+      connection.disable(),
+      throwsA(
+        isA<ChatIssue>().having((e) => e.message, '提示', contains('未能保存')),
+      ),
+    );
+    await expectLater(configure(), fails);
+    await ChatVault.eraseFor(owner);
+    expect(await connection.load(), isNull);
+    await configure();
+  });
+  test('停用抢占写回，旧保存不得恢复启用', () async {
+    await configure();
+    final other = ChatConnection(repo, owner, createClient);
+    addTearDown(other.close);
+    final key = ChatVault.slot(owner, silicon);
+    Future<void>? stop;
+    void interrupt(String? v) {
+      if (v != null) stop ??= other.disable();
+    }
+
+    ChatVault.storage.registerListener(key: key, listener: interrupt);
+    addTearDown(
+      () => ChatVault.storage.unregisterListener(key: key, listener: interrupt),
+    );
+    await expectLater(
+      connection.configure(model, 'sk-new-fake-12345', adultConsent: true),
+      fails,
+    );
+    await stop!;
+    expect((await connection.load())!.enabled, isFalse);
+  });
+  for (final mode in ['test', 'plain', 'extra', 'quote']) {
+    test('停用丢弃迟到回复并保留未知费用 $mode', () async {
+      await configure();
+      final other = ChatConnection(repo, owner, createClient);
+      addTearDown(other.close);
+      if (mode == 'quote') await connection.send(model, question);
+      final review = mode == 'extra' || mode == 'quote'
+          ? (await connection.preview(
+              model,
+              next,
+              mode == 'extra' ? ChatSource.todo : ChatSource.quote,
+              quote: connection.lastReply,
+            )).single
+          : null;
+      gate = Completer<void>();
+      final result = expectLater(
+        mode == 'test'
+            ? configure(test: true)
+            : connection.send(model, next, review: review),
+        fails,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(requests.length, mode == 'quote' ? 2 : 1);
+      await other.disable();
+      await result.timeout(const Duration(seconds: 2));
+      gate!.complete();
+      expect(connection.lastReply, isNull);
+      expect(
+        (await UsageLedger(
+          owner,
+        ).read()).any((e) => e['state'].toString().contains('未知')),
+        isTrue,
+      );
+    });
+  }
   test('另一连接在核权时删除，阻止旧发送、测试和保存', () async {
     final other = ChatConnection(repo, owner, createClient);
     addTearDown(other.close);
@@ -1021,6 +1213,7 @@ void main() {
       () => configure(),
       () => connection.configure(model, '', adultConsent: true),
     ]) {
+      await connection.load();
       await configure();
       final before = checks;
       authGate = Completer<void>();
@@ -1104,6 +1297,99 @@ void main() {
     }
     expect(requests, hasLength(3));
   });
+  testWidgets('本机模拟不读密钥，离线、资源不足、异常、取消和换号均不转外发', (t) async {
+    const adapter = MethodChannel('fixture/local');
+    final pending = Completer<String>();
+    var ready = true, generated = 0;
+    offline = true;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(adapter, (
+      call,
+    ) async {
+      if (call.method == 'available') return ready;
+      expect(call.method, 'reply');
+      generated++;
+      if (generated == 1) return '离线草稿';
+      if (generated == 2) throw PlatformException(code: 'resources');
+      return pending.future;
+    });
+    // Even resolving the external credential slot would block the whole test.
+    final lock = Completer<void>();
+    final barrier = ChatVault.access(ChatVault.slot(owner, silicon))
+        .serial(() => lock.future);
+    try {
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            identityProvider.overrideWithValue(repo),
+            chatClientFactory.overrideWithValue(createClient),
+            localDraftProvider.overrideWithValue(adapter),
+          ],
+          child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        ),
+      );
+      await t.tap(find.text('我的助手'));
+      await t.pumpAndSettle();
+      Future<void> send() async {
+        await t.enterText(find.byType(TextField), '你好');
+        await t.tap(find.byTooltip('发送'));
+        await t.pumpAndSettle();
+      }
+
+      await send();
+      expect(
+        find.byWidgetPredicate((w) => w is SelectableText && w.data == '离线草稿'),
+        findsOneWidget,
+      );
+      ready = false;
+      await send();
+      expect(generated, 1);
+      ready = true;
+      await send();
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is SelectableText && w.data == '我在，今天过得怎么样？',
+        ),
+        findsNWidgets(2),
+      );
+      await send();
+      await t.tap(find.byTooltip('停止'));
+      await t.pumpAndSettle();
+      await send();
+      IdentityRepository.sessionRevision.value++;
+      pending.complete('迟到的本机草稿');
+      await t.pumpAndSettle();
+    } finally {
+      lock.complete();
+      await barrier;
+    }
+    expect(generated, 4);
+    expect(
+      find.byWidgetPredicate((w) => w is SelectableText && w.data == '迟到的本机草稿'),
+      findsNothing,
+    );
+    expect(requests, isEmpty);
+    expect(checks, 0);
+  });
+  testWidgets('旧设置页在另一连接停用后不能重新启用或测试', (t) async {
+    final saved = await configure();
+    final peer = ChatConnection(repo, owner, createClient);
+    addTearDown(peer.close);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: ChatSettings(connection, saved))),
+    );
+    await peer.disable();
+    await connection.load();
+    for (final action in ['保存并使用', '测试连接']) {
+      final button = find.text(action);
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining('设置已变化'), findsOneWidget);
+    }
+    expect((await peer.load())!.enabled, isFalse);
+    expect(requests, isEmpty);
+  });
   testWidgets('旧设置换模型和编辑 ID 需重新确认，后台与换号清除草稿', (t) async {
     final old = await configure();
     await t.pumpWidget(
@@ -1153,6 +1439,52 @@ void main() {
     expect(find.text('账号已切换，请返回。'), findsOneWidget);
     expect(requests, isEmpty);
   });
+  for (final quote in [false, true]) {
+    testWidgets('核对弹窗可直接停用或清钥，旧确认不能继续 $quote', (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await configure();
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            identityProvider.overrideWithValue(repo),
+            chatClientFactory.overrideWithValue(createClient),
+          ],
+          child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        ),
+      );
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f.last);
+        await t.pumpAndSettle();
+        await t.tap(f.last);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.text('我的助手'));
+      if (quote) {
+        await t.enterText(find.byType(TextField), question);
+        await tap(find.byTooltip('发送'));
+        await tap(find.text('引用回复'));
+        await t.enterText(find.byType(TextField), next);
+        await tap(find.byTooltip('发送'));
+      } else {
+        await t.enterText(find.byType(TextField), question);
+        await tap(find.byTooltip('附加内容'));
+        await tap(find.text('本次偏好'));
+        await tap(find.text('本次偏好 · 简短回答'));
+      }
+      expect(find.text('确认发送'), findsOneWidget);
+      if (quote) {
+        await tap(find.text('清除密钥'));
+        await tap(find.text('确认删除'));
+      } else {
+        await tap(find.text('关闭外部 AI'));
+      }
+      expect(find.text('确认发送'), findsNothing);
+      expect(find.text('选择模型'), findsOneWidget);
+      expect((await connection.load())?.enabled, quote ? isNull : isFalse);
+      expect(requests, hasLength(quote ? 1 : 0));
+    });
+  }
   testWidgets('从助手顶部设置，取消引用不调用，确认仅附选中回复，移除密钥回到本机', (t) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     t.view.physicalSize = const Size(430, 930);

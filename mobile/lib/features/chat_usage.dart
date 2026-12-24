@@ -6,9 +6,10 @@ import 'chat_vault.dart' show UsageLedger, MonthlyBudget, BudgetData;
 typedef _Row = Map<String, dynamic>;
 
 class ChatUsage extends StatefulWidget {
-  const ChatUsage(this.connection, this.choice, {super.key});
+  const ChatUsage(this.connection, this.choice, {this.stop, super.key});
   final ChatConnection connection;
   final ChatChoice? choice;
+  final void Function(bool)? stop;
   @override
   State<ChatUsage> createState() => _ChatUsageState();
 }
@@ -22,6 +23,9 @@ class _ChatUsageState extends State<ChatUsage> {
   Widget build(BuildContext context) => Dialog.fullscreen(
     child: Scaffold(
       appBar: AppBar(title: const Text('AI 使用中心')),
+      bottomNavigationBar: widget.stop == null
+          ? null
+          : SafeArea(child: ExternalControls(widget.stop!)),
       body: FutureBuilder(
         future: rows,
         builder: (context, snapshot) {
@@ -317,5 +321,41 @@ class _BudgetPanelState extends State<_BudgetPanel> {
         ],
       );
     },
+  );
+}
+
+// Works even while usage is loading or the current request is awaiting consent.
+class ExternalControls extends StatefulWidget {
+  const ExternalControls(this.stop, {super.key});
+  final void Function(bool remove) stop;
+  @override
+  State<ExternalControls> createState() => _ExternalControlsState();
+}
+
+class _ExternalControlsState extends State<ExternalControls> {
+  bool removing = false;
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (removing) const Text('删除本账号在本机保存的密钥？已发请求可能计费。删除不会吊销服务商密钥。'),
+      Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          TextButton(
+            onPressed: removing
+                ? () => setState(() => removing = false)
+                : () => widget.stop(false),
+            child: Text(removing ? '保留密钥' : '关闭外部 AI'),
+          ),
+          TextButton(
+            onPressed: removing
+                ? () => widget.stop(true)
+                : () => setState(() => removing = true),
+            child: Text(removing ? '确认删除' : '清除密钥'),
+          ),
+        ],
+      ),
+    ],
   );
 }

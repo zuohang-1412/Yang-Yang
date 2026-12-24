@@ -16,12 +16,14 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'package:yangyang/features/diary_store.dart';
+import 'package:yangyang/features/local_draft.dart';
 import 'package:yangyang/features/startup/presentation/startup_screen.dart';
 
 void main() {
   Future<void> start(
     WidgetTester t, {
     Future<Response> Function(Request)? onRequest,
+    MethodChannel? localModel,
     String? legacySettings,
     bool personal = false,
     Future<void>? gate,
@@ -65,6 +67,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          localDraftProvider.overrideWithValue(localModel),
           identityProvider.overrideWithValue(
             IdentityRepository(
               ApiClient(Transport(client)),
@@ -584,9 +587,10 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  Future<void> dailyStart(WidgetTester t) async {
+  Future<void> dailyStart(WidgetTester t, {MethodChannel? model}) async {
     await start(
       t,
+      localModel: model,
       onRequest: (r) async {
         expect(r.method, 'GET');
         if (r.url.path == '/v1/me') {
@@ -720,7 +724,7 @@ void main() {
       prompts.add(c.arguments as String);
       return prompts.length == 1 ? '你想聊聊今天的事吗？' : delayed.future;
     });
-    await dailyStart(t);
+    await dailyStart(t, model: channel);
     await t.ensureVisible(find.text('我的助手'));
     await t.tap(find.text('我的助手'));
     await t.pumpAndSettle();
