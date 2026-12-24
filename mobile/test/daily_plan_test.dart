@@ -48,7 +48,7 @@ void main() {
     );
     await store.write(
       key: key,
-      value: '[["2026-12-25","散步",0,20,["complete",20,""]],["2026-12-31","拉伸",0,20,["partial",12,""]]]',
+      value: '[["2026-12-25","组合训练",0,5,["complete",20,"本人感受"],[{"目标":"日常活动","可用时间":"5 分钟","器材":"无器材","经验":"有基础","排除项":"排除跳跃"},[["原地踏步",80,30],["左右移步",80,30],["站姿伸展",80,0]]]],["2026-12-31","拉伸",0,20,["partial",12,""]]]',
     );
     var now = DateTime(2026, 12, 31, 23, 59, 50);
     await t.pumpWidget(
@@ -69,6 +69,22 @@ void main() {
     await t.pump(const Duration(seconds: 10));
     expect(find.text('2026-12-26 至 2027-01-01'), findsOneWidget);
     expect(find.text('七天实练 12 分钟'), findsOneWidget);
+    expect(find.text('上周 · 2026-12-19 至 2026-12-25'), findsOneWidget);
+    expect(find.text('上周登记 1 次，实练 20 分钟，跳过 0 次'), findsOneWidget);
+    Future<void> open(String label) async {
+      await t.ensureVisible(find.text(label));
+      await t.pumpAndSettle();
+      await tap(label);
+    }
+
+    final before = await store.read(key: key);
+    await open('回查上周记录');
+    expect(find.text('本人感受'), findsNothing);
+    await open('2026-12-25 · 组合训练');
+    expect(find.textContaining('原地踏步 · 80 秒 · 间歇 30 秒'), findsOneWidget);
+    expect(find.text('本人感受'), findsOneWidget);
+    await open('回顾七天进展');
+    expect(await store.read(key: key), before);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await t.pumpAndSettle();

@@ -249,13 +249,29 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
       child: const Text('取消登记'),
     ),
   ];
+  Widget recordTile(DailyPlan p) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text('${p.day} · ${p.activity}'),
+    subtitle: Text(
+      p.training == null
+          ? '尚未登记'
+          : '${p.training!.outcome.label} · 实练 ${p.training!.minutes} 分钟',
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => setState(() {
+      view = DateTime.parse(p.day);
+      reviewing = false;
+      message = null;
+    }),
+  );
+
   List<Widget> review() {
     final week = TrainingWeek(raw, widget.entry.now());
+    final previous = week.previous;
     return [
-      Text(
-        '${week.days.keys.last} 至 ${week.days.keys.first}',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
+      Text('训练进展小结', style: Theme.of(context).textTheme.titleLarge),
+      const Text('仅在本机统计，近七天含今天。'),
+      Text(week.range, style: Theme.of(context).textTheme.titleMedium),
       Text(
         '七天实练 ${week.minutes} 分钟',
         style: Theme.of(context).textTheme.headlineSmall,
@@ -266,29 +282,27 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
           for (final o in Outcome.values) Text('${o.label} ${week.count(o)} 次'),
         ],
       ),
+      if (week.pending > 0) Text('另有 ${week.pending} 条计划尚未登记'),
+      const Divider(),
+      Text('上周 · ${previous.range}'),
+      Text(previous.priorSummary),
       const Divider(),
       if (week.days.values.nonNulls.isEmpty)
         const Text('这七天还没有计划')
       else
         for (final entry in week.days.entries)
           if (entry.value case final p?)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('${p.day} · ${p.activity}'),
-              subtitle: Text(
-                p.training == null
-                    ? '尚未登记'
-                    : '${p.training!.outcome.label} · 实练 ${p.training!.minutes} 分钟',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => setState(() {
-                view = DateTime.parse(p.day);
-                reviewing = false;
-                message = null;
-              }),
-            )
+            recordTile(p)
           else
             Text('${entry.key} · 无计划'),
+      if (previous.records.isNotEmpty)
+        ExpansionTile(
+          title: const Text('回查上周记录'),
+          children: [
+            for (final p in previous.days.values.nonNulls)
+              if (p.training != null) recordTile(p),
+          ],
+        ),
       TextButton(
         onPressed: () => setState(() => reviewing = false),
         child: const Text('返回日计划'),

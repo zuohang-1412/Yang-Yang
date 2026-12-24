@@ -527,3 +527,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ## v0.12.13 审改并采用草稿
 
 在隔离本机身份服务和全新虚构账户环境运行。Android 先反向转发 18175，iOS 用默认模拟器设备集。两端串行在 mobile 目录执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18175 --dart-define=ADOPT=true integration_test/model_settings_test.dart`。首轮预置骑行，走首页运动入口，替换末步并从 80 秒改到 20 秒，先取消与放弃，再重新生成并采用。驱动补入 17 分钟虚构实练。终止应用，保留安装，加 `--dart-define=RESTORE=true` 再跑一轮，检查计划和实练。另用 TRAINING=true 替代 ADOPT=true 可验证当天已有实练时阻止替换。模型为 MockClient，勿连接真实凭据。单元边界见 test/training_draft_test.dart。
+
+## v0.12.14 在本机整理训练进展小结
+
+使用全新虚构账号和隔离的回环身份服务，Android 先反向转发 18176。在 mobile 目录分别执行 `yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-define=YY_API_ORIGIN=http://127.0.0.1:18176 integration_test/week_test.dart`。保留安装、终止应用，加 `--dart-define=MODE=restore` 重跑。首轮补入历史计划，界面登记三次。两轮回查各条计划与感受，核对 32 分钟、上周空态和零模型请求，恢复轮更正为 35 分钟。跨期、组合训练、换号与成人限制见 test/week_test.dart 和 test/daily_plan_test.dart。

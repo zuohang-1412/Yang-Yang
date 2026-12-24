@@ -157,13 +157,26 @@ int totalMinutes(String? raw) =>
 
 class TrainingWeek {
   final days = <String, DailyPlan?>{};
-  TrainingWeek(String? raw, DateTime today) {
-    final plans = decodePlans(raw);
+  TrainingWeek(String? raw, DateTime today) : this._(decodePlans(raw), today);
+
+  TrainingWeek._(this._plans, this._end) {
+    final today = _end;
+    final plans = _plans;
     for (var i = 0; i < 7; i++) {
       final day = planDay(DateTime(today.year, today.month, today.day - i));
       days[day] = plans[day];
     }
   }
+  final Map<String, DailyPlan> _plans;
+  final DateTime _end;
+  TrainingWeek get previous =>
+      TrainingWeek._(_plans, DateTime(_end.year, _end.month, _end.day - 7));
+  String get range => '${days.keys.last} 至 ${days.keys.first}';
+  int get pending => days.values.nonNulls.length - records.length;
+  String get priorSummary => records.isEmpty
+      ? '上周暂无记录'
+      : '上周登记 ${records.length} 次，实练 $minutes 分钟，跳过 ${count(Outcome.skipped)} 次';
+
   Iterable<Training> get records =>
       days.values.map((p) => p?.training).nonNulls;
   int count(Outcome outcome) =>
