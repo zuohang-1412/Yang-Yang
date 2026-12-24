@@ -1,3 +1,4 @@
+import 'package:yangyang/features/child_home.dart';
 import 'package:yangyang/features/birth_story.dart';
 import 'package:yangyang/features/week_book.dart';
 import 'package:yangyang/features/week_guide.dart' show guideAvailable;
@@ -86,6 +87,7 @@ class _Closure extends Transport {
 }
 
 class _Choices extends Transport {
+  bool reverse = false;
   int version = 1;
   String home = 'family-0001', grant = 'grant-a';
   bool revoked = false;
@@ -102,14 +104,14 @@ class _Choices extends Transport {
     return {
       'items': [
         if (!revoked)
-          for (final n in [1, 2])
+          for (final n in reverse ? [2, 1] : [1, 2])
             {
               'storyRef': 'person-$n',
               'childName': '同名',
               'familyName': '小家',
               'familyId': home,
               'rosterVersion': version,
-              'childNumber': n,
+              'childNumber': reverse ? 3 - n : n,
               'childRef': 'child-000$n',
               'authorizationRef': '$grant-$n',
             },
@@ -1206,6 +1208,120 @@ void main() {
     expect(find.textContaining('未能核实安排'), findsOneWidget);
     expect(find.textContaining('安排编号'), findsNothing);
     expect(link.calls, ['family-a/read', 'family-b/read', 'family-b/cancel']);
+  });
+
+  test('首页选择按人、家庭、档案和授权分开，改序不串档且并发不覆盖', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    String owner = 'owner';
+    Future<Map<LetterChild, HomeChoice>> read() =>
+        repo.homeChoices(owner, revision, settings: true);
+    Future<HomeChoice> save(
+      LetterChild child,
+      HomeChoice before,
+      HomeEntry entry,
+    ) => repo.homeChoice(
+      owner,
+      revision,
+      child,
+      expected: before,
+      choose: entry,
+      active: () => true,
+    );
+    final original = await read();
+    final a = original.keys.first, b = original.keys.last;
+    final empty = original[a]!;
+    final first = save(a, empty, HomeEntry.reading);
+    await expectLater(save(a, empty, HomeEntry.feeding), throwsStateError);
+    final saved = await first;
+    expect(await save(a, empty, HomeEntry.reading), saved);
+    await save(b, empty, HomeEntry.feeding);
+    link.reverse = true;
+    link.version++;
+    final reordered = await read();
+    expect(reordered.values.first.entry, HomeEntry.feeding);
+    expect(reordered.values.last, saved);
+    await expectLater(save(a, saved, HomeEntry.feeding), throwsStateError);
+    link.home = 'family-0002';
+    expect((await read()).values.every((v) => v == empty), isTrue);
+    await save((await read()).keys.last, empty, HomeEntry.feeding);
+    link.home = 'family-0001';
+    expect((await read()).values.last, saved);
+    owner = 'other';
+    await expectLater(read(), throwsA(isA<ApiFailure>()));
+    vault.data[IdentityRepository.bindingKey] =
+        '${sha256.convert(utf8.encode('fixture'))}:other';
+    expect((await read()).values.last, empty);
+    await save((await read()).keys.last, empty, HomeEntry.feeding);
+    owner = 'owner';
+    vault.data[IdentityRepository.bindingKey] =
+        '${sha256.convert(utf8.encode('fixture'))}:owner';
+    expect((await read()).values.last, saved);
+    final snapshot = Map.of(vault.data);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(
+      save(reordered.keys.last, saved, HomeEntry.feeding),
+      throwsStateError,
+    );
+    expect(vault.data, snapshot);
+    expect(await read(), isEmpty);
+    link.revoked = false;
+    link.grant = 'replacement';
+    expect((await read()).values.last, empty);
+    final close = _Closure();
+    addTearDown(close.close);
+    await IdentityRepository(
+      ApiClient(close),
+      vault,
+    ).decideClosure(const Decision(ticket: 'fixture', confirmed: true));
+    expect(vault.data.values.any((v) => v.contains('"reading"')), isFalse);
+    expect(vault.data.values.any((v) => v.contains('"feeding"')), isTrue);
+  });
+
+  testWidgets('选择孩子、收起、切家和后台使旧首页按钮失效', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: ChildHome(repo, 'owner')),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    for (final action in ['切换', '收起', '切家', '后台']) {
+      if (find.text('按人选择首页').evaluate().isNotEmpty) {
+        await tap(find.text('按人选择首页'));
+      }
+      await tap(find.byType(OutlinedButton).first);
+      final old = t
+          .widget<ChoiceChip>(find.byType(ChoiceChip).first)
+          .onSelected!;
+      switch (action) {
+        case '切换':
+          await tap(find.byType(OutlinedButton).last);
+        case '收起':
+          await tap(find.text('收起设置'));
+        case '切家':
+          IdentityRepository.receiptScope.value++;
+        case '后台':
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      }
+      old(true);
+      await t.pumpAndSettle();
+      expect(await repo.homeChoices('owner', revision), isEmpty);
+    }
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
   });
 
   test('同名档案的并发提交、重复、换号与重授权隔离', () async {

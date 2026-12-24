@@ -1,5 +1,6 @@
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
+import '../../child_home.dart';
 import '../../personal_tools.dart';
 import '../../receipt.dart';
 import '../../reminders.dart';
@@ -549,6 +550,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        if (_tab == 0 && !_failed)
+                          ChildHome(
+                            widget.repository,
+                            profile.yangyangId,
+                            key: ValueKey((profile.yangyangId, _revision)),
+                          ),
                         _Heading('最近时光', '全部时光', () => _switch(1)),
                         Surface(
                           padding: 3,

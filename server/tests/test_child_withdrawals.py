@@ -38,6 +38,13 @@ def test_withdrawal_suspends_joint_only_and_rechecks_on_restore(client, engine):
     outsider = register(client, 1252)
     before = home(client, a)
     assert roles(client, b)[0]["managers"]
+
+    def choices():
+        result = client.get("/v1/managed-children", headers=bearer(b))
+        assert result.status_code == 200
+        return result.json()["items"]
+
+    (original,) = choices()
     req = withdrawal(grant)
     assert client.post(WITHDRAW, json=req).status_code == 401
     post(client, outsider, WITHDRAW, req, 404)
@@ -54,6 +61,7 @@ def test_withdrawal_suspends_joint_only_and_rechecks_on_restore(client, engine):
     case = post(client, a, WITHDRAW, req)
     assert case["reason"] == "withdrawal" and case["status"] == "submitted"
     assert case["sourceTail"] == grant["authorizationRef"][-6:].upper()
+    assert not choices()
     assert not roles(client, b)
     assert [m["role"] for m in roles(client, a)[0]["managers"]] == ["primary"]
     assert not scopes(client, a) and suspended(client, a) == [grant]
@@ -74,6 +82,7 @@ def test_withdrawal_suspends_joint_only_and_rechecks_on_restore(client, engine):
     case = post(client, a, ACTIONS, action(case, "appeal"))
     assert not roles(client, b)
     simulate(engine, case, "restored")
+    assert choices()[0]["storyRef"] == original["storyRef"]
     restored = post(client, a, WITHDRAW, req)
     assert restored["status"] == "restored"
     assert [e["status"] for e in restored["history"]] == [

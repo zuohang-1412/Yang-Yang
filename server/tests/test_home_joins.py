@@ -435,6 +435,12 @@ def test_two_households_independent_care(client, engine):
             params,
         )
 
+    path = "/v1/managed-children"
+    left, right = items(client, m, path)
+    assert left["familyId"] != right["familyId"]
+    assert left["authorizationRef"] == right["authorizationRef"]
+    assert left["storyRef"] != right["storyRef"]
+
     grants = []
     for i, owner in enumerate([m, a]):
         device = TestClient(client.app)
@@ -477,6 +483,7 @@ def test_two_households_independent_care(client, engine):
         post(device, elder, VIEW, scope, 409)
         answer(device, elder, grant)
         post(device, elder, VIEW, scope)
+        assert not items(device, elder, path)
         assert not items(device, elder, "/v1/growth")
         grants.append((device, elder, grant, scope))
     stop(client, m, grants[0][2])

@@ -671,3 +671,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 「家人 → 给宝宝留出生故事」查现有档案，选豆豆，输入后保存，另点查看本人已关联的信件。无需开启孕期。只留本机，跨设备不合并。
 
 本机隔离模拟服务使用独立测试库和单次虚构建档同意。对同一设备连续执行两次 `flutter test --no-uninstall -d <设备> integration_test/birth_story_test.dart --dart-define=PHONE=<虚构手机号> --dart-define=YY_API_ORIGIN=<本机回环服务>`，第二轮追加 `--dart-define=RESTORE=true` 核实会话摘要。可选 CHECK_EXPIRY=true 仅用于隔离夹具，第二轮在等待提示出现时结束该测试档案的代管授权。Android 需先反向转发测试端口。
+
+## v0.14.1 按人选择首页
+
+首页展开「按人选择首页」，按小家和档案选孩子，再选阅读或喂养。收起设置，核对每个入口下的对象。偏好只在本人本机生效，联网确认代管后展示，暂不能从入口新增记录。
+
+在隔离的本地模拟服务运行 integration_test/child_home_test.dart。为每端指定不同虚构 PHONE 和回环 YY_API_ORIGIN，首次注册后分别给首次建家和第二个孩子注入单次测试同意。两轮均用 flutter test --no-uninstall，第二轮同设备加 --dart-define=RESTORE=true，校验安全存储中的会话摘要并直接查看首页。可选 CHECK_EXPIRY=true 在断网等待期间仅于临时库结束豆豆代管，重连应仅见弟弟。禁止使用真实账号或原库。
