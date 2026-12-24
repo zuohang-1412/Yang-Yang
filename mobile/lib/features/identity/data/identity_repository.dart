@@ -1,3 +1,5 @@
+import '../../preparation_record.dart';
+
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../plan.dart';
@@ -773,6 +775,74 @@ class IdentityRepository {
     if (await _store.read(key: key) != value) throw StateError('保存失败');
   }
 
+  Future<PreparationFolder> preparation(
+    String owner,
+    int revision, {
+    required bool Function() active,
+    String? expected,
+    int? index,
+    PreparationRecord? record,
+  }) async {
+    final scope = receiptScope.value;
+    late PreparationFolder result;
+    await _change(() async {
+      Future<void> verify() async {
+        final stage = await _store.read(key: '${_localKey(owner)}.entry');
+        await _verifyOwner(owner, revision);
+        if (!active() ||
+            scope != receiptScope.value ||
+            stage != PersonalStage.preparing.name) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'preparation');
+      final before = await _store.read(key: key);
+      // A pause followed by a new selection must invalidate pending drafts.
+      final epoch = await _store.read(key: _epochKey(owner)) ?? 'initial';
+      Future<PreparationFolder> read(String? raw) async {
+        final data = await decodeFolder(raw);
+        return (version: '$epoch:${data.version}', records: data.records);
+      }
+
+      result = await read(before);
+      await verify();
+      if (expected == null && index == null && record == null) return;
+      if (expected != result.version) throw StateError('资料已变更');
+      final next = result.records.toList();
+      await record?.validate();
+      if (index == null) {
+        next.add(record!);
+      } else if (record == null) {
+        next.removeAt(index);
+      } else {
+        next[index] = record;
+      }
+      final encoded = encodeFolder((version: const Uuid().v4(), records: next));
+      await verify();
+      try {
+        await _store.write(key: key, value: encoded);
+        await _flushLocal();
+        final saved = await _store.read(key: key);
+        if (saved != encoded) throw StateError('写入失败');
+        result = await read(saved);
+        await verify();
+      } catch (_) {
+        // The identity queue also serializes rollback with sign-out and closure.
+        if (before == null) {
+          await _store.delete(key: key);
+        } else {
+          await _store.write(key: key, value: before);
+        }
+        await _flushLocal();
+        if (await _store.read(key: key) != before) throw StateError('请重新核对资料');
+        rethrow;
+      }
+    });
+    return result;
+  }
+
   Future<CheckCalendar> checks(
     String owner,
     int revision, {
@@ -1427,6 +1497,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'checks'));
+        await _store.delete(key: _letterKey(owner, 'preparation'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
         for (final part in ['days', 'forecast', 'prompt']) {

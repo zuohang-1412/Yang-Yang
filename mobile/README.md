@@ -621,3 +621,15 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ```
 
 SUITE 分别为 cycle_trends 和 companion_time。临时服务副本保留 mobile/integration_test/backup_sample.dart，单独测试数据库逐 schema 运行迁移和测试。
+
+### v0.13.10 备孕资料夹
+
+在独立临时 PostgreSQL 和本机模拟服务中，仅用虚构数据。服务端临时副本须包含 mobile/integration_test/backup_sample.dart。下例服务只监听本机 18742，Android 用 adb reverse 转发同端口。每套测试使用新号码，同一台模拟器依次运行 start、restore，保留安装。两端串行运行。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=PAIR="$PAIR" --dart-define=MODE="$MODE" "integration_test/${SUITE}_test.dart"
+```
+
+- preparation 使用偶数 9400 至 9418，首次自动注册下一号码。本人从实际入口操作，选图通道注入虚构 PNG，核对冷启读回的全部字节及原图宽度。断网与通知通道由驱动模拟。
+- companion_time 使用偶数 9300 至 9318，先在隔离服务用 tests.test_child_registration.pair 建虚构伴侣。通过资料仓库预置报告，检查陪同邀请字段、收件及家庭搜索。
+- personal_tools_test.dart 覆盖选图失活及迟到回调、换号、写入回滚、注销清理和周期导出。不要用真实健康资料、相册或生产服务测试。
