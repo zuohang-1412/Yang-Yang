@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../app/design.dart';
@@ -22,6 +23,7 @@ class _ChatSettingsState extends State<ChatSettings>
   late bool custom = model.text != silicon.recommended;
   late bool replacing = widget.previous == null;
   late bool agreed = widget.previous != null;
+  int draft = 0;
   bool busy = false, success = false;
   String? message;
   late final int opened;
@@ -49,6 +51,7 @@ class _ChatSettingsState extends State<ChatSettings>
   }
 
   void discardDraft() {
+    draft++;
     widget.connection.cancel();
     secret.clear();
     model.text = widget.previous?.model ?? silicon.recommended;
@@ -96,6 +99,7 @@ class _ChatSettingsState extends State<ChatSettings>
 
   Future<void> run(Future<void> Function() op) async {
     if (busy || !active) return;
+    final started = draft;
     FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
@@ -105,9 +109,9 @@ class _ChatSettingsState extends State<ChatSettings>
     try {
       await op();
     } on ChatIssue catch (issue) {
-      message = issue.message;
+      if (started == draft) message = issue.message;
     } catch (_) {
-      message = '未能完成操作，请解锁手机并重新核对设置。';
+      if (started == draft) message = '未能完成操作，请解锁手机并重新核对设置。';
     } finally {
       if (active) setState(() => busy = false);
     }
@@ -117,6 +121,7 @@ class _ChatSettingsState extends State<ChatSettings>
     if (opened != widget.connection.settingsVersion) {
       throw const ChatIssue("设置已变化，请返回后重新打开。");
     }
+    final started = draft;
     final value = replacing ? secret.text.trim() : '';
     if (replacing && value.isEmpty) throw const ChatIssue('请填写硅基流动的 API Key。');
     await widget.connection.configure(
@@ -125,7 +130,7 @@ class _ChatSettingsState extends State<ChatSettings>
       adultConsent: agreed,
       test: test,
     );
-    if (!mounted || !active) return;
+    if (!mounted || !active || started != draft) return;
     if (test) {
       setState(() {
         success = true;
@@ -221,6 +226,17 @@ class _ChatSettingsState extends State<ChatSettings>
                   const SizedBox(height: 12),
                   TextField(
                     controller: model,
+                    enableIMEPersonalizedLearning: false,
+                    inputFormatters: [
+                      TextInputFormatter.withFunction((old, next) {
+                        if (!resemblesKey(next.text)) return next;
+                        setState(() {
+                          agreed = success = false;
+                          message = '模型 ID 不能包含密钥，请在 API Key 栏填写。';
+                        });
+                        return old;
+                      }),
+                    ],
                     enabled: !busy,
                     autocorrect: false,
                     enableSuggestions: false,
@@ -327,7 +343,7 @@ class _ChatSettingsState extends State<ChatSettings>
                   child: const Text('测试连接'),
                 ),
                 const Text(
-                  '测试可跳过，仅发送固定问候语，可能计费。',
+                  '可跳过测试，直接保存。测试只发「$connectionSample」不带对话或家庭资料，不保存设置。计入用量和预算，可能收费。',
                   style: Leaf.caption,
                   textAlign: TextAlign.center,
                 ),

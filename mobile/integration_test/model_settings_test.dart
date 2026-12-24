@@ -38,6 +38,7 @@ void main() {
     );
     final link = Transport();
     Completer<void>? delay;
+    int status = 200;
     final calls = <http.Request>[];
     addTearDown(link.close);
     final c = ProviderContainer(
@@ -46,6 +47,10 @@ void main() {
           () => MockClient((request) async {
             calls.add(request);
             await delay?.future;
+            if (status == 408) throw TimeoutException('sk-private-fixture');
+            if (status != 200) {
+              return http.Response('sk-private-fixture', status);
+            }
             return http.Response.bytes(
               utf8.encode(
                 jsonEncode({
@@ -253,6 +258,69 @@ void main() {
       find.byWidgetPredicate((w) => w is SelectableText && w.data == '模拟回复成功'),
       findsOneWidget,
     );
+    if (const bool.fromEnvironment('PROBE')) {
+      await hit('demo');
+      await hit('更换密钥');
+      await t.enterText(find.byType(TextField).last, 'sk-private-fixture');
+      await Scrollable.ensureVisible(t.element(check), alignment: 0.5);
+      await t.pumpAndSettle();
+      await t.tap(check);
+      var count = 1;
+      for (final outcome in {
+        200: '连接成功',
+        401: 'API Key 无效',
+        402: '余额不足',
+        408: '请求超时',
+      }.entries) {
+        status = outcome.key;
+        await hit('测试连接');
+        await see(outcome.value);
+        expect(calls, hasLength(++count));
+        final request = calls.last;
+        expect(request.url, silicon.endpoint);
+        expect(
+          request.headers['Authorization'] == 'Bearer sk-private-fixture',
+          isTrue,
+        );
+        expect(jsonDecode(utf8.decode(request.bodyBytes)), {
+          'model': 'fixture/demo',
+          'messages': [
+            {'role': 'user', 'content': '请只回复“你好”。'},
+          ],
+          'stream': false,
+          'max_tokens': 128,
+        });
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Text && (w.data ?? '').contains('sk-private-fixture'),
+          ),
+          findsNothing,
+        );
+      }
+      await t.ensureVisible(find.byType(CloseButton).last);
+      await t.pumpAndSettle();
+      await t.tap(find.byType(CloseButton).last);
+      await t.pumpAndSettle();
+      status = 200;
+      await t.enterText(find.byType(TextField), '描写山林');
+      await t.tap(find.byTooltip('发送'));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 100 && calls.length < 6; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      await t.pumpAndSettle();
+      expect(calls, hasLength(6));
+      expect(
+        calls.last.headers['Authorization'] == 'Bearer sk-replaced-fixture',
+        isTrue,
+      );
+      await t.tap(find.byTooltip('AI 使用中心'));
+      await see('调用 6 次');
+      await see('本人测试连接');
+      await see('超时 · 费用待核对');
+      debugPrint('PROBE_OK');
+      return;
+    }
     Future<void> attach() async {
       await t.enterText(find.byType(TextField), '如何整理书桌？');
       await t.pumpAndSettle();

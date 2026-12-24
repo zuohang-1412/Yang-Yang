@@ -31,11 +31,15 @@ class ChatIssue implements Exception {
   final String message;
 }
 
+const connectionSample = '请只回复“你好”。';
+final _keyMarker = RegExp(r'(^|[^a-z0-9])sk-', caseSensitive: false);
+bool resemblesKey(String text) => _keyMarker.hasMatch(text);
+
 bool validModel(String id) =>
     RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*){0,3}$')
         .hasMatch(id) &&
     id.length <= 120 &&
-    !id.startsWith('sk-');
+    !resemblesKey(id);
 
 bool validKey(String key) =>
     RegExp(r'^[A-Za-z0-9._~+/=-]{12,512}$').hasMatch(key);
@@ -305,7 +309,9 @@ class ChatConnection {
       throw const ChatIssue('外部 AI 已关闭，请先保存并使用，再测试留存密钥。');
     }
     final secret = replacement.isEmpty ? saved?.secret : replacement;
-    if (secret == null || !validKey(secret) || model.contains(secret)) {
+    if (secret == null ||
+        !validKey(secret) ||
+        model.toLowerCase().contains(secret.toLowerCase())) {
       throw const ChatIssue('请粘贴完整的硅基流动 API Key，不要包含空格或 Bearer。');
     }
     return secret;
@@ -323,7 +329,7 @@ class ChatConnection {
     final current = _generation;
     final secret = await _resolve(current, model, replacement, test: test);
     if (test) {
-      await _request(current, model, secret, '请只回复“你好”。', test: true);
+      await _request(current, model, secret, connectionSample, test: true);
     } else {
       await _eligible(current);
       await _scope(current);
@@ -561,6 +567,9 @@ class ChatConnection {
         client.send(request).timeout(const Duration(seconds: 45)),
       );
       _check(current);
+      if (response.statusCode == 408 || response.statusCode == 504) {
+        throw TimeoutException('provider');
+      }
       if (response.statusCode != 200) {
         throw ChatIssue(switch (response.statusCode) {
           401 => 'API Key 无效或已撤销，请在顶部更换。',
@@ -590,7 +599,8 @@ class ChatConnection {
       final content = result['choices'][0]['message']['content'];
       if (content is! String ||
           content.trim().isEmpty ||
-          content.contains(secret) ||
+          content.toLowerCase().contains(secret.toLowerCase()) ||
+          resemblesKey(content) ||
           content.length > 12000) {
         throw const FormatException();
       }
