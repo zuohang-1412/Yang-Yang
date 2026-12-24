@@ -12,6 +12,7 @@ import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/assistant.dart';
 import 'package:yangyang/features/chat_service.dart';
+import 'package:yangyang/features/chat_settings.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
@@ -22,6 +23,8 @@ void main() {
   late IdentityRepository repo;
   late ChatConnection connection;
   late bool eligible;
+  bool offline = false;
+  int checks = 0;
   late String currentOwner;
   late int status;
   late List<Request> requests;
@@ -51,6 +54,8 @@ void main() {
   Future<ChatChoice> configure({bool test = false}) =>
       connection.configure(model, fake, adultConsent: true, test: test);
   setUp(() {
+    offline = false;
+    checks = 0;
     eligible = true;
     currentOwner = owner;
     status = 200;
@@ -63,10 +68,15 @@ void main() {
     });
     final local = MockClient((request) async {
       expect(request.url.path, '/v1/me/chat-eligibility');
+      checks++;
+      for (final value in [fake, model, question, 'Other/Chat']) {
+        expect(request.headers.toString(), isNot(contains(value)));
+      }
       expect(request.method, 'GET');
       expect(request.body, isEmpty);
       expect(request.url.query, isEmpty);
       expect(request.headers['Authorization'], 'Bearer fixture');
+      if (offline) throw const ApiFailure('network');
       return Response(
         jsonEncode({'owner': currentOwner, 'eligible': eligible}),
         200,
@@ -85,6 +95,7 @@ void main() {
     expect(silicon.recommended, model);
     expect(await connection.load(), isNull);
     await configure();
+    expect(checks, 1);
     expect(requests, isEmpty);
     final reopened = ChatConnection(repo, owner, createClient);
     addTearDown(reopened.close);
@@ -148,6 +159,19 @@ void main() {
       fails,
     );
     expect(requests, hasLength(1));
+  });
+  test('离线核权失败不覆盖原设置，不调用模型，可切回本机', () async {
+    await configure();
+    offline = true;
+    await expectLater(
+      connection.configure('Other/Chat', '', adultConsent: true),
+      fails,
+    );
+    expect((await connection.load())?.model, model);
+    await expectLater(connection.send(model, question), fails);
+    await connection.disable();
+    expect((await connection.load())?.enabled, isFalse);
+    expect(requests, isEmpty);
   });
   test('拒绝未确认、关联儿童、身份不符和敏感粘贴内容', () async {
     await expectLater(
@@ -216,6 +240,55 @@ void main() {
     await expectLater(connection.send(model, question), fails);
     expect(requests, hasLength(2));
   });
+  testWidgets('旧设置换模型和编辑 ID 需重新确认，后台与换号清除草稿', (t) async {
+    final old = await configure();
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: ChatSettings(connection, old))),
+    );
+    Future<void> tap(String text) async {
+      final f = find.text(text);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    bool agreed() => t.widget<Checkbox>(find.byType(Checkbox)).value!;
+    expect(agreed(), isTrue);
+    await tap('自定义对话模型 · 硅基流动');
+    expect(agreed(), isFalse);
+    await t.ensureVisible(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox));
+    await t.pumpAndSettle();
+    expect(agreed(), isTrue);
+    await t.enterText(find.byType(TextField), 'Other/Chat');
+    await t.pump();
+    expect(agreed(), isFalse);
+    await tap('更换密钥');
+    final field = find.byType(TextField).last;
+    final controller = t.widget<TextField>(field).controller!;
+    await t.enterText(field, fake);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
+    expect(controller.text, isEmpty);
+    expect((await connection.load())?.model, model);
+    await tap('更换密钥');
+    await t.enterText(field, fake);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(controller.text, isEmpty);
+    expect(find.text('账号已切换，请返回。'), findsOneWidget);
+    expect(requests, isEmpty);
+  });
   testWidgets('从助手顶部设置，取消引用不调用，确认仅附选中回复，移除密钥回到本机', (t) async {
     t.view.physicalSize = const Size(430, 930);
     t.view.devicePixelRatio = 1;
@@ -241,6 +314,12 @@ void main() {
     await tap(find.text('选择模型'));
     final keyField = find.byType(TextField).last;
     expect(t.widget<TextField>(keyField).obscureText, isTrue);
+    await t.enterText(keyField, fake);
+    await tap(find.byType(CloseButton));
+    await tap(find.text('选择模型'));
+    expect(t.widget<TextField>(keyField).controller!.text, isEmpty);
+    expect(checks, 0);
+    expect(requests, isEmpty);
     await t.enterText(keyField, fake);
     await tap(find.byType(Checkbox));
     await tap(find.text('测试连接'));

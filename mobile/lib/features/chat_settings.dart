@@ -12,7 +12,8 @@ class ChatSettings extends StatefulWidget {
   State<ChatSettings> createState() => _ChatSettingsState();
 }
 
-class _ChatSettingsState extends State<ChatSettings> {
+class _ChatSettingsState extends State<ChatSettings>
+    with WidgetsBindingObserver {
   final secret = TextEditingController();
   late final model = TextEditingController(
     text: widget.previous?.model ?? silicon.recommended,
@@ -28,19 +29,50 @@ class _ChatSettingsState extends State<ChatSettings> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(accountChanged);
   }
 
-  void accountChanged() {
-    if (!active) {
-      secret.clear();
-      widget.connection.cancel();
-      if (mounted) setState(() {});
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      discardDraft();
     }
+  }
+
+  void accountChanged() {
+    if (!active) discardDraft();
+  }
+
+  void discardDraft() {
+    widget.connection.cancel();
+    secret.clear();
+    model.text = widget.previous?.model ?? silicon.recommended;
+    if (!mounted) return;
+    setState(() {
+      custom = model.text != silicon.recommended;
+      replacing = widget.previous == null;
+      agreed = false;
+      message = null;
+      success = false;
+    });
+  }
+
+  void changeModel(bool next) {
+    if (busy || next == custom) return;
+    setState(() {
+      custom = next;
+      model.text = next ? '' : silicon.recommended;
+      agreed = false;
+      message = null;
+      success = false;
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(accountChanged);
     if (busy) {
       widget.connection.cancel();
@@ -160,56 +192,23 @@ class _ChatSettingsState extends State<ChatSettings> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 12,
+                for (final other in [false, true])
+                  ListTile(
+                    selected: custom == other,
+                    selectedTileColor: Leaf.mint,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    leading: Icon(
+                      custom == other
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                    ),
+                    title: Text(
+                      "${other ? '自定义对话模型' : silicon.recommended.split('/').last} · ${silicon.label}",
+                    ),
+                    onTap: busy ? null : () => changeModel(other),
                   ),
-                  decoration: BoxDecoration(
-                    color: Leaf.mint,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '硅基流动',
-                              style: TextStyle(
-                                color: Leaf.green,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              custom
-                                  ? '其他对话模型'
-                                  : silicon.recommended.split('/').last,
-                              style: Leaf.title.copyWith(fontSize: 17),
-                            ),
-                          ],
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () {
-                                setState(() {
-                                  custom = !custom;
-                                  model.text = custom
-                                      ? ''
-                                      : silicon.recommended;
-                                  message = null;
-                                });
-                              },
-                        child: Text(custom ? '用推荐模型' : '更换'),
-                      ),
-                    ],
-                  ),
-                ),
                 if (custom) ...[
                   const SizedBox(height: 12),
                   TextField(
@@ -218,7 +217,11 @@ class _ChatSettingsState extends State<ChatSettings> {
                     autocorrect: false,
                     enableSuggestions: false,
                     maxLength: 120,
-                    onChanged: (_) => invalidate(),
+                    onChanged: (_) => setState(() {
+                      agreed = false;
+                      message = null;
+                      success = false;
+                    }),
                     decoration: const InputDecoration(
                       labelText: '硅基流动模型 ID',
                       hintText: '从模型广场复制对话模型 ID',
@@ -269,7 +272,7 @@ class _ChatSettingsState extends State<ChatSettings> {
                   ),
                 const SizedBox(height: 9),
                 const Text(
-                  '密钥仅保存在此设备，直接用于硅基流动认证。请勿在聊天框中粘贴密钥。',
+                  '密钥只存本机，仅用于硅基流动认证。请勿粘贴到聊天框。秧秧不收 AI 使用费。保存只核对账号，不调用模型。可跳过测试，不配置也能手动使用。',
                   style: Leaf.caption,
                 ),
                 const SizedBox(height: 14),

@@ -475,3 +475,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ## v0.12.2 回顾七天进展
 
 沿用 v0.12.0 的隔离回环服务、双端串行命令和两次启动方式，目标换为 `integration_test/week_test.dart`。先从首页核对空状态并创建今天的计划，驱动向该虚构账号的安全存储补入三条历史计划，再从回顾逐日登记。重启从恢复页复查并更正。传输离线由驱动注入。运行 `flutter test --no-pub test/week_test.dart test/daily_plan_test.dart` 核对日期窗口、模拟午夜、换号、后台锁定和资格拒绝。
+
+## v0.12.3 选择模型并填写 API Key
+
+首页 → 我的助手 → 选择模型。默认 DeepSeek-V4.1-Flash，也可选自定义并填写硅基流动对话模型 ID。填写该服务商的 API Key，确认成年和外发范围后保存。测试可跳过，测试与发送可能由硅基流动计费。离线或核权失败可继续手动操作。
+
+模拟器回归使用 integration_test/model_settings_test.dart，指定隔离回环 YY_API_ORIGIN。首次加 --no-uninstall 保留测试应用，再以相同地址加 --dart-define=RESTORE=true 重启，核对并删除虚构密钥。模型传输由测试替换。

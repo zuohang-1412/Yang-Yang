@@ -1,0 +1,157 @@
+import 'accounts.dart';
+
+import 'dart:io';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:yangyang/features/chat_service.dart';
+
+import 'package:yangyang/api/client.g.dart' hide Archive;
+import 'package:yangyang/api/transport.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/app/yangyang_app.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  });
+  testWidgets('首页选择对话模型', (t) async {
+    t.testTextInput.register();
+    addTearDown(t.testTextInput.unregister);
+    const vault = FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+    final link = Transport();
+    final calls = <http.Request>[];
+    addTearDown(link.close);
+    final c = ProviderContainer(
+      overrides: [
+        chatClientFactory.overrideWithValue(
+          () => MockClient((request) async {
+            calls.add(request);
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'choices': [
+                    {
+                      'message': {'content': '模拟回复成功'},
+                    },
+                  ],
+                }),
+              ),
+              200,
+            );
+          }),
+        ),
+        identityProvider.overrideWithValue(
+          IdentityRepository(ApiClient(link), vault),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    final repo = c.read(identityProvider);
+    Future<void> hit(String label) async {
+      debugPrint("tap $label");
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+      await t.pump(const Duration(milliseconds: 400));
+      final f = find.text(label);
+      for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(f, findsWidgets, reason: label);
+      await Scrollable.ensureVisible(t.element(f.last), alignment: 0.5);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+      await t.tap(f.last);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+    }
+
+    Future<void> see(String text) async {
+      for (
+        var i = 0;
+        i < 100 && find.textContaining(text).evaluate().isEmpty;
+        i++
+      ) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining(text), findsWidgets, reason: text);
+    }
+
+    if (!const bool.fromEnvironment('RESTORE')) {
+      await testAccount(
+        repo,
+        Platform.isIOS ? '13900149500' : '13900149501',
+        '虚构小禾',
+      );
+    }
+    await t.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const YangYangApp()),
+    );
+    await hit('我的助手');
+    if (const bool.fromEnvironment('RESTORE')) {
+      await hit('demo');
+      await hit('删除本机密钥');
+      await hit('确认删除');
+      await see('选择模型');
+      expect(calls, isEmpty);
+      return;
+    }
+    await hit('选择模型');
+    await see('DeepSeek-V4.1-Flash · 硅基流动');
+    await hit('自定义对话模型 · 硅基流动');
+    await t.enterText(
+      find.byType(TextField).at(find.byType(TextField).evaluate().length - 2),
+      'fixture/demo',
+    );
+    await t.enterText(find.byType(TextField).last, 'sk-unit-fake-12345');
+    final check = find.byType(Checkbox);
+    await Scrollable.ensureVisible(t.element(check), alignment: 0.5);
+    await t.pumpAndSettle();
+    await t.tap(check);
+    await hit('保存并使用');
+    await see('demo');
+    await t.pumpAndSettle();
+    expect(find.text('demo'), findsOneWidget);
+    expect(calls, isEmpty);
+    await t.enterText(find.byType(TextField), '描写春雨');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('发送'));
+    await t.pumpAndSettle();
+    for (var i = 0; i < 80 && calls.isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(calls, hasLength(1));
+    expect(calls.single.url, silicon.endpoint);
+    expect(
+      jsonDecode(utf8.decode(calls.single.bodyBytes))['model'],
+      'fixture/demo',
+    );
+    await see('引用回复');
+    expect(
+      find.byWidgetPredicate((w) => w is SelectableText && w.data == '模拟回复成功'),
+      findsOneWidget,
+    );
+  });
+}
