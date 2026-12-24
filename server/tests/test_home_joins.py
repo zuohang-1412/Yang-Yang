@@ -441,6 +441,20 @@ def test_two_households_independent_care(client, engine):
     assert left["authorizationRef"] == right["authorizationRef"]
     assert left["storyRef"] != right["storyRef"]
 
+    from .test_feeding import READ, WRITE, feed, target
+
+    body = feed(target(left))
+
+    def submit(child):
+        return client.post(WRITE, headers=bearer(m), json=body | {"target": target(child)})
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(submit, [left, right]))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    for child, response in zip([left, right], results, strict=True):
+        rows = post(client, m, READ, {"target": target(child)})["items"]
+        assert len(rows) == int(response.status_code == 200)
+
     grants = []
     for i, owner in enumerate([m, a]):
         device = TestClient(client.app)

@@ -689,3 +689,7 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 沿用上版隔离服务和 child_home_test.dart，两轮从第一轮起均加 --no-uninstall、--dart-define=COMMON=true 和 --dart-define=CUSTOM=true。首轮在未建家时打开两项个人入口，建档、记录并隐藏弟弟的喂养。第二轮在同一模拟器加 --dart-define=RESTORE=true，核对会话、重启后隐藏和恢复、原记录复用。仅需要测试重连撤权时再加 CHECK_EXPIRY=true，等待提示后在隔离库使豆豆的代管到期。
 
 另用两名全新虚构账号单轮运行 COMMON=true、PHONE 和 PARTNER。两人经邀请确认建家，无孩子。点进两项个人功能，换到伴侣账号复核两个开关均关闭。不要复用冷启动测试的账号或在两轮之间执行换号。
+
+## v0.14.4 记录一次喂养
+
+沿用 v0.14.3 的 child_home_test.dart 两轮命令，第一轮起保留安装，使用全新虚构号码和隔离的 0074 服务。首轮分别从弟弟首页入口和豆豆的常用记录填入喂养，先试零值，再注入网络失败，重连确认。第二轮同设备和会话恢复入口，比较两条历史的发生时间、数量、单位、作者、实际喂养人、备注与记录时间。personal_tools_test.dart 用模拟存储和传输验证换账号、切档案、故障及撤权清屏。

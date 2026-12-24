@@ -234,12 +234,56 @@ void main() {
       await vault.write(key: marker, value: digest);
     }
     if (!common || restore) await launch();
+    Future<void> feed(String button, String child) async {
+      await hit(button);
+      await see('喂养记录');
+      await see(' · $child（');
+      if (!restore) {
+        await t.pumpAndSettle();
+        final fields = find.byType(TextField);
+        await t.enterText(fields.at(0), '0');
+        await hit('确认保存本次喂养');
+        await see('数量须大于');
+        await t.enterText(fields.at(0), child == '豆豆' ? '120' : '80');
+        await t.enterText(fields.at(1), '姥姥');
+        await t.enterText(fields.at(2), '$child 早饭');
+        link.offline = true;
+        await hit('确认保存本次喂养');
+        await see('网络不可用');
+        link.offline = false;
+        await hit('确认保存本次喂养');
+        await see('喂养已保存');
+      }
+      await see('记录人 · 小禾');
+      await see('实际喂养人 · 姥姥');
+      await see('备注 · $child 早饭');
+      await see(child == '豆豆' ? '120.0 毫升' : '80.0 毫升');
+      expect(
+        find.textContaining(child == '豆豆' ? '弟弟 早饭' : '豆豆 早饭'),
+        findsNothing,
+      );
+      final lines = t
+          .widgetList<Text>(find.byType(Text))
+          .map((v) => v.data ?? '')
+          .where((v) => v.contains('记录人 ·') || v.contains(' 毫升 · '))
+          .join();
+      final key = 'feed-test-$child';
+      if (restore) {
+        expect(await vault.read(key: key), lines);
+      } else {
+        await vault.write(key: key, value: lines);
+      }
+      await hit('返回');
+      await t.pumpAndSettle();
+    }
+
     Future<void> records() async {
       await hit('常用记录');
       await see(' · 豆豆（');
       final label = t.widget<Text>(find.textContaining(' · 豆豆（').last).data!;
       await hit(label);
       await see('新建并记一次');
+      if (common) await feed('记录一次喂养（按授权共享）', '豆豆');
       if (!restore) {
         for (final name in ['洗澡', '散步']) {
           await t.enterText(find.byType(TextFormField).last, name);
@@ -281,6 +325,7 @@ void main() {
       await see('首页入口 · 阅读');
       await see('首页入口 · 喂养');
       expect(find.text('收起设置'), findsNothing);
+      if (common) await feed('首页入口 · 喂养', '弟弟');
       if (custom) await records();
       if (const bool.fromEnvironment('CHECK_EXPIRY')) {
         link.offline = true;
@@ -333,6 +378,7 @@ void main() {
     await see('首页入口 · 阅读');
     await see('首页入口 · 喂养');
     expect(find.text('收起设置'), findsNothing);
+    if (common) await feed('首页入口 · 喂养', '弟弟');
     if (custom) await records();
     if (common) {
       await hit('调整常用入口');

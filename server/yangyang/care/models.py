@@ -55,3 +55,22 @@ class CareSample(Base):
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     __table_args__ = (UniqueConstraint("author_id", "request_id", name="care_sample_once"),)
+
+
+class Feeding(Base):
+    __tablename__ = "feedings"
+    __table_args__ = (UniqueConstraint("author_id", "request_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    family_id: Mapped[UUID]
+    child_id: Mapped[UUID] = mapped_column(index=True)
+    author_id: Mapped[UUID]
+    author: Mapped[str]
+    request_id: Mapped[UUID]
+    target: Mapped[str]
+    occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    amount: Mapped[float]
+    unit: Mapped[str]
+    note: Mapped[str]
+    feeder: Mapped[str]
+    merged_into: Mapped[str]

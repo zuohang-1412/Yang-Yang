@@ -116,3 +116,33 @@ class ManagedChild(Model):
 
 class ManagedChildren(Model):
     items: list[ManagedChild]
+
+
+class FeedScope(Model):
+    target: str = Field(max_length=110)
+
+
+class FeedValues(Model):
+    occurred: AwareDatetime
+    amount: float = Field(gt=0, le=10000, strict=True)
+    unit: Literal["毫升", "克"]
+    note: str = Field(max_length=300)
+    feeder: str = Field(max_length=40)
+
+
+class FeedRequest(FeedScope, FeedValues):
+    request_id: UUID
+    decision: Literal["check", "keep", "merge"]
+    candidate: str = Field(max_length=36)
+
+
+class FeedEntry(FeedValues):
+    id: UUID
+    recorded: AwareDatetime
+    author: str
+    merged_into: str
+
+
+class FeedHistory(Model):
+    items: list[FeedEntry]
+    conflict: str

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
@@ -10,7 +11,7 @@ from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Problem
 
-from .models import CareGrant, CareSample
+from .models import CareGrant, CareSample, Feeding
 from .schema import (
     CareDecision,
     CareInvitation,
@@ -22,6 +23,10 @@ from .schema import (
     CareRevocation,
     CareScope,
     CareView,
+    FeedEntry,
+    FeedHistory,
+    FeedRequest,
+    FeedScope,
     ManagedChild,
     ManagedChildren,
     SampleReceipt,
@@ -365,3 +370,115 @@ def managed_children(request: Request, current: Current, db: DB) -> ManagedChild
         ).hex()
         items.append(ManagedChild(story_ref=story_ref, **fields))
     return ManagedChildren(items=items)
+
+
+def feed_scope(body, request, current, db, write):
+
+    if "/" not in body.target:
+        try:
+            grant_id = UUID(body.target)
+        except ValueError:
+            raise HTTPException(404, "care_unavailable") from None
+        grant, _, now = use_scope(
+            db, CareScope(grant_id=grant_id, category="food"), current[1].account_id, write=write
+        )
+        if grant.recipient_id != current[1].account_id:
+            raise HTTPException(404, "care_unavailable")
+        return grant.family_id, grant.child_id, grant.starts_at, now
+    try:
+        family, child, auth = map(UUID, body.target.split("/"))
+    except ValueError:
+        raise HTTPException(404, "care_unavailable") from None
+    db.get(Family, family, with_for_update=True)
+    person = db.scalar(
+        select(Membership.person_id).where(
+            Membership.family_id == family, Membership.member_ref == child
+        )
+    )
+    db.execute(
+        select(ChildManager)
+        .where(ChildManager.child_id == person, ChildManager.account_id == current[1].account_id)
+        .with_for_update()
+    )
+    if not any(
+        (c.family_id, c.child_ref, c.authorization_ref) == (family, child, auth)
+        for c in managed_children(request, current, db).items
+    ):
+        raise HTTPException(404, "care_unavailable")
+    return family, person, None, db.scalar(select(func.clock_timestamp()))
+
+
+def feed_list(db, family, child, start):
+    query = select(Feeding).where(Feeding.family_id == family, Feeding.child_id == child)
+    if start:
+        query = query.where(Feeding.occurred >= start, Feeding.recorded >= start)
+    return list(db.scalars(query.order_by(Feeding.occurred.desc(), Feeding.recorded.desc())))
+
+
+def feed_result(rows, conflict=""):
+    visible = {str(row.id) for row in rows}
+    items = [FeedEntry.model_validate(row, from_attributes=True) for row in rows]
+    for item in items:
+        if item.merged_into not in visible:
+            item.merged_into = ""
+    return FeedHistory(
+        items=items,
+        conflict=conflict,
+    )
+
+
+@router.post("/feed-history", operation_id="feedHistory")
+def feed_history(body: FeedScope, request: Request, current: Current, db: DB) -> FeedHistory:
+    family, child, start, _ = feed_scope(body, request, current, db, False)
+    return feed_result(feed_list(db, family, child, start))
+
+
+@router.post("/feed-record", operation_id="feedRecord")
+def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -> FeedHistory:
+    actor = current[1].account_id
+    family, child, start, now = feed_scope(body, request, current, db, True)
+    if body.occurred > now or (start and body.occurred < start):
+        raise HTTPException(409, "care_time")
+    values = body.model_dump(exclude={"candidate", "decision"})
+    # 同一作者跨家庭复用请求号时，家庭锁之外还需串行检查。
+    db.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{actor}:{body.request_id}", 0)))
+    )
+    previous = db.scalar(
+        select(Feeding).where(Feeding.author_id == actor, Feeding.request_id == body.request_id)
+    )
+    rows = feed_list(db, family, child, start)
+    if previous:
+        if any(getattr(previous, k) != v for k, v in values.items()):
+            raise HTTPException(409, "request_mismatch")
+        return feed_result(rows)
+    match = next(
+        (
+            str(r.id)
+            for r in rows
+            if not r.merged_into
+            and r.unit == body.unit
+            and r.amount == body.amount
+            and abs(r.occurred - body.occurred) <= timedelta(minutes=5)
+        ),
+        "",
+    )
+    if match and (body.decision == "check" or body.candidate != match):
+        return feed_result(rows, match)
+    if not match and body.decision != "check":
+        raise HTTPException(409, "candidate_changed")
+    db.add(
+        Feeding(
+            **values,
+            family_id=family,
+            child_id=child,
+            author_id=actor,
+            author=current[2].nickname,
+            recorded=now,
+            merged_into=match if body.decision == "merge" else "",
+        )
+    )
+    db.flush()
+    result = feed_result(feed_list(db, family, child, start))
+    db.commit()
+    return result
