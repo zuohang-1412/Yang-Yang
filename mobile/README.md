@@ -575,3 +575,13 @@ done
 ```
 
 第一轮用本机接口准备库存和已备数量，离线错误由传输层注入，重连后进入待办，添加未选物品、填写重叠数、按缺口建单并预览发出。第二轮保留安装，核对离线恢复、重连、重复建单和已购确认，再换到收件人接受。手动试用时从「待办 → 待产包清单」开始，在「家庭日程与指派」开启本次同步，回到该条采购待办选人。
+
+### v0.13.5 给未来的宝宝写信
+
+打开「小家 · 个人工具 → 私人书信」，或在孕期入口选「给未来的宝宝写信」。保存后按序号回看。关联仅用于本人标记，先核对家庭和孩子，再确认孩子已出生。离线仍可读原信。孕期回看提醒只在个人工具显示。
+
+在独立模拟服务为每台模拟器分别使用未注册的 139 开头虚构手机号，预留同尾号的 138 测试账号。Android 需反向转发回环端口。保留安装，在 mobile 下分别以 MODE=start 和 MODE=restore 运行。两次之间仅在隔离服务副本执行 `python -m tests.seed_registration_consent "$AUTHOR_ID" --solo`，提供该虚构作者的模拟同意。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18184 --dart-define=PHONE="$PHONE" --dart-define=MODE="$MODE" integration_test/baby_letters_test.dart
+```

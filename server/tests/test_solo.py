@@ -321,3 +321,38 @@ def test_late_write_failure_rolls_back_home_and_leaves_grant_reusable(client, en
     assert not families(client, owner)
     post(client, owner, SOLO, body)
     assert len(families(client, owner)) == 1 and len(home(client, owner)["children"]) == 1
+
+
+def test_managed_choices(client, engine):
+    owner, other = register(client, 851), register(client, 852)
+    path = "/v1/managed-children"
+
+    def choices(user):
+        return client.get(path, headers=bearer(user)).json()["items"]
+
+    assert client.get(path).status_code == 401
+    assert not choices(owner)
+    post(client, owner, SOLO, permit(engine, owner))
+    (first,) = choices(owner)
+    body = form(client, engine, owner, home(client, owner), "father")
+    post(client, owner, CREATE, body | {"nickname": "小满"})
+    a, b = choices(owner)
+    assert a["childName"] == b["childName"] == "小满"
+    assert (a["childNumber"], b["childNumber"]) == (1, 2)
+    assert first["childRef"] == a["childRef"] != b["childRef"]
+    assert first["rosterVersion"] != a["rosterVersion"]
+    assert not choices(other)
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM child_managers WHERE authorization_ref=:ref"),
+            {"ref": a["authorizationRef"]},
+        )
+    assert choices(owner) == [b]
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE child_origins SET birth_date=current_date + 1
+                    WHERE child_id=(SELECT child_id FROM child_managers
+                                    WHERE authorization_ref=:ref)"""),
+            {"ref": b["authorizationRef"]},
+        )
+    assert not choices(owner)

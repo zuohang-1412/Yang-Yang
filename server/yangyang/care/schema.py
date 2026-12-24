@@ -101,3 +101,17 @@ class SampleReceipt(Model):
 class CareView(Model):
     category: Category
     samples: list[SampleReceipt]
+
+
+class ManagedChild(Model):
+    family_id: UUID
+    family_name: str
+    roster_version: int
+    child_ref: UUID
+    child_name: str
+    child_number: int
+    authorization_ref: UUID
+
+
+class ManagedChildren(Model):
+    items: list[ManagedChild]

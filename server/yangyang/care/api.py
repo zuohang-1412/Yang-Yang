@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, select
 
-from yangyang.children.models import ChildOrigin
+from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
 from yangyang.family.models import Family, Membership
 from yangyang.identity.api import DB, Current
@@ -22,6 +22,8 @@ from .schema import (
     CareRevocation,
     CareScope,
     CareView,
+    ManagedChild,
+    ManagedChildren,
     SampleReceipt,
     SampleRequest,
 )
@@ -35,23 +37,7 @@ router = APIRouter(
 @router.get("/care-options", operation_id="careOptions")
 def care_options(current: Current, db: DB) -> CareOptions:
     children = {}
-    # 先按小家内的建档顺序编号，再筛选有已确认长辈的孩子，避免第二份档案被误标为第一份。
-    homes = select(Membership.family_id).where(Membership.person_id == current[2].person_id)
-    positions = (
-        select(
-            Membership.family_id,
-            Membership.person_id,
-            func.row_number()
-            .over(
-                partition_by=Membership.family_id,
-                order_by=(ChildOrigin.created_at, Membership.person_id),
-            )
-            .label("child_number"),
-        )
-        .join(ChildOrigin, ChildOrigin.child_id == Membership.person_id)
-        .where(Membership.family_id.in_(homes))
-        .subquery()
-    )
+    positions = child_positions(current)
     options = (
         eligible(current[1].account_id)
         .join(
@@ -308,3 +294,64 @@ def record_sample(body: SampleRequest, current: Current, db: DB) -> SampleReceip
     result = receipt(grant, source, sample)
     db.commit()
     return result
+
+
+def child_positions(current: Current):
+    # 先按小家内的建档顺序编号，再筛选有已确认长辈的孩子，避免第二份档案被误标为第一份。
+    homes = select(Membership.family_id).where(Membership.person_id == current[2].person_id)
+    return (
+        select(
+            Membership.family_id,
+            Membership.person_id,
+            func.row_number()
+            .over(
+                partition_by=Membership.family_id,
+                order_by=(ChildOrigin.created_at, Membership.person_id),
+            )
+            .label("child_number"),
+        )
+        .join(ChildOrigin, ChildOrigin.child_id == Membership.person_id)
+        .where(Membership.family_id.in_(homes))
+        .subquery()
+    )
+
+
+@router.get("/managed-children", operation_id="managedChildren")
+def managed_children(current: Current, db: DB) -> ManagedChildren:
+    positions = child_positions(current)
+    now = func.statement_timestamp()
+    rows = (
+        select(
+            Family.family_id,
+            Family.name.label("family_name"),
+            Family.roster_version,
+            Membership.member_ref.label("child_ref"),
+            Person.nickname.label("child_name"),
+            positions.c.child_number,
+            ChildManager.authorization_ref,
+        )
+        .select_from(positions)
+        .join(Family, Family.family_id == positions.c.family_id)
+        .join(Person, Person.person_id == positions.c.person_id)
+        .join(
+            Membership,
+            (Membership.family_id == Family.family_id) & (Membership.person_id == Person.person_id),
+        )
+        .join(
+            ParentLink,
+            (ParentLink.family_id == Family.family_id) & (ParentLink.child_id == Person.person_id),
+        )
+        .join(ChildManager, ChildManager.child_id == Person.person_id)
+        .join(ChildOrigin, ChildOrigin.child_id == Person.person_id)
+        .where(
+            ParentLink.parent_id == current[2].person_id,
+            ChildManager.account_id == current[1].account_id,
+            ChildManager.suspended_at.is_(None),
+            ChildManager.starts_at <= now,
+            ChildManager.ends_at.is_(None) | (ChildManager.ends_at > now),
+            Person.account_id.is_(None),
+            ChildOrigin.birth_date.is_(None) | (ChildOrigin.birth_date <= func.current_date()),
+        )
+        .order_by(Family.family_id, positions.c.child_number)
+    )
+    return ManagedChildren(items=[ManagedChild(**row) for row in db.execute(rows).mappings()])

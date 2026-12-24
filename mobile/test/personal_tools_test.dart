@@ -23,6 +23,38 @@ class _Closure extends Transport {
   }
 }
 
+class _Choices extends Transport {
+  int version = 1;
+  String home = 'family-0001', grant = 'grant-a';
+  bool revoked = false;
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    expect(path, '/v1/managed-children');
+    expect(method, 'GET');
+    expect(body, isNull);
+    return {
+      'items': [
+        if (!revoked)
+          for (final n in [1, 2])
+            {
+              'childName': '同名',
+              'familyName': '小家',
+              'familyId': home,
+              'rosterVersion': version,
+              'childNumber': n,
+              'childRef': 'child-000$n',
+              'authorizationRef': '$grant-$n',
+            },
+      ],
+    };
+  }
+}
+
 class _Vault implements FlutterSecureStorage {
   final data = {
     IdentityRepository.sessionKey: 'fixture',
@@ -32,6 +64,7 @@ class _Vault implements FlutterSecureStorage {
   };
   Symbol? failure;
   String target = '.entry';
+  String delayKey = '.entry';
   Completer<void>? delay;
   final pending = Completer<void>();
   @override
@@ -42,7 +75,7 @@ class _Vault implements FlutterSecureStorage {
     }
     if (call.memberName == #read) {
       final value = data[key];
-      if (key.endsWith('.entry') && delay != null) {
+      if (key.endsWith(delayKey) && delay != null) {
         pending.complete();
         return delay!.future.then<String?>((_) => value);
       }
@@ -69,6 +102,103 @@ void main() {
     addTearDown(link.close);
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
+  });
+  test('同名按完整标识关联，切家、换授权、撤权和名册变化拒绝原选择', () async {
+    final choices = _Choices();
+    addTearDown(choices.close);
+    repo = IdentityRepository(ApiClient(choices), vault);
+    final rows = await repo.letters(
+      'owner',
+      revision,
+      expected: [],
+      body: '原信',
+    );
+    final child = (await repo.letterChildren('owner', revision)).last;
+    Future<List<BabyLetter>> link() =>
+        repo.letters('owner', revision, expected: rows, index: 0, child: child);
+    choices.version++;
+    await expectLater(link(), throwsStateError);
+    choices.version--;
+    choices.home = 'family-0002';
+    await expectLater(link(), throwsStateError);
+    choices.home = 'family-0001';
+    choices.grant = 'grant-b';
+    await expectLater(link(), throwsStateError);
+    choices.grant = 'grant-a';
+    choices.revoked = true;
+    await expectLater(link(), throwsStateError);
+    choices.revoked = false;
+    final linked = await link();
+    expect(linked.single.target, 'family-0001/child-0002/grant-a-2');
+    choices.revoked = true;
+    expect((await repo.letters('owner', revision)).single.body, '原信');
+    expect(
+      await repo.letters('owner', revision, expected: linked, index: 0),
+      rows,
+    );
+  });
+  for (final signal in [
+    IdentityRepository.receiptScope,
+    IdentityRepository.sessionRevision,
+  ]) {
+    test(
+      '迟到读写保留原信 · ${signal == IdentityRepository.receiptScope ? '切家' : '换号'}',
+      () async {
+        final rows = await repo.letters(
+          'owner',
+          revision,
+          expected: [],
+          body: '原信',
+        );
+        vault.delayKey = '.data';
+        vault.delay = Completer<void>();
+        final read = repo.letters('owner', revision);
+        await vault.pending.future;
+        final write = repo.letters(
+          'owner',
+          revision,
+          expected: rows,
+          body: '迟到',
+        );
+        signal.value++;
+        vault.delay!.complete();
+        vault.delay = null;
+        await Future.wait([
+          for (final f in [read, write])
+            expectLater(f, throwsA(isA<ApiFailure>())),
+        ]);
+        expect(
+          await repo.letters('owner', IdentityRepository.sessionRevision.value),
+          rows,
+        );
+      },
+    );
+  }
+  test('信件保存失败和旧选择不覆盖原信，暂停后不恢复提醒', () async {
+    Future<List<BabyLetter>> save(List<BabyLetter> rows) =>
+        repo.letters('owner', revision, expected: rows, body: '原信');
+    final rows = await save([]);
+    expect(rows.single.body, '原信');
+    await expectLater(save([]), throwsStateError);
+    vault.target = '.data';
+    vault.failure = #write;
+    await expectLater(save(rows), throwsStateError);
+    vault.failure = null;
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    await repo.letterReminder('owner', revision, enable: true);
+    expect(await repo.letterReminder('owner', revision), isTrue);
+    await repo.personalStage('owner', revision, select: PersonalStage.off);
+    await repo.personalStage('owner', revision, select: PersonalStage.pregnant);
+    expect(await repo.letterReminder('owner', revision), isFalse);
+    expect(await repo.letters('owner', revision), rows);
+    vault.delay = Completer<void>();
+    final pending = repo.letterReminder('owner', revision, enable: true);
+    await vault.pending.future;
+    IdentityRepository.receiptScope.value++;
+    vault.delay!.complete();
+    await expectLater(pending, throwsA(isA<ApiFailure>()));
+    vault.delay = null;
+    expect(await repo.letterReminder('owner', revision), isFalse);
   });
   test('只在主动启用后写入，拒绝无效、交叠与过期修改，切换保留', () async {
     Future<List<PeriodDates>> save(
