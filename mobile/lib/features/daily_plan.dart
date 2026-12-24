@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
 import 'plan.dart';
+import 'training_draft.dart';
 
 class PlanEntry extends StatelessWidget {
   const PlanEntry(this.owner, this.repo, {super.key, this.now = DateTime.now});
@@ -357,6 +358,21 @@ class _PlansState extends State<_Plans> with WidgetsBindingObserver {
                 else if (logging)
                   ...logForm()
                 else ...[
+                  if (!editing)
+                    OutlinedButton(
+                      onPressed: busy
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => TrainingDraft(
+                                  widget.entry.repo,
+                                  widget.entry.owner,
+                                ),
+                              ),
+                            ),
+                      child: const Text('AI 生成训练草稿'),
+                    ),
                   if (!editing)
                     OutlinedButton(
                       onPressed: () async {

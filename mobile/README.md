@@ -519,3 +519,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.11 用模型整理成人清单
 
 在隔离模拟器与独立回环身份服务运行 `flutter test --no-pub -d <设备> --dart-define=YY_API_ORIGIN=http://127.0.0.1:18173 --dart-define=SHOPPING=true integration_test/model_settings_test.dart`，Android 先转发同端口。用空白测试安装，驱动配置虚构模型并注入 MockClient，从待办进入物资补货。核对拒发、取消、两次请求全文、同名行映射、超时、本人建单、清钥后手填与同名提示。完成标志为 SHOPPING_OK。
+
+### v0.12.12 AI 生成训练草稿
+
+在隔离模拟器与独立回环身份服务运行 `flutter test --no-pub -d <设备> --dart-define=YY_API_ORIGIN=http://127.0.0.1:18174 --dart-define=TRAINING=true integration_test/model_settings_test.dart`。Android 先转发同端口。驱动配置虚构凭据并预置当天计划和实练，从首页进入运动。核对取消零请求、超时、违规动作、有效结果和完整请求体，逐次比对本机记录。选项与时间反例见 test/training_draft_test.dart。
