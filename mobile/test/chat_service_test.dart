@@ -887,6 +887,128 @@ void main() {
     await reopened.send(model, '另外写一句');
     expect(body(requests.last)['messages'].single['content'], '另外写一句');
   });
+  testWidgets('旧用量中的疑似密钥不在使用中心显示', (t) async {
+    final ledger = UsageLedger(owner);
+    await ledger.start(
+      'old',
+      DateTime.now(),
+      silicon,
+      'test/SK-private-fixture',
+      '固定问候',
+      '本人测试连接',
+    );
+    await t.pumpWidget(MaterialApp(home: ChatUsage(connection, null)));
+    await t.pumpAndSettle();
+    expect(find.textContaining('模型 ID 已隐藏'), findsOneWidget);
+    expect(find.textContaining('SK-private-fixture'), findsNothing);
+  });
+  test('误粘密钥的模型路径不发送、不保存、不记账', () async {
+    await configure();
+    for (final id in [
+      'SK-Example',
+      'fixture/sK-private-fixture/chat',
+      'demo/Sk-Secret',
+    ]) {
+      for (final test in [true, false]) {
+        await expectLater(
+          connection.configure(id, fake, adultConsent: true, test: test),
+          fails,
+        );
+      }
+    }
+    expect(await UsageLedger(owner).read(), isEmpty);
+    expect(requests, isEmpty);
+    expect((await connection.load())?.model, model);
+  });
+  test('测试失败分类、脱敏并保留原配置，网关超时也不重试', () async {
+    await configure();
+    for (final outcome in {
+      401: '无效',
+      402: '余额不足',
+      408: '超时',
+      504: '超时',
+      200: '未收到',
+    }.entries) {
+      status = outcome.key;
+      responseText = 'echo SK-OTHER-fixture';
+      await expectLater(
+        connection.configure(
+          'Other/Chat',
+          'sk-new-fixture',
+          adultConsent: true,
+          test: true,
+        ),
+        throwsA(
+          isA<ChatIssue>().having(
+            (e) => e.message,
+            '提示',
+            allOf(
+              contains(outcome.value),
+              isNot(contains(fake)),
+              isNot(contains(responseText)),
+            ),
+          ),
+        ),
+      );
+    }
+    expect(requests, hasLength(5));
+    final rows = await UsageLedger(owner).read();
+    expect(rows.where((r) => r['state'] == '超时 · 费用待核对'), hasLength(2));
+    expect(jsonEncode(rows).toLowerCase(), isNot(contains('sk-')));
+    responseText = reply;
+    await connection.send(model, question);
+    expect(requests.last.headers['Authorization'], 'Bearer $fake');
+  });
+  test('测试等待中换号丢弃迟到回复', () async {
+    gate = Completer<void>();
+    final pending = configure(test: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(requests, hasLength(1));
+    IdentityRepository.sessionRevision.value++;
+    gate!.complete();
+    await expectLater(pending, fails);
+    expect(await UsageLedger('other').read(), isEmpty);
+  });
+  testWidgets('测试中禁止编辑，后台取消后不显示过期成功', (t) async {
+    final saved = await connection.configure(
+      'fixture/demo',
+      fake,
+      adultConsent: true,
+    );
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: ChatSettings(connection, saved))),
+    );
+    final field = find.byType(TextField);
+    await t.enterText(field, 'test/Sk-secret-fixture');
+    await t.pump();
+    expect(t.widget<TextField>(field).controller!.text, 'fixture/demo');
+    expect(find.textContaining('不能包含密钥'), findsOneWidget);
+    final consent = find.byType(Checkbox);
+    await t.ensureVisible(consent);
+    await t.tap(consent);
+    await t.pumpAndSettle();
+    gate = Completer<void>();
+    final button = find.text('测试连接');
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(requests, hasLength(1));
+    expect(t.widget<TextField>(field).enabled, isFalse);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    gate!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('连接成功'), findsNothing);
+    expect(t.widget<Checkbox>(consent).value, isFalse);
+    expect((await connection.load())?.model, 'fixture/demo');
+  });
   test('测试连接只发固定样例，不保存或覆盖现有配置', () async {
     await configure(test: true);
     expect(await connection.load(), isNull);

@@ -5,6 +5,9 @@ import 'chat_vault.dart' show UsageLedger, MonthlyBudget, BudgetData;
 
 typedef _Row = Map<String, dynamic>;
 
+String _modelLabel(Object? value) =>
+    value is String && validModel(value) ? value : '模型 ID 已隐藏';
+
 class ChatUsage extends StatefulWidget {
   const ChatUsage(this.connection, this.choice, {this.stop, super.key});
   final ChatConnection connection;
@@ -44,7 +47,8 @@ class _ChatUsageState extends State<ChatUsage> {
           final groups = <String, List<_Row>>{};
           for (final r in all) {
             if (r['time'].startsWith(month)) {
-              (groups['${r['provider']} · ${r['model']}'] ??= []).add(r);
+              (groups['${r['provider']} · ${_modelLabel(r['model'])}'] ??= [])
+                  .add(r);
             }
           }
           return ListView(
@@ -275,7 +279,9 @@ class _BudgetPanelState extends State<_BudgetPanel> {
       return ExpansionTile(
         title: const Text('月度预算与提醒'),
         subtitle: Text(
-          p == null ? '未设置限额' : '每月 ¥${yuan(p["limit"])} · ${p["model"]}',
+          p == null
+              ? '未设置限额'
+              : '每月 ¥${yuan(p["limit"])} · ${_modelLabel(p['model'])}',
         ),
         children: [
           Text(

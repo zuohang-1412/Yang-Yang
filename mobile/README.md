@@ -511,3 +511,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.9 停用外部 AI
 
 在隔离模拟器中以同一回环地址、同一安装运行 integration_test/model_settings_test.dart。首次和 RESTORE=true 均带 --no-uninstall。先核对 DISABLE_OK，再核对 RESTORE_OK。随后断开身份服务，分别以 --dart-define=OFFLINE=save 和 --dart-define=OFFLINE=read 冷启动，核对离线改期、保存与跨进程读回。仅用虚构账号和模拟模型传输。test/chat_service_test.dart 覆盖并发停用、未知费用和模拟本机草稿，不加载模型。
+
+### v0.12.10 可选的连接测试
+
+在隔离模拟器和全新回环身份环境运行 `flutter test --no-pub -d 设备号 --dart-define=YY_API_ORIGIN=回环服务地址 --dart-define=PROBE=true integration_test/model_settings_test.dart`。PROBE_OK 表示跳过测试直接提问，随后用候选密钥模拟成功、401、402、超时，取消修改后用旧密钥再提问。合计六次注入请求。自动化回归见 test/chat_service_test.dart。
