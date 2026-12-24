@@ -33,6 +33,7 @@ import 'backup_scope.dart' show personalEligible;
 import 'backup_manifest.dart';
 import 'archive_marks.dart';
 
+part 'favorite_store.dart';
 part 'story_export.dart';
 part 'migration_store.dart';
 part 'archive_source.dart';
@@ -2388,6 +2389,15 @@ Future<void> saveShopping(
   List<({String title, int count})> rows,
   Future<bool> Function() verify,
 ) => _queued(owner, (db) async {
+  await _insertShopping(db, owner, rows, verify);
+});
+
+Future<void> _insertShopping(
+  _Database db,
+  String owner,
+  List<({String title, int count})> rows,
+  Future<bool> Function() verify,
+) async {
   if (!await verify() || rows.isEmpty) throw StateError('session');
   for (final row in rows) {
     if (todoTitle(row.title) != row.title ||
@@ -2412,7 +2422,7 @@ Future<void> saveShopping(
     );
   }
   if (!await verify()) throw StateError('session');
-});
+}
 
 Future<void> saveVoiceTodo(
   String owner,

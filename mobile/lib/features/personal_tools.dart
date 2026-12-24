@@ -1,3 +1,4 @@
+import 'meal_favorites.dart';
 import 'family_preparation.dart';
 import 'week_guide.dart';
 import 'preparation_folder.dart';
@@ -220,6 +221,13 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
               const SizedBox(height: 8),
               const Text('不会通知家人、创建孩子档案或开启健康共享。选择仅用于显示入口，不作健康判断。'),
               const SizedBox(height: 24),
+              MealFavorites(
+                widget.entry.owner,
+                widget.entry.repository,
+                stage!,
+                () => mounted && !locked && !busy,
+                key: ValueKey(('favorites', stage)),
+              ),
               HealthCalendar(
                 widget.entry.repository,
                 widget.entry.owner,

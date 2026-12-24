@@ -653,3 +653,9 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ### v0.13.14 家庭准备清单
 
 沿用 v0.13.10 隔离服务，Android 转发本机 18742。每端使用独立九位虚构号码前缀 PAIR。按 v0.13.4 的 hospital_bag 命令将服务地址改为本机 18742，保留安装依次运行 RESTART=false、true。先预置旧物品和库存，再走个人工具与待办，冷启后换收件人接受。另按 v0.13.10 的 companion_time 运行两轮，预置院单、分工、名字、自写信和报告，核对收件人首页、搜索、请求及通知通道。
+
+### v0.13.15 孕产饮食与课程
+
+「小家 · 个人工具 → 孕产饮食与课程」独立使用，不必选择孕期。新增收藏时填写标题和来源，餐食可展开「选择食材与用量」。展开已保存餐食，点「生成买菜单」，勾选并确认后到「待办」查看。个人禁忌不会自动筛选食材。音乐只记来源。
+
+用隔离模拟服务运行 flutter test --no-uninstall integration_test/meal_favorites_test.dart。每个平台使用不同的虚构 PAIR 九位前缀。保留安装与服务数据，以相同前缀加 --dart-define=RESTART=true 再跑一次，先核对离线重启再换到接收账号。测试会创建关系和采购邀请，仅用于一次性环境。
