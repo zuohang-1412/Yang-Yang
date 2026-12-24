@@ -378,6 +378,7 @@ class ChatConnection {
     String model,
     String input, {
     ChatReview? review,
+    bool shopping = false,
     bool automatic = false,
     bool background = false,
   }) async {
@@ -429,6 +430,7 @@ class ChatConnection {
       content,
       automatic: automatic,
       background: background,
+      shopping: shopping,
       source: review?._source,
       validate: validate,
     );
@@ -456,6 +458,7 @@ class ChatConnection {
     bool test = false,
     bool automatic = false,
     bool background = false,
+    bool shopping = false,
     ChatSource? source,
     Future<void> Function()? validate,
   }) async {
@@ -532,12 +535,14 @@ class ChatConnection {
         model,
         test
             ? '固定问候'
+            : shopping
+            ? '成人购物清单'
             : source == null
             ? '本次问题'
             : '本次问题 + ${source.label}',
         test
             ? '本人测试连接'
-            : source == null
+            : !shopping && source == null
             ? '本人点击发送'
             : '本人逐次确认',
       );

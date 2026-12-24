@@ -2380,3 +2380,34 @@ Future<Map<String, dynamic>?> stockReceipt(
   if (!await verify()) throw StateError('session');
   return data;
 });
+
+// Serialize the duplicate check and the entire selection with other todo writes.
+Future<void> saveShopping(
+  String owner,
+  List<({String title, int count})> rows,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify() || rows.isEmpty) throw StateError('session');
+  for (final row in rows) {
+    if (todoTitle(row.title) != row.title ||
+        row.count < 1 ||
+        row.count > 99999999) {
+      throw StateError('invalid');
+    }
+    final existing = await db
+        .customSelect(
+          'SELECT id FROM todos WHERE author=? AND title=? AND deleted_ms=0 AND mine=0 AND peer=0',
+          variables: [
+            Variable.withString(owner),
+            Variable.withString(row.title),
+          ],
+        )
+        .get();
+    if (existing.isNotEmpty) throw StateError('duplicate');
+    await db.customStatement(
+      'INSERT INTO todos(id,author,title,assignment_state) VALUES(?,?,?,?)',
+      [const Uuid().v4(), owner, row.title, 'restock:${row.count}'],
+    );
+  }
+  if (!await verify()) throw StateError('session');
+});

@@ -39,6 +39,7 @@ void main() {
     final link = Transport();
     Completer<void>? delay;
     int status = 200;
+    var reply = '模拟回复成功';
     final calls = <http.Request>[];
     addTearDown(link.close);
     final c = ProviderContainer(
@@ -57,7 +58,7 @@ void main() {
                   'usage': {'prompt_tokens': 8, 'completion_tokens': 4},
                   'choices': [
                     {
-                      'message': {'content': '模拟回复成功'},
+                      'message': {'content': reply},
                     },
                   ],
                 }),
@@ -152,6 +153,83 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
+    if (const bool.fromEnvironment('SHOPPING')) {
+      final owner = (await repo.diaryOwner())!;
+      final setup = ChatConnection(repo, owner, c.read(chatClientFactory));
+      await setup.configure(
+        'fixture/demo',
+        'sk-unit-fake-12345',
+        adultConsent: true,
+      );
+      setup.close();
+      await hit('待办');
+      await hit('按位置找物品');
+      await see('登记物品');
+      await hit('汇总补货建议');
+      await hit('整理成人清单');
+      final field = find.byType(TextField);
+      await t.enterText(field, '血压药 本人 1 20');
+      await hit('预览模型整理内容');
+      await see('仅限本机清单');
+      const a = '纸巾 本人 2 12.50', b = '纸巾 伴侣 3 18';
+      await t.enterText(field, '$a\n血压药 本人 1 20\n$b');
+      Future<void> previewShopping() async {
+        await hit('预览模型整理内容');
+        await hit('第1行 · 纸巾');
+        await hit('第3行 · 纸巾');
+        await hit('核对外发正文');
+      }
+
+      await previewShopping();
+      await hit('取消');
+      expect(calls, isEmpty);
+      reply = '[[2,"其他"],[1,"日用"]]';
+      for (final code in [200, 408]) {
+        status = code;
+        await previewShopping();
+        await see('1. 纸巾\n2. 纸巾');
+        await hit('确认授权并发送');
+        await see(code == 200 ? '候选分类' : '请求超时');
+        expect(calls.length, code == 200 ? 1 : 2);
+        final req = calls.last;
+        expect(req.url, silicon.endpoint);
+        expect(req.headers['Authorization'], 'Bearer sk-unit-fake-12345');
+        expect(jsonDecode(utf8.decode(req.bodyBytes)), {
+          'model': 'fixture/demo',
+          'stream': false,
+          'max_tokens': 1024,
+          'messages': [
+            {
+              'role': 'user',
+              'content': '请将成人购物清单按食品、日用、其他归类。仅返回 JSON 数组，每行一次，格式为 [行号,"类别"]，不加其他内容。\n1. 纸巾\n2. 纸巾',
+            },
+          ],
+        });
+        if (code == 200) {
+          await see('第1行 · 日用');
+          await see('第3行 · 其他');
+        }
+      }
+      await hit(b);
+      await hit('预览待办');
+      await hit('确认生成本人待办');
+      await see('采购 · $b · 负责人 · 我');
+      final jobs = await todoRows(owner);
+      expect(jobs.where((r) => r.title == '采购 · $b').single.state, 'restock:3');
+      expect(jobs.any((r) => r.title == '采购 · $a'), false);
+      expect(calls.length, 2);
+      await ChatConnection(repo, owner, c.read(chatClientFactory)).erase();
+      await hit('整理成人清单');
+      await t.enterText(field, a);
+      await hit('使用本机清单');
+      await hit(a);
+      await hit('预览待办');
+      await see('已有同名在途单');
+      await hit('取消');
+      expect(calls.length, 2);
+      debugPrint('SHOPPING_OK');
+      return;
+    }
     await hit('我的助手');
     if (offline != '') {
       await see('本机模式');
