@@ -29,7 +29,43 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
   );
 });
 
-enum PersonalStage { off, preparing, pregnant }
+enum PersonalStage { off, preparing, pregnant, period }
+
+// Local civil dates. Empty end means unknown, never an inferred range.
+typedef PeriodDates = (String, String);
+
+class PeriodInputError extends FormatException {
+  const PeriodInputError(super.message);
+}
+
+void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
+  final today = DateTime.now().toIso8601String().substring(0, 10);
+  void check(String day, bool changed) {
+    final date = DateTime.tryParse('${day}T00:00:00Z');
+    if (day.length != 10 ||
+        day.startsWith('0000') ||
+        date == null ||
+        date.toIso8601String().substring(0, 10) != day ||
+        (changed && day.compareTo(today) > 0)) {
+      throw const PeriodInputError('请用 YYYY-MM-DD 填写已发生的真实日期');
+    }
+  }
+
+  rows.sort((a, b) => b.$1.compareTo(a.$1));
+  String? next;
+  for (final (start, end) in rows) {
+    final changed = existing != null && !existing.contains((start, end));
+    check(start, changed);
+    if (end.isNotEmpty) check(end, changed);
+    if (end.isNotEmpty && end.compareTo(start) < 0) {
+      throw const PeriodInputError('结束日不能早于开始日');
+    }
+    if (next != null && (end.isEmpty ? start : end).compareTo(next) >= 0) {
+      throw const PeriodInputError('日期重复或重叠，请核对已有记录');
+    }
+    next = start;
+  }
+}
 
 class IdentityRepository {
   IdentityRepository(this._api, this._store);
@@ -597,6 +633,76 @@ class IdentityRepository {
     return result;
   }
 
+  // The vault encrypts values but may expose key names in preferences.
+  static String _periodKey(String owner) =>
+      '${sha256.convert(utf8.encode("${_localKey(owner)}.periods"))}.data';
+
+  Future<List<PeriodDates>> periods(
+    String owner,
+    int revision, {
+    List<PeriodDates>? expected,
+    List<PeriodDates>? replacement,
+    bool Function()? active,
+  }) async {
+    final scope = receiptScope.value;
+    final before = expected?.toList();
+    final after = replacement?.toList();
+    late List<PeriodDates> result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (scope != receiptScope.value || active?.call() == false) {
+          throw const ApiFailure('session_changed');
+        }
+      }
+
+      await verify();
+      final prefix = _localKey(owner);
+      if (await _store.read(key: '$prefix.entry') !=
+          PersonalStage.period.name) {
+        throw const ApiFailure('session_changed');
+      }
+      await verify();
+      final key = _periodKey(owner);
+      final raw = await _store.read(key: key);
+      final rows = <PeriodDates>[
+        if (raw != null)
+          for (final row in jsonDecode(raw) as List)
+            switch (row) {
+              [String start, String end] => (start, end),
+              _ => throw StateError('记录格式错误'),
+            },
+      ];
+      await verify();
+      final checked = rows.toList();
+      try {
+        _validatePeriods(checked);
+      } on FormatException {
+        throw StateError('记录格式错误');
+      }
+      if (!listEquals(rows, checked)) throw StateError('记录顺序错误');
+      result = rows;
+      if (after == null) return;
+      if (!listEquals(before, rows)) throw StateError('记录已改变');
+      _validatePeriods(after, existing: rows.toSet());
+      final encoded = after.isEmpty
+          ? null
+          : jsonEncode([
+              for (final (start, end) in after) [start, end],
+            ]);
+      if (encoded == null) {
+        await _store.delete(key: key);
+      } else {
+        await _store.write(key: key, value: encoded);
+      }
+      await _flushLocal();
+      if (await _store.read(key: key) != encoded) throw StateError('无法核对记录');
+      result = after;
+      await verify();
+    });
+    return List.unmodifiable(result);
+  }
+
   // Only a session-bound eligibility receipt may be reused offline.
   Future<String?> dailyPlans(
     String owner, {
@@ -804,6 +910,7 @@ class IdentityRepository {
       sessionRevision.value++;
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: _periodKey(owner));
         await _store.delete(key: '${_localKey(owner)}.entry');
         await _store.delete(key: '${_localKey(owner)}.receipts');
         await _flushLocal();

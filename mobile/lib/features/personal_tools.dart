@@ -31,6 +31,18 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     IdentityRepository.receiptScope,
   ]);
   PersonalStage? stage;
+  List<PeriodDates> rows = [];
+  final editor = GlobalKey();
+  final start = TextEditingController(), end = TextEditingController();
+  PeriodDates? editing, removing;
+  String? error;
+  void clearDraft() {
+    start.clear();
+    end.clear();
+    editing = removing = null;
+    error = null;
+  }
+
   bool busy = false, locked = false, failed = false;
 
   @override
@@ -43,6 +55,8 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
 
   void lock() => setState(() {
     locked = true;
+    rows = [];
+    clearDraft();
     stage = null;
   });
 
@@ -55,10 +69,15 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   void dispose() {
     signals.removeListener(lock);
     WidgetsBinding.instance.removeObserver(this);
+    start.dispose();
+    end.dispose();
     super.dispose();
   }
 
-  Future<void> update([PersonalStage? choice]) async {
+  Future<void> update([
+    PersonalStage? choice,
+    List<PeriodDates>? changes,
+  ]) async {
     if (busy || locked) return;
     setState(() {
       busy = true;
@@ -66,12 +85,32 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
     });
     try {
       final entry = widget.entry;
-      final value = await entry.repository.personalStage(
-        entry.owner,
-        revision,
-        select: choice,
-      );
-      if (mounted && !locked) setState(() => stage = value);
+      final value = changes != null
+          ? PersonalStage.period
+          : await entry.repository.personalStage(
+              entry.owner,
+              revision,
+              select: choice,
+            );
+      if (!mounted || locked) return;
+      final records = value == PersonalStage.period
+          ? await entry.repository.periods(
+              entry.owner,
+              revision,
+              active: () => mounted && !locked,
+              expected: rows,
+              replacement: changes,
+            )
+          : <PeriodDates>[];
+      if (mounted && !locked) {
+        setState(() {
+          stage = value;
+          rows = records;
+          clearDraft();
+        });
+      }
+    } on PeriodInputError catch (e) {
+      if (mounted && !locked) setState(() => error = e.message);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -88,45 +127,135 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('个人工具')),
     body: SafeArea(
-      child: ListView(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
-        children: [
-          if (locked)
-            const Text('请返回后重新打开个人工具')
-          else if (failed) ...[
-            const Text('无法确认当前设置，请重试'),
-            OutlinedButton(onPressed: update, child: const Text('重新读取')),
-          ] else if (stage == null)
-            const Center(child: CircularProgressIndicator())
-          else ...[
-            Text(switch (stage!) {
-              PersonalStage.off => '入口已关闭',
-              PersonalStage.preparing => '当前入口 · 备孕',
-              PersonalStage.pregnant => '当前入口 · 孕期',
-            }, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            const Text('仅保存在这台设备的本人账号下。随时可以切换或暂停，无需说明原因。'),
-            const SizedBox(height: 8),
-            const Text('不会通知家人、创建孩子档案或开启健康共享。选择仅用于显示入口，不作健康判断。'),
-            const SizedBox(height: 24),
-            for (final item in [
-              PersonalStage.preparing,
-              PersonalStage.pregnant,
-            ])
-              if (stage != item)
-                OutlinedButton(
-                  onPressed: busy ? null : () => update(item),
-                  child: Text(
-                    item == PersonalStage.preparing ? '选择备孕' : '选择孕期',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+
+          children: [
+            if (locked)
+              const Text('请返回后重新打开个人工具')
+            else if (failed) ...[
+              const Text('无法确认保存状态，请重新读取后核对'),
+              OutlinedButton(onPressed: update, child: const Text('重新读取')),
+            ] else if (stage == null)
+              const Center(child: CircularProgressIndicator())
+            else ...[
+              Text(switch (stage!) {
+                PersonalStage.period => '当前入口 · 经期记录',
+                PersonalStage.off => '入口已关闭',
+                PersonalStage.preparing => '当前入口 · 备孕',
+                PersonalStage.pregnant => '当前入口 · 孕期',
+              }, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              const Text('仅保存在这台设备的本人账号下。随时可以切换或暂停，无需说明原因。'),
+              const SizedBox(height: 8),
+              const Text('不会通知家人、创建孩子档案或开启健康共享。选择仅用于显示入口，不作健康判断。'),
+              const SizedBox(height: 24),
+              for (final item in [
+                PersonalStage.preparing,
+                PersonalStage.pregnant,
+              ])
+                if (stage != item)
+                  OutlinedButton(
+                    onPressed: busy ? null : () => update(item),
+                    child: Text(
+                      item == PersonalStage.preparing ? '选择备孕' : '选择孕期',
+                    ),
                   ),
+              if (stage != PersonalStage.period)
+                OutlinedButton(
+                  onPressed: busy ? null : () => update(PersonalStage.period),
+                  child: const Text('启用个人经期记录'),
                 ),
-            if (stage != PersonalStage.off)
-              TextButton(
-                onPressed: busy ? null : () => update(PersonalStage.off),
-                child: const Text('暂停并关闭入口'),
-              ),
+              if (stage != PersonalStage.off)
+                TextButton(
+                  onPressed: busy ? null : () => update(PersonalStage.off),
+                  child: const Text('暂停并关闭入口'),
+                ),
+              if (stage == PersonalStage.period) ...[
+                Text('仅本人实记。切换或暂停会保留记录，重新启用后可查看。不会同步或备份。', key: editor),
+                if (removing case final row?) ...[
+                  Text('删除 ${row.$1} 的记录？删除后无法恢复。'),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => update(
+                            null,
+                            rows.where((r) => r != row).toList(),
+                          ),
+                    child: const Text('确认删除'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => setState(clearDraft),
+                    child: const Text('取消'),
+                  ),
+                ] else ...[
+                  for (final field in [(start, '开始日'), (end, '结束日（可后补）')])
+                    TextField(
+                      controller: field.$1,
+                      enabled: !busy,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      decoration: InputDecoration(
+                        labelText: field.$2,
+                        hintText: 'YYYY-MM-DD',
+                      ),
+                    ),
+                  if (error != null) Text(error!),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => update(null, [
+                            ...rows.where((r) => r != editing),
+                            (start.text.trim(), end.text.trim()),
+                          ]),
+                    child: Text(editing == null ? '保存记录' : '保存更正'),
+                  ),
+                  if (editing != null)
+                    TextButton(
+                      onPressed: busy ? null : () => setState(clearDraft),
+                      child: const Text('取消更正'),
+                    ),
+                  if (rows.isEmpty) const Text('暂无记录'),
+                  for (final row in rows) ...[
+                    Text('${row.$1} 至 ${row.$2.isEmpty ? "未填结束日" : row.$2}'),
+                    Wrap(
+                      children: [
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  setState(() {
+                                    editing = row;
+                                    start.text = row.$1;
+                                    end.text = row.$2;
+                                    error = null;
+                                  });
+                                  Scrollable.ensureVisible(
+                                    editor.currentContext!,
+                                  );
+                                },
+                          child: const Text('更正或补记结束'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() {
+                                  clearDraft();
+                                  removing = row;
+                                }),
+                          child: const Text('删除记录'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ],
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );

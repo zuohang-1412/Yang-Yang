@@ -27,7 +27,8 @@ class _Link extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
-    if (RegExp('preparing|pregnant|备孕|孕期').hasMatch('$path $body')) {
+    if (RegExp('preparing|pregnant|备孕|孕期|经期|2024-02|2024-03')
+        .hasMatch('$path $body')) {
       fail('意外外发个人选择');
     }
     if (offline) throw const ApiFailure('network');
@@ -193,7 +194,12 @@ void main() {
 
     await launch();
     if (mode == 'pause') {
-      await see('当前入口 · 孕期');
+      await see('2024-02-29 至 未填结束日');
+      await hit('更正或补记结束');
+      await t.enterText(find.byType(TextField).first, '2024-02-28');
+      await t.enterText(find.byType(TextField).last, '2024-03-03');
+      await hit('保存更正');
+      await see('2024-02-28 至 2024-03-03');
       await hit('暂停并关闭入口');
       await see('入口已关闭');
       return;
@@ -206,12 +212,26 @@ void main() {
       await hit('重新连接');
       await hit('小家 · 个人工具');
       await see('入口已关闭');
+      await hit('启用个人经期记录');
+      await see('2024-02-28 至 2024-03-03');
+      await hit('删除记录');
+      await hit('确认删除');
+      await see('暂无记录');
+      await hit('暂停并关闭入口');
+      await see('入口已关闭');
       return;
     }
+    await hit('启用个人经期记录');
+    await see('暂无记录');
+    await t.enterText(find.byType(TextField).first, '2024-02-29');
+    await hit('保存记录');
+    await see('2024-02-29 至 未填结束日');
     await hit('选择备孕');
     await see('当前入口 · 备孕');
     await hit('选择孕期');
     await see('当前入口 · 孕期');
+    await hit('启用个人经期记录');
+    await see('2024-02-29 至 未填结束日');
     IdentityRepository.receiptScope.value++;
     await t.pumpAndSettle();
     await see('请返回后重新打开');
@@ -224,12 +244,21 @@ void main() {
         (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
       );
       expect(
-        RegExp('备孕|孕期|pregnant|preparing')
+        RegExp('备孕|孕期|pregnant|preparing|经期|2024-02|2024-03')
             .hasMatch(calendar.toJson().toString()),
         isFalse,
       );
       await launch();
-      await see(number == phone ? '当前入口 · 孕期' : '入口已关闭');
+      if (number != phone) {
+        await see('入口已关闭');
+        await hit('启用个人经期记录');
+        await see('暂无记录');
+        expect(find.textContaining('2024-02'), findsNothing);
+        await hit('暂停并关闭入口');
+        await see('入口已关闭');
+      } else {
+        await see('2024-02-29 至 未填结束日');
+      }
     }
   });
 }
