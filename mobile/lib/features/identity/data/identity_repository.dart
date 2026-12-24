@@ -38,6 +38,51 @@ class PeriodInputError extends FormatException {
   const PeriodInputError(super.message);
 }
 
+enum TimerKind {
+  movement('胎动'),
+  contraction('宫缩');
+
+  const TimerKind(this.label);
+  final String label;
+}
+
+// A fixed display offset keeps saved wall times unambiguous across travel and DST.
+String timerStamp(DateTime instant) => instant
+    .toUtc()
+    .add(const Duration(hours: 8))
+    .toIso8601String()
+    .substring(0, 19)
+    .replaceFirst('T', ' ');
+
+void _validateTimes(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
+  final now = timerStamp(DateTime.now());
+  rows.sort((a, b) => b.$1.compareTo(a.$1));
+  String? next;
+  for (final row in rows) {
+    final (start, end) = row;
+    for (final value in [start, if (end.isNotEmpty) end]) {
+      final parsed = DateTime.tryParse('${value}Z');
+      if (value.length != 19 ||
+          parsed == null ||
+          value.startsWith('0000') ||
+          parsed.toIso8601String().substring(0, 19).replaceFirst('T', ' ') !=
+              value ||
+          (existing != null &&
+              !existing.contains(row) &&
+              value.compareTo(now) > 0)) {
+        throw const PeriodInputError('请核对设备时钟，按 YYYY-MM-DD HH:mm:ss 填写已发生的时间');
+      }
+    }
+    if (end.isNotEmpty && end.compareTo(start) <= 0) {
+      throw const PeriodInputError('结束须晚于开始，请核对时钟或更正时间');
+    }
+    if (next != null && (end.isEmpty || end.compareTo(next) > 0)) {
+      throw const PeriodInputError('同类计时不能重叠，请核对记录');
+    }
+    next = start;
+  }
+}
+
 void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
   final today = DateTime.now().toIso8601String().substring(0, 10);
   void check(String day, bool changed) {
@@ -637,9 +682,13 @@ class IdentityRepository {
   static String _periodKey(String owner) =>
       '${sha256.convert(utf8.encode("${_localKey(owner)}.periods"))}.data';
 
+  static String _timerKey(String owner, TimerKind kind) =>
+      '${sha256.convert(utf8.encode("${_localKey(owner)}.${kind.name}"))}.data';
+
   Future<List<PeriodDates>> periods(
     String owner,
     int revision, {
+    TimerKind? timer,
     List<PeriodDates>? expected,
     List<PeriodDates>? replacement,
     bool Function()? active,
@@ -659,11 +708,13 @@ class IdentityRepository {
       await verify();
       final prefix = _localKey(owner);
       if (await _store.read(key: '$prefix.entry') !=
-          PersonalStage.period.name) {
+          (timer == null ? PersonalStage.period : PersonalStage.pregnant)
+              .name) {
         throw const ApiFailure('session_changed');
       }
       await verify();
-      final key = _periodKey(owner);
+      final key = timer == null ? _periodKey(owner) : _timerKey(owner, timer);
+      final validate = timer == null ? _validatePeriods : _validateTimes;
       final raw = await _store.read(key: key);
       final rows = <PeriodDates>[
         if (raw != null)
@@ -676,7 +727,7 @@ class IdentityRepository {
       await verify();
       final checked = rows.toList();
       try {
-        _validatePeriods(checked);
+        validate(checked);
       } on FormatException {
         throw StateError('记录格式错误');
       }
@@ -684,7 +735,7 @@ class IdentityRepository {
       result = rows;
       if (after == null) return;
       if (!listEquals(before, rows)) throw StateError('记录已改变');
-      _validatePeriods(after, existing: rows.toSet());
+      validate(after, existing: rows.toSet());
       final encoded = after.isEmpty
           ? null
           : jsonEncode([
@@ -911,6 +962,9 @@ class IdentityRepository {
       await _store.delete(key: bindingKey);
       if (owner != null) {
         await _store.delete(key: _periodKey(owner));
+        for (final kind in TimerKind.values) {
+          await _store.delete(key: _timerKey(owner, kind));
+        }
         await _store.delete(key: '${_localKey(owner)}.entry');
         await _store.delete(key: '${_localKey(owner)}.receipts');
         await _flushLocal();
