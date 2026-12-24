@@ -53,8 +53,9 @@ class SharedCalendar extends StatefulWidget {
     required this.repo,
     required this.verify,
     this.onOpen,
+    this.onScopeChange,
   });
-  final VoidCallback? onOpen;
+  final VoidCallback? onOpen, onScopeChange;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -67,6 +68,7 @@ class _CalendarState extends State<SharedCalendar>
   bool personal = false, reading = false, needsChoice = false;
 
   void switchScope(CalendarHome? target) {
+    widget.onScopeChange?.call();
     choose(target);
     needsChoice = false;
     personal = target == null;

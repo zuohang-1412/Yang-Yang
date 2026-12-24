@@ -1,3 +1,4 @@
+import 'hospital_bag.dart';
 import 'purchase_receipt.dart';
 
 import 'package:uuid/uuid.dart';
@@ -63,7 +64,7 @@ class Todos extends StatefulWidget {
 
 class TodosState extends State<Todos> with WidgetsBindingObserver {
   // 打开一个入口时销毁另一个入口的结果和请求，避免同时显示两个家庭。
-  int calendarEpoch = 0, todayEpoch = 0;
+  int calendarEpoch = 0, todayEpoch = 0, bagEpoch = 0;
   // 隔离输入框滚动位置与外层折叠状态，避免读取到同一存储键。
   final calendarStorage = PageStorageBucket();
 
@@ -1383,6 +1384,30 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 child: Center(child: Text('这一天没有安排', style: Leaf.caption)),
               ),
             const SizedBox(height: 22),
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                IdentityRepository.sessionRevision,
+                IdentityRepository.receiptScope,
+              ]),
+              builder: (_, child) {
+                if (session != IdentityRepository.sessionRevision.value) {
+                  return const SizedBox.shrink();
+                }
+                final epoch = bagEpoch;
+                return HospitalBag(
+                  widget.owner,
+                  widget.repo,
+                  () async =>
+                      epoch == bagEpoch && await current() && epoch == bagEpoch,
+                  load,
+                  key: ValueKey((
+                    widget.owner,
+                    epoch,
+                    IdentityRepository.receiptScope.value,
+                  )),
+                );
+              },
+            ),
             Inventory(
               key: ValueKey(('inventory', widget.owner)),
               board: board,
@@ -1417,6 +1442,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                     child: SharedCalendar(
                       key: ValueKey('calendar-$calendarEpoch'),
                       onOpen: () => setState(() => todayEpoch++),
+                      onScopeChange: () => setState(() => bagEpoch++),
                       repo: widget.repo,
                       verify: widget.verify,
                     ),

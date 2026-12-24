@@ -563,3 +563,15 @@ yangyang --here flutter test --no-pub --no-uninstall -d 设备标识 --dart-defi
 ### v0.13.3 陪同任务
 
 在待办展开「家庭日程与指派」，打开共享日历并选定家庭，进入「陪同任务」。出发时间按本机 YYYY-MM-DD HH:mm 输入。请在预览核对接收人秧秧 ID、时区和地点。只有对方接受后才约好，双方均可单独取消。不要在地点写入医疗信息。离线不缓存任务，恢复后刷新核对。
+
+### v0.13.4 待产包清单
+
+在专用模拟器、隔离本地服务以两个虚构账号试用。在 mobile 中为每台设备选择不同的九位虚构手机号前缀，Android 反向转发回环端口。保留安装依次运行以下两轮。
+
+```sh
+for restart in false true; do
+  yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=YY_API_ORIGIN=http://127.0.0.1:18183 --dart-define=PAIR="$PAIR" --dart-define=RESTART="$restart" integration_test/hospital_bag_test.dart || break
+done
+```
+
+第一轮用本机接口准备库存和已备数量，离线错误由传输层注入，重连后进入待办，添加未选物品、填写重叠数、按缺口建单并预览发出。第二轮保留安装，核对离线恢复、重连、重复建单和已购确认，再换到收件人接受。手动试用时从「待办 → 待产包清单」开始，在「家庭日程与指派」开启本次同步，回到该条采购待办选人。

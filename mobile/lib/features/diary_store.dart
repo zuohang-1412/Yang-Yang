@@ -2265,6 +2265,7 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
       throw StateError('stale');
     }
     final title = "采购 · ${item['name']} × ${draft.count} ${item['unit']}";
+    await _avoidBagDuplicate(db, owner, title);
     await db.customStatement(
       'INSERT INTO todos(id,author,title,assignment_state) VALUES(?,?,?,?)',
       [draft.proposal, owner, title, 'restock:${draft.count}'],
@@ -2404,6 +2405,7 @@ Future<void> saveShopping(
         )
         .get();
     if (existing.isNotEmpty) throw StateError('duplicate');
+    await _avoidBagDuplicate(db, owner, row.title);
     await db.customStatement(
       'INSERT INTO todos(id,author,title,assignment_state) VALUES(?,?,?,?)',
       [const Uuid().v4(), owner, row.title, 'restock:${row.count}'],
@@ -2428,3 +2430,170 @@ Future<void> saveVoiceTodo(
   );
   if (count != 1 || !await verify()) throw StateError('duplicate or stale');
 });
+
+// Private checklist. Only a separately confirmed purchase becomes a normal todo.
+typedef BagNeed = ({String name, int count, String unit});
+typedef BagLine = ({
+  BagNeed need,
+  int stock,
+  bool mixed,
+  int packed,
+  bool pending,
+  String purchases,
+});
+
+int? bagGap(BagLine row, [int? overlap]) {
+  if (row.mixed) return null;
+  final limit = min(row.stock, row.packed);
+  if (limit == 0) overlap = 0;
+  if (overlap == null || overlap < 0 || overlap > limit) return null;
+  return max(0, row.need.count - row.stock - row.packed + overlap);
+}
+
+bool bagMatches(String name, String title) {
+  name = name.toLowerCase();
+  final value = title
+      .toLowerCase()
+      .replaceFirst(RegExp(r'^采购\s*·\s*'), '')
+      .trim();
+  return value == name ||
+      value.startsWith('$name ') ||
+      RegExp('^${RegExp.escape(name)}[0-9×]').hasMatch(value);
+}
+
+Future<List<BagLine>> hospitalBag(
+  String owner,
+  Future<bool> Function() verify, {
+  BagNeed? add,
+  BagLine? toggle,
+  int? prepared,
+  BagLine? remove,
+  BagLine? buy,
+  int? overlap,
+  Iterable<String> shared = const [],
+  String? reviewed,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  await _bagTable(db);
+  if (add != null) {
+    if (!RegExp(r'^[一-鿿A-Za-z]{1,24}$').hasMatch(add.name) ||
+        !RegExp(r'^[一-鿿]{1,4}$').hasMatch(add.unit) ||
+        add.count < 1 ||
+        add.count > 99999999) {
+      throw StateError('input');
+    }
+    await db.customStatement(
+      'INSERT INTO bag_items(name,count,unit) VALUES(?,?,?)',
+      [add.name, add.count, add.unit],
+    );
+  }
+  Future<List<BagLine>> read() async {
+    final completed = await db
+        .customSelect(
+          'SELECT id,title,mine,peer FROM todos WHERE author=? AND deleted_ms=0 AND (mine<>0 OR peer<>0) ORDER BY id',
+          variables: [Variable.withString(owner)],
+        )
+        .get();
+    final titles = [
+      ...shared,
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT title FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0',
+                variables: [Variable.withString(owner)],
+              )
+              .get())
+        r.read<String>('title'),
+    ];
+    final rows = await db.customSelect('''
+      SELECT b.*, COALESCE(SUM(CASE WHEN i.unit=b.unit THEN i.quantity ELSE 0 END),0) AS stock,
+      COUNT(CASE WHEN i.unit<>b.unit AND i.quantity>0 THEN 1 END) AS mixed
+      FROM bag_items b LEFT JOIN inventory i ON trim(i.name)=b.name COLLATE NOCASE
+      GROUP BY b.name ORDER BY b.rowid''').get();
+    return rows.map((r) {
+      final name = r.read<String>('name');
+      return (
+        need: (
+          name: name,
+          count: r.read<int>('count'),
+          unit: r.read<String>('unit'),
+        ),
+        stock: r.read<int>('stock'),
+        mixed: r.read<int>('mixed') > 0,
+        packed: r.read<int>('packed'),
+        purchases: jsonEncode([
+          for (final job in completed)
+            if (bagMatches(name, job.read<String>('title'))) job.data,
+        ]),
+        pending: titles.any((t) => bagMatches(name, t)),
+      );
+    }).toList();
+  }
+
+  var lines = await read();
+  final old = buy ?? toggle ?? remove;
+  if (old != null) {
+    if (!lines.contains(old)) throw StateError('stale');
+    final n = old.need;
+    if (buy != null) {
+      final gap = bagGap(old, overlap);
+      if ((old.purchases != "[]" && reviewed != old.purchases) ||
+          old.mixed ||
+          old.pending ||
+          gap == null ||
+          gap <= 0) {
+        throw StateError('blocked');
+      }
+      await db.customStatement(
+        'INSERT INTO todos(id,author,title,assignment_state) VALUES(?,?,?,?)',
+        [
+          const Uuid().v4(),
+          owner,
+          '采购 · ${n.name} × $gap ${n.unit}',
+          'restock:$gap',
+        ],
+      );
+    } else if (toggle != null) {
+      final amount = prepared ?? (old.packed == n.count ? 0 : n.count);
+      if (amount < 0 || amount > n.count) throw StateError('amount');
+      await db.customStatement('UPDATE bag_items SET packed=? WHERE name=?', [
+        amount,
+        n.name,
+      ]);
+    } else {
+      await db.customStatement('DELETE FROM bag_items WHERE name=?', [n.name]);
+    }
+    lines = await read();
+  }
+  if (!await verify()) throw StateError('session');
+  return lines;
+});
+
+Future<void> _bagTable(_Database db) async {
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS bag_items(name TEXT COLLATE NOCASE PRIMARY KEY NOT NULL, count INTEGER NOT NULL, unit TEXT NOT NULL, packed INTEGER NOT NULL DEFAULT 0)',
+  );
+}
+
+// Recheck the other direction when a stock or shopping preview commits second.
+Future<void> _avoidBagDuplicate(
+  _Database db,
+  String owner,
+  String title,
+) async {
+  await _bagTable(db);
+  final names = await db.customSelect('SELECT name FROM bag_items').get();
+  for (final row in names) {
+    final name = row.read<String>('name');
+    if (!bagMatches(name, title)) continue;
+    final pending = await db
+        .customSelect(
+          'SELECT title FROM todos WHERE author=? AND deleted_ms=0 AND mine=0 AND peer=0',
+          variables: [Variable.withString(owner)],
+        )
+        .get();
+    if (pending.any((r) => bagMatches(name, r.read<String>('title')))) {
+      throw StateError('duplicate');
+    }
+  }
+}

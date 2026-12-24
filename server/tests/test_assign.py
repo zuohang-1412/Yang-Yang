@@ -510,3 +510,37 @@ def test_restock_withdraw_or_join(client, engine):
         post(client, b, URL + "/purchase/join", join, 404)
         post(client, a, URL, body, 404)
         assert not board(b)["items"]
+
+
+def test_selected_purchase_visibility(client, engine):
+    a, b, _ = setup(client, engine, 9940, combined=False)
+    c, d, _ = setup(client, engine, 9944, combined=False)
+
+    def board(user):
+        return client.get(URL, headers=bearer(user)).json()
+
+    target = board(a)["people"][0]["ref"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+                select m.family_id,p.person_id,false from memberships m,people p
+                where m.member_ref=:ref and p.account_id=(
+                select account_id from accounts where public_id=:id)"""),
+            {"ref": board(c)["people"][0]["ref"], "id": a["profile"]["yangyangId"]},
+        )
+    body = {"todo": str(uuid4()), "recipient": target, "title": "采购 · 毛巾 × 3 条", "planned": 3}
+    for _ in range(2):
+        post(client, a, URL, body)
+    (row,) = board(b)["items"]
+    assert (row["title"], row["planned"]) == (body["title"], 3)
+    assert not board(c)["items"] and not board(d)["items"]
+    op = {"requestId": row["requestId"], "revision": 0, "local": str(uuid4())}
+    post(client, c, URL + "/purchase/join", op, 404)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""update partnerships set ended_at=now()
+                where family_id=(select family_id from memberships where member_ref=:ref)"""),
+            {"ref": target},
+        )
+    assert not board(b)["items"] and not board(a)["items"]
+    post(client, b, URL + "/purchase/join", op, 404)
