@@ -1,3 +1,4 @@
+import 'shopping.dart';
 import '../api/client.g.dart';
 import 'inventory_batch.dart';
 
@@ -595,6 +596,17 @@ class _InventoryState extends State<Inventory> {
             subtitle: const Text('仅本人开启下限的物品 · 采购单以上次指派同步为准'),
             children: [
               if (!busy) ...[
+                TextButton(
+                  onPressed: () async {
+                    final saved = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => Shopping(widget.repo, widget.owner),
+                      ),
+                    );
+                    if (saved == true && current) widget.reload?.call();
+                  },
+                  child: const Text('整理成人清单'),
+                ),
                 if (suggestions.isEmpty) const Text('暂无不足或待核对的物品'),
                 for (final (row, result) in suggestions)
                   ListTile(

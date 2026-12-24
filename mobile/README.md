@@ -515,3 +515,7 @@ integration_test/model_settings_test.dart 使用独立回环身份服务与注�
 ### v0.12.10 可选的连接测试
 
 在隔离模拟器和全新回环身份环境运行 `flutter test --no-pub -d 设备号 --dart-define=YY_API_ORIGIN=回环服务地址 --dart-define=PROBE=true integration_test/model_settings_test.dart`。PROBE_OK 表示跳过测试直接提问，随后用候选密钥模拟成功、401、402、超时，取消修改后用旧密钥再提问。合计六次注入请求。自动化回归见 test/chat_service_test.dart。
+
+### v0.12.11 用模型整理成人清单
+
+在隔离模拟器与独立回环身份服务运行 `flutter test --no-pub -d <设备> --dart-define=YY_API_ORIGIN=http://127.0.0.1:18173 --dart-define=SHOPPING=true integration_test/model_settings_test.dart`，Android 先转发同端口。用空白测试安装，驱动配置虚构模型并注入 MockClient，从待办进入物资补货。核对拒发、取消、两次请求全文、同名行映射、超时、本人建单、清钥后手填与同名提示。完成标志为 SHOPPING_OK。
