@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:yangyang/features/chat_service.dart';
+import 'package:yangyang/features/plan.dart';
 import 'package:yangyang/features/diary_store.dart' show todoRows;
 
 import 'package:yangyang/api/client.g.dart' hide Archive;
@@ -153,6 +154,83 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(container: c, child: const YangYangApp()),
     );
+    if (const bool.fromEnvironment('TRAINING')) {
+      final owner = (await repo.diaryOwner())!;
+      final setup = ChatConnection(repo, owner, c.read(chatClientFactory));
+      await setup.configure(
+        'fixture/demo',
+        'sk-unit-fake-12345',
+        adultConsent: true,
+      );
+      setup.close();
+
+      final day = planDay(DateTime.now());
+      var before = await repo.dailyPlans(owner);
+      if (decodePlans(before)[day] == null) {
+        before = await repo.dailyPlans(
+          owner,
+          save: DailyPlan(day, '骑行', 500, 31),
+          expected: before,
+        );
+      }
+      before = await repo.dailyPlans(
+        owner,
+        original: day,
+        training: Training(Outcome.partial, 17, '虚构私密感受'),
+        expected: before,
+      );
+      for (final label in [
+        '小家 · 运动',
+        '我已成年，查看本人计划',
+        'AI 生成训练草稿',
+        '日常活动',
+        '5 分钟',
+        '无器材',
+        '有基础',
+        '排除跳跃',
+        '预览外发内容',
+      ]) {
+        await hit(label);
+      }
+      await see('排除项：排除跳跃');
+      await hit('取消');
+      expect(calls, isEmpty);
+      for (final code in [408, 200, 200]) {
+        status = code;
+        reply = calls.length == 1
+            ? '[300,[["开合跳",80,30],["左右移步",80,30],["原地踏步",80,0]]]'
+            : '[300,[["原地踏步",80,30],["左右移步",80,30],["站姿伸展",80,0]]]';
+        await hit('预览外发内容');
+        await hit('确认授权并发送');
+        await see(
+          code == 408
+              ? '请求超时'
+              : calls.length == 2
+              ? '已拒绝草稿'
+              : '总时长 5 分钟（含间歇）',
+        );
+        expect(await repo.dailyPlans(owner), before);
+      }
+      expect(calls.length, 3);
+      for (final req in calls) {
+        expect(req.url, silicon.endpoint);
+        expect(req.headers['Authorization'], 'Bearer sk-unit-fake-12345');
+        expect(jsonDecode(utf8.decode(req.bodyBytes)), {
+          'model': 'fixture/demo',
+          'stream': false,
+          'max_tokens': 1024,
+          'messages': [
+            {
+              'role': 'user',
+              'content': '请为成人生成训练草稿。\n目标：日常活动\n可用时间：5 分钟\n器材：无器材\n经验：有基础\n排除项：排除跳跃\n仅可选：原地踏步、左右移步、站姿伸展、徒手半蹲、站姿提踵。仅返回 JSON 数组 [总秒数,[[动作名,动作秒数,随后间歇秒数],...]]。\n2 至 12 步，每步 15 至 90 秒，间歇 5 至 60 秒，末步间歇为 0。用整数，总时长含间歇，恰好 300 秒。',
+            },
+          ],
+        });
+      }
+      await hit('返回手动安排');
+      await see('我的运动计划');
+      return;
+    }
     if (const bool.fromEnvironment('SHOPPING')) {
       final owner = (await repo.diaryOwner())!;
       final setup = ChatConnection(repo, owner, c.read(chatClientFactory));
