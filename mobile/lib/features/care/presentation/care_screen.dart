@@ -22,6 +22,7 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/care_repository.dart';
 import 'care_form.dart';
+import 'checklist.dart';
 
 class CareScreen extends ConsumerStatefulWidget {
   const CareScreen({super.key});
@@ -523,8 +524,22 @@ class _CareScreenState extends ConsumerState<CareScreen>
       if (active ||
           (mine &&
               !elapsed &&
-              (g.status == 'pending' || g.status == 'accepted')))
+              (g.status == 'pending' || g.status == 'accepted'))) ...[
         sleep ? _sleep(g) : _feeding(g),
+        if (sleep || g.category == 'food')
+          OutlinedButton(
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Checklist(ref.read(identityProvider), g),
+                ),
+              );
+              if (current) await _load();
+            },
+            child: const Text('筛选交班清单'),
+          ),
+      ],
       Row(
         children: [
           Mark(sleep ? Icons.bedtime_outlined : Icons.restaurant_outlined),

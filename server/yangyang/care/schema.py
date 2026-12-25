@@ -219,3 +219,25 @@ class MedicationFact(Model):
 
 class MedicationHistory(Model):
     items: list[MedicationFact]
+
+
+class ChecklistKey(Model):
+    key: str = Field(max_length=80)
+
+
+class ChecklistSend(CareRevocation):
+    version: int = Field(ge=0)
+    selection: list[ChecklistKey] = Field(min_length=1, max_length=100)
+
+
+class ChecklistItem(ChecklistKey):
+    occurred: AwareDatetime
+    detail: str
+    todo: bool
+    selected: bool
+
+
+class ChecklistResult(Model):
+    version: int
+    items: list[ChecklistItem]
+    sent: bool

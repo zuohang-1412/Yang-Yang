@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -28,6 +29,7 @@ class CareGrant(Base):
     request_id: Mapped[UUID]
     category: Mapped[str] = mapped_column(String(12))
     access: Mapped[str] = mapped_column(String(12))
+    checklist: Mapped[str | None] = mapped_column(Text)
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     history_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
