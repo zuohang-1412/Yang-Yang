@@ -27,6 +27,7 @@ from .schema import (
     FeedHistory,
     FeedRequest,
     FeedScope,
+    FinishedSleep,
     ManagedChild,
     ManagedChildren,
     SampleReceipt,
@@ -34,6 +35,7 @@ from .schema import (
     SleepEntry,
     SleepRequest,
     SleepState,
+    WakeRequest,
 )
 from .scope import current_grant, eligible, lock_scope
 
@@ -487,46 +489,65 @@ def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -
     return result
 
 
-def sleep_state(row, family, start, conflict=False):
-    visible = (
-        row
-        and row.family_id == family
-        and (start is None or min(row.occurred, row.recorded) >= start)
-    )
-    return SleepState(
-        items=[SleepEntry(occurred=row.occurred, author=row.author)] if visible else [],
-        conflict=conflict,
-    )
+def sleep_state(db, family, child, start, conflict=False):
+    query = select(SleepStart).filter_by(child_id=child, family_id=family)
+    if start:
+        query = query.where(SleepStart.occurred >= start, SleepStart.recorded >= start)
+    items = []
+    history = []
+    for row in db.scalars(
+        query.order_by(SleepStart.occurred.desc(), SleepStart.recorded.desc()).limit(31)
+    ):
+        entry = SleepEntry(
+            sleep_id=row.id, occurred=row.occurred.astimezone(UTC), author=row.author
+        )
+        if row.ended is None:
+            items.append(entry)
+        else:
+            history.append(
+                FinishedSleep(**entry.model_dump(), ended=row.ended, end_author=row.end_author)
+            )
+    return SleepState(items=items, history=history[:30], conflict=conflict)
 
 
 @router.post("/sleep-current", operation_id="sleepCurrent")
 def sleep_current(body: FeedScope, request: Request, current: Current, db: DB) -> SleepState:
     family, child, start, _ = record_scope(body, request, current, db, False, "sleep")
-    row = db.scalar(select(SleepStart).filter_by(child_id=child))
-    return sleep_state(row, family, start)
+    return sleep_state(db, family, child, start)
+
+
+def sleep_write(body, request, current, db, kind):
+    actor = current[1].account_id
+    _, child, _, _ = record_scope(body, request, current, db, True, "sleep")
+    for key in (f"sleep:{child}", f"{kind}:{actor}:{body.request_id}"):
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    family, child, start, now = record_scope(body, request, current, db, True, "sleep")
+    if body.occurred > now or (start and body.occurred < start):
+        raise HTTPException(409, "care_time")
+    return actor, family, child, start, now
 
 
 @router.post("/sleep-start", operation_id="sleepStart")
 def sleep_start(body: SleepRequest, request: Request, current: Current, db: DB) -> SleepState:
-    actor = current[1].account_id
-    family, child, start, now = record_scope(body, request, current, db, True, "sleep")
-    if body.occurred > now or (start and body.occurred < start):
-        raise HTTPException(409, "care_time")
-    # 同一档案可来自不同家庭，单独的家庭锁无法保护空行。
-    for key in (f"sleep:{child}", f"start:{actor}:{body.request_id}"):
-        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
-    # 等锁可能跨过授权截止时间，重查当前资格和服务时间。
-    family, child, start, now = record_scope(body, request, current, db, True, "sleep")
+    actor, family, child, start, now = sleep_write(body, request, current, db, "start")
     previous = db.scalar(select(SleepStart).filter_by(author_id=actor, request_id=body.request_id))
     if previous:
         if previous.target != body.target or previous.occurred != body.occurred:
             raise HTTPException(409, "request_mismatch")
-        return sleep_state(previous, family, start)
-    row = db.scalar(select(SleepStart).filter_by(child_id=child))
+        return sleep_state(db, family, child, start)
+    row = db.scalar(select(SleepStart).filter_by(child_id=child, ended=None))
     if row:
-        if not sleep_state(row, family, start).items:
+        state = sleep_state(db, family, child, start, True)
+        if not state.items:
             raise HTTPException(409, "care_unavailable")
-        return sleep_state(row, family, start, True)
+        return state
+    if db.scalar(
+        select(SleepStart.id)
+        .filter_by(child_id=child)
+        .where(SleepStart.ended >= body.occurred)
+        .limit(1)
+    ):
+        raise HTTPException(409, "care_time")
     row = SleepStart(
         **body.model_dump(),
         family_id=family,
@@ -536,6 +557,40 @@ def sleep_start(body: SleepRequest, request: Request, current: Current, db: DB) 
         recorded=now,
     )
     db.add(row)
-    result = sleep_state(row, family, start)
+    db.flush()
+    result = sleep_state(db, family, child, start)
+    db.commit()
+    return result
+
+
+@router.post("/sleep-end", operation_id="sleepEnd")
+def sleep_end(body: WakeRequest, request: Request, current: Current, db: DB) -> SleepState:
+    actor, family, child, start, now = sleep_write(body, request, current, db, "wake")
+    previous = db.scalar(select(SleepStart).filter_by(end_actor=actor, end_request=body.request_id))
+    if previous:
+        if (previous.id, previous.end_target, previous.ended) != (
+            body.sleep_id,
+            body.target,
+            body.occurred,
+        ):
+            raise HTTPException(409, "request_mismatch")
+        return sleep_state(db, family, child, start)
+    row = db.scalar(
+        select(SleepStart).filter_by(id=body.sleep_id, child_id=child, family_id=family)
+    )
+    if not row or (start and min(row.occurred, row.recorded) < start):
+        raise HTTPException(409, "care_unavailable")
+    if row.ended:
+        return sleep_state(db, family, child, start, True)
+    if body.occurred < row.occurred:
+        raise HTTPException(409, "care_time")
+    row.ended = body.occurred.astimezone(UTC)
+    row.end_recorded = now
+    row.end_target = body.target
+    row.end_actor = actor
+    row.end_request = body.request_id
+    row.end_author = current[2].nickname
+    db.flush()
+    result = sleep_state(db, family, child, start)
     db.commit()
     return result

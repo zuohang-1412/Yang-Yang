@@ -16,7 +16,7 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
-  bool offline = false, loseStart = false;
+  bool loseEnd = false, offline = false, loseStart = false;
   List<FeedEntry> history = [];
 
   @override
@@ -34,6 +34,10 @@ class _Link extends Transport {
     if (offline) throw const ApiFailure('network');
 
     final response = await super.send(method, path, body: body, token: token);
+    if (loseEnd && path.endsWith('/sleep-end')) {
+      loseEnd = false;
+      throw const ApiFailure('network');
+    }
     if (loseStart && path.endsWith('/sleep-start')) {
       loseStart = false;
       throw const ApiFailure('network');
@@ -68,6 +72,8 @@ void main() {
           IdentityRepository(
             ApiClient(link),
             vault,
+            sleepClock: () =>
+                DateTime.now().subtract(Duration(days: restore ? 0 : 1)),
             eventClock: () => restore
                 ? DateTime(2027, 1, 1, 0, 1)
                 : DateTime(2026, 12, 31, 23, 59),
@@ -338,7 +344,7 @@ void main() {
       final label = t.widget<Text>(find.textContaining(' · 豆豆（').last).data!;
       await hit(label);
       await see('新建并记一次');
-      await hit('记录入睡（按授权共享）');
+      await hit('记录入睡或醒来（按授权共享）');
       const stamp = 'sleep-check-start';
       if (!restore) {
         await see('当前没有可见');
@@ -363,6 +369,29 @@ void main() {
         await hit('按原时间重试');
         await see('已记录入睡');
         await see(start);
+        await t.enterText(find.byType(TextField).last, '2020-01-01 00:00:00');
+        await hit('记录醒来');
+        await see('醒来早于入睡');
+        await see(start);
+        await t.enterText(find.byType(TextField).last, '');
+        link.offline = true;
+        await hit('记录醒来');
+        await see('本机草稿待核验');
+        link.offline = false;
+        await hit('重新核权');
+        await see('待核验草稿 · 醒来');
+        link.loseEnd = true;
+        await hit('按原时间重试');
+        await see('本机草稿待核验');
+        await hit('重新核权');
+        await see('已结束');
+        await hit('按原时间重试');
+        await see('已记录醒来');
+        await see('入睡 ${start.split('入睡于 ').last} · 小禾');
+        await see('醒来 ');
+        await hit('确认现在入睡');
+        await see('睡眠中 · 入睡于');
+        await see('已结束');
         expect(find.textContaining('待核验草稿'), findsNothing);
       } else {
         await vault.write(key: stamp, value: start);

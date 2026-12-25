@@ -3935,6 +3935,43 @@
         "title": "FeedScope",
         "type": "object"
       },
+      "FinishedSleep": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "endAuthor": {
+            "title": "Endauthor",
+            "type": "string"
+          },
+          "ended": {
+            "format": "date-time",
+            "title": "Ended",
+            "type": "string"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "sleepId": {
+            "format": "uuid",
+            "title": "Sleepid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sleepId",
+          "occurred",
+          "author",
+          "ended",
+          "endAuthor"
+        ],
+        "title": "FinishedSleep",
+        "type": "object"
+      },
       "ForegroundSample": {
         "additionalProperties": false,
         "properties": {
@@ -8440,9 +8477,15 @@
             "format": "date-time",
             "title": "Occurred",
             "type": "string"
+          },
+          "sleepId": {
+            "format": "uuid",
+            "title": "Sleepid",
+            "type": "string"
           }
         },
         "required": [
+          "sleepId",
           "occurred",
           "author"
         ],
@@ -8483,6 +8526,13 @@
             "title": "Conflict",
             "type": "boolean"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/FinishedSleep"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/SleepEntry"
@@ -8492,6 +8542,7 @@
           }
         },
         "required": [
+          "history",
           "items",
           "conflict"
         ],
@@ -9273,6 +9324,39 @@
           "changed"
         ],
         "title": "VisibleAppointment",
+        "type": "object"
+      },
+      "WakeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "sleepId": {
+            "format": "uuid",
+            "title": "Sleepid",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 110,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "occurred",
+          "requestId",
+          "sleepId"
+        ],
+        "title": "WakeRequest",
         "type": "object"
       },
       "WeddingConfirmation": {
@@ -19964,6 +20048,89 @@
           }
         ],
         "summary": "Sleep Current"
+      }
+    },
+    "/v1/sleep-end": {
+      "post": {
+        "operationId": "sleepEnd",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SleepState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sleep End"
       }
     },
     "/v1/sleep-start": {

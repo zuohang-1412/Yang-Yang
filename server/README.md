@@ -269,3 +269,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ## v0.14.6 记录入睡
 
 独立测试库升级到 0075。POST /v1/sleep-current 取当前可见起点，POST /v1/sleep-start 提交 target、occurred 和 requestId。署名由会话给出。运行 python -m pytest -q tests/test_sleep.py tests/test_home_joins.py tests/test_feeding.py，临时服务副本需保留同级 mobile/integration_test/backup_sample.dart。
+
+## v0.14.7 记录醒来
+
+迁移 0076 保留 0075 的进行中记录。有结束历史时主动拒绝降级。POST /v1/sleep-end 在入睡参数以外要求 sleepId，occurred 为带时区的醒来时刻。三个睡眠接口统一返回 items、history 和 conflict。历史保留原始起点与两次署名。独立测试库运行 pytest -q tests/test_sleep.py tests/test_home_joins.py tests/test_feeding.py。

@@ -159,11 +159,22 @@ class SleepRequest(FeedScope):
     request_id: UUID
 
 
+class WakeRequest(SleepRequest):
+    sleep_id: UUID
+
+
 class SleepEntry(Model):
+    sleep_id: UUID
     occurred: AwareDatetime
     author: str
 
 
+class FinishedSleep(SleepEntry):
+    ended: AwareDatetime
+    end_author: str
+
+
 class SleepState(Model):
+    history: list[FinishedSleep]
     items: list[SleepEntry]
     conflict: bool

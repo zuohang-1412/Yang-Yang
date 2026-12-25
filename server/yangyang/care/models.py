@@ -5,9 +5,11 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -78,13 +80,25 @@ class Feeding(Base):
 
 class SleepStart(Base):
     __tablename__ = "sleep_starts"
-    __table_args__ = (UniqueConstraint("author_id", "request_id"),)
+    __table_args__ = (
+        UniqueConstraint("author_id", "request_id"),
+        Index("one_open_sleep", "child_id", unique=True, postgresql_where=text("ended is null")),
+        UniqueConstraint("end_actor", "end_request", name="wake_retry"),
+        CheckConstraint("ended >= occurred", name="wake_order"),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     family_id: Mapped[UUID]
-    child_id: Mapped[UUID] = mapped_column(unique=True)
+    child_id: Mapped[UUID]
     author_id: Mapped[UUID]
     author: Mapped[str]
     request_id: Mapped[UUID]
     target: Mapped[str]
     occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    ended: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_recorded: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_author: Mapped[str | None]
+    end_actor: Mapped[UUID | None]
+    end_request: Mapped[UUID | None]
+    end_target: Mapped[str | None]

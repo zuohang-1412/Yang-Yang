@@ -453,6 +453,10 @@ def test_two_households_independent_care(client, engine):
     for child, response in zip([left, right], starts, strict=True):
         state = post(client, m, "/v1/sleep-current", {"target": target(child)})
         assert bool(state["items"]) == (response.status_code == 200)
+        if response.status_code == 409:
+            sleep_id = next(r.json()["items"][0]["sleepId"] for r in starts if r.status_code == 200)
+            post(client, m, "/v1/sleep-end", sleep(target(child)) | {"sleepId": sleep_id}, 409)
+            assert not state["history"]
 
     for unit in ("毫升", "分钟"):
         body = feed(target(left), unit)

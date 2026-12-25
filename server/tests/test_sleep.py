@@ -66,6 +66,13 @@ def test_overnight(client, engine):
         grant = post(client, owner, GRANTS, request_for(client, owner, gran, "view", category))
         answer(client, gran, grant)
         token = grant["grantId"]
+        post(
+            client,
+            gran,
+            END,
+            sleep(token) | {"sleepId": row["items"][0]["sleepId"]},
+            404 if category == "food" else 403,
+        )
         if category == "food":
             post(client, gran, READ, {"target": token}, 404)
         else:
@@ -74,16 +81,20 @@ def test_overnight(client, engine):
         stop(client, owner, grant)
 
 
-def test_expiry_while_waiting(client, engine):
+@pytest.mark.parametrize("wake", [False, True])
+def test_expiry_while_waiting(client, engine, wake):
     from time import monotonic
     from time import sleep as pause
 
     from sqlalchemy import text
 
-    owner, _, gran = bootstrap(client, engine, 8950)
+    owner, _, gran = bootstrap(client, engine, 8950 + 10 * wake)
     grant = post(client, owner, GRANTS, request_for(client, owner, gran))
     answer(client, gran, grant)
     pending = sleep(grant["grantId"])
+    if wake:
+        row = post(client, gran, WRITE, pending)["items"][0]
+        pending = sleep(grant["grantId"]) | {"sleepId": row["sleepId"]}
     with engine.begin() as conn:
         child = conn.scalar(
             text(
@@ -97,7 +108,7 @@ def test_expiry_while_waiting(client, engine):
                 text("select pg_advisory_xact_lock(hashtextextended(:key,0))"),
                 {"key": f"sleep:{child}"},
             )
-            future = pool.submit(post, client, gran, WRITE, pending, 409)
+            future = pool.submit(post, client, gran, END if wake else WRITE, pending, 409)
             deadline = monotonic() + 2
             while not conn.scalar(
                 text("select count(*) from pg_locks where locktype='advisory' and not granted")
@@ -107,9 +118,10 @@ def test_expiry_while_waiting(client, engine):
             pause(2.1)
         future.result()
     with engine.begin() as conn:
-        assert not conn.scalar(
-            text("select count(*) from sleep_starts where child_id=:c"), {"c": child}
-        )
+        assert conn.scalar(
+            text("select count(*) from sleep_starts where child_id=:c and ended is null"),
+            {"c": child},
+        ) == int(wake)
 
 
 def test_same_names_and_manager_expiry(client, engine):
@@ -135,7 +147,11 @@ def test_same_names_and_manager_expiry(client, engine):
     assert rows.count(first) == 1
     key = keys[1 - rows.index(first)]
     body = sleep(key)
-    assert not post(client, owner, WRITE, body)["conflict"]
+    second = post(client, owner, WRITE, body)
+    assert not second["conflict"]
+    post(client, owner, END, sleep(key) | {"sleepId": first["items"][0]["sleepId"]}, 409)
+    assert post(client, owner, READ, {"target": key}) == second
+    pending = sleep(key) | {"sleepId": second["items"][0]["sleepId"]}
     with engine.begin() as c:
         c.execute(
             text("update child_managers set ends_at=now() where authorization_ref=:auth"),
@@ -143,3 +159,89 @@ def test_same_names_and_manager_expiry(client, engine):
         )
     post(client, owner, READ, {"target": key}, 404)
     post(client, owner, WRITE, body, 404)
+    post(client, owner, END, pending, 404)
+
+
+END = "/v1/sleep-end"
+
+
+def test_cross_midnight_upgrade(client, engine):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    owner, partner, _ = bootstrap(client, engine, 8126)
+    key = target(items(client, owner, "/v1/managed-children")[0])
+    body = sleep(key, 2)
+    body["occurred"] = (
+        datetime.fromisoformat(body["occurred"]).replace(hour=15, minute=59).isoformat()
+    )
+    late = sleep(key, 3)
+    cfg = Config("alembic.ini")
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0075")
+        c.execute(
+            text("""insert into sleep_starts
+        select :id,:family,m.person_id,a.account_id,:req,'昨夜',:key,:stamp,now()
+        from memberships m cross join accounts a where m.member_ref=:ref and a.public_id=:public"""),
+            {
+                "id": uuid4(),
+                "family": key.split("/")[0],
+                "ref": key.split("/")[1],
+                "req": body["requestId"],
+                "key": key,
+                "stamp": body["occurred"],
+                "public": owner["profile"]["yangyangId"],
+            },
+        )
+        command.upgrade(cfg, "0076")
+    row = post(client, owner, READ, {"target": key})["items"][0]
+    wake = sleep(key) | {"sleepId": row["sleepId"]}
+    post(client, partner, END, wake, 404)
+    post(client, owner, END, wake | {"occurred": late["occurred"]}, 409)
+    post(client, owner, END, wake | {"occurred": "2020-01-01T12:00:00"}, 422)
+    post(client, owner, END, wake | {"occurred": sleep(key, -1)["occurred"]}, 409)
+    assert post(client, owner, READ, {"target": key})["items"] == [row]
+    from datetime import timezone
+
+    end = datetime.fromisoformat(body["occurred"]) + timedelta(minutes=3)
+    wake["occurred"] = end.astimezone(timezone(timedelta(hours=8))).isoformat()
+    state = post(client, owner, END, wake)
+    assert not state["items"]
+    assert state["history"][0]["author"] == "昨夜"
+    assert datetime.fromisoformat(state["history"][0]["ended"]) == end
+    with pytest.raises(RuntimeError, match="丢失"), engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0075")
+    assert post(client, owner, READ, {"target": key}) == state
+    assert post(client, owner, WRITE, body) == state
+    post(client, owner, WRITE, late, 409)
+    post(client, owner, WRITE, sleep(key) | {"occurred": body["occurred"]}, 409)
+    newer = post(client, owner, WRITE, sleep(key))
+    assert newer["items"] and newer["history"] == state["history"]
+    assert post(client, owner, END, wake) == newer
+    assert post(client, owner, END, wake | {"requestId": str(uuid4())}) == newer | {
+        "conflict": True
+    }
+    post(client, owner, END, wake | {"sleepId": newer["items"][0]["sleepId"]}, 409)
+    assert post(client, owner, READ, {"target": key}) == newer
+
+
+def test_wake_race(client, engine):
+    owner, _, gran = bootstrap(client, engine, 8132)
+    key = target(items(client, owner, "/v1/managed-children")[0])
+    grant = post(client, owner, GRANTS, request_for(client, owner, gran))
+    answer(client, gran, grant)
+    token = grant["grantId"]
+    row = post(client, owner, WRITE, sleep(key))["items"][0]
+    pairs = [(u, sleep(k) | {"sleepId": row["sleepId"]}) for u, k in [(owner, key), (gran, token)]]
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(lambda p: post(client, p[0], END, p[1]), pairs))
+    assert sorted(r["conflict"] for r in replies) == [False, True]
+    win = next(i for i, r in enumerate(replies) if not r["conflict"])
+    assert replies[0]["history"] == replies[1]["history"]
+    assert replies[0]["history"][0]["endAuthor"] == pairs[win][0]["profile"]["nickname"]
+    assert post(client, pairs[win][0], END, pairs[win][1]) == replies[win]
+    stop(client, owner, grant)
+    post(client, gran, END, pairs[1][1], 409)

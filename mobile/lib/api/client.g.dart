@@ -2850,6 +2850,35 @@ final class FeedScope {
   Map<String, dynamic> toJson() => {'target': target};
 }
 
+final class FinishedSleep {
+  const FinishedSleep({
+    required this.sleepId,
+    required this.occurred,
+    required this.author,
+    required this.ended,
+    required this.endAuthor,
+  });
+  final String sleepId;
+  final String occurred;
+  final String author;
+  final String ended;
+  final String endAuthor;
+  factory FinishedSleep.fromJson(Map<String, dynamic> data) => FinishedSleep(
+    sleepId: data['sleepId'] as String,
+    occurred: data['occurred'] as String,
+    author: data['author'] as String,
+    ended: data['ended'] as String,
+    endAuthor: data['endAuthor'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'sleepId': sleepId,
+    'occurred': occurred,
+    'author': author,
+    'ended': ended,
+    'endAuthor': endAuthor,
+  };
+}
+
 final class ForegroundSample {
   const ForegroundSample({required this.scope, required this.upload});
   final LifeScope scope;
@@ -6115,14 +6144,24 @@ final class SignIn {
 }
 
 final class SleepEntry {
-  const SleepEntry({required this.occurred, required this.author});
+  const SleepEntry({
+    required this.sleepId,
+    required this.occurred,
+    required this.author,
+  });
+  final String sleepId;
   final String occurred;
   final String author;
   factory SleepEntry.fromJson(Map<String, dynamic> data) => SleepEntry(
+    sleepId: data['sleepId'] as String,
     occurred: data['occurred'] as String,
     author: data['author'] as String,
   );
-  Map<String, dynamic> toJson() => {'occurred': occurred, 'author': author};
+  Map<String, dynamic> toJson() => {
+    'sleepId': sleepId,
+    'occurred': occurred,
+    'author': author,
+  };
 }
 
 final class SleepRequest {
@@ -6147,16 +6186,25 @@ final class SleepRequest {
 }
 
 final class SleepState {
-  const SleepState({required this.items, required this.conflict});
+  const SleepState({
+    required this.history,
+    required this.items,
+    required this.conflict,
+  });
+  final List<FinishedSleep> history;
   final List<SleepEntry> items;
   final bool conflict;
   factory SleepState.fromJson(Map<String, dynamic> data) => SleepState(
+    history: (data['history'] as List)
+        .map((item) => FinishedSleep.fromJson(item as Map<String, dynamic>))
+        .toList(),
     items: (data['items'] as List)
         .map((item) => SleepEntry.fromJson(item as Map<String, dynamic>))
         .toList(),
     conflict: data['conflict'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'history': history.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
     'conflict': conflict,
   };
@@ -6731,6 +6779,31 @@ final class VisibleAppointment {
     'guests': guests.map((item) => item.toJson()).toList(),
     'owner': owner,
     'changed': changed,
+  };
+}
+
+final class WakeRequest {
+  const WakeRequest({
+    required this.target,
+    required this.occurred,
+    required this.requestId,
+    required this.sleepId,
+  });
+  final String target;
+  final String occurred;
+  final String requestId;
+  final String sleepId;
+  factory WakeRequest.fromJson(Map<String, dynamic> data) => WakeRequest(
+    target: data['target'] as String,
+    occurred: data['occurred'] as String,
+    requestId: data['requestId'] as String,
+    sleepId: data['sleepId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'occurred': occurred,
+    'requestId': requestId,
+    'sleepId': sleepId,
   };
 }
 
@@ -8461,6 +8534,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/sleep-start',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SleepState> sleepEnd(WakeRequest body, String token) async {
+    return SleepState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/sleep-end',
         body: body.toJson(),
         token: token,
       ),
