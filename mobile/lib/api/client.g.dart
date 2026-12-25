@@ -4163,6 +4163,138 @@ final class LifeShareState {
   };
 }
 
+final class LinkBoard {
+  const LinkBoard({
+    required this.items,
+    required this.receipts,
+    required this.events,
+  });
+  final List<MedicineBatch> items;
+  final List<StockReceipt> receipts;
+  final List<LinkEvent> events;
+  factory LinkBoard.fromJson(Map<String, dynamic> data) => LinkBoard(
+    items: (data['items'] as List)
+        .map((item) => MedicineBatch.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    receipts: (data['receipts'] as List)
+        .map((item) => StockReceipt.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    events: (data['events'] as List)
+        .map((item) => LinkEvent.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'receipts': receipts.map((item) => item.toJson()).toList(),
+    'events': events.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LinkChange {
+  const LinkChange({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.record,
+    required this.target,
+    required this.action,
+    required this.revision,
+    required this.request,
+    required this.batch,
+    required this.unit,
+    required this.amount,
+    required this.before,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final String record;
+  final String target;
+  final String action;
+  final int revision;
+  final String request;
+  final String batch;
+  final String unit;
+  final int amount;
+  final int before;
+  factory LinkChange.fromJson(Map<String, dynamic> data) => LinkChange(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+    version: data['version'] as int,
+    record: data['record'] as String,
+    target: data['target'] as String,
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+    request: data['request'] as String,
+    batch: data['batch'] as String,
+    unit: data['unit'] as String,
+    amount: data['amount'] as int,
+    before: data['before'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'record': record,
+    'target': target,
+    'action': action,
+    'revision': revision,
+    'request': request,
+    'batch': batch,
+    'unit': unit,
+    'amount': amount,
+    'before': before,
+  };
+}
+
+final class LinkEvent {
+  const LinkEvent({required this.action, required this.request});
+  final String action;
+  final String request;
+  factory LinkEvent.fromJson(Map<String, dynamic> data) => LinkEvent(
+    action: data['action'] as String,
+    request: data['request'] as String,
+  );
+  Map<String, dynamic> toJson() => {'action': action, 'request': request};
+}
+
+final class LinkScope {
+  const LinkScope({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.record,
+    required this.target,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final String record;
+  final String target;
+  factory LinkScope.fromJson(Map<String, dynamic> data) => LinkScope(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+    version: data['version'] as int,
+    record: data['record'] as String,
+    target: data['target'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'record': record,
+    'target': target,
+  };
+}
+
 final class LinkedElder {
   const LinkedElder({
     required this.profile,
@@ -7610,6 +7742,31 @@ final class StartBinding {
   Map<String, dynamic> toJson() => {'authorization': authorization};
 }
 
+final class StockReceipt {
+  const StockReceipt({
+    required this.request,
+    required this.batch,
+    required this.amount,
+    required this.before,
+  });
+  final String request;
+  final String batch;
+  final int amount;
+  final int before;
+  factory StockReceipt.fromJson(Map<String, dynamic> data) => StockReceipt(
+    request: data['request'] as String,
+    batch: data['batch'] as String,
+    amount: data['amount'] as int,
+    before: data['before'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'request': request,
+    'batch': batch,
+    'amount': amount,
+    'before': before,
+  };
+}
+
 final class StopLife {
   const StopLife({
     required this.author,
@@ -9149,6 +9306,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/withdraw',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LinkBoard> medicineLinks(LinkScope body, String token) async {
+    return LinkBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/links',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LinkBoard> medicineLink(LinkChange body, String token) async {
+    return LinkBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/link',
         body: body.toJson(),
         token: token,
       ),

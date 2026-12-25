@@ -1163,6 +1163,8 @@ class IdentityRepository {
     DateTime? at,
     int? undo,
     int? share,
+    int? stockIndex,
+    Future<void> Function(String owner, String record)? stockOperation,
     void Function(List<MedicationFact>)? receive,
   }) async {
     final owner = await diaryOwner() ?? '';
@@ -1246,6 +1248,21 @@ class IdentityRepository {
       }
       if (jsonEncode(expected) != jsonEncode(rows)) {
         throw const ApiFailure('changed');
+      }
+      if (stockIndex != null) {
+        final row = rows[stockIndex];
+        if (row['withdrawing'] == true ||
+            row['confirmed'] == null ||
+            (row['undone'] != null && row['stockId'] == null)) {
+          throw const ApiFailure('changed');
+        }
+        if (row['stockId'] == null) {
+          row['stockId'] = const Uuid().v4();
+          await persist(before);
+        }
+        if (!live()) throw const ApiFailure('session_changed');
+        await stockOperation!(owner, row['stockId']);
+        return;
       }
       final now = DateTime.now().toUtc();
       if (share != null) {
