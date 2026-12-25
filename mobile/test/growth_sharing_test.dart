@@ -88,4 +88,74 @@ void main() {
     expect(find.textContaining('201 cm'), findsNothing);
     expect(writes, 0);
   });
+  testWidgets('两名孩子交错登记，丢回执后仅重试原笔', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'demo',
+    });
+    final posted = <Map<String, dynamic>>[];
+    final client = MockClient((req) async {
+      if (req.method == 'POST') {
+        posted.add(jsonDecode(req.body) as Map<String, dynamic>);
+        if (posted.length == 1) throw ClientException('lost');
+        return Response('{"saved":true}', 200);
+      }
+      return Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              for (final h in ['111111', '222222'])
+                {
+                  'home': h,
+                  'family': '家 · $h',
+                  'child': h,
+                  'viewers': '我',
+                  'shared': false,
+                  'ticket': h,
+                  'entries': [],
+                },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: GrowthScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    for (final h in ['111111', '222222']) {
+      await tapText(t, '家 · $h');
+      await tapText(t, '登记身高体重');
+      final fields = find.byType(TextFormField);
+      await t.enterText(fields.at(2), '100.01');
+      await tapText(t, '核对单位');
+      expect(find.textContaining('至少填一项'), findsOneWidget);
+      await t.enterText(fields.at(2), h == '111111' ? '101' : '102');
+      await tapText(t, '核对单位');
+      final button = find.text('确认记录');
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.tap(button, warnIfMissed: false);
+      await t.pumpAndSettle();
+      if (h == '111111') {
+        await t.tap(find.byIcon(Icons.refresh));
+        await t.pumpAndSettle();
+      }
+    }
+    await tapText(t, '家 · 111111');
+    await tapText(t, t.widget<Text>(find.textContaining('重试原笔')).data!);
+    expect(posted.map((v) => v['ticket']), ['111111', '222222', '111111']);
+    expect(posted.last, posted.first);
+  });
 }
