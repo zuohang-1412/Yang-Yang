@@ -3441,12 +3441,14 @@ final class GrowthRecord {
     required this.createdAt,
     required this.targets,
     required this.incoming,
+    this.recorder = '',
   });
   final String fact;
   final String activity;
   final String createdAt;
   final List<GrowthTarget> targets;
   final bool incoming;
+  final String recorder;
   factory GrowthRecord.fromJson(Map<String, dynamic> data) => GrowthRecord(
     fact: data['fact'] as String,
     activity: data['activity'] as String,
@@ -3455,6 +3457,7 @@ final class GrowthRecord {
         .map((item) => GrowthTarget.fromJson(item as Map<String, dynamic>))
         .toList(),
     incoming: data['incoming'] as bool,
+    recorder: (data['recorder'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'fact': fact,
@@ -3462,6 +3465,7 @@ final class GrowthRecord {
     'createdAt': createdAt,
     'targets': targets.map((item) => item.toJson()).toList(),
     'incoming': incoming,
+    'recorder': recorder,
   };
 }
 

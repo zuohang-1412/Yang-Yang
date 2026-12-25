@@ -19,6 +19,7 @@ abstract class ReviewScreenState<W extends ConsumerStatefulWidget, T>
   int _generation = 0;
 
   Future<T> readLatest();
+  void onLatest(T latest) {}
   String get readError;
   String get submitError;
 
@@ -88,6 +89,7 @@ abstract class ReviewScreenState<W extends ConsumerStatefulWidget, T>
       if (!mounted || generation != _generation) return;
       final latest = await readLatest();
       if (!mounted || generation != _generation) return;
+      onLatest(latest);
       details = latest;
       message = result;
     } on ApiFailure catch (error) {

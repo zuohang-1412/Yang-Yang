@@ -4761,6 +4761,11 @@
             "title": "Incoming",
             "type": "boolean"
           },
+          "recorder": {
+            "default": "",
+            "title": "Recorder",
+            "type": "string"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/GrowthTarget"

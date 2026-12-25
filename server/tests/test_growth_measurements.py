@@ -54,6 +54,7 @@ def test_measurements(client, engine):
     post(client, user, url, evening | {"requestId": str(uuid4()), "kg": "", "cm": "102"})
     rows = cards(user)[0]["entries"]
     assert len(rows) == 3
+    assert all(row["recorder"] == "我" for row in rows)
     assert any("体重 未记录" in x["fact"] for x in rows)
     assert any("16.300 kg" in x["fact"] and "19:09" in x["fact"] for x in rows)
     assert any("102.0 cm" in x["fact"] and "07:09" in x["fact"] for x in rows)

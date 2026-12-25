@@ -115,6 +115,20 @@ void main() {
             token,
           );
         }
+        final family = (await api.myFamilies(token)).items.single;
+        if (family.children.length == 1) {
+          await api.confirmFamilyChild(
+            ConfirmedFamilyChild(
+              familyId: family.familyId,
+              rosterVersion: family.rosterVersion,
+              requestId: const Uuid().v4(),
+              nickname: '小麦',
+              parentRole: 'mother',
+              guardianConsent: true,
+            ),
+            token,
+          );
+        }
       });
     }
     final digest = sha256
@@ -140,10 +154,17 @@ void main() {
       link.offline = false;
       await t.tap(find.byIcon(Icons.refresh));
     }
+    await see('豆豆');
+    await hit('豆豆');
     await see('登记身高体重');
-    Future<void> enter(String time, String cm, String kg) async {
+    Future<void> enter(
+      String time,
+      String cm,
+      String kg, {
+      String day = '2025-02-01',
+    }) async {
       await hit('登记身高体重');
-      final values = ['2025-02-01', time, cm, kg];
+      final values = [day, time, cm, kg];
       for (var i = 0; i < 4; i++) {
         await t.enterText(find.byType(TextFormField).at(i), values[i]);
       }
@@ -164,12 +185,40 @@ void main() {
       await see('已登记测量');
       await enter('19:15', '', '16.300');
       await see('16.300 kg');
-      await enter('20:10', '103', '');
+      await enter('07:10', '99.0', '', day: '2025-01-01');
     }
     await see('体重 未记录');
     await see('16.300 kg');
     await see('102.0 cm');
     final rows = await repo.authenticated((api, t) => api.myGrowth(t));
-    expect(rows.items.single.entries.length, 3);
+    expect(rows.items.firstWhere((c) => c.child == '豆豆').entries.length, 3);
+    await hit('回看测量变化');
+    await see('身高 · 2 个实测点');
+    await see('体重 · 2 个实测点');
+    for (final key in ['cm-0', 'kg-1']) {
+      final point = find.byKey(ValueKey(key));
+      await t.ensureVisible(point);
+      await t.pumpAndSettle();
+      await t.tap(point);
+      await see('记录人：我');
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining(
+            key == 'cm-0' ? '99.0 cm' : '16.300 kg',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await hit('关闭');
+    }
+    await t.drag(find.byType(ListView), const Offset(0, 900));
+    await t.pumpAndSettle();
+    await hit('小麦');
+    await see('小麦 · 代管中');
+    await hit('回看测量变化');
+    await see('身高 · 暂无实测');
+    expect(find.textContaining('99.0 cm'), findsNothing);
+    expect(find.byKey(const ValueKey('cm-0')), findsNothing);
   });
 }

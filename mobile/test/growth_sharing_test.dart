@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,5 +158,87 @@ void main() {
     await tapText(t, t.widget<Text>(find.textContaining('重试原笔')).data!);
     expect(posted.map((v) => v['ticket']), ['111111', '222222', '111111']);
     expect(posted.last, posted.first);
+  });
+  testWidgets('迟到回包不能复原失权孩子，剩余孩子及家庭须重选', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'demo',
+    });
+    var child = '甲', home = '111111';
+    Completer<void>? hold;
+    final client = MockClient((req) async {
+      final snapshot = GrowthCard(
+        home: home,
+        family: '家 · $home',
+        child: child,
+        viewers: '我',
+        shared: false,
+        ticket: child,
+        entries: [
+          GrowthRecord(
+            activity: 'measurement',
+            createdAt: '2025-02-01T00:00Z',
+            fact: '2025-01-01T09:00+08:00 · 手录 · 身高 100 cm · 体重 未记录',
+            targets: [],
+            incoming: true,
+            recorder: '不可泄露',
+          ),
+        ],
+      );
+      if (hold != null) await hold.future;
+      return Response.bytes(
+        utf8.encode(jsonEncode(GrowthList(items: [snapshot]).toJson())),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: GrowthScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    await tapText(t, '回看测量变化');
+    final dot = find.byKey(const ValueKey('cm-0'));
+    await t.ensureVisible(dot);
+    await t.tap(dot);
+    await t.pumpAndSettle();
+    expect(find.textContaining('记录人：不可见'), findsOneWidget);
+    expect(find.textContaining('不可泄露'), findsNothing);
+    Future<void> resume() async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+    }
+
+    hold = Completer<void>();
+    await resume();
+    expect(find.text('关闭'), findsNothing);
+    child = '乙';
+    await resume();
+    hold.complete();
+    hold = null;
+    await t.pumpAndSettle();
+    expect(find.text('乙'), findsOneWidget);
+    expect(find.textContaining('100 cm'), findsNothing);
+    await tapText(t, '乙');
+    await tapText(t, '回看测量变化');
+    expect(dot, findsOneWidget);
+    home = '222222';
+    child = '丙';
+    await resume();
+    await t.pumpAndSettle();
+    expect(find.text('家 · 222222'), findsOneWidget);
+    expect(find.textContaining('100 cm'), findsNothing);
+    expect(dot, findsNothing);
   });
 }
