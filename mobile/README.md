@@ -711,3 +711,7 @@ yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=
 ## v0.14.7 记录醒来
 
 沿用上版双轮命令，服务迁移到 0076。首轮通过测试时钟将入睡置于前一天。第二轮恢复同一会话和草稿，重试入睡，在页面输入早于起点的时间并核对提示，再清空使用现在。注入断网和醒来回执丢失，两次重连核权并手动重试，检查历史和下一次入睡。模拟时钟仅用于集成测试。
+
+## v0.14.8 记录排便
+
+在隔离服务和专用模拟器执行 `flutter test --no-uninstall integration_test/child_home_test.dart -d "$DEVICE" --dart-define=BOWEL=true --dart-define=PHONE="$PHONE" --dart-define=YY_API_ORIGIN="$ORIGIN"`。使用全新虚构号码，按首次建家和第二个孩子分别注入一次模拟同意。同一设备原命令追加 `--dart-define=RESTORE=true` 冷启，核对会话摘要、本人及两位同名孩子的历史、草稿和手动重试。传输层模拟断网和丢回执。

@@ -16,6 +16,8 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
+  int attempts = 0;
+  bool loseBowel = false;
   bool loseEnd = false, offline = false, loseStart = false;
   List<FeedEntry> history = [];
 
@@ -31,9 +33,14 @@ class _Link extends Transport {
     ).hasMatch('$path $body')) {
       fail('意外外发个人选择');
     }
+    if (path.endsWith('/bowel-record')) attempts++;
     if (offline) throw const ApiFailure('network');
 
     final response = await super.send(method, path, body: body, token: token);
+    if (loseBowel && path.endsWith('/bowel-record')) {
+      loseBowel = false;
+      throw const ApiFailure('network');
+    }
     if (loseEnd && path.endsWith('/sleep-end')) {
       loseEnd = false;
       throw const ApiFailure('network');
@@ -64,6 +71,7 @@ void main() {
     );
     final link = _Link();
     addTearDown(link.close);
+    const bowel = bool.fromEnvironment("BOWEL");
     const restore = bool.fromEnvironment('RESTORE');
     const custom = bool.fromEnvironment('CUSTOM');
     final c = ProviderContainer(
@@ -227,7 +235,7 @@ void main() {
                   rosterVersion: kid.rosterVersion,
                   consentId: consent.consentId,
                   requestId: const Uuid().v4(),
-                  nickname: '弟弟',
+                  nickname: bowel ? '豆豆' : '弟弟',
                   parentRole: 'mother',
                 ),
                 token,
@@ -249,6 +257,81 @@ void main() {
       await vault.write(key: marker, value: digest);
     }
     if (!common || restore) await launch();
+    if (bowel) {
+      await hit('常用记录');
+      await see(' · 豆豆（');
+      final labels = t
+          .widgetList<Text>(find.textContaining(' · 豆豆（'))
+          .map((x) => x.data!)
+          .toSet()
+          .toList();
+      expect(labels, hasLength(2));
+      await hit('本人 · 记录排便');
+      await see('排便历史 · ${restore ? 1 : 0} 次');
+      if (!restore) {
+        await t.enterText(find.byType(TextField).first, '2099-02-30 12:00:00');
+        await hit('确认记录排便');
+        await see('请核对实际');
+        await t.enterText(find.byType(TextField).first, '2025-01-02 03:04:05');
+        await hit('确认记录排便');
+        await see('已记录排便');
+      }
+      await see('2025-01-02 03:04:05 · 小禾');
+      await hit('返回');
+      for (final label in labels) {
+        await hit(label);
+        await see('正在记录 · $label');
+        await hit('记录排便');
+        final first = label == labels.first;
+        await see('排便历史 · ${restore && first ? 1 : 0} 次');
+        if (first) {
+          if (!restore) {
+            await t.enterText(find.byType(TextField).last, '虚构备注甲');
+            link.loseBowel = true;
+            await hit('确认记录排便');
+            await see('已暂存');
+            expect(find.text('虚构备注甲'), findsNothing);
+            await hit('刷新核权');
+            await see('待核验草稿');
+            await hit('重试原记录');
+            await see('已记录排便');
+          }
+          await see('排便历史 · 1 次');
+          await see('虚构备注甲');
+          await see(' · 小禾');
+        } else {
+          expect(find.textContaining('虚构备注甲'), findsNothing);
+          if (!restore) {
+            link.offline = true;
+            await hit('刷新核权');
+            await see('离线，仅可暂存');
+            link.offline = false;
+            await t.enterText(find.byType(TextField).last, '虚构备注乙');
+            final before = link.attempts;
+            final old = t
+                .widget<FilledButton>(find.widgetWithText(FilledButton, '暂存草稿'))
+                .onPressed!;
+            old();
+            old();
+            await see('已暂存');
+            await hit('刷新核权');
+            await see('待核验草稿');
+            old();
+            await t.pumpAndSettle();
+            expect(link.attempts, before);
+            await see('排便历史 · 0 次');
+          } else {
+            await see('待核验草稿');
+            await see('虚构备注乙');
+            await hit('重试原记录');
+            await see('已记录排便');
+            await see('排便历史 · 1 次');
+          }
+        }
+        await hit('返回');
+      }
+      return;
+    }
     Future<void> feed(String button, String child) async {
       await hit(button);
       await see('喂养记录');

@@ -1,3 +1,4 @@
+import 'package:yangyang/features/bowel.dart';
 import 'package:yangyang/features/sleep.dart';
 import 'package:yangyang/features/feeding.dart';
 import 'package:yangyang/features/child_home.dart';
@@ -192,6 +193,33 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  testWidgets('断网保存后撤权不显示排便草稿，换号切家不沿用', (t) async {
+    final api = _Feeds();
+    final vault = _Vault();
+    final repo = IdentityRepository(ApiClient(api), vault);
+    final revision = IdentityRepository.sessionRevision.value;
+    await t.pumpWidget(MaterialApp(home: BowelPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, '私密备注');
+    api.failure = 'network';
+    await t.tap(find.text('确认记录排便'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('私密备注'), findsNothing);
+    expect((await repo.bowelDraft('a', revision))!.note, '私密备注');
+    expect(await repo.bowelDraft('b', revision), isNull);
+    api.failure = 'care_unavailable';
+    await t.tap(find.text('刷新核权'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('私密备注'), findsNothing);
+    expect(find.text('重试原记录'), findsNothing);
+    IdentityRepository.receiptScope.value++;
+    await t.pumpAndSettle();
+    expect(find.text('豆豆'), findsNothing);
+    vault.data[IdentityRepository.bindingKey] =
+        '${sha256.convert(utf8.encode('fixture'))}:other';
+    expect(await repo.bowelDraft('a', revision), isNull);
+  });
+
   testWidgets('醒来草稿只绑定原睡眠，断网和撤权后不泄露', (t) async {
     final api = _Feeds();
     final repo = IdentityRepository(ApiClient(api), _Vault());
@@ -1505,7 +1533,12 @@ void main() {
     }
 
     await tap(find.text('常用记录'));
-    await tap(find.byType(OutlinedButton).first);
+    await tap(
+      find.ancestor(
+        of: find.textContaining("档案 1 ·"),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
     await t.enterText(find.byType(TextField), '洗澡');
     final old = t
         .widget<FilledButton>(find.widgetWithText(FilledButton, '新建并记一次'))
@@ -1519,7 +1552,12 @@ void main() {
     old();
     await t.pumpAndSettle();
     expect(find.text('洗澡'), findsNothing);
-    await tap(find.byType(OutlinedButton).first);
+    await tap(
+      find.ancestor(
+        of: find.textContaining("档案 1 ·"),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
     expect(find.text('洗澡'), findsOneWidget);
     await tap(
       find.ancestor(

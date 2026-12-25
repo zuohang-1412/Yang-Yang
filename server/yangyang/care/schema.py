@@ -178,3 +178,17 @@ class SleepState(Model):
     history: list[FinishedSleep]
     items: list[SleepEntry]
     conflict: bool
+
+
+class BowelRequest(SleepRequest):
+    note: str = Field(max_length=200, pattern=r"^[^\x00]*$")
+
+
+class BowelEntry(Model):
+    occurred: AwareDatetime
+    author: str
+    note: str
+
+
+class BowelHistory(Model):
+    items: list[BowelEntry]

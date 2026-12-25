@@ -1,3 +1,4 @@
+import 'bowel.dart';
 import 'sleep.dart';
 import 'feeding.dart';
 
@@ -315,6 +316,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ? '自定义记录仅本人在本机可见。切换孩子可保留草稿，收起后清空。'
                 : '仅在本机为自己设置。切换入口不会改变家人的首页或权限。',
           ),
+          if (recording)
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => BowelPage(widget.repo, 'self', '本人'),
+                ),
+              ),
+              child: const Text('本人 · 记录排便'),
+            ),
           if (rows.isEmpty) const Text('暂无可代管的未绑定孩子档案'),
           for (final item in rows.keys)
             OutlinedButton(
@@ -343,6 +354,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ),
               ),
               child: const Text('记录入睡或醒来（按授权共享）'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      BowelPage(widget.repo, child.target, child.label),
+                ),
+              ),
+              child: const Text('记录排便'),
             ),
             Wrap(
               spacing: 8,

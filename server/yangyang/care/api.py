@@ -8,11 +8,14 @@ from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
 from yangyang.family.models import Family, Membership
 from yangyang.identity.api import DB, Current, digest
-from yangyang.identity.models import Person
+from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Problem
 
-from .models import CareGrant, CareSample, Feeding, SleepStart
+from .models import BowelRecord, CareGrant, CareSample, Feeding, SleepStart
 from .schema import (
+    BowelEntry,
+    BowelHistory,
+    BowelRequest,
     CareDecision,
     CareInvitation,
     CareInvitations,
@@ -592,5 +595,73 @@ def sleep_end(body: WakeRequest, request: Request, current: Current, db: DB) -> 
     row.end_author = current[2].nickname
     db.flush()
     result = sleep_state(db, family, child, start)
+    db.commit()
+    return result
+
+
+def bowel_scope(body, request, current, db):
+    if body.target == "self":
+        family, child = None, current[2].person_id
+    elif "/" in body.target:
+        family, child, _, _ = record_scope(body, request, current, db, True)
+    else:
+        # Invitations never confer access to bowel records.
+        raise HTTPException(404, "care_unavailable")
+    if not db.scalar(
+        select(DeviceSession.scope_id).where(
+            DeviceSession.scope_id == current[0].scope_id,
+            DeviceSession.expires_at > func.clock_timestamp(),
+        )
+    ):
+        raise HTTPException(401, "sign_in_required")
+    return family, child
+
+
+def bowel_history(db, family, child):
+    rows = db.scalars(
+        select(BowelRecord)
+        .filter_by(family_id=family, child_id=child)
+        .order_by(BowelRecord.occurred.desc(), BowelRecord.recorded.desc())
+    )
+    return BowelHistory(items=[BowelEntry.model_validate(r, from_attributes=True) for r in rows])
+
+
+@router.post("/bowel-history", operation_id="bowelHistory")
+def bowel_read(body: FeedScope, request: Request, current: Current, db: DB) -> BowelHistory:
+    return bowel_history(db, *bowel_scope(body, request, current, db))
+
+
+@router.post("/bowel-record", operation_id="bowelRecord")
+def bowel_record(body: BowelRequest, request: Request, current: Current, db: DB) -> BowelHistory:
+    actor = current[1].account_id
+    key = f"bowel:{actor}:{body.request_id}"
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    family, child = bowel_scope(body, request, current, db)
+    now = db.scalar(select(func.clock_timestamp()))
+    if body.occurred > now:
+        raise HTTPException(409, "care_time")
+    row = db.scalar(select(BowelRecord).filter_by(author_id=actor, request_id=body.request_id))
+    if row:
+        if (row.family_id, row.child_id, row.target, row.occurred, row.note) != (
+            family,
+            child,
+            body.target,
+            body.occurred,
+            body.note,
+        ):
+            raise HTTPException(409, "request_changed")
+    else:
+        db.add(
+            BowelRecord(
+                **body.model_dump(),
+                family_id=family,
+                child_id=child,
+                author_id=actor,
+                author=current[2].nickname,
+                recorded=now,
+            )
+        )
+        db.flush()
+    result = bowel_history(db, family, child)
     db.commit()
     return result
