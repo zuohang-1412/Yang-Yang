@@ -1,13 +1,24 @@
 from datetime import date
-from uuid import UUID
+from hashlib import sha256
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import Field, field_validator
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, ForeignKeyConstraint, func, select
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    UniqueConstraint,
+    delete,
+    func,
+    select,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current
+from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.schema import Model
 
 from .admin import adult
@@ -98,13 +109,169 @@ class MedicineOutbound(CabinetKey):
     before: int = Field(strict=True, gt=0, le=999999999999)
 
 
+class MedicineView(Base):
+    __tablename__ = "medicine_views"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner", "batch"], ["medicine_intakes.owner", "medicine_intakes.request"]
+        ),
+        ForeignKeyConstraint(
+            ["owner", "source"],
+            ["cabinet_access.owner", "cabinet_access.scope"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("owner", "batch", "device"),
+        CheckConstraint("owner <> reader"),
+    )
+    ref: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[UUID]
+    source: Mapped[UUID] = mapped_column(ForeignKey("device_sessions.scope_id", ondelete="CASCADE"))
+    batch: Mapped[UUID]
+    reader: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref", ondelete="CASCADE"))
+    device: Mapped[UUID] = mapped_column(ForeignKey("device_sessions.scope_id", ondelete="CASCADE"))
+
+
+class AllowMedicine(CabinetKey):
+    source_code: str = Field(pattern="^[0-9a-f]{12}$")
+    version: int
+    batch: UUID
+    recipient: str
+    code: str = Field(pattern="^[0-9a-f]{12}$")
+
+
+class WithdrawMedicine(CabinetKey):
+    version: int
+    ref: UUID
+
+
+class SentMedicine(Model):
+    ref: UUID
+    batch: UUID
+    recipient: str
+    code: str
+
+
+class ReceivedMedicine(Model):
+    sender: str
+    item: MedicineBatch
+
+
+def device_code(member, scope):
+    return sha256(member.bytes + scope.bytes).hexdigest()[:12]
+
+
+def devices(family, member=None):
+    query = (
+        select(Membership, Account.public_id, DeviceSession.scope_id)
+        .join(Person, Person.person_id == Membership.person_id)
+        .join(Account, Account.account_id == Person.account_id)
+        .join(DeviceSession, DeviceSession.account_id == Account.account_id)
+        .where(
+            Membership.family_id == family,
+            Account.active,
+            DeviceSession.trusted,
+            DeviceSession.expires_at > func.clock_timestamp(),
+        )
+    )
+    if member is not None:
+        query = query.where(Membership.member_ref == member)
+    return query
+
+
+def change_view(db, body, owner, scope, denied):
+    if isinstance(body, WithdrawMedicine):
+        row = db.get(MedicineView, body.ref)
+        if not row or row.owner != owner:
+            raise denied
+        db.delete(row)
+    else:
+        # 版本属于发起会话。另一台可信设备即使版本相同也不能重放旧确认。
+        if body.source_code != device_code(owner, scope):
+            raise denied
+        candidates = [
+            (m.member_ref, device)
+            for m, _, device in db.execute(
+                devices(body.family)
+                .where(Account.public_id == body.recipient)
+                .with_for_update(read=True, of=DeviceSession)
+            )
+            if m.member_ref != owner
+            and device_code(m.member_ref, device) == body.code
+            and adult(db, m)
+        ]
+        if len(candidates) != 1 or not db.get(Intake, (owner, body.batch)):
+            raise denied
+        reader, device = candidates[0]
+        if db.scalar(select(MedicineView).filter_by(owner=owner, batch=body.batch, device=device)):
+            raise denied
+        db.add(
+            MedicineView(owner=owner, source=scope, batch=body.batch, reader=reader, device=device)
+        )
+    db.flush()
+
+
+def shared_inventory(db, body, owner, scope, enabled):
+    sent, received = [], []
+    if enabled:
+        for view, recipient in db.execute(
+            select(MedicineView, Account.public_id)
+            .join(Membership, Membership.member_ref == MedicineView.reader)
+            .join(Person, Person.person_id == Membership.person_id)
+            .join(Account, Account.account_id == Person.account_id)
+            .where(MedicineView.owner == owner)
+        ):
+            sent.append(
+                SentMedicine(
+                    ref=view.ref,
+                    batch=view.batch,
+                    recipient=recipient,
+                    code=device_code(view.reader, view.device),
+                )
+            )
+    # 先按接收成员和当前设备过滤，再复核授权来源，最后才取对应批次与汇总余量。
+    for view in db.scalars(select(MedicineView).filter_by(reader=owner, device=scope)):
+        permission = db.get(CabinetAccess, (view.owner, view.source))
+        if not permission or not permission.enabled or permission.roster != body.roster:
+            continue
+        source = db.execute(
+            devices(body.family, view.owner)
+            .where(DeviceSession.scope_id == view.source)
+            .with_for_update(read=True, of=DeviceSession)
+        ).one_or_none()
+        if not source or not adult(db, source[0]):
+            continue
+        batch = db.get(Intake, (view.owner, view.batch))
+        item = MedicineBatch.model_validate_json(batch.payload)
+        total = db.scalar(
+            select(func.sum(Outbound.amount)).where(
+                Outbound.owner == view.owner, Outbound.batch == view.batch
+            )
+        )
+        # 只投影包装字段，避免以后扩展入库内容时把明细直接转发给接收方。
+        visible = MedicineBatch(
+            request=view.ref,
+            name=item.name,
+            specification=item.specification,
+            lot=item.lot,
+            location=item.location,
+            unit=item.unit,
+            thousandths=item.thousandths - int(total or 0),
+            expiry=item.expiry,
+        )
+        received.append(ReceivedMedicine(sender=source[1], item=visible))
+    return sent, received
+
+
 class CabinetBoard(Model):
+    code: str
+    sent: list[SentMedicine]
+    received: list[ReceivedMedicine]
     version: int
     enabled: bool
     items: list[MedicineBatch]
 
 
-def cabinet(body, current, db):
+def cabinet(body, current, db, *, include_views=False):
     session, account, person = current
     denied = HTTPException(409, "cabinet_unavailable")
     if not session.trusted or body.actor != account.public_id:
@@ -114,6 +281,8 @@ def cabinet(body, current, db):
     if not member or not adult(db, member) or family.roster_version != body.roster:
         raise denied
     owner = member.member_ref
+    if not db.scalar(devices(body.family, owner).where(DeviceSession.scope_id == session.scope_id)):
+        raise denied
     grant = db.get(CabinetAccess, (owner, session.scope_id))
     version = grant.version if grant else 0
     enabled = bool(grant and grant.enabled and grant.roster == body.roster)
@@ -121,6 +290,7 @@ def cabinet(body, current, db):
         if body.version != version:
             raise denied
         version += 1
+        db.execute(delete(MedicineView).filter_by(owner=owner, source=session.scope_id))
         enabled = body.enabled
         db.merge(
             CabinetAccess(
@@ -131,6 +301,12 @@ def cabinet(body, current, db):
                 roster=body.roster,
             )
         )
+    if isinstance(body, (AllowMedicine, WithdrawMedicine)):
+        if not enabled or body.version != version:
+            raise denied
+        change_view(db, body, owner, session.scope_id, denied)
+        version += 1
+        grant.version = version
     if isinstance(body, MedicineEntry):
         if not enabled or version != body.version:
             raise denied
@@ -185,8 +361,15 @@ def cabinet(body, current, db):
                 )
             )
             target.thousandths -= body.amount
+    db.flush()
+    sent, received = [], []
+    if include_views:
+        sent, received = shared_inventory(db, body, owner, session.scope_id, enabled)
+    code = device_code(owner, session.scope_id)
     db.commit()
-    return CabinetBoard(version=version, enabled=enabled, items=items)
+    return CabinetBoard(
+        code=code, sent=sent, received=received, version=version, enabled=enabled, items=items
+    )
 
 
 @router.post("/medicine/check", operation_id="checkCabinet")
@@ -207,3 +390,18 @@ def intake(body: MedicineEntry, current: Current, db: DB) -> CabinetBoard:
 @router.post("/medicine/outbound", operation_id="medicineOutbound")
 def outbound(body: MedicineOutbound, current: Current, db: DB) -> CabinetBoard:
     return cabinet(body, current, db)
+
+
+@router.post("/medicine/views", operation_id="medicineViews")
+def medicine_views(body: CabinetKey, current: Current, db: DB) -> CabinetBoard:
+    return cabinet(body, current, db, include_views=True)
+
+
+@router.post("/medicine/allow", operation_id="allowMedicine")
+def allow_medicine(body: AllowMedicine, current: Current, db: DB) -> CabinetBoard:
+    return cabinet(body, current, db, include_views=True)
+
+
+@router.post("/medicine/withdraw", operation_id="withdrawMedicine")
+def withdraw_medicine(body: WithdrawMedicine, current: Current, db: DB) -> CabinetBoard:
+    return cabinet(body, current, db, include_views=True)

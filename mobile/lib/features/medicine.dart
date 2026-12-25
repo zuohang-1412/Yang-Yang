@@ -128,7 +128,14 @@ String balance(int n) => '${n ~/ 1000}.${(n % 1000).toString().padLeft(3, '0')}'
 class MedicineScreen extends ConsumerStatefulWidget {
   @visibleForTesting
   static Future<Uint8List?> Function()? testPhoto;
-  const MedicineScreen(this.home, {super.key});
+  MedicineScreen(this.home)
+    : super(
+        key: ValueKey((
+          home.familyId,
+          home.rosterVersion,
+          IdentityRepository.sessionRevision.value,
+        )),
+      );
   final FamilyOverview home;
   @override
   ConsumerState<MedicineScreen> createState() => _MedicineState();
@@ -146,6 +153,130 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   MedicineOutbound? outgoing;
   final quantity = TextEditingController();
   int? selectedVersion;
+
+  bool sharing = false;
+  final device = TextEditingController();
+  String? recipient;
+  MedicineBatch? shareBatch;
+  int epoch = 0;
+
+  void resetShare() {
+    recipient = null;
+    shareBatch = null;
+    device.clear();
+  }
+
+  List<Widget> accessPanel(CabinetBoard b) {
+    final item = shareBatch;
+    final code = device.text.trim().toLowerCase();
+    return [
+      Text('我的秧秧号 $actor · 本机药箱码 ${b.code}'),
+      const Text('请与家人当面核对设备码。只读授权限本次登录。退出登录或家庭名单变化后需重新授权。'),
+      TextButton(
+        onPressed: busy ? null : () => load(),
+        child: const Text('重新核对授权'),
+      ),
+      if (!busy) ...[
+        if (b.received.isEmpty) const Text('暂无获准查看的药品'),
+        if (b.received.isNotEmpty)
+          ReceivedBatches(
+            b.received,
+            key: ValueKey(
+              (b.received.map((v) => v.item.request).toList()..sort()).join(
+                ',',
+              ),
+            ),
+          ),
+      ],
+      if (b.enabled) ...[
+        const Divider(),
+        const Text('我发出的授权 · 可随时撤回'),
+        for (final grant in b.sent)
+          for (final batch in b.items.where(
+            (i) => i.request == grant.batch,
+          )) ...[
+            Text(
+              '${batch.name} · 批号 ${batch.lot} → ${grant.recipient} · ${grant.code}',
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => load(
+                      withdraw: WithdrawMedicine(
+                        actor: actor,
+                        family: home.familyId,
+                        roster: home.rosterVersion,
+                        version: b.version,
+                        ref: grant.ref,
+                      ),
+                    ),
+              child: Text('撤回查看 · 批号 ${batch.lot}'),
+            ),
+          ],
+        if (item == null)
+          for (final batch in b.items)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      shareBatch = batch;
+                      message = '';
+                    }),
+              child: Text(
+                '授权查看 ${batch.name} · ${batch.specification} · 批号 ${batch.lot} · ${batch.location}',
+              ),
+            ),
+        if (item != null) ...[
+          batchRow(item),
+          const Text('只分享这批药的包装、位置、余量和到期状态。不能出库，不含使用人、用药时间或病历。'),
+          for (final m in home.members.where(
+            (m) => m.relation != 'me' && m.profile.yangyangId.isNotEmpty,
+          ))
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      recipient = m.profile.yangyangId;
+                      device.clear();
+                    }),
+              child: Text('选择 ${m.profile.nickname} · ${m.profile.yangyangId}'),
+            ),
+          if (recipient != null) ...[
+            TextField(
+              controller: device,
+              enabled: !busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(labelText: '输入 $recipient 的本机药箱码'),
+              onChanged: (_) => setState(() {}),
+            ),
+            FilledButton(
+              onPressed: busy || !RegExp(r'^[0-9a-f]{12}$').hasMatch(code)
+                  ? null
+                  : () => load(
+                      allow: AllowMedicine(
+                        sourceCode: b.code,
+                        actor: actor,
+                        family: home.familyId,
+                        roster: home.rosterVersion,
+                        version: b.version,
+                        batch: item.request,
+                        recipient: recipient!,
+                        code: code,
+                      ),
+                    ),
+              child: Text('确认只读授权给 $recipient · $code'),
+            ),
+          ],
+          TextButton(
+            onPressed: busy ? null : () => setState(resetShare),
+            child: const Text('取消授权操作'),
+          ),
+        ],
+      ] else
+        const Text('如需分享本人库存，请先在本机会话开启本人药箱。'),
+    ];
+  }
 
   void resetOutbound() {
     selected = null;
@@ -208,6 +339,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   }
 
   void clear() {
+    resetShare();
     resetOutbound();
     pending = null;
     for (final c in fields) {
@@ -220,6 +352,8 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     setState(() => hidden = state != AppLifecycleState.resumed);
     if (hidden) {
+      epoch++;
+      resetShare();
       board = null;
     } else if (!busy && valid) {
       load();
@@ -228,6 +362,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
 
   @override
   void dispose() {
+    device.dispose();
     quantity.dispose();
     timer.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -239,16 +374,21 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   }
 
   Future<void> load({
+    AllowMedicine? allow,
+    WithdrawMedicine? withdraw,
     bool? enable,
     MedicineEntry? entry,
     MedicineOutbound? out,
   }) async {
     if (!valid || busy) return;
+    final generation = epoch;
     final version = board?.version ?? 0;
     setState(() => busy = true);
     try {
       final result = await ref.read(identityProvider).authenticated((api, t) {
         if (!valid) throw StateError('session');
+        if (allow != null) return api.allowMedicine(allow, t);
+        if (withdraw != null) return api.withdrawMedicine(withdraw, t);
         if (out != null) return api.medicineOutbound(out, t);
         if (entry != null) return api.medicineIntake(entry, t);
         if (enable != null) {
@@ -263,7 +403,8 @@ class _MedicineState extends ConsumerState<MedicineScreen>
             t,
           );
         }
-        return api.checkCabinet(
+        final check = sharing ? api.medicineViews : api.checkCabinet;
+        return check(
           CabinetKey(
             actor: actor,
             family: home.familyId,
@@ -272,9 +413,20 @@ class _MedicineState extends ConsumerState<MedicineScreen>
           t,
         );
       });
-      if (!valid) return;
+      if (!valid || generation != epoch || hidden) return;
       setState(() {
+        if (enable != null) sharing = false;
         board = result;
+        if (version != result.version ||
+            !result.items.any(
+              (i) =>
+                  i.request == shareBatch?.request &&
+                  i.thousandths == shareBatch?.thousandths,
+            )) {
+          resetShare();
+        }
+        if (allow != null) message = '已授权本批只读';
+        if (withdraw != null) message = '已撤回查看权限';
         if (!result.enabled ||
             entry != null ||
             result.items.any((i) => i.request == pending?.batch.request)) {
@@ -297,11 +449,17 @@ class _MedicineState extends ConsumerState<MedicineScreen>
       if (valid) {
         setState(() {
           board = null;
-          message = selected == null ? '请联网重新核对权限和入库结果' : '请联网重新核对权限和出库结果';
+          resetShare();
+          message = sharing
+              ? '请联网重新核对授权、设备码和成员资格'
+              : selected == null
+              ? '请联网重新核对权限和入库结果'
+              : '请联网重新核对权限和出库结果';
         });
       }
     } finally {
       if (mounted) setState(() => busy = false);
+      if (valid && !hidden && generation != epoch) await load();
     }
   }
 
@@ -378,7 +536,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
               scrollCacheExtent: const ScrollCacheExtent.pixels(1400),
               padding: const EdgeInsets.all(16),
               children: [
-                Text('${home.name} · 仅本人可见，照片仅在本机识别'),
+                Text('${home.name} · 本人库存按批授权，照片仅在本机识别'),
                 if (message.isNotEmpty) Text(message),
                 if (b == null)
                   TextButton(
@@ -390,7 +548,23 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                     onPressed: busy ? null : () => load(enable: !b.enabled),
                     child: Text(b.enabled ? '撤销本会话药箱权限' : '授权本会话查看和登记本人药箱'),
                   ),
-                  if (b.enabled) ...[
+                  if (selected == null && pending == null)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              setState(() {
+                                sharing = !sharing;
+                                resetShare();
+                                message = '';
+                              });
+                              load();
+                            },
+                      child: Text(sharing ? '返回本人药箱' : '单独授权药箱'),
+                    ),
+                  if (sharing)
+                    ...accessPanel(b)
+                  else if (b.enabled) ...[
                     if (selected case final item?) ...[
                       BatchList([item]),
                       Text('本批余量 ${balance(item.thousandths)}${item.unit}'),
@@ -481,6 +655,38 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                 ],
               ],
             ),
+    );
+  }
+}
+
+class ReceivedBatches extends StatefulWidget {
+  const ReceivedBatches(this.views, {super.key});
+  final List<ReceivedMedicine> views;
+  @override
+  State<ReceivedBatches> createState() => _ReceivedBatchesState();
+}
+
+class _ReceivedBatchesState extends State<ReceivedBatches> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final matches = widget.views.where(
+      (v) => v.item.name.contains(query) || v.item.lot.contains(query),
+    );
+    return Column(
+      children: [
+        TextField(
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: '在获准批次中查药名或批号'),
+          onChanged: (value) => setState(() => query = value.trim()),
+        ),
+        Text('获准批次中找到 ${matches.length} 批'),
+        for (final v in matches) ...[
+          Text('来自 ${v.sender} · 只读'),
+          BatchList([v.item]),
+        ],
+      ],
     );
   }
 }

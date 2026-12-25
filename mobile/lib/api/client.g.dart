@@ -85,6 +85,47 @@ final class AlbumContact {
   };
 }
 
+final class AllowMedicine {
+  const AllowMedicine({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.sourceCode,
+    required this.version,
+    required this.batch,
+    required this.recipient,
+    required this.code,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final String sourceCode;
+  final int version;
+  final String batch;
+  final String recipient;
+  final String code;
+  factory AllowMedicine.fromJson(Map<String, dynamic> data) => AllowMedicine(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+    sourceCode: data['sourceCode'] as String,
+    version: data['version'] as int,
+    batch: data['batch'] as String,
+    recipient: data['recipient'] as String,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'sourceCode': sourceCode,
+    'version': version,
+    'batch': batch,
+    'recipient': recipient,
+    'code': code,
+  };
+}
+
 final class AnniversaryState {
   const AnniversaryState({required this.version, required this.payload});
   final int version;
@@ -720,14 +761,27 @@ final class BudgetView {
 
 final class CabinetBoard {
   const CabinetBoard({
+    required this.code,
+    required this.sent,
+    required this.received,
     required this.version,
     required this.enabled,
     required this.items,
   });
+  final String code;
+  final List<SentMedicine> sent;
+  final List<ReceivedMedicine> received;
   final int version;
   final bool enabled;
   final List<MedicineBatch> items;
   factory CabinetBoard.fromJson(Map<String, dynamic> data) => CabinetBoard(
+    code: data['code'] as String,
+    sent: (data['sent'] as List)
+        .map((item) => SentMedicine.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => ReceivedMedicine.fromJson(item as Map<String, dynamic>))
+        .toList(),
     version: data['version'] as int,
     enabled: data['enabled'] as bool,
     items: (data['items'] as List)
@@ -735,6 +789,9 @@ final class CabinetBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'code': code,
+    'sent': sent.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
     'version': version,
     'enabled': enabled,
     'items': items.map((item) => item.toJson()).toList(),
@@ -5850,6 +5907,18 @@ final class ReceivePurchase {
   };
 }
 
+final class ReceivedMedicine {
+  const ReceivedMedicine({required this.sender, required this.item});
+  final String sender;
+  final MedicineBatch item;
+  factory ReceivedMedicine.fromJson(Map<String, dynamic> data) =>
+      ReceivedMedicine(
+        sender: data['sender'] as String,
+        item: MedicineBatch.fromJson(data['item'] as Map<String, dynamic>),
+      );
+  Map<String, dynamic> toJson() => {'sender': sender, 'item': item.toJson()};
+}
+
 final class RecordChanges {
   const RecordChanges({required this.items, required this.importing});
   final List<RecordUpdate> items;
@@ -7128,6 +7197,31 @@ final class SentMedia {
   };
 }
 
+final class SentMedicine {
+  const SentMedicine({
+    required this.ref,
+    required this.batch,
+    required this.recipient,
+    required this.code,
+  });
+  final String ref;
+  final String batch;
+  final String recipient;
+  final String code;
+  factory SentMedicine.fromJson(Map<String, dynamic> data) => SentMedicine(
+    ref: data['ref'] as String,
+    batch: data['batch'] as String,
+    recipient: data['recipient'] as String,
+    code: data['code'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'batch': batch,
+    'recipient': recipient,
+    'code': code,
+  };
+}
+
 final class SettlementInput {
   const SettlementInput({
     required this.author,
@@ -8207,6 +8301,36 @@ final class WithParentRequest {
   };
 }
 
+final class WithdrawMedicine {
+  const WithdrawMedicine({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.ref,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final String ref;
+  factory WithdrawMedicine.fromJson(Map<String, dynamic> data) =>
+      WithdrawMedicine(
+        family: data['family'] as String,
+        actor: data['actor'] as String,
+        roster: data['roster'] as int,
+        version: data['version'] as int,
+        ref: data['ref'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'ref': ref,
+  };
+}
+
 final class WithdrawalRequest {
   const WithdrawalRequest({
     required this.requestId,
@@ -8989,6 +9113,42 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/outbound',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> medicineViews(CabinetKey body, String token) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/views',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> allowMedicine(AllowMedicine body, String token) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/allow',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> withdrawMedicine(
+    WithdrawMedicine body,
+    String token,
+  ) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/withdraw',
         body: body.toJson(),
         token: token,
       ),
