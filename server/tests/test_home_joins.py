@@ -289,11 +289,11 @@ def test_two_parents_invite_same_account(client, engine):
         assert result["children"][0]["parentRole"] == "account_member"
 
 
-def test_share_one_child_record(client, engine):
+def shared_managers(client, engine, seed=8590):
     from fastapi.testclient import TestClient
 
     receiver = TestClient(client.app)
-    a, m, g, k, r = setup_join(client, engine, 8590)
+    a, m, g, k, r = setup_join(client, engine, seed)
     act(client, m, r, "select", listing(client, m)["choices"][0]["authorization"])
     for u in [g, m]:
         act(client, u, r, "approve")
@@ -318,6 +318,11 @@ def test_share_one_child_record(client, engine):
             x for x in device.get("/v1/growth", headers=bearer(user)).json()["items"] if x["shared"]
         )
 
+    return receiver, a, m, g, k, r, records
+
+
+def test_share_one_child_record(client, engine):
+    receiver, a, m, g, k, _r, records = shared_managers(client, engine)
     for kind, n in [("height", 1020), ("height", 1050), ("weight", 160), ("vaccine", 1)]:
         post(
             client,
@@ -548,3 +553,45 @@ def test_two_households_independent_care(client, engine):
     stop(client, m, grants[0][2])
     for i, (device, elder, _, scope) in enumerate(grants):
         post(device, elder, VIEW, scope, 200 if i else 409)
+
+
+def test_vaccine_visibility(client, engine):
+    receiver, a, m, g, _, _, records = shared_managers(client, engine, 8594)
+
+    def enter(user, dose):
+        return post(
+            client,
+            user,
+            "/v1/growth/vaccinations",
+            {
+                "project": "星苗",
+                "dose": dose,
+                "given": "2025-01-01",
+                "clinic": "来源门诊" if user == m else "本家门诊",
+                "requestId": str(uuid4()),
+                "ticket": records(client, user)["ticket"],
+            },
+        )["previous"]
+
+    for dose in (1, 2):
+        assert not enter(m, dose)
+    assert not enter(a, 1)
+
+    def toggle(action):
+        entry = records(client, m)["entries"][0]
+        option = next(
+            t for t in entry["targets"] if t["viewer"].startswith(a["profile"]["nickname"] + "（")
+        )
+        post(client, m, "/v1/growth/share", {"action": action, "ticket": option["ticket"]})
+
+    toggle("share")
+    assert enter(a, 2) == "星苗 第 2 剂 · 2025-01-01 · 来源门诊"
+    assert "来源门诊" not in str(records(receiver, g))
+    toggle("stop")
+    assert not enter(a, 2)
+    assert "来源门诊" not in str(records(receiver, a))
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(lambda u: enter(u, 3), [a, g])) == [
+            "",
+            "星苗 第 3 剂 · 2025-01-01 · 本家门诊",
+        ]

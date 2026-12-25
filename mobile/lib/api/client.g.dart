@@ -8214,6 +8214,48 @@ final class Usage {
   };
 }
 
+final class VaccinationInput {
+  const VaccinationInput({
+    required this.ticket,
+    required this.requestId,
+    required this.project,
+    required this.dose,
+    required this.given,
+    required this.clinic,
+  });
+  final String ticket;
+  final String requestId;
+  final String project;
+  final int dose;
+  final String given;
+  final String clinic;
+  factory VaccinationInput.fromJson(Map<String, dynamic> data) =>
+      VaccinationInput(
+        ticket: data['ticket'] as String,
+        requestId: data['requestId'] as String,
+        project: data['project'] as String,
+        dose: data['dose'] as int,
+        given: data['given'] as String,
+        clinic: data['clinic'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'requestId': requestId,
+    'project': project,
+    'dose': dose,
+    'given': given,
+    'clinic': clinic,
+  };
+}
+
+final class VaccinationResult {
+  const VaccinationResult({required this.previous});
+  final String previous;
+  factory VaccinationResult.fromJson(Map<String, dynamic> data) =>
+      VaccinationResult(previous: data['previous'] as String);
+  Map<String, dynamic> toJson() => {'previous': previous};
+}
+
 final class VideoBlockData {
   const VideoBlockData({required this.data});
   final String data;
@@ -10175,6 +10217,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth/measurements',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<VaccinationResult> recordVaccination(
+    VaccinationInput body,
+    String token,
+  ) async {
+    return VaccinationResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth/vaccinations',
         body: body.toJson(),
         token: token,
       ),
