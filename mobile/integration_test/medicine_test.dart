@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/features/medicine.dart';
 
@@ -110,8 +111,17 @@ void main() {
     final owner = (await repo.diaryOwner())!;
     Future<TodoBoard> board() =>
         repo.authenticated((api, t) => api.todoBoard(t));
+    final token = (await vault.read(key: IdentityRepository.sessionKey))!;
+    final digest = sha256.convert(token.codeUnits).toString();
+    const marker = 'integration.medicine.session';
+    if (cold) {
+      expect(await vault.read(key: marker), digest);
+    } else {
+      await vault.write(key: marker, value: digest);
+    }
+    SignIn? peer;
     if ((await board()).people.isEmpty) {
-      final peer = await testSession(api, b, "虚构阿远");
+      peer = await testSession(api, b, "虚构阿远");
       final invite = await api.invitePartner(
         PartnerRequest(
           yangyangId: owner,
@@ -167,6 +177,11 @@ void main() {
           findsOneWidget,
         );
       }
+      await hit('单独授权药箱');
+      await see('批号 公开批 · 盒内 · 1盒');
+      expect(find.textContaining('未授权批', skipOffstage: false), findsNothing);
+      await hit('返回本人药箱');
+      await see('批号 A · 上层 · 11盒');
       link.offline = true;
       await hit('撤销本会话药箱权限');
       await see('请联网');
@@ -230,6 +245,120 @@ void main() {
         await see('批号 A · 上层 · 11盒');
         await see('批号 B · 上层 · 12盒');
       }
+    }
+    expect(peer, isNotNull, reason: '首轮须使用独立家庭和两个可信会话');
+    if (peer case final SignIn peer) {
+      final member = peer.profile.yangyangId;
+      final family = (await api.myFamilies(peer.token)).items.single;
+      final key = CabinetKey(
+        actor: member,
+        family: family.familyId,
+        roster: family.rosterVersion,
+      );
+      Future<CabinetBoard> peerViews() => api.medicineViews(key, peer.token);
+      final initial = await peerViews();
+      expect(initial.received, isEmpty);
+      await hit('单独授权药箱');
+      await see('暂无获准查看的药品');
+      await hit('授权查看 虚构样本 · 10片 · 批号 A · 上层');
+      await hit('选择 虚构阿远 · $member');
+      await t.enterText(find.byType(TextField).last, initial.code);
+      await hit('确认只读授权给 $member · ${initial.code}');
+      await see('已授权本批只读');
+      final only = (await peerViews()).received.single;
+      expect(only.item.lot, 'A');
+      expect(only.item.thousandths, 11000);
+      await hit('撤回查看 · 批号 A');
+      await see('已撤回查看权限');
+      expect((await peerViews()).received, isEmpty);
+      final mine = await repo.authenticated(
+        (api, t) => api.medicineViews(
+          CabinetKey(
+            actor: owner,
+            family: family.familyId,
+            roster: family.rosterVersion,
+          ),
+          t,
+        ),
+      );
+      final permission = await api.changeCabinet(
+        CabinetChange(
+          actor: member,
+          family: family.familyId,
+          roster: family.rosterVersion,
+          version: initial.version,
+          enabled: true,
+        ),
+        peer.token,
+      );
+      final batches = [
+        for (final lot in ['公开批', '未授权批'])
+          MedicineBatch(
+            request: const Uuid().v4(),
+            name: '虚构共享包装',
+            specification: '5克',
+            lot: lot,
+            location: '盒内',
+            unit: '盒',
+            thousandths: 1000,
+            expiry: lot == '公开批' ? '' : '2020-01-01',
+          ),
+      ];
+      for (final batch in batches) {
+        await api.medicineIntake(
+          MedicineEntry(
+            actor: member,
+            family: family.familyId,
+            roster: family.rosterVersion,
+            version: permission.version,
+            batch: batch,
+          ),
+          peer.token,
+        );
+      }
+      Future<CabinetBoard> share(int version) => api.allowMedicine(
+        AllowMedicine(
+          sourceCode: initial.code,
+          actor: member,
+          family: family.familyId,
+          roster: family.rosterVersion,
+          version: version,
+          batch: batches.first.request,
+          recipient: owner,
+          code: mine.code,
+        ),
+        peer.token,
+      );
+      final active = await share(permission.version);
+      await hit('重新核对授权');
+      await see('批号 公开批 · 盒内 · 1盒');
+      expect(find.textContaining('未授权批', skipOffstage: false), findsNothing);
+      expect(find.textContaining('登记出库', skipOffstage: false), findsNothing);
+      await t.enterText(find.byType(TextField).first, '未授权批');
+      await see('获准批次中找到 0 批');
+      await t.enterText(find.byType(TextField).first, '虚构共享包装');
+      await see('获准批次中找到 1 批');
+      link.offline = true;
+      await hit('重新核对授权');
+      await see('请联网重新核对授权');
+      expect(find.textContaining('虚构共享包装', skipOffstage: false), findsNothing);
+      link.offline = false;
+      final revoked = await api.withdrawMedicine(
+        WithdrawMedicine(
+          actor: member,
+          family: family.familyId,
+          roster: family.rosterVersion,
+          version: active.version,
+          ref: active.sent.single.ref,
+        ),
+        peer.token,
+      );
+      await hit('重新核对');
+      await see('暂无获准查看的药品');
+      expect(find.textContaining('虚构共享包装', skipOffstage: false), findsNothing);
+      await share(revoked.version);
+      await hit('重新核对授权');
+      await see('批号 公开批 · 盒内 · 1盒');
     }
   });
 }

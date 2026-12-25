@@ -112,6 +112,59 @@
         "title": "AlbumContact",
         "type": "object"
       },
+      "AllowMedicine": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "batch": {
+            "format": "uuid",
+            "title": "Batch",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[0-9a-f]{12}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "recipient": {
+            "title": "Recipient",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "sourceCode": {
+            "pattern": "^[0-9a-f]{12}$",
+            "title": "Sourcecode",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "sourceCode",
+          "version",
+          "batch",
+          "recipient",
+          "code"
+        ],
+        "title": "AllowMedicine",
+        "type": "object"
+      },
       "AnniversaryState": {
         "additionalProperties": false,
         "properties": {
@@ -956,6 +1009,10 @@
       "CabinetBoard": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -967,12 +1024,29 @@
             "title": "Items",
             "type": "array"
           },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/ReceivedMedicine"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "sent": {
+            "items": {
+              "$ref": "#/components/schemas/SentMedicine"
+            },
+            "title": "Sent",
+            "type": "array"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
           }
         },
         "required": [
+          "code",
+          "sent",
+          "received",
           "version",
           "enabled",
           "items"
@@ -8026,6 +8100,24 @@
         "title": "ReceivePurchase",
         "type": "object"
       },
+      "ReceivedMedicine": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/MedicineBatch"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sender",
+          "item"
+        ],
+        "title": "ReceivedMedicine",
+        "type": "object"
+      },
       "RecordChanges": {
         "additionalProperties": false,
         "properties": {
@@ -9810,6 +9902,37 @@
         "title": "SentMedia",
         "type": "object"
       },
+      "SentMedicine": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "format": "uuid",
+            "title": "Batch",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "recipient": {
+            "title": "Recipient",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "batch",
+          "recipient",
+          "code"
+        ],
+        "title": "SentMedicine",
+        "type": "object"
+      },
       "SettlementInput": {
         "additionalProperties": false,
         "properties": {
@@ -11256,6 +11379,42 @@
           "recipientId"
         ],
         "title": "WithParentRequest",
+        "type": "object"
+      },
+      "WithdrawMedicine": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "version",
+          "ref"
+        ],
+        "title": "WithdrawMedicine",
         "type": "object"
       },
       "WithdrawalRequest": {
@@ -21046,6 +21205,79 @@
         "summary": "Change Cabinet"
       }
     },
+    "/v1/medicine/allow": {
+      "post": {
+        "operationId": "allowMedicine",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowMedicine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Allow Medicine"
+      }
+    },
     "/v1/medicine/check": {
       "post": {
         "operationId": "checkCabinet",
@@ -21263,6 +21495,152 @@
           }
         ],
         "summary": "Outbound"
+      }
+    },
+    "/v1/medicine/views": {
+      "post": {
+        "operationId": "medicineViews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CabinetKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Medicine Views"
+      }
+    },
+    "/v1/medicine/withdraw": {
+      "post": {
+        "operationId": "withdrawMedicine",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawMedicine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw Medicine"
       }
     },
     "/v1/member-labels": {

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -175,7 +176,9 @@ def test_cabinet(client, engine):
     send("outbound", dict(out, version=3), a, 409)
     send("check", key, a, 409)
     updated = dict(key, roster=key["roster"] + 1)
-    assert send("check", updated) == {"version": 3, "enabled": False, "items": []}
+    stale = send("check", updated)
+    assert stale["version"] == 3 and not stale["enabled"]
+    assert not stale["items"] and not stale["received"] and not stale["sent"]
     send("intake", dict(body, version=3, roster=updated["roster"]), a, 409)
     send("check", dict(key, family=str(uuid4())), a, 409)
 
@@ -186,3 +189,280 @@ def test_cabinet(client, engine):
             {"actor": public(a)},
         )
     send("check", alternate, a, 409)
+
+
+def test_batch_reader(client, engine):
+    a, b, _ = setup(client, engine, 9580, combined=False)
+    h = home(client, a)
+    url = "/v1/medicine/"
+
+    def key(user):
+        return {"family": h["familyId"], "actor": public(user), "roster": h["rosterVersion"]}
+
+    def call(user, action="views", status=200, **data):
+        return post(client, user, url + action, key(user) | data, status)
+
+    def shopping(user):
+        return client.get("/v1/assignments", headers=bearer(user)).json()
+
+    post(
+        client,
+        a,
+        "/v1/assignments",
+        {
+            "todo": str(uuid4()),
+            "recipient": shopping(a)["people"][0]["ref"],
+            "title": "采购 · 纸巾 × 3 包",
+            "planned": 3,
+        },
+    )
+    supplies = shopping(b)
+    assert supplies["items"][0]["planned"] == 3
+    scope = {"target": target(items(client, a, "/v1/managed-children")[0])}
+    post(
+        client,
+        a,
+        "/v1/medication-share",
+        {
+            **scope,
+            "id": str(uuid4()),
+            "occurred": datetime.now(UTC).isoformat(),
+            "confirmed": datetime.now(UTC).isoformat(),
+            "name": "虚构个人用药",
+        },
+    )
+    code = call(b)["code"]
+    call(a, "access", version=0, enabled=True)
+    batch = {
+        "request": str(uuid4()),
+        "name": "虚构同名",
+        "lot": "甲",
+        "location": "上层",
+        "specification": "5克",
+        "expiry": "2029-05-11",
+        "unit": "盒",
+        "thousandths": 3000,
+    }
+    other = dict(batch, request=str(uuid4()), lot="乙", location="私密位置")
+    for item in [batch, other]:
+        call(a, "intake", version=1, batch=item)
+    assert not call(b)["received"]
+    assert shopping(b) == supplies
+    grant = {
+        "version": 1,
+        "sourceCode": call(a)["code"],
+        "batch": batch["request"],
+        "recipient": public(b),
+        "code": code,
+    }
+    call(a, "allow", 409, **(grant | {"code": call(a)["code"]}))
+    call(a, "allow", 409, **(grant | {"batch": str(uuid4())}))
+    call(b, "allow", 409, **grant)
+
+    def race(_):
+        return client.post(url + "allow", headers=bearer(a), json=key(a) | grant).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(race, range(2))) == [200, 409]
+    (sent,) = call(a)["sent"]
+    assert sent["batch"] == batch["request"] and sent["code"] == code
+    ref = sent["ref"]
+    assert not call(b, "check")["received"]
+    result = call(b)
+    assert not result["enabled"] and not result["items"] and not result["sent"]
+    assert result["received"] == [{"sender": public(a), "item": dict(batch, request=ref)}]
+    assert shopping(b) == supplies
+    post(client, b, "/v1/medication-history", scope, 404)
+    assert "虚构个人用药" not in str(result)
+    call(b, "views", 422, batch=other["request"])
+    call(b, "views", 422, owner=public(a))
+    call(b, "views", 409, family=str(uuid4()))
+    call(b, "check", 422, batch=other["request"])
+    call(b, "check", 409, actor=public(a))
+    call(b, "access", enabled=True, version=0)
+    for guessed in (batch["request"], ref, other["request"]):
+        call(
+            b,
+            "outbound",
+            409,
+            version=1,
+            request=str(uuid4()),
+            batch=guessed,
+            unit="盒",
+            amount=1000,
+            before=3000,
+        )
+        call(
+            b,
+            "allow",
+            409,
+            version=1,
+            sourceCode=code,
+            batch=guessed,
+            recipient=public(a),
+            code=call(a)["code"],
+        )
+    call(b, "withdraw", 409, ref=ref, version=1)
+    call(
+        a,
+        "outbound",
+        version=2,
+        request=str(uuid4()),
+        batch=batch["request"],
+        unit="盒",
+        amount=1000,
+        before=3000,
+    )
+    assert call(b)["received"][0]["item"] == dict(batch, request=ref, thousandths=2000)
+    login = credentials(9581) | {"device": "android"}
+    new = client.post("/v1/sessions", json=login).json()
+    pair_code = client.get("/v1/devices", headers=bearer(new)).json()["here"]["code"]
+    post(
+        client,
+        b,
+        "/v1/devices",
+        {"code": pair_code, "password": login["password"], "recover": False},
+    )
+    assert not call(new)["received"] and call(new)["code"] != code
+    with pytest.raises(RuntimeError, match="仍有药箱授权"), engine.begin() as conn:
+        cfg = Config("alembic.ini")
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0089")
+    call(a, "withdraw", version=2, ref=ref)
+    assert not call(b)["received"]
+    call(a, "allow", 409, **grant)
+    call(a, "withdraw", 409, version=2, ref=ref)
+    call(a, "allow", **(grant | {"version": 3}))
+    call(a, "withdraw", 409, version=4, ref=ref)
+    assert call(b)["received"]
+    call(a, "access", enabled=False, version=4)
+    assert not call(b)["received"]
+    assert not call(a, "access", enabled=True, version=5)["sent"]
+    call(a, "allow", **(grant | {"version": 6}))
+    with engine.begin() as conn:
+        conn.execute(
+            text("""INSERT INTO child_origins(child_id,created_by)
+            SELECT p.person_id,creator.account_id FROM people p
+            JOIN accounts holder USING(account_id)
+            CROSS JOIN accounts creator WHERE holder.public_id=:b AND creator.public_id=:a"""),
+            {"b": public(b), "a": public(a)},
+        )
+    call(b, "views", 409)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""DELETE FROM child_origins WHERE child_id=(
+            SELECT person_id FROM people JOIN accounts USING(account_id) WHERE public_id=:b)"""),
+            {"b": public(b)},
+        )
+        conn.execute(
+            text("UPDATE families SET roster_version=roster_version+1 WHERE family_id=:id"),
+            {"id": h["familyId"]},
+        )
+    call(b, "views", 409)
+    h["rosterVersion"] += 1
+    assert not call(b)["received"]
+    assert not call(a, "access", version=7, enabled=True)["sent"]
+    call(a, "allow", **(grant | {"version": 8}))
+    assert len(call(b)["received"]) == 1
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE device_sessions SET trusted=false
+            WHERE account_id=(SELECT account_id FROM accounts WHERE public_id=:actor)"""),
+            {"actor": public(a)},
+        )
+    assert not call(b)["received"]
+
+
+def test_view_scope_and_device_revocation(client, engine):
+    a, b, _ = setup(client, engine, 9590, combined=False)
+    family = home(client, a)
+    original = {"family": family["familyId"], "roster": family["rosterVersion"]}
+    # 同两个成人也在另一家庭，有效成员身份不能跨家复用。
+    with engine.begin() as conn:
+        second = uuid4()
+        roster = conn.scalar(
+            text(
+                "INSERT INTO families(family_id,name) VALUES (:id,'另一家') RETURNING roster_version"
+            ),
+            {"id": second},
+        )
+        conn.execute(
+            text("""INSERT INTO memberships(family_id,person_id,manages_roster)
+        SELECT :id,person_id,false FROM memberships WHERE family_id=:old"""),
+            {"id": second, "old": original["family"]},
+        )
+    other = {"family": str(second), "roster": roster}
+
+    def call(user, action="views", status=200, home_key=original, **data):
+        return post(
+            client,
+            user,
+            "/v1/medicine/" + action,
+            home_key | {"actor": public(user)} | data,
+            status,
+        )
+
+    def here(user):
+        return client.get("/v1/devices", headers=bearer(user)).json()["here"]
+
+    def trusted(user, number):
+        login = credentials(number) | {"device": "android"}
+        new = client.post("/v1/sessions", json=login).json()
+        post(
+            client,
+            user,
+            "/v1/devices",
+            {"code": here(new)["code"], "password": login["password"], "recover": False},
+        )
+        return new
+
+    a2, b2 = trusted(a, 9590), trusted(b, 9591)
+    for user in (a, a2):
+        call(user, "access", version=0, enabled=True)
+    batch = {
+        "request": str(uuid4()),
+        "name": "虚构包装",
+        "lot": "同批",
+        "location": "内层",
+        "specification": "5片",
+        "unit": "盒",
+        "thousandths": 1000,
+        "expiry": "",
+    }
+    call(a, "intake", version=1, batch=batch)
+    grant = {
+        "version": 1,
+        "batch": batch["request"],
+        "recipient": public(b),
+        "code": call(b)["code"],
+        "sourceCode": call(a)["code"],
+    }
+    alternate = call(b, home_key=other)
+    assert alternate["code"] != grant["code"]
+    call(a, "allow", 409, **(grant | {"code": alternate["code"]}))
+    (sent,) = call(a, "allow", **grant)["sent"]
+    assert call(b)["received"]
+    assert not call(b, home_key=other)["received"]
+    assert not call(b2)["received"]
+    call(a, "withdraw", ref=sent["ref"], version=2)
+    call(a2, "allow", 409, **grant)
+    assert not call(b)["received"]
+    call(a, "allow", **(grant | {"version": 3}))
+    post(
+        client,
+        b2,
+        "/v1/devices/revoke",
+        {"password": credentials(9591)["password"], "sessionId": here(b)["sessionId"]},
+    )
+    call(b, "views", 401)
+    assert not call(b2)["received"] and not call(a)["sent"]
+    call(a, "allow", 409, **(grant | {"version": 4}))
+    call(a, "allow", **(grant | {"version": 4, "code": call(b2)["code"]}))
+    assert call(b2)["received"]
+    post(
+        client,
+        a2,
+        "/v1/devices/revoke",
+        {"password": credentials(9590)["password"], "sessionId": here(a)["sessionId"]},
+    )
+    assert not call(b2)["received"] and not call(a2)["sent"]
