@@ -1729,6 +1729,11 @@
             "title": "Detail",
             "type": "string"
           },
+          "ended": {
+            "default": "",
+            "title": "Ended",
+            "type": "string"
+          },
           "key": {
             "maxLength": 80,
             "title": "Key",

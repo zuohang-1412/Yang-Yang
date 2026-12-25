@@ -124,6 +124,47 @@ class _ChatSettingsState extends State<ChatSettings>
     }
   }
 
+  Future<void> polish() async {
+    if (!active || busy) return;
+    final started = draft;
+    final saved = widget.previous!;
+    final scope = IdentityRepository.receiptScope.value;
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('仅润色成人空白模板'),
+        content: Text(
+          '硅基流动 · ${saved.model}\n本次只发送以下文字，可能计费。不附记录或对话。\n\n$shiftPrompt',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('不发送，手动交接'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('仅授权本次润色'),
+          ),
+        ],
+      ),
+    );
+    bool valid() =>
+        active &&
+        started == draft &&
+        scope == IdentityRepository.receiptScope.value &&
+        opened == widget.connection.settingsVersion;
+    if (!valid() || allowed != true) return;
+    await run(() async {
+      try {
+        final answer = await widget.connection.polishShift(saved.model);
+        if (valid()) message = '成人模板建议 · 仅供参考，未写入交班清单\n$answer';
+      } catch (_) {
+        if (valid()) message = '未能取得模板，已发出的请求可能计费。仍可在照护权限逐条手动交接。';
+      }
+    });
+  }
+
   Future<void> apply(bool test) => run(() async {
     if (opened != widget.connection.settingsVersion) {
       throw const ChatIssue("设置已变化，请返回后重新打开。");
@@ -386,6 +427,14 @@ class _ChatSettingsState extends State<ChatSettings>
                   style: Leaf.caption,
                   textAlign: TextAlign.center,
                 ),
+                if (widget.previous?.enabled == true &&
+                    !replacing &&
+                    !changedModel &&
+                    agreed)
+                  TextButton(
+                    onPressed: busy ? null : polish,
+                    child: const Text('润色成人通用交班模板'),
+                  ),
                 if (busy)
                   ExternalControls((remove) async {
                     if (!active) return;

@@ -38,6 +38,10 @@ void main() {
     requests = [];
     var nickname = '小明', avatar = '';
     final client = MockClient((request) async {
+      if (request.url.path == '/v1/me/records/overview' &&
+          request.method == 'POST') {
+        return Response('{"todayTasks":0,"tasks":[],"recent":[]}', 200);
+      }
       if (request.method != 'GET') requests.add(request);
       if (request.url.path.endsWith('/closure/decision')) {
         return Response('{"submitted":true,"report":"ok"}', 200);

@@ -149,13 +149,15 @@ void main() {
       await tapText(tester, '筛选交班清单');
       expect(find.text('实记 · 1 条'), findsOneWidget);
       expect(find.text('待办 · 1 项'), findsOneWidget);
+      await tapText(tester, '回查最近原记录');
+      expect(find.textContaining('原记录 · 虚构记录人'), findsOneWidget);
       revoked = reason == '撤权';
       if (reason == '切家') IdentityRepository.receiptScope.value++;
       if (reason == '换号') IdentityRepository.sessionRevision.value++;
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
       expect(find.text('请返回重新核对授权'), findsOneWidget);
-      for (final label in ['待办 ·', '实记 ·', '虚构记录人', '是否已醒']) {
+      for (final label in ['本机整理', '原记录 ·', '待办 ·', '实记 ·', '虚构记录人', '是否已醒']) {
         expect(find.textContaining(label), findsNothing);
       }
     });

@@ -30,6 +30,9 @@ void main() {
     Future<Response> Function(Request) handler,
   ) async {
     await openFamily(tester, (req) async {
+      if (req.url.path == '/v1/me/records/overview' && req.method == 'POST') {
+        return ok({'todayTasks': 0, 'tasks': [], 'recent': []});
+      }
       if (req.url.path == '/v1/me') {
         return ok({'nickname': '小禾', 'yangyangId': 'YY0000000001'});
       }

@@ -118,7 +118,10 @@ void main() {
       await see('与家人核对孩子是否已醒');
       expect(find.textContaining('喂养'), findsNothing);
       expect(find.textContaining('药箱'), findsNothing);
+      await hit('回查最近原记录');
+      await see('原记录 · 睡眠中 · 家人9711');
       await hit('仅本班');
+      expect(find.textContaining('原记录 ·'), findsNothing);
       await see('实记 · 0 条');
       expect(find.textContaining('是否已醒'), findsNothing);
       await hit('全部可读时段');
@@ -131,6 +134,7 @@ void main() {
       }
       link.offline = true;
       await see('清单已隐藏');
+      expect(find.textContaining('本机整理 ·'), findsNothing);
       expect(find.textContaining('实记 ·'), findsNothing);
       expect(find.textContaining('待办 ·'), findsNothing);
       link.offline = false;
@@ -201,6 +205,13 @@ void main() {
       await see('实记 · 0 条');
       await hit('重新选发');
       await see('醒来记录人');
+      await hit('回查最近原记录');
+      await see('醒来时间 ·');
+      await see('原记录 · 入睡 · 家人9711');
+      await see('醒来记录人 家人9713');
+      await hit('收起原记录');
+      await t.ensureVisible(find.byType(CheckboxListTile).first);
+      await t.pumpAndSettle();
       await t.tap(find.byType(CheckboxListTile).first);
       await hit('核对所选');
       await hit('确认发送');
