@@ -17,6 +17,7 @@ from .models import (
     CareSample,
     Feeding,
     MedicationShare,
+    MilkEvent,
     SleepNote,
     SleepStart,
 )
@@ -49,6 +50,9 @@ from .schema import (
     MedicationHistory,
     MedicationKey,
     MedicationUpload,
+    MilkEntry,
+    MilkHistory,
+    MilkRequest,
     NightNote,
     NightRequest,
     SampleReceipt,
@@ -1117,5 +1121,77 @@ def claim_temporary(body: CareCode, request: Request, current: Current, db: DB) 
         raise HTTPException(404, "care_unavailable")
     grant.code_hash = None
     result = present(grant, source, actor, now)
+    db.commit()
+    return result
+
+
+def milk_history_for(db, family, child, start):
+    query = select(MilkEvent).where(MilkEvent.family_id == family, MilkEvent.child_id == child)
+    if start:
+        query = query.where(MilkEvent.occurred >= start, MilkEvent.recorded >= start)
+    rows = db.scalars(query.order_by(MilkEvent.occurred.desc(), MilkEvent.recorded.desc())).all()
+    batches = {str(r.id): r.left_ml + r.right_ml for r in rows if r.kind == "吸奶"}
+    for r in rows:
+        if r.batch in batches:
+            batches[r.batch] -= r.used
+    return MilkHistory(
+        items=[
+            MilkEntry(**vars_for_milk(r), remaining=batches.get(str(r.id), 0))
+            for r in rows
+            if not r.batch or r.batch in batches
+        ]
+    )
+
+
+def vars_for_milk(row):
+    return {key: getattr(row, key) for key in MilkEntry.model_fields if key != "remaining"}
+
+
+@router.post("/milk-history", operation_id="milkHistory")
+def milk_history(body: FeedScope, request: Request, current: Current, db: DB) -> MilkHistory:
+    family, child, start, _ = record_scope(body, request, current, db, False)
+    return milk_history_for(db, family, child, start)
+
+
+@router.post("/milk-record", operation_id="milkRecord")
+def milk_record(body: MilkRequest, request: Request, current: Current, db: DB) -> MilkHistory:
+    actor = current[1].account_id
+    family, child, _, _ = record_scope(body, request, current, db, True)
+    # Different care grants may draw from one batch. Serialize across all writers.
+    for key in [f"milk:{family}:{child}", f"milk-request:{actor}:{body.request_id}"]:
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    family, child, start, now = record_scope(body, request, current, db, True)
+    verify_care_session(current, db)
+    if body.occurred > now or (start and body.occurred < start):
+        raise HTTPException(409, "care_time")
+    previous = db.scalar(
+        select(MilkEvent).where(
+            MilkEvent.author_id == actor, MilkEvent.request_id == body.request_id
+        )
+    )
+    values = body.model_dump()
+    if previous:
+        if any(getattr(previous, k) != v for k, v in values.items()) or previous.child_id != child:
+            raise HTTPException(409, "request_mismatch")
+        return milk_history_for(db, family, child, start)
+    if body.batch:
+        rows = milk_history_for(db, family, child, start).items
+        if not any(
+            str(r.id) == body.batch and r.remaining >= body.used and r.recorded <= body.occurred
+            for r in rows
+        ):
+            raise HTTPException(409, "milk_unavailable")
+    db.add(
+        MilkEvent(
+            **values,
+            family_id=family,
+            child_id=child,
+            author_id=actor,
+            author=current[2].nickname,
+            recorded=now,
+        )
+    )
+    db.flush()
+    result = milk_history_for(db, family, child, start)
     db.commit()
     return result
