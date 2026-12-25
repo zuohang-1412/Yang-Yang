@@ -953,6 +953,93 @@
         "title": "BudgetView",
         "type": "object"
       },
+      "CabinetBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineBatch"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "enabled",
+          "items"
+        ],
+        "title": "CabinetBoard",
+        "type": "object"
+      },
+      "CabinetChange": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "version",
+          "enabled"
+        ],
+        "title": "CabinetChange",
+        "type": "object"
+      },
+      "CabinetKey": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster"
+        ],
+        "title": "CabinetKey",
+        "type": "object"
+      },
       "CalendarEdit": {
         "additionalProperties": false,
         "properties": {
@@ -6082,6 +6169,98 @@
           "confirmed"
         ],
         "title": "MedicationUpload",
+        "type": "object"
+      },
+      "MedicineBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "expiry": {
+            "maxLength": 10,
+            "title": "Expiry",
+            "type": "string"
+          },
+          "location": {
+            "maxLength": 80,
+            "title": "Location",
+            "type": "string"
+          },
+          "lot": {
+            "maxLength": 64,
+            "title": "Lot",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "request": {
+            "format": "uuid",
+            "title": "Request",
+            "type": "string"
+          },
+          "specification": {
+            "maxLength": 80,
+            "title": "Specification",
+            "type": "string"
+          },
+          "thousandths": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 999999999999.0,
+            "title": "Thousandths",
+            "type": "integer"
+          },
+          "unit": {
+            "pattern": "^(片|粒|袋|支|瓶|盒|克|毫升)$",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "name",
+          "specification",
+          "lot",
+          "location",
+          "unit",
+          "thousandths",
+          "expiry"
+        ],
+        "title": "MedicineBatch",
+        "type": "object"
+      },
+      "MedicineEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "batch": {
+            "$ref": "#/components/schemas/MedicineBatch"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "version",
+          "batch"
+        ],
+        "title": "MedicineEntry",
         "type": "object"
       },
       "MemberGrant": {
@@ -20731,6 +20910,225 @@
           }
         ],
         "summary": "Withdraw Medication"
+      }
+    },
+    "/v1/medicine/access": {
+      "post": {
+        "operationId": "changeCabinet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CabinetChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Cabinet"
+      }
+    },
+    "/v1/medicine/check": {
+      "post": {
+        "operationId": "checkCabinet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CabinetKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Cabinet"
+      }
+    },
+    "/v1/medicine/intake": {
+      "post": {
+        "operationId": "medicineIntake",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MedicineEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CabinetBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intake"
       }
     },
     "/v1/member-labels": {

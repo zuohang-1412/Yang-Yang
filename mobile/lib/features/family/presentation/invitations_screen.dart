@@ -1,3 +1,5 @@
+import "../../medicine.dart";
+
 import 'package:yangyang/app/design.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -545,6 +547,16 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                 ],
                               ),
                             if (current != null) _card(current),
+                            if (current != null &&
+                                current.members.any((m) => m.relation == "me"))
+                              TextButton(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => MedicineScreen(current),
+                                  ),
+                                ),
+                                child: const Text("家庭药箱"),
+                              ),
                             for (final item in _joined)
                               ElderFamilyCard(home: item),
                             for (final e in _elders.where(

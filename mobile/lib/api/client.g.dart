@@ -718,6 +718,79 @@ final class BudgetView {
   };
 }
 
+final class CabinetBoard {
+  const CabinetBoard({
+    required this.version,
+    required this.enabled,
+    required this.items,
+  });
+  final int version;
+  final bool enabled;
+  final List<MedicineBatch> items;
+  factory CabinetBoard.fromJson(Map<String, dynamic> data) => CabinetBoard(
+    version: data['version'] as int,
+    enabled: data['enabled'] as bool,
+    items: (data['items'] as List)
+        .map((item) => MedicineBatch.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'enabled': enabled,
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CabinetChange {
+  const CabinetChange({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.enabled,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final bool enabled;
+  factory CabinetChange.fromJson(Map<String, dynamic> data) => CabinetChange(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+    version: data['version'] as int,
+    enabled: data['enabled'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'enabled': enabled,
+  };
+}
+
+final class CabinetKey {
+  const CabinetKey({
+    required this.family,
+    required this.actor,
+    required this.roster,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  factory CabinetKey.fromJson(Map<String, dynamic> data) => CabinetKey(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+  };
+}
+
 final class CalendarEdit {
   const CalendarEdit({
     required this.owner,
@@ -4414,6 +4487,76 @@ final class MedicationUpload {
     'name': name,
     'occurred': occurred,
     'confirmed': confirmed,
+  };
+}
+
+final class MedicineBatch {
+  const MedicineBatch({
+    required this.request,
+    required this.name,
+    required this.specification,
+    required this.lot,
+    required this.location,
+    required this.unit,
+    required this.thousandths,
+    required this.expiry,
+  });
+  final String request;
+  final String name;
+  final String specification;
+  final String lot;
+  final String location;
+  final String unit;
+  final int thousandths;
+  final String expiry;
+  factory MedicineBatch.fromJson(Map<String, dynamic> data) => MedicineBatch(
+    request: data['request'] as String,
+    name: data['name'] as String,
+    specification: data['specification'] as String,
+    lot: data['lot'] as String,
+    location: data['location'] as String,
+    unit: data['unit'] as String,
+    thousandths: data['thousandths'] as int,
+    expiry: data['expiry'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'request': request,
+    'name': name,
+    'specification': specification,
+    'lot': lot,
+    'location': location,
+    'unit': unit,
+    'thousandths': thousandths,
+    'expiry': expiry,
+  };
+}
+
+final class MedicineEntry {
+  const MedicineEntry({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.batch,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final MedicineBatch batch;
+  factory MedicineEntry.fromJson(Map<String, dynamic> data) => MedicineEntry(
+    family: data['family'] as String,
+    actor: data['actor'] as String,
+    roster: data['roster'] as int,
+    version: data['version'] as int,
+    batch: MedicineBatch.fromJson(data['batch'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'batch': batch.toJson(),
   };
 }
 
@@ -8753,6 +8896,39 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> checkCabinet(CabinetKey body, String token) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/check',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> changeCabinet(CabinetChange body, String token) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/access',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> medicineIntake(MedicineEntry body, String token) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/intake',
         body: body.toJson(),
         token: token,
       ),
