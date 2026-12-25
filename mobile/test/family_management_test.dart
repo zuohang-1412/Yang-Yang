@@ -12,7 +12,7 @@ void main() {
   Response ok(Object body) =>
       Response.bytes(utf8.encode(jsonEncode(body)), 200);
   for (final solo in [true, false]) {
-    testWidgets(solo ? '独居旧家自动归入家庭记录，不修改成员或授权' : '解除保留双方，只有另行确认退家才离开', (
+    testWidgets(solo ? '单人旧家可取消解散，只有确认后才会从家庭记录中消失' : '解除保留双方，只有另行确认退家才离开', (
       t,
     ) async {
       var version = 1;
@@ -54,13 +54,12 @@ void main() {
             });
           case '/v1/rosters':
             if (req.method == 'POST') {
-              expect(solo, false);
-              expect(ended, true);
+              if (!solo) expect(ended, true);
               expect(jsonDecode(req.body), {
                 'familyId': id,
                 'target': me['yangyangId'],
                 'rosterVersion': version,
-                'action': 'leave',
+                'action': solo ? 'dissolve' : 'leave',
                 'proof': greaterThan(0),
               });
               left = true;
@@ -78,6 +77,7 @@ void main() {
               ],
             });
           case '/v1/departures/preview':
+            expect(jsonDecode(req.body)['action'], solo ? 'dissolve' : 'leave');
             return ok({
               'owner': me['yangyangId'],
               'files': [],
@@ -94,6 +94,7 @@ void main() {
                   {
                     ...base,
                     'target': me['yangyangId'],
+                    'canDissolve': solo,
                     'block': solo
                         ? '本家需保留一位建家人。'
                         : ended
@@ -137,10 +138,18 @@ void main() {
         await tapText(t, '家庭管理');
       }
       expect(find.text('退出家庭'), findsNothing);
-      expect(
-        find.textContaining(solo ? '不能退出' : '先在家人页解除伴侣关系'),
-        findsOneWidget,
-      );
+      if (solo) {
+        expect(find.textContaining('委托'), findsNothing);
+        await tapText(t, '解散家庭');
+        expect(find.text('解散这个家？'), findsOneWidget);
+        expect(find.text('旧家 · family'), findsWidgets);
+        expect(find.textContaining('无法恢复'), findsOneWidget);
+        await tapText(t, '取消');
+        expect(left, false);
+      } else {
+        expect(find.textContaining('请先解除伴侣关系'), findsOneWidget);
+        expect(find.text('解散家庭'), findsNothing);
+      }
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       if (solo) {
@@ -148,8 +157,16 @@ void main() {
         expect(find.text('收起旧家'), findsNothing);
         expect(find.text('家庭记录'), findsOneWidget);
         expect(left, false);
+        await tapText(t, '旧家');
+        await tapText(t, '解散家庭');
+        expect(left, false);
+        await tapText(t, '确认解散');
+        expect(left, true);
+        expect(find.text('家庭记录'), findsNothing);
       } else {
         expect(find.text('收起旧家'), findsNothing);
+        await tapText(t, '家庭管理');
+        expect(find.text('共同领证日'), findsOneWidget);
         await tapText(t, '伴侣关系');
         await tapText(t, '解除伴侣关系');
         expect(find.text('你们仍是家庭成员'), findsOneWidget);
@@ -159,12 +176,14 @@ void main() {
         expect(ended, true);
         expect(left, false);
         expect(find.text('阿远'), findsOneWidget);
-        await tapText(t, '列表');
+        await tapText(t, '阿远');
         expect(find.text('YY0000000002'), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
         await tapText(t, '家庭管理');
         await tapText(t, '退出家庭');
         expect(find.text('只有你离开'), findsOneWidget);
-        await tapText(t, '迁移并核对');
+        await tapText(t, '下一步');
         expect(left, false);
         await tapText(t, '确认退出');
         expect(left, true);

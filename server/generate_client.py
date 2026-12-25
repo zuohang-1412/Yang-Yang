@@ -21,7 +21,12 @@ def name(schema):
 def model(title, schema):
     fields = schema["properties"]
     optional = set(fields) - set(schema["required"])
-    defaults = {"integer": (0, "0"), "string": ("", "''"), "array": ([], "const []")}
+    defaults = {
+        "integer": (0, "0"),
+        "string": ("", "''"),
+        "array": ([], "const []"),
+        "boolean": (False, "false"),
+    }
     fallback = {}
     for key in optional:
         field = fields[key]

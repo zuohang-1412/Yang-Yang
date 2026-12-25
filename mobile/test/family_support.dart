@@ -64,5 +64,10 @@ Future<void> openFamily(
   await tester.pumpAndSettle();
   overview = false;
   await tapText(tester, '家人');
+  if (entry == '亲子邀请') {
+    await tapText(tester, '邀请');
+  } else if (entry == '孩子的档案' || entry == '照护权限') {
+    await tapText(tester, '更多服务');
+  }
   if (entry != '家人') await tapText(tester, entry);
 }

@@ -11,7 +11,7 @@ from yangyang.identity.schema import Model, Profile
 
 from .guardian_reviews import reviewable_ids
 from .models import ChildManager, ChildOrigin, HomeJoin, ParentInvitation, ParentLink
-from .parents import ParentNotice, Role, can_start_joint, valid_manager
+from .parents import ParentNotice, Role, can_start_joint, guardian_versions, valid_manager
 
 
 class ConfirmedParent(Model):
@@ -76,6 +76,7 @@ class ChildSummary(Model):
     can_invite_elder: bool
     can_invite_parent: bool
     can_invite_joint: bool
+    joint_needs_verification: bool = False
     parent_invitations: list[ParentNotice]
 
 
@@ -194,6 +195,7 @@ def children_for(db: Session, home: Family, me: Profile):
             and manager.account_id == viewer_id
             and manager.role == "primary"
         )
+        joint_eligible = can_send and bool(relation and public_id) and can_start_joint(co, now)
         notices = []
         if invite:
             if invite.kind == "joint_basic" and reviewable is None:
@@ -222,9 +224,9 @@ def children_for(db: Session, home: Family, me: Profile):
                 pending_elder_invitations=sent.get(child_id, []),
                 can_invite_elder=can_invite_elder,
                 can_invite_parent=can_send and not relation,
-                can_invite_joint=can_send
-                and bool(relation and public_id)
-                and can_start_joint(co, now),
+                can_invite_joint=joint_eligible,
+                joint_needs_verification=joint_eligible
+                and not guardian_versions(db, child_id, lock=False),
                 parent_invitations=notices,
             )
         )

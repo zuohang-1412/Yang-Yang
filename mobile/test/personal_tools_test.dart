@@ -1514,6 +1514,34 @@ void main() {
     expect(vault.data.values.join(), contains('玩水'));
   });
 
+  testWidgets('首页只展示选定的快捷入口，设置和记录分别打开', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    Future<void> open(Widget page) async {
+      await t.pumpWidget(MaterialApp(home: page));
+      await t.pumpAndSettle();
+    }
+
+    await open(ChildHomePage(repo, 'owner'));
+    expect(find.text('显示心情'), findsOneWidget);
+    expect(find.text('孩子的常用入口'), findsOneWidget);
+    expect(find.text('常用记录'), findsNothing);
+    await t.tap(find.text('显示心情'));
+    await t.pumpAndSettle();
+    await open(
+      Scaffold(body: ChildHome(repo, 'owner', mode: ChildHomeMode.pinned)),
+    );
+    expect(find.text('心情'), findsOneWidget);
+    for (final title in ['显示心情', '调整常用入口', '按人选择首页', '常用记录']) {
+      expect(find.text(title), findsNothing);
+    }
+    await open(ChildHomePage(repo, 'owner', records: true));
+    expect(find.text('本人 · 记录排便'), findsOneWidget);
+    expect(find.textContaining('档案 1 ·'), findsOneWidget);
+    expect(find.text('显示心情'), findsNothing);
+  });
+
   testWidgets('切换档案分别保留常用记录草稿，旧按钮和重复点击无效', (t) async {
     final link = _Choices();
     addTearDown(link.close);

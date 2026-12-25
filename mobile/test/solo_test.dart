@@ -18,43 +18,39 @@ void main() {
           return ok(me);
         case '/v1/solo-parent-inbox':
           return ok({'hasHome': submitted > 0, 'items': []});
-        case '/v1/solo-child-checks':
-          return ok({
-            'consentId': 'consent',
-            'expiresAt': '2030-01-02T04:00:00Z',
-          });
-        case '/v1/solo-children':
+        case '/v1/solo-children/confirm':
           final body = jsonDecode(req.body);
           expect(
             body.keys,
             unorderedEquals([
               'nickname',
               'parentRole',
-              'consentId',
+              'guardianConsent',
+              'birthday',
               'requestId',
             ]),
           );
           expect(body['nickname'], '小满');
           expect(body['parentRole'], 'mother');
-          expect(body['consentId'], 'consent');
+          expect(body['guardianConsent'], true);
           submitted++;
           return ok({'nickname': '小满', 'requestId': body['requestId']});
         default:
           throw StateError(req.url.path);
       }
-    }, entry: '家长与孩子');
+    }, entry: '亲子邀请');
     await tapText(tester, '为孩子建家');
     await tapText(tester, '暂不建档');
     expect(submitted, 0);
     await tapText(tester, '为孩子建家');
-    expect(find.byType(TextField), findsNothing);
-    await tapText(tester, '核验建档同意');
+    expect(find.text('核验建档同意'), findsNothing);
     await tester.enterText(find.byType(TextField), '小满');
     expect(find.text('同时邀请另一位家长'), findsNothing);
     await tapText(tester, '妈妈');
-    await tapText(tester, '预览档案');
+    await tapText(tester, '下一步');
     expect(submitted, 0);
-    await tapText(tester, '确认建档');
+    await tapText(tester, '我已获得监护人同意，为孩子建立档案');
+    await tapText(tester, '确认添加');
     expect(submitted, 1);
     expect(find.text('查看我的小家'), findsOneWidget);
     expect(find.text('为孩子建家'), findsNothing);
@@ -96,7 +92,7 @@ void main() {
         default:
           throw StateError(req.url.path);
       }
-    }, entry: '家长与孩子');
+    }, entry: '亲子邀请');
     await tapText(tester, '我是妈妈');
     await tapText(tester, '取消');
     expect(accepted, isFalse);
@@ -120,6 +116,9 @@ void main() {
           return ok(me);
         case '/v1/partner-invitations':
           return ok({'items': [], 'history': []});
+        case '/v1/rosters':
+        case '/v1/departures':
+          return Response('{"items":[]}', 200);
         case '/v1/elder-invitations':
         case '/v1/elder-families':
           return ok({'items': []});
@@ -176,6 +175,7 @@ void main() {
           throw StateError(request.url.path);
       }
     });
+    await tapText(tester, '小满');
     for (final choice in ['取消', '发送亲子邀请']) {
       await tapText(tester, '邀请另一位家长');
       await tester.enterText(
@@ -190,6 +190,8 @@ void main() {
     expect(checked, 2);
     expect(sent, 1);
     expect(find.text('等待小川确认亲子邀请'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('2 位成员 · 1 个账号'), findsOneWidget);
     expect(find.text('伴侣'), findsNothing);
   });

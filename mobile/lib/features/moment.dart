@@ -556,7 +556,7 @@ class MomentGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
-      final cell = MediaQuery.textScalerOf(context).scale(13) * 5 + 6;
+      final cell = MediaQuery.textScalerOf(context).scale(13) * 5 + 3;
       final preferred = options.length == 10 && size.maxWidth >= cell * 5
           ? 5
           : 4;

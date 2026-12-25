@@ -189,15 +189,15 @@ def valid_guardian(proof, active, now):
     )
 
 
-def guardian_versions(db, kid):
-    # 孩子档案行已加锁，新增资格的外键检查须等待。已有资格与账号也要在等待后重新核验。
-    rows = db.execute(
+def guardian_versions(db, kid, *, lock=True):
+    # 家庭概览只读。提交时仍锁定并重新核验监护资格和账号状态。
+    query = (
         select(GuardianVerification, Account.active)
         .join(Account)
         .where(GuardianVerification.child_id == kid)
         .order_by(Account.account_id)
-        .with_for_update()
-    ).all()
+    )
+    rows = db.execute(query.with_for_update() if lock else query).all()
     now = db.scalar(select(func.clock_timestamp()))
     versions = {}
     for g, active in rows:

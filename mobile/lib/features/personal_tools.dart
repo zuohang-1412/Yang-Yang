@@ -19,13 +19,15 @@ class PersonalTools extends StatelessWidget {
   final String owner;
   final IdentityRepository repository;
 
+  Widget get page => _ToolsPage(this);
+
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
     icon: const Icon(Icons.lock_outline),
     label: const Text('小家 · 个人工具'),
     onPressed: () =>
         Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => _ToolsPage(this))),
+            .push(MaterialPageRoute<void>(builder: (_) => page)),
   );
 }
 

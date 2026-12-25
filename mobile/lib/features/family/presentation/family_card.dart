@@ -1,31 +1,297 @@
-import 'package:yangyang/app/design.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/app/design.dart';
 
 import '../../../api/client.g.dart';
 import '../../children/presentation/parent_actions.dart';
-import 'elder_invitation_card.dart';
 import '../../identity/presentation/profile_avatar.dart';
-import 'partnership.dart';
-import 'wedding.dart';
+import 'elder_invitation_card.dart';
 import 'invitation_widgets.dart';
 
 class FamilyCard extends StatelessWidget {
-  const FamilyCard({
+  const FamilyCard({required this.home, required this.onManage, super.key});
+  final FamilyOverview home;
+  final void Function(ChildSummary?) onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final kids = home.children;
+    final accounts =
+        home.members.length +
+        kids.where((c) => c.parentRole == 'account_member').length;
+    final count = kids.isEmpty
+        ? '${home.members.length} 位家人'
+        : '${home.members.length + kids.length} 位成员 · $accounts 个账号';
+    final waiting = kids.where(
+      (c) => c.parentInvitations.any(
+        (n) => n.canReview || (n.direction == 'received' && !n.recipientAgreed),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Surface(
+        padding: 0,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _HomeHeading(home.name, count),
+            _Members(home.members, kids, onManage),
+            if (waiting.isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.mail_outline, size: 18),
+                label: Text(
+                  waiting.length == 1
+                      ? '${waiting.first.nickname}有邀请待确认'
+                      : '${waiting.length} 位孩子有邀请待确认',
+                ),
+                onPressed: () => onManage(waiting.first),
+              ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            Row(
+              children: [
+                _Link(
+                  Icons.account_tree_outlined,
+                  '家庭关系',
+                  () => context.push('/family-relations', extra: home.familyId),
+                ),
+                Container(width: 1, height: 18, color: Leaf.line),
+                _Link(Icons.tune_rounded, '家庭管理', () => onManage(null)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeHeading extends StatelessWidget {
+  const _HomeHeading(this.name, this.count);
+  final String name, count;
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: Image.asset(
+          'assets/cottage.png',
+          fit: BoxFit.cover,
+          alignment: const Alignment(.4, .22),
+          excludeFromSemantics: true,
+        ),
+      ),
+      const Positioned.fill(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xffedf5df), Color(0xfaedf5df), Color(0x10edf5df)],
+              stops: [0, .42, .84],
+            ),
+          ),
+        ),
+      ),
+      FractionallySizedBox(
+        widthFactor: .69,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 19, 0, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(name, style: Leaf.title.copyWith(fontSize: 22)),
+              ),
+              const SizedBox(height: 4),
+              Text(count, style: Leaf.caption.copyWith(color: Leaf.ink)),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _Link extends StatelessWidget {
+  const _Link(this.icon, this.text, this.open);
+  final IconData icon;
+  final String text;
+  final VoidCallback open;
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: TextButton(
+      onPressed: open,
+      style: TextButton.styleFrom(minimumSize: const Size(0, 52)),
+      child: Wrap(
+        spacing: 7,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.center,
+        children: [Icon(icon, size: 18), Text(text)],
+      ),
+    ),
+  );
+}
+
+class _Members extends StatelessWidget {
+  const _Members(this.members, this.children, this.manage);
+  final List<ChildSummary> children;
+  final ValueChanged<ChildSummary> manage;
+  final List<FamilyMember> members;
+  String role(FamilyMember m) => switch (m.relation) {
+    'me' => '我',
+    'partner' => '伴侣',
+    'parent' => '家长',
+    'elder' => '长辈',
+    _ => '家人',
+  };
+
+  Widget avatar(FamilyMember m) {
+    final p = accountPortrait(m.avatar, m.avatarPhoto);
+    return m.relation == 'me'
+        ? ProfileAvatar(
+            owner: m.profile.yangyangId,
+            preset: m.avatar,
+            photo: m.avatarPhoto,
+            size: 46,
+          )
+        : p == null
+        ? CircleAvatar(
+            radius: 23,
+            backgroundColor: Leaf.sky,
+            child: Text(
+              m.profile.nickname.isEmpty
+                  ? '？'
+                  : m.profile.nickname.characters.first,
+              style: Leaf.title.copyWith(color: Leaf.lake),
+            ),
+          )
+        : AvatarImage(size: 46, avatar: p.avatar, photo: p.photo);
+  }
+
+  void showMembers(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        children: [
+          const Text('家人账号', style: Leaf.title),
+          for (final m in members)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: avatar(m),
+              title: Text('${m.profile.nickname} · ${role(m)}'),
+              subtitle: SelectableText(
+                m.profile.yangyangId,
+                style: Leaf.caption,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final people = [
+      ...members.where((m) => m.relation == 'me'),
+      ...members.where((m) => m.relation == 'partner'),
+      ...members.where((m) => m.relation != 'me' && m.relation != 'partner'),
+    ];
+    final total = people.length + children.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = total.clamp(1, 3);
+          final width = (constraints.maxWidth / columns)
+              .clamp(0.0, 132.0)
+              .toDouble();
+          Widget tile(
+            Widget icon,
+            String name,
+            String relation,
+            VoidCallback tap,
+            String hint,
+          ) => SizedBox(
+            width: width,
+            child: Semantics(
+              button: true,
+              hint: hint,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: tap,
+                child: Column(
+                  children: [
+                    icon,
+                    const SizedBox(height: 7),
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Leaf.title.copyWith(fontSize: 15),
+                      textAlign: TextAlign.center,
+                    ),
+                    Text(relation, style: Leaf.caption.copyWith(fontSize: 13)),
+                  ],
+                ),
+              ),
+            ),
+          );
+          return Wrap(
+            alignment: WrapAlignment.center,
+            runSpacing: 16,
+            children: [
+              for (final m in people)
+                tile(
+                  avatar(m),
+                  m.profile.nickname,
+                  role(m),
+                  () => showMembers(context),
+                  '查看家人账号',
+                ),
+              for (final (index, child) in children.indexed)
+                tile(
+                  _childAvatar(child),
+                  child.nickname,
+                  children.where((c) => c.nickname == child.nickname).length > 1
+                      ? '孩子 · ${index + 1}'
+                      : '孩子',
+                  () => manage(child),
+                  '在家庭管理中查看',
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+Widget _childAvatar(ChildSummary child) => CircleAvatar(
+  radius: 23,
+  backgroundColor: Leaf.cream,
+  child: Text(
+    child.nickname.isEmpty ? '？' : child.nickname.characters.first,
+    style: Leaf.title.copyWith(color: Leaf.ochre),
+  ),
+);
+
+class FamilyChildren extends StatelessWidget {
+  const FamilyChildren({
     required this.home,
+    required this.refresh,
+    required this.onAddChild,
+    required this.onInviteElder,
+    required this.onArchive,
     this.selectedRef,
     this.selectedKey,
-    required this.onAddChild,
-    required this.refresh,
-    required this.onInviteElder,
-    required this.onManage,
     super.key,
   });
-  final VoidCallback? onAddChild;
-  final VoidCallback onManage;
-  final ValueChanged<ChildSummary>? onInviteElder;
-  final Future<void> Function()? refresh;
   final FamilyOverview home;
+  final Future<void> Function() refresh;
+  final VoidCallback onAddChild, onArchive;
+  final ValueChanged<ChildSummary> onInviteElder;
   final String? selectedRef;
   final GlobalKey? selectedKey;
 
@@ -33,326 +299,192 @@ class FamilyCard extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _Members(home),
-      const SizedBox(height: 14),
+      Section(
+        '孩子',
+        trailing: TextButton.icon(
+          onPressed: onAddChild,
+          icon: const Icon(Icons.add_rounded, size: 19),
+          label: const Text('添加孩子'),
+        ),
+      ),
       Surface(
         padding: 0,
         child: Column(
           children: [
-            FamilyLink(Icons.spa_outlined, '添加孩子', onAddChild),
+            for (final (i, child) in home.children.indexed) ...[
+              _ChildRow(
+                key: ValueKey(child.childRef),
+                home: home,
+                child: child,
+                number: i + 1,
+                focusKey: selectedRef == child.childRef ? selectedKey : null,
+                refresh: refresh,
+                onInviteElder: () => onInviteElder(child),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+            ],
             FamilyLink(
-              Icons.tune_rounded,
-              '家庭管理',
-              onManage,
+              Icons.menu_book_outlined,
+              '孩子的档案',
+              onArchive,
               tone: Leaf.ochre,
               tint: Leaf.cream,
-            ),
-            if (refresh != null)
-              for (final m in home.members.where(
-                (m) => m.relation == 'partner',
-              )) ...[
-                PartnershipPanel(
-                  home.familyId,
-                  m.profile.nickname,
-                  refresh!,
-                  key: ValueKey(home.familyId),
-                  homeName: home.name,
-                ),
-                FamilyLink(
-                  Icons.calendar_today_outlined,
-                  '共同领证日',
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => WeddingPage(
-                        home.familyId,
-                        m.profile,
-                        home.rosterVersion,
-                      ),
-                    ),
-                  ),
-                  note: '与对方分别确认 · 设置对方称呼',
-                ),
-              ],
-            FamilyLink(
-              Icons.account_tree_outlined,
-              '家庭关系',
-              () => context.push('/family-relations', extra: home.familyId),
-              note: '切换视角、查看称呼和个人备注',
             ),
           ],
         ),
       ),
-      if (home.children.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        Surface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, child) in home.children.indexed) ...[
-                if (index != 0) const Divider(height: 30),
-                if (selectedRef == child.childRef)
-                  Semantics(
-                    key: selectedKey,
-                    liveRegion: true,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        '正在查看档案 ${index + 1}',
-                        style: const TextStyle(
-                          color: Color(0xFF175C3D),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  )
-                else if (home.children.length > 1)
-                  Text('档案 ${index + 1}'),
-                Text(
-                  '孩子档案 · ${child.nickname}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 19,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  child.parentNickname.isEmpty
-                      ? '仅家庭成员 · 未确认亲属关系，未共享内容'
-                      : '家长代管 · ${child.parentNickname}是${child.parentRole == 'mother' ? '妈妈' : '爸爸'}',
-                ),
-                ParentActions(
-                  key: ValueKey(child.childRef),
-                  home: home,
-                  child: child,
-                  refresh: refresh,
-                ),
-                for (final link in child.linkedElders)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 4),
-                    child: Text(
-                      '${link.profile.nickname} · ${elderRoles[link.role]} · 邀请尾号 ${link.invitationTail}',
-                      style: const TextStyle(
-                        height: 1.5,
-                        color: Color(0xFF27583D),
-                      ),
-                    ),
-                  ),
-                if (child.canInviteElder) const SizedBox(height: 10),
-                if (child.canInviteElder)
-                  OutlinedButton.icon(
-                    onPressed: onInviteElder == null
-                        ? null
-                        : () => onInviteElder!(child),
-                    icon: const Icon(Icons.people_outline),
-                    label: const Text('邀请长辈'),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ],
-      const SizedBox(height: 14),
     ],
   );
 }
 
-class _Members extends StatefulWidget {
-  const _Members(this.home);
+class _ChildRow extends StatefulWidget {
+  const _ChildRow({
+    required this.home,
+    required this.child,
+    required this.number,
+    required this.refresh,
+    required this.onInviteElder,
+    this.focusKey,
+    super.key,
+  });
   final FamilyOverview home;
+  final ChildSummary child;
+  final int number;
+  final GlobalKey? focusKey;
+  final Future<void> Function() refresh;
+  final VoidCallback onInviteElder;
   @override
-  State<_Members> createState() => _MembersState();
+  State<_ChildRow> createState() => _ChildRowState();
 }
 
-class _MembersState extends State<_Members> {
-  bool list = false;
+class _ChildRowState extends State<_ChildRow> {
+  late bool _open =
+      widget.focusKey != null || widget.child.parentInvitations.isNotEmpty;
+
+  @override
+  void didUpdateWidget(_ChildRow old) {
+    super.didUpdateWidget(old);
+    if ((old.focusKey == null && widget.focusKey != null) ||
+        widget.child.parentInvitations.any(
+          (n) => !old.child.parentInvitations.any(
+            (a) => a.invitationId == n.invitationId,
+          ),
+        )) {
+      _open = true;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final h = widget.home;
-    void view() => context.push('/family-relations', extra: h.familyId);
-    Widget tab(bool active, String name) => Semantics(
-      selected: list == active,
-      child: InkWell(
-        onTap: () => setState(() => list = active),
-        child: Container(
-          decoration: BoxDecoration(
-            color: list == active ? Colors.white : null,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Text(
-            name,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: list == active ? Leaf.green : Leaf.soft,
+    final child = widget.child;
+    final canOpen =
+        child.canInviteParent ||
+        child.canInviteJoint ||
+        child.canInviteElder ||
+        child.parentInvitations.isNotEmpty ||
+        child.linkedElders.isNotEmpty;
+    final pending = child.parentInvitations.isNotEmpty;
+    final role = child.parentNickname.isEmpty
+        ? '未确认亲属关系 · 未共享'
+        : '${child.parentNickname}是${child.parentRole == "mother" ? "妈妈" : "爸爸"}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          key: widget.focusKey,
+          expanded: canOpen ? _open : null,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 5,
             ),
-          ),
-        ),
-      ),
-    );
-    Widget tile(
-      String name,
-      String role, {
-      String? id,
-      String preset = '',
-      String photo = '',
-    }) {
-      final portrait = accountPortrait(preset, photo);
-      final avatar = role == '我' && id != null
-          ? ProfileAvatar(owner: id, preset: preset, photo: photo, size: 50)
-          : id != null
-          ? AvatarImage(
-              size: 50,
-              avatar: portrait?.avatar ?? 'he',
-              photo: portrait?.photo,
-            )
-          : CircleAvatar(
-              radius: 25,
-              backgroundColor: Leaf.mint,
-              child: Text(
-                name.isEmpty ? '？' : name.characters.first,
-                style: Leaf.title,
-              ),
-            );
-      if (list) {
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          onTap: view,
-          leading: avatar,
-          title: Text(name),
-          subtitle: id == null || role == '我' ? null : Text(id),
-          trailing: Text(role, style: Leaf.caption),
-        );
-      }
-      return InkWell(
-        onTap: view,
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          width: 100,
-          child: Column(
-            children: [
-              avatar,
-              const SizedBox(height: 7),
-              Text(
-                name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Leaf.title.copyWith(fontSize: 16),
-              ),
-              Text(role, style: Leaf.caption.copyWith(fontSize: 13)),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget adult(FamilyMember m) => tile(
-      m.profile.nickname,
-      switch (m.relation) {
-        'me' => '我',
-        'partner' => '伴侣',
-        'parent' => '家长',
-        'elder' => '长辈',
-        _ => '家人',
-      },
-      id: m.profile.yangyangId,
-      preset: m.avatar,
-      photo: m.avatarPhoto,
-    );
-    final pair = h.members
-        .where((m) => m.relation == 'me' || m.relation == 'partner')
-        .toList();
-    final others = h.members.where((m) => !pair.contains(m));
-    final title = Text(h.name, style: Leaf.title);
-    final tabs = Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: const Color(0xffedf2ec),
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [tab(false, '关系图'), tab(true, '列表')],
-      ),
-    );
-    return Surface(
-      padding: 18,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (MediaQuery.textScalerOf(context).scale(13) > 18) ...[
-            title,
-            Align(alignment: Alignment.centerLeft, child: tabs),
-          ] else
-            Row(
+            leading: _childAvatar(child),
+            title: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(child: title),
-                tabs,
+                Text(child.nickname, style: Leaf.title.copyWith(fontSize: 17)),
+                if (widget.home.children.length > 1)
+                  Text('档案 ${widget.number}', style: Leaf.caption),
               ],
             ),
-          Text(
-            h.children.isEmpty
-                ? '${h.members.length} 位家人'
-                : '${h.members.length + h.children.length} 位成员 · ${h.members.length + h.children.where((c) => c.parentRole == "account_member").length} 个账号',
-            style: Leaf.caption,
-          ),
-          const SizedBox(height: 17),
-          if (list) ...[
-            for (final m in h.members) adult(m),
-            for (final child in h.children) tile(child.nickname, '孩子'),
-          ] else ...[
-            if (others.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 15),
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  runSpacing: 10,
-                  children: [for (final m in others) adult(m)],
-                ),
-              ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (pair.isNotEmpty) adult(pair.first),
-                if (pair.length == 2) ...[
-                  const Flexible(
-                    child: SizedBox(
-                      width: 74,
-                      height: 50,
-                      child: Row(
-                        children: [
-                          Expanded(child: Divider(color: Color(0xffe3b7a4))),
-                          Icon(
-                            Icons.favorite_rounded,
-                            size: 17,
-                            color: Color(0xffd98769),
-                          ),
-                          Expanded(child: Divider(color: Color(0xffe3b7a4))),
-                        ],
-                      ),
-                    ),
+                Text(role, style: Leaf.caption),
+                for (final parent in child.otherParents)
+                  Text(
+                    '${parent.nickname}是${parent.role == "mother" ? "妈妈" : "爸爸"}',
+                    style: Leaf.caption,
                   ),
-                  adult(pair.last),
-                ],
               ],
             ),
-            if (h.children.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  runSpacing: 10,
-                  children: [
-                    for (final child in h.children) tile(child.nickname, '孩子'),
+            onTap: canOpen ? () => setState(() => _open = !_open) : null,
+            trailing: canOpen
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (MediaQuery.textScalerOf(context).scale(14) <= 18 &&
+                          MediaQuery.sizeOf(context).width >= 350)
+                        Text(
+                          _open
+                              ? '收起'
+                              : pending
+                              ? '有邀请'
+                              : child.canInviteParent ||
+                                    child.canInviteElder ||
+                                    child.canInviteJoint
+                              ? '管理'
+                              : '详情',
+                          style: Leaf.caption.copyWith(color: Leaf.green),
+                        ),
+                      Icon(
+                        _open
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: Leaf.green,
+                      ),
+                    ],
+                  )
+                : null,
+          ),
+        ),
+        if (canOpen)
+          Visibility(
+            visible: _open,
+            maintainState: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Divider(height: 16),
+                  ParentActions(
+                    home: widget.home,
+                    child: child,
+                    refresh: widget.refresh,
+                  ),
+                  for (final link in child.linkedElders)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Text(
+                        '${link.profile.nickname} · ${elderRoles[link.role]} · 邀请尾号 ${link.invitationTail}',
+                        style: Leaf.caption,
+                      ),
+                    ),
+                  if (child.canInviteElder) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: widget.onInviteElder,
+                      icon: const Icon(Icons.people_outline),
+                      label: const Text('邀请长辈'),
+                    ),
                   ],
-                ),
+                ],
               ),
-          ],
-        ],
-      ),
+            ),
+          ),
+      ],
     );
   }
 }

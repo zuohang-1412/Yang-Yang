@@ -69,6 +69,12 @@ python -m pytest -q tests/test_child_roles.py
 
 第一条命令仅用于开发或测试环境，向本地数据库添加两份无登录账号的虚构档案、建档署名和两组相反的测试资格。它会拒绝重复账号、未注册账号和已有监护或代管记录的账号。第二条命令只使用临时测试 schema。没有面向客户端的监护资格写入接口。
 
+## 应用内确认
+
+在专用的虚构数据环境中，启动本地服务前设置 `YY_TEST_CHILD_CONSENT=1`，要求 `YY_ENV=development` 或 `test`。开关默认关闭。应用在最后一步请求 `POST /v1/child-registrations/confirm` 或 `POST /v1/solo-children/confirm`，必须显式传 `guardianConsent: true`。只为当前账号本次操作创建并消费一次同意，失败全部回滚。不会返回同意凭据，也不授予监护资格。未接入正式监护核验，不使用真实儿童数据。
+
+小名和亲子身份必填，出生日期选填，重试沿用原请求号和原内容。已有家庭须核对家庭、名单版本和管理权限，仅明确选择邀请时传伴侣秧秧 ID。运行 `python -m pytest tests/test_in_app_children.py -q` 检查权限、重复提交和可见范围。以下手工准备方式只用于旧客户端和独立接口测试。
+
 ## 模拟建档同意
 
 在本机开发服务先用两个虚构账号确认建家。执行一次下方命令，只为指定建档人和家庭准备一条模拟同意。有效时间 30 分钟，用于本地调试。模拟账号管理多个家庭时还需传入 `--family-id` 和实际测试家庭编号。
@@ -135,7 +141,7 @@ python -m pytest tests/test_parent_invitations.py -q
 
 ## 单独为孩子建家
 
-迁移至 `0013` 后，在测试库用未管理小家的虚构账号运行 `python -m tests.seed_registration_consent "$ID" --solo`。该工具与指定家庭的 `--family-id` 模式互斥。模拟同意仅供当前账号使用，30 分钟内限一次。客户端无法签发。
+新客户端按[应用内确认](#应用内确认)操作。旧接口迁移至 `0013` 后，在测试库用未管理小家的虚构账号运行 `python -m tests.seed_registration_consent "$ID" --solo`。该工具与指定家庭的 `--family-id` 模式互斥。模拟同意仅供当前账号使用，30 分钟内限一次。客户端无法签发。
 
 - `GET /v1/solo-child-checks` 只核验本次同意。提交至 `POST /v1/solo-children` 的字段为同意号、请求号、孩子小名和本人的亲子身份。家庭由服务端创建。网络结果不明时用同一请求号和原内容重试。
 - `POST /v1/solo-parent-candidates` 按小家、名单版本、孩子引用和收件人秧秧 ID 核对家长。发送和处理沿用 `/v1/parent-invitations` 和 `/v1/parent-invitations/decisions`。收件人通过 `GET /v1/solo-parent-inbox` 核对本人的邀请和已确认关系。

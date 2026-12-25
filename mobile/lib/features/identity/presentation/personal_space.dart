@@ -155,9 +155,35 @@ class _PersonalSpace extends StatelessWidget {
             ],
           ),
           if (narrow) id,
+          if (serverRecordsEnabled) ...[
+            const _Label('日常'),
+            _Group(
+              children: [
+                _Setting(
+                  Icons.directions_walk_rounded,
+                  '运动计划',
+                  onTap: () => open(PlanEntry(owner, repo).page),
+                ),
+                _Setting(
+                  Icons.spa_outlined,
+                  '个人工具',
+                  tone: Leaf.clay,
+                  tint: Leaf.blush,
+                  onTap: () => open(PersonalTools(owner, repo).page),
+                ),
+              ],
+            ),
+          ],
           const _Label('我的设置'),
           _Group(
             children: [
+              if (serverRecordsEnabled)
+                _Setting(
+                  Icons.tune_rounded,
+                  '首页设置',
+                  detail: narrow ? null : '常用入口',
+                  onTap: () => open(ChildHomePage(repo, owner)),
+                ),
               const AppLockTile(compact: true),
               if (serverRecordsEnabled)
                 _Setting(

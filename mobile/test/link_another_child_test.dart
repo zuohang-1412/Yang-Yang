@@ -62,6 +62,9 @@ void main() {
               },
             ],
           });
+        case '/v1/rosters':
+        case '/v1/departures':
+          return Response('{"items":[]}', 200);
         case '/v1/elder-invitations':
         case '/v1/elder-candidates':
           final item = {
@@ -98,7 +101,12 @@ void main() {
           throw StateError(req.url.path);
       }
     });
+    await tapText(tester, '家庭管理');
     Future<void> invite(int index) async {
+      final child = find.text('豆豆').at(index);
+      await tester.ensureVisible(child);
+      await tester.tap(child);
+      await tester.pumpAndSettle();
       final target = find.text('邀请长辈').at(index);
       await tester.ensureVisible(target);
       await tester.pumpAndSettle();
@@ -121,8 +129,10 @@ void main() {
     expect(find.textContaining('不增加成员'), findsWidgets);
     await tapText(tester, '发送长辈邀请');
     expect(sent, 1);
-    expect(find.text('4 位成员 · 2 个账号'), findsOneWidget);
     expect(find.textContaining('A12345'), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('4 位成员 · 2 个账号'), findsOneWidget);
     expect(find.text('档案 2 · 邀请尾号 ABCD45'), findsOneWidget);
   });
   testWidgets('长辈通过两份原邀请尾号区分同名孩子，不能查看其余家人', (tester) async {
@@ -132,6 +142,9 @@ void main() {
           return ok(gran);
         case '/v1/partner-invitations':
           return ok({'items': [], 'history': []});
+        case '/v1/rosters':
+        case '/v1/departures':
+          return Response('{"items":[]}', 200);
         case '/v1/elder-invitations':
         case '/v1/families':
           return ok({'items': []});

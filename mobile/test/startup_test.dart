@@ -81,6 +81,63 @@ void main() {
     await t.pump();
   }
 
+  if (serverRecordsEnabled) {
+    testWidgets('首页显示今日内容，从新建和我的打开工具', (t) async {
+      t.view.physicalSize = const Size(320, 700);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await start(
+        t,
+        onRequest: (r) async => r.url.path == '/v1/me'
+            ? Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200)
+            : Response('{"items":[],"history":[]}', 200),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      expect(find.text('今日待办'), findsOneWidget);
+      expect(find.text('最近时光'), findsOneWidget);
+      for (final label in [
+        '记一笔 · 语音记小事',
+        '记一笔 · 本机票据',
+        '小家 · 运动',
+        '小家 · 个人工具',
+        '调整常用入口',
+        '按人选择首页',
+        '常用记录',
+      ]) {
+        expect(find.text(label), findsNothing);
+      }
+      await tap(find.byKey(const ValueKey('quick-add')));
+      for (final kind in ['diary', 'todo', 'money', 'health']) {
+        expect(find.byKey(ValueKey('create-$kind')), findsOneWidget);
+      }
+      for (final name in ['语音记录', '语音输入', '票据识别', '常用记录']) {
+        expect(find.text(name), findsNothing);
+      }
+      await tap(find.byTooltip('关闭'));
+      await tap(find.text('我的'));
+      for (final target in {
+        '运动计划': '我的运动计划',
+        '个人工具': '个人工具',
+        '首页设置': '首页设置',
+      }.entries) {
+        await tap(find.text(target.key));
+        expect(find.text(target.value), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(find.text('我的'), findsWidgets);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+
   for (final hasSession in [false, true]) {
     testWidgets('真实入口禁止网络时自动切换，已有会话 $hasSession', (t) async {
       FlutterSecureStorage.setMockInitialValues({

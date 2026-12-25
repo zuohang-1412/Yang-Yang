@@ -158,6 +158,8 @@ def joint(client, engine, n, two=True):
     a, b, data = setup(client, engine, n)
     decide(client, b, invitation(client, b), "father")
     req = payload(client, a, b, "joint_basic")
+    assert child(client, a)["jointNeedsVerification"]
+    assert not child(client, b)["jointNeedsVerification"]
     post(client, a, INVITE, req, 409)
     with engine.begin() as conn:
         kid = conn.scalar(
@@ -167,6 +169,7 @@ def joint(client, engine, n, two=True):
         verify(conn, kid, actor_id(conn, a))
         if two:
             verify(conn, kid, actor_id(conn, b))
+    assert not child(client, a)["jointNeedsVerification"]
     ref = post(client, a, INVITE, req)["invitationId"]
     return a, b, ref, kid
 

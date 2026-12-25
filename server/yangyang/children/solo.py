@@ -16,9 +16,12 @@ from .models import ParentInvitation, RegistrationConsent, SoloStart
 from .parents import ParentCandidate, ParentNotice, adults, check_relationship, lock_child
 from .registration import (
     ChildRequest,
+    ConfirmedChild,
     RegistrationPermission,
     RegistrationResult,
     SoloChildRequest,
+    check_trial_enabled,
+    consent_fields,
     create_child,
     latest_version,
 )
@@ -73,6 +76,40 @@ def check(current: Current, db: DB) -> RegistrationPermission:
 
 @router.post("/solo-children", operation_id="registerSoloChild")
 def register(body: SoloChildRequest, current: Current, db: DB) -> RegistrationResult:
+    return _register(db, current, body)
+
+
+@router.post("/solo-children/confirm", operation_id="confirmSoloChild")
+def confirm_solo(body: ConfirmedChild, current: Current, db: DB) -> RegistrationResult:
+    check_trial_enabled()
+    actor = current[1].account_id
+    if not db.scalar(select(Account.active).where(Account.account_id == actor).with_for_update()):
+        raise HTTPException(401, "sign_in_required")
+    previous = db.scalar(
+        select(RegistrationConsent.consent_id)
+        .join(SoloStart, SoloStart.consent_id == RegistrationConsent.consent_id)
+        .where(
+            RegistrationConsent.account_id == actor,
+            RegistrationConsent.request_id == body.request_id,
+        )
+    )
+    if previous is None:
+        if has_home(db, current[2]):
+            raise HTTPException(409, "existing_home")
+        grant = SoloStart(**consent_fields(db, actor))
+        db.add(grant)
+        db.flush()
+        previous = grant.consent_id
+    request = SoloChildRequest(
+        consent_id=previous,
+        request_id=body.request_id,
+        nickname=body.nickname,
+        parent_role=body.parent_role,
+    )
+    return _register(db, current, request, birthday=body.birth)
+
+
+def _register(db, current, body, *, birthday=None):
     grant = solo_consent(db, current, body.consent_id)
     if not grant.family_id:
         home = Family()
@@ -96,7 +133,10 @@ def register(body: SoloChildRequest, current: Current, db: DB) -> RegistrationRe
         db.flush()
     # 只有原始请求可重试。复用建档提交时的权限校验、一次性消费与内容比对。
     return create_child(
-        db, current, ChildRequest(**body.model_dump(), family_id=grant.family_id, roster_version=1)
+        db,
+        current,
+        ChildRequest(**body.model_dump(), family_id=grant.family_id, roster_version=1),
+        birthday=birthday,
     )
 
 

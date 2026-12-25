@@ -1805,10 +1805,10 @@
         "required": [
           "familyId",
           "rosterVersion",
-          "consentId",
           "requestId",
           "nickname",
-          "parentRole"
+          "parentRole",
+          "consentId"
         ],
         "title": "ChildRequest",
         "type": "object"
@@ -1924,6 +1924,11 @@
             "format": "uuid",
             "title": "Childref",
             "type": "string"
+          },
+          "jointNeedsVerification": {
+            "default": false,
+            "title": "Jointneedsverification",
+            "type": "boolean"
           },
           "linkedElders": {
             "items": {
@@ -2144,6 +2149,104 @@
           "requestId"
         ],
         "title": "CompleteTodo",
+        "type": "object"
+      },
+      "ConfirmedChild": {
+        "additionalProperties": false,
+        "properties": {
+          "birthday": {
+            "default": "",
+            "title": "Birthday",
+            "type": "string"
+          },
+          "guardianConsent": {
+            "title": "Guardianconsent",
+            "type": "boolean"
+          },
+          "nickname": {
+            "maxLength": 24,
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentRole": {
+            "enum": [
+              "mother",
+              "father"
+            ],
+            "title": "Parentrole",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "nickname",
+          "parentRole",
+          "guardianConsent"
+        ],
+        "title": "ConfirmedChild",
+        "type": "object"
+      },
+      "ConfirmedFamilyChild": {
+        "additionalProperties": false,
+        "properties": {
+          "birthday": {
+            "default": "",
+            "title": "Birthday",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "guardianConsent": {
+            "title": "Guardianconsent",
+            "type": "boolean"
+          },
+          "nickname": {
+            "maxLength": 24,
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentRole": {
+            "enum": [
+              "mother",
+              "father"
+            ],
+            "title": "Parentrole",
+            "type": "string"
+          },
+          "recipientId": {
+            "default": "",
+            "pattern": "^(?:YY[0-9]{10})?$",
+            "title": "Recipientid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "requestId",
+          "nickname",
+          "parentRole",
+          "guardianConsent"
+        ],
+        "title": "ConfirmedFamilyChild",
         "type": "object"
       },
       "ConfirmedLink": {
@@ -2638,6 +2741,11 @@
           "block": {
             "title": "Block",
             "type": "string"
+          },
+          "canDissolve": {
+            "default": false,
+            "title": "Candissolve",
+            "type": "boolean"
           },
           "familyId": {
             "format": "uuid",
@@ -8634,6 +8742,7 @@
               "cancel",
               "remove",
               "leave",
+              "dissolve",
               "allow_name",
               "deny_name"
             ],
@@ -9435,10 +9544,10 @@
           }
         },
         "required": [
-          "consentId",
           "requestId",
           "nickname",
-          "parentRole"
+          "parentRole",
+          "consentId"
         ],
         "title": "SoloChildRequest",
         "type": "object"
@@ -10428,10 +10537,10 @@
         "required": [
           "familyId",
           "rosterVersion",
-          "consentId",
           "requestId",
           "nickname",
           "parentRole",
+          "consentId",
           "recipientId"
         ],
         "title": "WithParentRequest",
@@ -13779,6 +13888,79 @@
           }
         ],
         "summary": "Register"
+      }
+    },
+    "/v1/child-registrations/confirm": {
+      "post": {
+        "operationId": "confirmFamilyChild",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedFamilyChild"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Child"
       }
     },
     "/v1/child-registrations/with-parent": {
@@ -22338,6 +22520,79 @@
           }
         ],
         "summary": "Register"
+      }
+    },
+    "/v1/solo-children/confirm": {
+      "post": {
+        "operationId": "confirmSoloChild",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedChild"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Solo"
       }
     },
     "/v1/solo-parent-candidates": {

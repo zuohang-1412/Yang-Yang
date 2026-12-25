@@ -206,6 +206,91 @@ Future<void> _hit(WidgetTester t, Finder target) async {
 void main() {
   group('时光筛选', () {
     Finder key(String name) => find.byKey(ValueKey(name));
+    testWidgets('记录方式仅出现在新建页，语音可追加且不会自行保存', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 740));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await _start(t, _Board());
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-todo'));
+      expect(find.text('语音输入'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      expect(find.text('语音输入'), findsNothing);
+      await _hit(t, key('create-todo'));
+      expect(find.text('票据识别'), findsNothing);
+      await t.enterText(find.byType(TextFormField), '下班');
+      await _hit(t, find.text('语音输入'));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('下班'), findsOneWidget);
+      await _hit(t, find.text('语音输入'));
+      const channel = MethodChannel('yangyang/voice');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'listen' ? '取花' : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _hit(t, find.text('开始本机转写（替换文字）'));
+      await _hit(t, find.text('追加到待办'));
+      expect(find.text('下班，取花'), findsOneWidget);
+      expect(await todoRows(_owner), isEmpty);
+      await _hit(t, find.text('保存待办'));
+      expect((await todoRows(_owner)).single.title, '下班，取花');
+      expect(find.text('语音输入'), findsNothing);
+    });
+    testWidgets('记录方式只在账目中显示票据，取消保留原稿，核对后只替换金额', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 740));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await _start(t, _Board());
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-money'));
+      expect(find.text('票据识别'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-money'));
+      expect(find.text('语音输入'), findsNothing);
+      await t.enterText(key('entryDetail'), '11');
+      await t.enterText(key('entryBody'), '买花');
+      await _hit(t, find.text('票据识别'));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('11'), findsOneWidget);
+      await _hit(t, find.text('票据识别'));
+      const channel = MethodChannel('yangyang/reminders');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'journalPhoto' => Uint8List(1),
+          'receiptOCR' => '商户：虚构花店\n实付：13.40',
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _hit(t, find.text('选票据照片识别'));
+      expect(find.text('虚构花店'), findsOneWidget);
+      await _hit(t, find.text('已核对商户和实付金额'));
+      await _hit(t, find.text('替换草稿金额'));
+      expect(find.text('13.40'), findsOneWidget);
+      expect(find.text('买花'), findsOneWidget);
+      expect(find.text('新建记录'), findsOneWidget);
+    });
+    testWidgets('记录方式只在健康中新建时显示常用记录，返回保留体温', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 740));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await _start(t, _Board());
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-health'));
+      expect(find.text('常用记录'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-health'));
+      await t.enterText(key('entryDetail'), '36.5');
+      await _hit(t, find.text('常用记录'));
+      expect(find.text('常用记录'), findsOneWidget);
+      expect(find.text('新建记录'), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('36.5'), findsOneWidget);
+    });
     for (final (type, name, action) in [
       ('todo', '待办', '保存待办'),
       ('anniversary', '纪念日', '保存纪念日'),

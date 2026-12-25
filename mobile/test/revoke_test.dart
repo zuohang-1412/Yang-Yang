@@ -88,6 +88,8 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    expect(find.text('修改共同记录'), findsNothing);
+    await tap('春游 · 来自n');
     await tap('修改共同记录');
     await t.enterText(find.byType(TextField), 'private');
     await tap('保存共同记录');
@@ -119,6 +121,7 @@ void main() {
     offline = false;
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
+    await tap('春游 · 来自n');
     await tap('修改共同记录');
     await tap('恢复本机私密草稿');
     expect(find.text('private'), findsOneWidget);
@@ -268,10 +271,13 @@ void main() {
     await t.pumpAndSettle();
     Future<void> tap(String label) async {
       expect(find.text(label), findsOneWidget);
+      await t.ensureVisible(find.text(label));
+      await t.pumpAndSettle();
       await t.tap(find.text(label));
       await t.pumpAndSettle();
     }
 
+    await tap('春游 · 来自n');
     await tap('使用查看');
     await tap('使用下载');
     await tap('暂存分享');
@@ -290,6 +296,7 @@ void main() {
     await tap('核权并发送（2）');
     expect(calls, ['list', 'transfer']);
     expect(find.text('result-download'), findsNothing);
+    await tap('春游 · 来自n');
     expect(find.text('使用查看'), findsOneWidget);
     expect(find.text('使用分享'), findsNothing);
     offline = true;
@@ -299,6 +306,7 @@ void main() {
     offline = false;
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
+    await tap('春游 · 来自n');
     await tap('使用查看');
     await tap('暂存转交');
     keys.clear();

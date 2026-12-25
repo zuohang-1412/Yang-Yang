@@ -614,13 +614,6 @@ class _CareScreenState extends ConsumerState<CareScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Note(
-                    Icons.volunteer_activism_outlined,
-                    '长辈接受后才能在约定时段内查看或代记指定项目。当前仅使用虚构示例。',
-                    title: '照护需要单独授权',
-                    tint: Leaf.blush,
-                    tone: Leaf.clay,
-                  ),
                   if (_busy) const LinearProgressIndicator(),
                   if (_message case final message?)
                     Semantics(
@@ -675,6 +668,19 @@ class _CareScreenState extends ConsumerState<CareScreen>
                       ),
                       TextButton(onPressed: discard, child: const Text('放弃补交')),
                     ]),
+                  if (_grants.any((g) => g.status == 'pending'))
+                    const Section('待确认的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status == 'pending',
+                  ))
+                    _card(grant),
+                  if (_grants.any((g) => g.status == 'accepted'))
+                    const Section('已接受的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status == 'accepted',
+                  ))
+                    _card(grant),
+                  if (_options.isNotEmpty) const Section('安排照护'),
                   for (final child in _options)
                     _panel([
                       Text('${child.familyName} · 档案 ${child.childNumber}'),
@@ -684,7 +690,22 @@ class _CareScreenState extends ConsumerState<CareScreen>
                         child: Text('为${child.childName}安排照护'),
                       ),
                     ]),
-                  for (final grant in _grants) _card(grant),
+                  if (_grants.any(
+                    (g) => g.status != 'accepted' && g.status != 'pending',
+                  ))
+                    const Section('已结束的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status != 'pending' && g.status != 'accepted',
+                  ))
+                    _card(grant),
+                  if (!_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 14),
+                      child: Text(
+                        '长辈接受邀请后，只能在约定时段内查看或代记获准的项目。',
+                        style: Leaf.caption,
+                      ),
+                    ),
                 ],
               ),
             ),

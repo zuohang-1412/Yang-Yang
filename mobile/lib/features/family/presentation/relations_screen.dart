@@ -353,8 +353,10 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
         icon: const Icon(Icons.swap_horiz_rounded),
         label: Text('以${selected.nickname}为中心'),
       ),
-      const SizedBox(height: 8),
-      const Text('切换视角只改变称呼。操作和权限仍属于登录人。', style: Leaf.caption),
+      if (!selected.isMe) ...[
+        const SizedBox(height: 8),
+        const Text('切换视角只改变称呼。操作和权限仍属于登录人。', style: Leaf.caption),
+      ],
       const SizedBox(height: 18),
       SegmentedButton<bool>(
         segments: const [

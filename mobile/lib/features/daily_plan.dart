@@ -11,13 +11,15 @@ class PlanEntry extends StatelessWidget {
   final DateTime Function() now;
   final String owner;
   final IdentityRepository repo;
+  Widget get page => _Plans(this);
+
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
     icon: const Icon(Icons.directions_walk),
     label: const Text('小家 · 运动'),
     onPressed: () =>
         Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => _Plans(this))),
+            .push(MaterialPageRoute<void>(builder: (_) => page)),
   );
 }
 
