@@ -810,3 +810,55 @@ yangyang --here flutter test --no-pub --no-uninstall -r expanded integration_tes
 ### v0.14.16 跨夜照护接力
 
 在睡眠记录中按原入睡记录补记夜醒和再次入睡，核对重叠、不同结束时间和分日实际分钟。默认版双端验收见[实测记录](../docs/review.md#v01416-跨夜照护接力)。foreground_care_test.dart 的 OVERNIGHT 模式要求已准备同一虚构孩子、跨午夜入睡和第一段夜醒。使用独立本地服务，接班人与家长依次各跑 PHASE=1，再按相同顺序各跑 PHASE=2。两轮均使用 flutter test --no-uninstall，第二轮可传 EXPECTED_FIRST 和 EXPECTED_TOTAL 核对独立复算的分钟。
+
+## v0.14.17 · 三代换班复跑
+
+仅在空白的本地临时 PostgreSQL 实例和独立服务副本运行。副本保留 server 与 mobile/integration_test/backup_sample.dart 的相对位置，生成独立开发密钥，只在副本将 Settings.local 的端口改为 55217。核实数据库地址后升至 0087，在 127.0.0.1:18217 启动开发服务。禁止对日常库、试用库或真实服务运行。默认记录模式，使用专用模拟器。Android 先转发 tcp:18217 到同名本机端口，结束撤掉转发。
+
+每端先在临时 server 目录用其虚拟环境载入开发变量，运行下列一次性夹具，再启动首轮。它只为启动后新建的虚构禾准备一次建档同意，不创建家庭、孩子或权限。
+
+```python
+import time
+from sqlalchemy import create_engine, select
+from tests.seed_registration_consent import Account, Membership, Person, Settings, seed
+
+url = Settings.local().database
+if (url.host, url.port) != ("127.0.0.1", 55217):
+    raise RuntimeError("请核对临时实例")
+engine = create_engine(url)
+query = (select(Account.public_id).join(Person, Person.account_id == Account.account_id)
+         .join(Membership, Membership.person_id == Person.person_id)
+         .where(Person.nickname == "虚构禾", Membership.manages_roster))
+def owners():
+    with engine.connect() as db:
+        return set(db.scalars(query))
+before = owners()
+for _ in range(600):
+    fresh = owners() - before
+    if fresh:
+        actor, = fresh
+        seed(engine, actor)
+        break
+    time.sleep(0.5)
+else:
+    raise TimeoutError("未发现新家庭")
+```
+
+在 mobile 目录将 DEVICE 指向同一台模拟器。首轮结束时该家庭 sleep_starts 应为零。第二轮在半小时内运行，不卸载、不清存储。两轮通过摘要比对会话。
+
+```sh
+for phase in 1 2; do
+  yangyang --here flutter test --no-uninstall -d "$DEVICE" \
+    --dart-define=YY_API_ORIGIN=http://127.0.0.1:18217 \
+    --dart-define=PHASE="$phase" integration_test/generations_test.dart || break
+done
+```
+
+仅在临时库核对。按创建顺序，每个完成演练的家庭应有已撤销、已自然到期、仍有效三个班次，写入数为 0、0、1。唯一实记署名云姨，作者与授权接收人一致。到期取数据库时钟判断。
+
+```sql
+SELECT g.family_id, g.status, g.ends_at <= now() AS elapsed,
+       count(s.id), max(s.author), bool_and(s.author_id = g.recipient_id)
+FROM care_grants g LEFT JOIN sleep_starts s ON s.target = g.grant_id::text
+GROUP BY g.grant_id ORDER BY g.created_at;
+```

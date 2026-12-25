@@ -199,11 +199,12 @@ void main() {
                 entries: [
                   ExpenseInput(
                     label: '私人标签',
-                    cents: 1234,
+                    // 避免金额命中日志时间戳中的秒和小数部分。
+                    cents: 8765,
                     relation: 'private',
                     operation: 'private',
                     author: 'me',
-                    ownPaid: 1234,
+                    ownPaid: 8765,
                     peerPaid: 0,
                     beneficiary: '',
                     uses: [],
@@ -603,7 +604,7 @@ void main() {
     shared = true;
     for (final entry in {
       ChatSource.schedule: '本人日程数：1',
-      ChatSource.book: '家庭账本净支出合计：12.34 元',
+      ChatSource.book: '家庭账本净支出合计：87.65 元',
     }.entries) {
       final review = await get(entry.key);
       await connection.send(model, question, review: review);
@@ -1478,7 +1479,7 @@ void main() {
     await connection.send(model, question, review: review);
     expect(
       body(requests.last)['messages'].single['content'],
-      '家庭账本净支出合计：12.34 元\n\n本次问题：\n$question',
+      '家庭账本净支出合计：87.65 元\n\n本次问题：\n$question',
     );
     status = 408;
     await expectLater(
@@ -1490,7 +1491,7 @@ void main() {
     expect(requests, hasLength(4));
     final rows = await UsageLedger(owner).read();
     expect(rows.first['total'], isNull);
-    for (final secret in [question, reply, fake, '12.34']) {
+    for (final secret in [question, reply, fake, '87.65']) {
       expect(jsonEncode(rows), isNot(contains(secret)));
     }
     status = 200;
