@@ -11,6 +11,147 @@ import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/inventory.dart';
 
 void main() {
+  testWidgets('只扣选中批次，未关联和护理不扣，拒绝超限图及护理扣片', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    await localInventory(
+      '甲',
+      ok,
+      add: {
+        'id': 'one',
+        'name': '纸尿裤',
+        'location': '柜',
+        'quantity': 1,
+        'unit': '片',
+      },
+    );
+    await localInventory(
+      '甲',
+      ok,
+      batch: (
+        id: 'first',
+        item: 'one',
+        quantity: 1,
+        bought: '2024-02-29',
+        cents: 350,
+        expires: '2027-03-02',
+      ),
+    );
+    Future<void> record(
+      String id,
+      String kind, {
+      bool link = false,
+      Uint8List? photo,
+    }) async {
+      await localCare(
+        '甲',
+        '家/娃/权',
+        ok,
+        entry: (
+          id: id,
+          kind: kind,
+          name: '',
+          time: 1,
+          item: link ? 'one' : null,
+          batch: link ? 'first' : null,
+          photo: photo,
+        ),
+      );
+    }
+
+    await record('1', '干');
+    await record('2', '便便', link: true);
+    await record('2', '便便', link: true);
+    await record('3', '洗澡');
+    await expectLater(record('4', '湿', link: true), throwsStateError);
+    await expectLater(record('5', '抚触', link: true), throwsArgumentError);
+    await expectLater(
+      record('6', '湿', photo: Uint8List(524289)),
+      throwsArgumentError,
+    );
+    final item = (await localInventory('甲', ok)).items.single;
+    expect(item['quantity'], 1);
+    expect(item['batches'].single['remaining'], 0);
+    expect(item['uses'], hasLength(1));
+    expect(await localCare('甲', '家/娃/权', ok), hasLength(3));
+  });
+  testWidgets('混合一次，最后一片并发、丢回执重试、跨家换号及撤权回滚', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (call) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<bool> ok() async => true;
+    await localInventory(
+      '甲',
+      ok,
+      add: {
+        'id': 'one',
+        'name': '纸尿裤',
+        'location': '柜',
+        'quantity': 1,
+        'unit': '片',
+      },
+    );
+    CareEntry change(String id, [int value = 1]) => (
+      id: id,
+      kind: '混合',
+      name: '',
+      time: 123,
+      item: 'one',
+      batch: null,
+      photo: Uint8List.fromList([value]),
+    );
+    Future<List<Map<String, dynamic>>> read([
+      String target = '家/娃/权',
+      String owner = '甲',
+    ]) => localCare(owner, target, ok);
+    Future<void> save(String id) async {
+      await localCare('甲', '家/娃/权', ok, entry: change(id));
+    }
+
+    var n = 0;
+    await expectLater(
+      localCare('甲', '家/娃/权', () async => ++n == 1, entry: change('lost')),
+      throwsStateError,
+    );
+    expect(await read(), isEmpty);
+    final results = await Future.wait([
+      for (final id in ['a', 'b']) save(id).then((_) => id, onError: (_) => ''),
+    ]);
+    final id = results.where((s) => s.isNotEmpty).single;
+    await save(id);
+    await expectLater(
+      localCare('甲', '家/娃/权', ok, entry: change(id, 2)),
+      throwsStateError,
+    );
+    expect((await read()).single.containsKey('photo'), isFalse);
+    expect(await carePhoto('甲', '家/娃/权', id, ok), [1]);
+    await expectLater(carePhoto('甲', '家/娃/新权', id, ok), throwsStateError);
+    await expectLater(
+      carePhoto('甲', '家/娃/权', id, () async => false),
+      throwsStateError,
+    );
+    expect((await read()).single['kind'], '混合');
+    expect((await localInventory('甲', ok)).items.single['quantity'], 0);
+    await expectLater(save('c'), throwsStateError);
+    for (final key in ['家/娃/新权', '家/弟/权', '另家/娃/权']) {
+      expect(await read(key), isEmpty);
+    }
+    expect(await read('家/娃/权', '乙'), isEmpty);
+    await expectLater(
+      localCare('甲', '家/娃/权', () async => false),
+      throwsStateError,
+    );
+  });
   testWidgets('同一建议只生成一张本人单，核对旧余量、撤权和发送竞争', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));

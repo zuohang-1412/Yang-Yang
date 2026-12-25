@@ -1,3 +1,4 @@
+import 'diaper_care.dart';
 import 'medication.dart';
 import 'bowel.dart';
 import 'sleep.dart';
@@ -436,6 +437,15 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
             ),
           if (recording && child != null) ...[
             Text('正在记录 · ${child.label}'),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DiaperCare(widget.repo, widget.owner, child),
+                ),
+              ),
+              child: const Text('换尿布与护理'),
+            ),
             OutlinedButton(
               onPressed: () => Navigator.push(
                 context,
