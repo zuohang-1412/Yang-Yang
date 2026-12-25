@@ -23,6 +23,7 @@ import '../../../api/transport.dart';
 import '../data/care_repository.dart';
 import 'care_form.dart';
 import 'checklist.dart';
+import 'temporary.dart';
 
 class CareScreen extends ConsumerStatefulWidget {
   const CareScreen({super.key});
@@ -41,6 +42,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   final _scroll = ScrollController();
   Timer? _timer;
   Timer? _watch;
+  final scope = IdentityRepository.receiptScope.value;
   final session = IdentityRepository.sessionRevision.value;
   static const vault = FlutterSecureStorage(
     iOptions: IOSOptions(
@@ -57,7 +59,9 @@ class _CareScreenState extends ConsumerState<CareScreen>
   })?
   _draft;
   bool get current =>
-      mounted && session == IdentityRepository.sessionRevision.value;
+      mounted &&
+      scope == IdentityRepository.receiptScope.value &&
+      session == IdentityRepository.sessionRevision.value;
   Future<void> restoreDraft() async {
     if (slot != null) return;
     final key = await ref
@@ -86,7 +90,11 @@ class _CareScreenState extends ConsumerState<CareScreen>
     if (!current || slot == null) return;
     cached = [];
     final subset = grants.where(
-      (g) => g.direction == 'received' && g.access == 'record' && _live(g),
+      (g) =>
+          g.role != 'temporary' &&
+          g.direction == 'received' &&
+          g.access == 'record' &&
+          _live(g),
     );
     await vault.write(
       key: '$slot.grants',
@@ -289,12 +297,30 @@ class _CareScreenState extends ConsumerState<CareScreen>
   @override
   void initState() {
     super.initState();
+    IdentityRepository.receiptScope.addListener(_invalidate);
+    IdentityRepository.sessionRevision.addListener(_invalidate);
     WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
+  void _invalidate() {
+    _revision++;
+    _watch?.cancel();
+    _timer?.cancel();
+    setState(() {
+      cached = [];
+      _grants = [];
+      _options = [];
+      _draft = null;
+      _view = null;
+      _visible = null;
+    });
+  }
+
   @override
   void dispose() {
+    IdentityRepository.receiptScope.removeListener(_invalidate);
+    IdentityRepository.sessionRevision.removeListener(_invalidate);
     WidgetsBinding.instance.removeObserver(this);
     _watch?.cancel();
     _timer?.cancel();
@@ -344,7 +370,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     Future<Object> Function(CareRepository)? action,
     CareInvitation? inspect,
   }) async {
-    if (_busy) return;
+    if (_busy || !current) return;
     final revision = ++_revision;
     _watch?.cancel();
     final repo = ref.read(careProvider);
@@ -448,7 +474,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   }
 
   String _summary(CareInvitation g) =>
-      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n可读 · ${historyLabel(g.historyMs, g.startsAt)} 至 ${careTime(g.endsAt)}\n可操作 · ${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}\n长辈邀请尾号 ${g.invitationTail}';
+      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n可读 · ${historyLabel(g.historyMs, g.startsAt)} 至 ${careTime(g.endsAt)}\n可操作 · ${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}\n${g.role == 'temporary' ? '临时照护' : '长辈邀请'}尾号 ${g.invitationTail}';
 
   Widget _panel(List<Widget> children) => Container(
     margin: const EdgeInsets.only(bottom: 16),
@@ -511,6 +537,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
       'expired' => '已到期',
       'stale' => '已失效',
       _ when elapsed => '已到期',
+      'pending' when g.claimUntil.isNotEmpty => '等待对方领码',
       'pending' => mine ? '等待对方接受' : '等待你确认',
       'accepted' =>
         started && _ready(g)
@@ -526,7 +553,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
               !elapsed &&
               (g.status == 'pending' || g.status == 'accepted'))) ...[
         sleep ? _sleep(g) : _feeding(g),
-        if (sleep || g.category == 'food')
+        if (g.role != 'temporary' && (sleep || g.category == 'food'))
           OutlinedButton(
             onPressed: () async {
               await Navigator.push(
@@ -561,6 +588,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 6),
+      if (g.claimUntil.isNotEmpty) Text('确认码有效至 ${careTime(g.claimUntil)}'),
       Text(_summary(g), style: const TextStyle(height: 1.7, fontSize: 15)),
       const SizedBox(height: 10),
       if (g.revokedAt.isNotEmpty) Text('撤销时间 · ${careTime(g.revokedAt)}'),
@@ -708,6 +736,21 @@ class _CareScreenState extends ConsumerState<CareScreen>
                       ),
                       TextButton(onPressed: discard, child: const Text('放弃补交')),
                     ]),
+                  OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    TemporaryCare(ref.read(identityProvider)),
+                              ),
+                            );
+                            if (current) await _load();
+                          },
+                    child: const Text('临时照护'),
+                  ),
                   for (final child in _options)
                     _panel([
                       Text('${child.familyName} · 档案 ${child.childNumber}'),

@@ -11,6 +11,7 @@ String roleTitle(String role) => switch (role) {
   'maternal_grandfather' => '姥爷',
   'paternal_grandmother' => '奶奶',
   'paternal_grandfather' => '爷爷',
+  'temporary' => '临时照护',
   _ => '长辈',
 };
 String careTime(String iso) {
@@ -31,12 +32,29 @@ class _CareFormState extends State<CareForm> {
   String _category = 'sleep', _access = 'view';
   DateTime? _scheduled;
   bool _today = false;
+  DateTime? _history;
+  bool get temporary =>
+      widget.child.recipients.length == 1 &&
+      widget.child.recipients.first.role == 'temporary';
+  Future<void> chooseDate() async {
+    final start = _scheduled ?? DateTime.now();
+    final day = DateTime(start.year, start.month, start.day);
+    final chosen = await showDatePicker(
+      context: context,
+      initialDate: day,
+      firstDate: DateTime(day.year, day.month, day.day - 6),
+      lastDate: day,
+    );
+    if (mounted && chosen != null) setState(() => _history = chosen);
+  }
+
   Future<void> _pick() async {
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.now(),
     );
     if (!mounted || time == null) return;
+    _history = null;
     final n = DateTime.now();
     final day = DateTime(n.year, n.month, n.day, time.hour, time.minute);
     setState(
@@ -67,9 +85,11 @@ class _CareFormState extends State<CareForm> {
         recipientRef: _recipient!.memberRef,
         access: _access,
         category: _category,
-        historyMs: _today
-            ? DateTime(d.year, d.month, d.day).millisecondsSinceEpoch
-            : start.millisecondsSinceEpoch,
+        historyMs:
+            _history?.millisecondsSinceEpoch ??
+            (_today
+                ? DateTime(d.year, d.month, d.day).millisecondsSinceEpoch
+                : start.millisecondsSinceEpoch),
         startsAt: start.toIso8601String(),
         endsAt: start.add(Duration(hours: _hours)).toIso8601String(),
         requestId: const Uuid().v4(),
@@ -100,7 +120,7 @@ class _CareFormState extends State<CareForm> {
                 tone: Leaf.clay,
                 tint: Leaf.blush,
               ),
-              if (person != null)
+              if (person != null && person.role != 'temporary')
                 Text(
                   '长辈邀请尾号 ${person.invitationTail}',
                   style: const TextStyle(height: 1.6),
@@ -153,7 +173,10 @@ class _CareFormState extends State<CareForm> {
                     ChoiceChip(
                       label: const Text('现在开始'),
                       selected: _scheduled == null,
-                      onSelected: (_) => setState(() => _scheduled = null),
+                      onSelected: (_) => setState(() {
+                        _history = null;
+                        _scheduled = null;
+                      }),
                     ),
                     TextButton(
                       onPressed: _pick,
@@ -177,12 +200,28 @@ class _CareFormState extends State<CareForm> {
                       ),
                   ],
                 ),
-                CheckboxListTile(
-                  value: _today,
-                  onChanged: (v) => setState(() => _today = v ?? false),
-                  title: const Text('允许回看开始当天零点以来的实记'),
-                  subtitle: const Text('默认从交班开始可读。不能补记授权前的情况。'),
-                ),
+                if (temporary) ...[
+                  TextButton(
+                    onPressed: chooseDate,
+                    child: Text(
+                      _history == null
+                          ? '指定可回看日期'
+                          : '可回看自 ${careTime(_history!.toIso8601String())}',
+                    ),
+                  ),
+                  if (_history != null)
+                    TextButton(
+                      onPressed: () => setState(() => _history = null),
+                      child: const Text('仅从开始时可读'),
+                    ),
+                  const Text('默认仅从开始时可读。可选开始日及之前六天的本地零点，不能补记班前记录。'),
+                ] else
+                  CheckboxListTile(
+                    value: _today,
+                    onChanged: (v) => setState(() => _today = v ?? false),
+                    title: const Text('允许回看开始当天零点以来的实记'),
+                    subtitle: const Text('默认从交班开始可读。不能补记授权前的情况。'),
+                  ),
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: person == null ? null : _prepare,

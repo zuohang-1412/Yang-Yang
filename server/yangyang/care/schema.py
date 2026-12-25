@@ -68,6 +68,7 @@ class CareInvitation(Model):
     status: Literal["pending", "accepted", "declined", "stale", "expired", "revoked"]
     revoked_at: str
     taken_at: str = ""
+    claim_until: str = ""
 
 
 class CareRevocation(Model):
@@ -242,3 +243,17 @@ class ChecklistResult(Model):
     version: int
     items: list[ChecklistItem]
     sent: bool
+
+
+class TemporaryRequest(CareRequest):
+    public_id: str = Field(min_length=1, max_length=16)
+
+
+class CareCode(Model):
+    code: str = Field(min_length=12, max_length=12)
+
+
+class TemporaryResult(Model):
+    invitation: CareInvitation
+    code: str
+    expires_at: datetime

@@ -125,16 +125,81 @@ def current_grant(
         raise HTTPException(404, "care_unavailable")
     scope = lock_scope(db, *ids)
     grant = db.get(CareGrant, grant_id, with_for_update=True)
-    source = db.execute(
-        scope.where(
-            ElderLink.child_id == grant.child_id,
-            ElderLink.elder_id == grant.elder_id,
-            ElderLink.invitation_id == grant.link_invitation_id,
-        )
-    ).one_or_none()
+    source = (
+        temporary_source(db, grant, lock=True)
+        if grant.manager_ref
+        else db.execute(
+            scope.where(
+                ElderLink.child_id == grant.child_id,
+                ElderLink.elder_id == grant.elder_id,
+                ElderLink.invitation_id == grant.link_invitation_id,
+            )
+        ).one_or_none()
+    )
     now = db.scalar(select(func.clock_timestamp()))
     if not source:
         raise HTTPException(409, "care_unavailable")
     if now >= grant.ends_at:
         raise HTTPException(409, "care_expired")
     return grant, source, now
+
+
+def temporary_scope(sender, recipient, family, *, lock=False):
+    parent, worker = aliased(Person), aliased(Person)
+    query = (
+        select(
+            Family.family_id,
+            Family.name.label("family_name"),
+            Family.roster_version,
+            Person.person_id.label("child_id"),
+            Person.nickname.label("child_name"),
+            Membership.member_ref.label("child_ref"),
+            ChildManager.authorization_ref,
+            parent.nickname.label("sender_name"),
+            worker.nickname.label("recipient_name"),
+            worker.person_id.label("elder_id"),
+            Account.public_id,
+        )
+        .select_from(Family)
+        .join(Membership, Membership.family_id == Family.family_id)
+        .join(Person, Person.person_id == Membership.person_id)
+        .join(ChildOrigin, ChildOrigin.child_id == Person.person_id)
+        .join(ChildManager, ChildManager.child_id == Person.person_id)
+        .join(parent, parent.account_id == ChildManager.account_id)
+        .join(
+            ParentLink,
+            (ParentLink.family_id == Family.family_id)
+            & (ParentLink.child_id == Person.person_id)
+            & (ParentLink.parent_id == parent.person_id),
+        )
+        .join(Account, Account.account_id == recipient)
+        .join(worker, worker.account_id == Account.account_id)
+        .where(
+            Family.family_id == family,
+            Account.active,
+            Person.account_id.is_(None),
+            ChildOrigin.birth_date.is_(None) | (ChildOrigin.birth_date <= func.current_date()),
+            ChildManager.account_id == sender,
+            ChildManager.role == "primary",
+            ChildManager.suspended_at.is_(None),
+            ChildManager.starts_at <= func.clock_timestamp(),
+            ChildManager.ends_at.is_(None) | (ChildManager.ends_at > func.clock_timestamp()),
+            select(Account.account_id)
+            .where(Account.account_id == sender, Account.active)
+            .correlate(None)
+            .exists(),
+            ~select(Membership.member_ref)
+            .where(Membership.family_id == family, Membership.person_id == worker.person_id)
+            .correlate(worker)
+            .exists(),
+        )
+    )
+    return query.with_for_update(of=[ChildManager, ParentLink]) if lock else query
+
+
+def temporary_source(db, grant, *, lock=False):
+    return db.execute(
+        temporary_scope(grant.sender_id, grant.recipient_id, grant.family_id, lock=lock).where(
+            Person.person_id == grant.child_id, ChildManager.authorization_ref == grant.manager_ref
+        )
+    ).one_or_none()

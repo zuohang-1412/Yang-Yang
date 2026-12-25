@@ -1249,6 +1249,22 @@
         "title": "CapacityState",
         "type": "object"
       },
+      "CareCode": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 12,
+            "minLength": 12,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CareCode",
+        "type": "object"
+      },
       "CareDecision": {
         "additionalProperties": false,
         "properties": {
@@ -1294,6 +1310,11 @@
           },
           "childName": {
             "title": "Childname",
+            "type": "string"
+          },
+          "claimUntil": {
+            "default": "",
+            "title": "Claimuntil",
             "type": "string"
           },
           "direction": {
@@ -9944,6 +9965,113 @@
           "checksum"
         ],
         "title": "StoredSample",
+        "type": "object"
+      },
+      "TemporaryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "view",
+              "record"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "sleep",
+              "food"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "title": "Endsat",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "historyMs": {
+            "default": 0,
+            "maximum": 253402300799999.0,
+            "minimum": 0.0,
+            "title": "Historyms",
+            "type": "integer"
+          },
+          "publicId": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Publicid",
+            "type": "string"
+          },
+          "recipientRef": {
+            "format": "uuid",
+            "title": "Recipientref",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rosterVersion": {
+            "minimum": 1.0,
+            "title": "Rosterversion",
+            "type": "integer"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "title": "Startsat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId",
+          "rosterVersion",
+          "childRef",
+          "recipientRef",
+          "category",
+          "access",
+          "startsAt",
+          "endsAt",
+          "requestId",
+          "publicId"
+        ],
+        "title": "TemporaryRequest",
+        "type": "object"
+      },
+      "TemporaryResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "invitation": {
+            "$ref": "#/components/schemas/CareInvitation"
+          }
+        },
+        "required": [
+          "invitation",
+          "code",
+          "expiresAt"
+        ],
+        "title": "TemporaryResult",
         "type": "object"
       },
       "Term": {
@@ -23376,6 +23504,172 @@
           }
         ],
         "summary": "Local Families"
+      }
+    },
+    "/v1/temporary-care": {
+      "post": {
+        "operationId": "inviteTemporary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemporaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Invite Temporary"
+      }
+    },
+    "/v1/temporary-care/claim": {
+      "post": {
+        "operationId": "claimTemporary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Claim Temporary"
       }
     },
     "/v1/timeline": {

@@ -23,7 +23,11 @@ class CareGrant(Base):
     family_id: Mapped[UUID]
     child_id: Mapped[UUID]
     elder_id: Mapped[UUID]
-    link_invitation_id: Mapped[UUID] = mapped_column(ForeignKey("elder_invitations.invitation_id"))
+    manager_ref: Mapped[UUID | None]
+    code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    link_invitation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("elder_invitations.invitation_id")
+    )
     sender_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
     recipient_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), index=True)
     request_id: Mapped[UUID]
@@ -38,6 +42,10 @@ class CareGrant(Base):
     status: Mapped[str] = mapped_column(String(12), default="pending")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
+        CheckConstraint(
+            "(link_invitation_id IS NULL) = (manager_ref IS NOT NULL) AND (code_hash IS NULL OR manager_ref IS NOT NULL)",
+            name="care_identity",
+        ),
         UniqueConstraint("sender_id", "request_id", name="care_request_once"),
         CheckConstraint("sender_id <> recipient_id", name="care_two_accounts"),
         CheckConstraint("category IN ('sleep','food')", name="care_category"),
