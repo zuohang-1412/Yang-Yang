@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -162,6 +163,118 @@ void main() {
       }
     });
   }
+
+  for (final reason in ['切家', '换号', '到期']) {
+    testWidgets('临时照护打开睡眠记录后$reason隐藏实记', (t) async {
+      final expires = DateTime.now().toUtc().add(
+        Duration(seconds: reason == '到期' ? 4 : 90),
+      );
+      await openFamily(t, (r) async {
+        switch (r.url.path) {
+          case '/v1/me':
+            return ok(me);
+          case '/v1/care-options':
+            return ok({'items': []});
+          case '/v1/care-grants':
+            return ok({
+              'items': [
+                {
+                  ...grant,
+                  'status': 'accepted',
+                  'role': 'temporary',
+                  'endsAt': expires.toIso8601String(),
+                },
+              ],
+            });
+          case '/v1/sleep-current':
+            return ok({
+              'items': [
+                {
+                  'sleepId': 'abc',
+                  'author': '午睡署名',
+                  'occurred': begin.toIso8601String(),
+                },
+              ],
+              'history': [],
+              'conflict': false,
+            });
+          default:
+            throw StateError(r.url.path);
+        }
+      }, entry: '照护权限');
+      expect(find.text('筛选交班清单'), findsNothing);
+      await tapText(t, '睡眠记录');
+      expect(find.textContaining('午睡署名'), findsOneWidget);
+      if (reason == '切家') IdentityRepository.receiptScope.value++;
+      if (reason == '换号') IdentityRepository.sessionRevision.value++;
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      expect(find.textContaining('午睡署名'), findsNothing);
+      expect(find.text('记录醒来'), findsNothing);
+    });
+  }
+
+  testWidgets('进入后台后迟到的确认码不可重新显示', (t) async {
+    final pending = Completer<Response>();
+    var submitted = false;
+    await openFamily(t, (r) async {
+      switch (r.url.path) {
+        case '/v1/me':
+          return ok(me);
+        case '/v1/care-options':
+        case '/v1/care-grants':
+          return ok({'items': []});
+        case '/v1/managed-children':
+          return ok({
+            'items': [
+              {
+                'familyId': 'home',
+                'familyName': '我们的小家',
+                'rosterVersion': 1,
+                'childRef': 'child',
+                'childName': '豆豆',
+                'childNumber': 1,
+                'authorizationRef': 'ref',
+                'storyRef': 's',
+              },
+            ],
+          });
+        case '/v1/temporary-care':
+          submitted = true;
+          final data = jsonDecode(r.body);
+          expect(
+            data['historyMs'],
+            DateTime.parse(data['startsAt']).millisecondsSinceEpoch,
+          );
+          return pending.future;
+        default:
+          throw StateError(r.url.path);
+      }
+    }, entry: '照护权限');
+    await tapText(t, '临时照护');
+    await t.enterText(find.byType(TextField).last, 'YY0000000003');
+    await tapText(t, '我们的小家 · 档案 1 · 豆豆');
+    await tapText(t, '照护者 · 临时照护');
+    expect(find.text('指定可回看日期'), findsOneWidget);
+    await tapText(t, '预览照护范围');
+    await tapText(t, '发送照护邀请');
+    expect(submitted, isTrue);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    pending.complete(
+      ok({
+        'invitation': grant,
+        'code': 'ABCDEF123456',
+        'expiresAt': end.toIso8601String(),
+      }),
+    );
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.textContaining('ABCDEF123456'), findsNothing);
+  });
 
   for (final access in ['record', 'view']) {
     testWidgets('明确接受后按 $access 权限核对睡眠，客户端不指定作者', (tester) async {

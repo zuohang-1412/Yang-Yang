@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
@@ -8,7 +8,7 @@ from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.family.elder_models import ElderInvitation, ElderLink, invitation_tail
 from yangyang.family.models import Family, Membership
 from yangyang.identity.api import DB, Current, digest
-from yangyang.identity.models import DeviceSession, Person
+from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.schema import Problem
 
 from .models import BowelRecord, CareGrant, CareSample, Feeding, MedicationShare, SleepStart
@@ -16,6 +16,7 @@ from .schema import (
     BowelEntry,
     BowelHistory,
     BowelRequest,
+    CareCode,
     CareDecision,
     CareInvitation,
     CareInvitations,
@@ -45,9 +46,11 @@ from .schema import (
     SleepEntry,
     SleepRequest,
     SleepState,
+    TemporaryRequest,
+    TemporaryResult,
     WakeRequest,
 )
-from .scope import current_grant, eligible, lock_scope
+from .scope import current_grant, eligible, lock_scope, temporary_scope, temporary_source
 
 router = APIRouter(
     prefix="/v1", responses={s: {"model": Problem} for s in (401, 403, 404, 409, 422)}
@@ -102,23 +105,31 @@ def care_options(current: Current, db: DB) -> CareOptions:
 
 def present(grant, source, actor, now):
     status = grant.status
-    if status in ("pending", "accepted") and grant.ends_at <= now:
+    if status in ("pending", "accepted") and (
+        grant.ends_at <= now
+        or (grant.code_hash and grant.created_at + timedelta(minutes=10) <= now)
+    ):
         status = "expired"
     return CareInvitation(
         grant_id=grant.grant_id,
-        invitation_tail=invitation_tail(source.invitation_id),
+        invitation_tail=invitation_tail(
+            grant.grant_id if grant.manager_ref else source.invitation_id
+        ),
         direction="sent" if grant.sender_id == actor else "received",
         family_name=source.family_name,
         child_name=source.child_name,
         sender_name=source.sender_name,
         recipient_name=source.recipient_name,
-        role=source.role,
+        role="temporary" if grant.manager_ref else source.role,
         category=grant.category,
         access=grant.access,
         history_ms=round(grant.history_from.timestamp() * 1000) if grant.history_from else 0,
         starts_at=grant.starts_at.astimezone(UTC),
         ends_at=grant.ends_at.astimezone(UTC),
         status=status,
+        claim_until=min(grant.ends_at, grant.created_at + timedelta(minutes=10)).isoformat()
+        if grant.code_hash and status == "pending"
+        else "",
         taken_at=grant.taken_at.isoformat() if grant.taken_at else "",
         revoked_at=grant.revoked_at.isoformat() if grant.revoked_at else "",
     )
@@ -141,8 +152,19 @@ def care_grants(current: Current, db: DB) -> CareInvitations:
         for source in db.execute(statement):
             sources[(sender, source.invitation_id)] = source
     now = db.scalar(select(func.clock_timestamp()))
+    temporary = []
+    for grant in grants:
+        if not grant.manager_ref:
+            continue
+        if grant.recipient_id == actor and (
+            grant.code_hash or grant.status not in ("pending", "accepted") or grant.ends_at <= now
+        ):
+            continue
+        if source := temporary_source(db, grant):
+            temporary.append(present(grant, source, actor, now))
     return CareInvitations(
-        items=[
+        items=temporary
+        + [
             present(g, source, actor, now)
             for g in grants
             if (source := sources.get((g.sender_id, g.link_invitation_id))) is not None
@@ -231,6 +253,9 @@ def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
 def decide_care(body: CareDecision, current: Current, db: DB) -> CareInvitation:
     actor = current[1].account_id
     grant, source, now = current_grant(db, body.grant_id, actor, side="recipient")
+    verify_care_session(current, db)
+    if grant.code_hash:
+        raise HTTPException(409, "care_unavailable")
     target = "accepted" if body.decision == "accept" else "declined"
     if grant.status not in ("pending", target):
         raise HTTPException(409, "care_unavailable")
@@ -815,6 +840,8 @@ def checklist(body, current, db, *, sending, candidates=False):
     grant, _, now = current_grant(
         db, body.grant_id, actor, side="sender" if sending or candidates else "either"
     )
+    if grant.manager_ref:
+        raise HTTPException(404, "care_unavailable")
     if grant.status not in ("pending", "accepted") or (
         actor == grant.recipient_id and (grant.status != "accepted" or now < grant.starts_at)
     ):
@@ -903,3 +930,108 @@ def send_checklist(body: ChecklistSend, current: Current, db: DB) -> ChecklistRe
 @router.post("/care-checklist/candidates", operation_id="checklistCandidates")
 def checklist_candidates(body: CareRevocation, current: Current, db: DB) -> ChecklistResult:
     return checklist(body, current, db, sending=False, candidates=True)
+
+
+@router.post("/temporary-care", operation_id="inviteTemporary")
+def invite_temporary(
+    body: TemporaryRequest, request: Request, current: Current, db: DB
+) -> TemporaryResult:
+    sender = current[1].account_id
+    recipient = db.scalar(
+        select(Account.account_id).where(Account.public_id == body.public_id, Account.active)
+    )
+    if not recipient or recipient == sender:
+        raise HTTPException(404, "care_unavailable")
+    lock_scope(db, sender, recipient, body.family_id)
+    source = db.execute(
+        temporary_scope(sender, recipient, body.family_id, lock=True).where(
+            Membership.member_ref == body.child_ref,
+            ChildManager.authorization_ref == body.recipient_ref,
+        )
+    ).one_or_none()
+    if not source or source.roster_version != body.roster_version:
+        raise HTTPException(409, "care_unavailable")
+    verify_care_session(current, db)
+    now = db.scalar(select(func.clock_timestamp()))
+    history = (
+        datetime.fromtimestamp(body.history_ms / 1000, UTC) if body.history_ms else body.starts_at
+    )
+    if body.ends_at <= now or not timedelta(0) <= body.starts_at - history <= timedelta(days=7):
+        raise HTTPException(422, "care_time")
+    fields = {
+        "sender_id": sender,
+        "recipient_id": recipient,
+        "manager_ref": source.authorization_ref,
+        "family_id": body.family_id,
+        "child_id": source.child_id,
+        "elder_id": source.elder_id,
+        "category": body.category,
+        "access": body.access,
+        "starts_at": body.starts_at,
+        "ends_at": body.ends_at,
+        "history_from": history,
+        "request_id": body.request_id,
+    }
+    grant = db.scalar(select(CareGrant).filter_by(sender_id=sender, request_id=body.request_id))
+    if grant:
+        if (
+            any(getattr(grant, k) != v for k, v in fields.items())
+            or not grant.code_hash
+            or grant.status != "pending"
+        ):
+            raise HTTPException(409, "request_mismatch")
+    else:
+        if db.scalar(
+            select(CareGrant.grant_id)
+            .filter_by(
+                sender_id=sender,
+                recipient_id=recipient,
+                family_id=body.family_id,
+                child_id=source.child_id,
+                category=body.category,
+                manager_ref=source.authorization_ref,
+            )
+            .where(
+                CareGrant.status.in_(("pending", "accepted")),
+                CareGrant.ends_at > now,
+                CareGrant.starts_at < body.ends_at,
+                CareGrant.ends_at > body.starts_at,
+                CareGrant.code_hash.is_(None)
+                | (CareGrant.created_at > now - timedelta(minutes=10)),
+            )
+        ):
+            raise HTTPException(409, "care_overlap")
+        grant = CareGrant(grant_id=uuid4(), created_at=now, **fields)
+        db.add(grant)
+    code = digest(request, "temporary", str(grant.grant_id)).hex()[:12].upper()
+    grant.code_hash = digest(request, "claim", code).hex()
+    expires = min(grant.ends_at, grant.created_at + timedelta(minutes=10))
+    if expires <= now:
+        raise HTTPException(409, "care_expired")
+    db.flush()
+    result = TemporaryResult(
+        invitation=present(grant, source, sender, now), code=code, expires_at=expires
+    )
+    db.commit()
+    return result
+
+
+@router.post("/temporary-care/claim", operation_id="claimTemporary")
+def claim_temporary(body: CareCode, request: Request, current: Current, db: DB) -> CareInvitation:
+    actor = current[1].account_id
+    key = digest(request, "claim", body.code.upper()).hex()
+    grant_id = db.scalar(select(CareGrant.grant_id).filter_by(recipient_id=actor, code_hash=key))
+    if not grant_id:
+        raise HTTPException(404, "care_unavailable")
+    grant, source, now = current_grant(db, grant_id, actor, side="recipient")
+    verify_care_session(current, db)
+    if (
+        grant.code_hash != key
+        or grant.status != "pending"
+        or now >= grant.created_at + timedelta(minutes=10)
+    ):
+        raise HTTPException(404, "care_unavailable")
+    grant.code_hash = None
+    result = present(grant, source, actor, now)
+    db.commit()
+    return result

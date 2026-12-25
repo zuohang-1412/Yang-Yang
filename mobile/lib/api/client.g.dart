@@ -934,6 +934,14 @@ final class CapacityState {
   };
 }
 
+final class CareCode {
+  const CareCode({required this.code});
+  final String code;
+  factory CareCode.fromJson(Map<String, dynamic> data) =>
+      CareCode(code: data['code'] as String);
+  Map<String, dynamic> toJson() => {'code': code};
+}
+
 final class CareDecision {
   const CareDecision({required this.grantId, required this.decision});
   final String grantId;
@@ -963,6 +971,7 @@ final class CareInvitation {
     required this.status,
     required this.revokedAt,
     this.takenAt = '',
+    this.claimUntil = '',
   });
   final String grantId;
   final String direction;
@@ -980,6 +989,7 @@ final class CareInvitation {
   final String status;
   final String revokedAt;
   final String takenAt;
+  final String claimUntil;
   factory CareInvitation.fromJson(Map<String, dynamic> data) => CareInvitation(
     grantId: data['grantId'] as String,
     direction: data['direction'] as String,
@@ -997,6 +1007,7 @@ final class CareInvitation {
     status: data['status'] as String,
     revokedAt: data['revokedAt'] as String,
     takenAt: (data['takenAt'] ?? '') as String,
+    claimUntil: (data['claimUntil'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'grantId': grantId,
@@ -1015,6 +1026,7 @@ final class CareInvitation {
     'status': status,
     'revokedAt': revokedAt,
     'takenAt': takenAt,
+    'claimUntil': claimUntil,
   };
 }
 
@@ -7216,6 +7228,84 @@ final class StoredSample {
   Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
 }
 
+final class TemporaryRequest {
+  const TemporaryRequest({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.childRef,
+    required this.recipientRef,
+    required this.category,
+    required this.access,
+    this.historyMs = 0,
+    required this.startsAt,
+    required this.endsAt,
+    required this.requestId,
+    required this.publicId,
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String childRef;
+  final String recipientRef;
+  final String category;
+  final String access;
+  final int historyMs;
+  final String startsAt;
+  final String endsAt;
+  final String requestId;
+  final String publicId;
+  factory TemporaryRequest.fromJson(Map<String, dynamic> data) =>
+      TemporaryRequest(
+        familyId: data['familyId'] as String,
+        rosterVersion: data['rosterVersion'] as int,
+        childRef: data['childRef'] as String,
+        recipientRef: data['recipientRef'] as String,
+        category: data['category'] as String,
+        access: data['access'] as String,
+        historyMs: (data['historyMs'] ?? 0) as int,
+        startsAt: data['startsAt'] as String,
+        endsAt: data['endsAt'] as String,
+        requestId: data['requestId'] as String,
+        publicId: data['publicId'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'childRef': childRef,
+    'recipientRef': recipientRef,
+    'category': category,
+    'access': access,
+    'historyMs': historyMs,
+    'startsAt': startsAt,
+    'endsAt': endsAt,
+    'requestId': requestId,
+    'publicId': publicId,
+  };
+}
+
+final class TemporaryResult {
+  const TemporaryResult({
+    required this.invitation,
+    required this.code,
+    required this.expiresAt,
+  });
+  final CareInvitation invitation;
+  final String code;
+  final String expiresAt;
+  factory TemporaryResult.fromJson(Map<String, dynamic> data) =>
+      TemporaryResult(
+        invitation: CareInvitation.fromJson(
+          data['invitation'] as Map<String, dynamic>,
+        ),
+        code: data['code'] as String,
+        expiresAt: data['expiresAt'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'invitation': invitation.toJson(),
+    'code': code,
+    'expiresAt': expiresAt,
+  };
+}
+
 final class Term {
   const Term({
     required this.version,
@@ -9733,6 +9823,31 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/care-checklist/candidates',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<TemporaryResult> inviteTemporary(
+    TemporaryRequest body,
+    String token,
+  ) async {
+    return TemporaryResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/temporary-care',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CareInvitation> claimTemporary(CareCode body, String token) async {
+    return CareInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/temporary-care/claim',
         body: body.toJson(),
         token: token,
       ),

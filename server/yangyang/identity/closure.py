@@ -9,6 +9,7 @@ from pydantic import Field, StrictBool
 from sqlalchemy import delete, func, select
 
 from yangyang.care.models import CareGrant
+from yangyang.care.scope import temporary_source
 from yangyang.children.models import ChildManager, ChildOrigin, GrowthEntry, ParentLink
 from yangyang.family.admin import adult
 from yangyang.family.content import KEYS, content_list
@@ -110,6 +111,18 @@ def impact(db, current, report=None):
         )
         .with_for_update()
     ):
+        if g.manager_ref and (
+            (
+                g.code_hash
+                and (
+                    g.recipient_id == uid
+                    or g.created_at + timedelta(minutes=10)
+                    <= db.scalar(select(func.clock_timestamp()))
+                )
+            )
+            or not temporary_source(db, g)
+        ):
+            continue
         grants.append(
             f"照护 · {str(g.grant_id)[-6:]} · {'发出' if g.sender_id == uid else '收到'} · {g.category}/{g.access}"
         )

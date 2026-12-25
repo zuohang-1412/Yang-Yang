@@ -758,3 +758,17 @@ flutter test --no-uninstall --no-pub -d "$DEVICE" integration_test/handoff_test.
 沿用上版的独立 schema、虚构家庭和 PHASE 1–4 命令，回环端口改为 18209。首轮起保留安装，每端再次运行核对本机会话摘要。两端查最近入睡原记录，切时段和断网后确认不再显示。姥姥记醒来后，交班人在重新选发时查准确时间和双方署名。
 
 在我的助手用已启用的模型设置进入「润色成人通用交班模板」，正文不可追加。用 flutter test --no-pub test/chat_service_test.dart test/care_grants_test.dart 验证授权、拒绝、失败、普通聊天同文和清单失权。测试只用虚构配置及本地替身，勿输入真实密钥。
+
+### v0.14.14 非家人临时照护
+
+在独立模拟服务准备连续三个虚构测试账号。前两位用 server/tests/test_parent_invitations.py 的 setup 建家并创建豆豆，第三位用 register 单独注册。每端使用不同家庭。仅在专用模拟器运行，首轮会切换登录账号。下列命令中的设备、起始编号、完整 ID 和回环服务地址由本次测试提供。Android 先对该设备转发同一端口。
+
+```sh
+for phase in 1 2; do
+  flutter test --no-uninstall --no-pub integration_test/temporary_test.dart -d "$DEVICE" \
+    --dart-define=YY_API_ORIGIN="$ORIGIN" --dart-define=FIXTURE="$FIRST" \
+    --dart-define=WORKER="$WORKER" --dart-define=PHASE="$phase" || break
+done
+```
+
+第一轮从家人入口设置范围、领码并代记。第二轮复用安装和照护人会话，记录醒来，用发起人会话直接调用撤销接口，检查已打开页面与授权列表。
