@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
+import '../../../api/transport.dart';
 import '../../identity/data/identity_repository.dart';
 import 'measurement_dialog.dart';
+import 'vaccination_dialog.dart';
 import 'growth_trend.dart';
 import 'review_screen_state.dart';
 
@@ -26,6 +28,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
 
   void changed() {
     pending.clear();
+    vaccinations.clear();
     if (mounted) didChangeAppLifecycleState(AppLifecycleState.inactive);
   }
 
@@ -38,7 +41,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
   @override
   String get readError => '无法核对代管权，请联网刷新。';
   @override
-  String get submitError => '代管权可能已变化或网络中断。请刷新核对，未自动重发。离页后请按实测时间和数值查原记录。';
+  String get submitError => '代管权可能已变化或网络中断。请刷新核对，未自动重发。离页后请按凭证或实测值查原记录。';
   @override
   Future<GrowthList> readLatest() async {
     final result = await ref
@@ -56,18 +59,79 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
       childTicket = cards.single.ticket;
     }
     if (!cards.any((c) => c.ticket == childTicket)) trend = false;
+    vaccinations.removeWhere(
+      (ticket, _) => !result.items.any((c) => c.ticket == ticket),
+    );
     pending.removeWhere(
       (ticket, _) => !result.items.any((c) => c.ticket == ticket),
     );
   }
 
-  static const amounts = {'vaccine': 1, 'secondVaccine': 1};
-  static const labels = {
-    'walk': '散步',
-    'read': '共读',
-    'vaccine': '疫苗 A 第 1 剂',
-    'secondVaccine': '疫苗 B 第 1 剂',
-  };
+  final vaccinations = <String, VaccinationInput>{};
+  static const labels = {'walk': '散步', 'read': '共读'};
+
+  Future<void> vaccinate(GrowthCard card) async {
+    var input = vaccinations[card.ticket];
+    if (input == null) {
+      if (!await confirm(
+        (_) => VaccinationDialog(card, (value) => input = value),
+      )) {
+        return;
+      }
+      vaccinations[card.ticket] = input!;
+    }
+    String previous = '';
+    await refresh(
+      submit: () async {
+        try {
+          final result = await ref
+              .read(identityProvider)
+              .authenticated((api, t) => api.recordVaccination(input!, t));
+          previous = result.previous;
+        } on ApiFailure catch (failure) {
+          if (failure.code != 'invalid_vaccination') rethrow;
+          vaccinations.remove(card.ticket);
+          return '未登记，请核对日期、项目和机构后重新填写';
+        }
+        vaccinations.remove(card.ticket);
+        return previous.isEmpty ? '已登记接种' : '已有记录，未新增';
+      },
+    );
+    if (!mounted || previous.isEmpty || childTicket != card.ticket) return;
+    final latest = details?.items
+        .where((c) => c.ticket == card.ticket)
+        .firstOrNull;
+    if (latest == null) return;
+    final visible = previous
+        .split('\n')
+        .where(
+          (fact) => latest.entries.any(
+            (r) => r.activity == 'vaccine' && r.fact == fact,
+          ),
+        );
+    if (visible.isEmpty) return;
+    await confirm(
+      (context) => AlertDialog(
+        title: const Text('已有接种记录'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${card.child} · 同项目同剂次，未新增'),
+              for (final fact in visible) Text(fact),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+  }
+
   final pending = <String, MeasurementInput>{};
 
   Future<void> measure(GrowthCard card) async {
@@ -105,8 +169,9 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
     if (!await confirm(
       (context) => AlertDialog(
         title: Text(stop ? '停止共享这条记录？' : '预览这条共享记录'),
+        scrollable: true,
         content: Text(
-          '${card.family} · ${card.child}\n${row.fact} · ${DateTime.parse(row.createdAt).toLocal()}\n接收家庭：${target.family}\n仅代管人 ${target.viewer} 可查看。其他记录、相册、账本和日程不随附。',
+          '${card.family} · ${card.child}\n${row.fact} · 登记时间 ${DateTime.parse(row.createdAt).toLocal()}\n接收家庭：${target.family}\n仅代管人 ${target.viewer} 可查看。其他记录、相册、账本和日程不随附。',
         ),
         actions: [
           TextButton(
@@ -167,19 +232,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
             .read(identityProvider)
             .authenticated(
               (api, t) => api.addGrowth(
-                GrowthInput(
-                  ticket: card.ticket,
-                  activity: switch (activity) {
-                    'secondVaccine' => 'vaccine',
-                    _ => activity,
-                  },
-                  vaccine: switch (activity) {
-                    'vaccine' => 1,
-                    'secondVaccine' => 2,
-                    _ => 0,
-                  },
-                  amount: amounts[activity] ?? 0,
-                ),
+                GrowthInput(ticket: card.ticket, activity: activity),
                 t,
               ),
             );
@@ -220,7 +273,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
           children: [
             const Note(
               Icons.auto_stories_outlined,
-              '请选择要记录的孩子。疫苗使用示例数据，仅能逐条分享自己记录的内容。',
+              '请选择要记录的孩子。仅能逐条分享自己记录的内容。',
               tone: Leaf.ochre,
               tint: Leaf.cream,
             ),
@@ -298,6 +351,14 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                                 onPressed: busy ? null : () => measure(c),
                                 child: const Text('登记身高体重'),
                               ),
+                            OutlinedButton(
+                              onPressed: busy ? null : () => vaccinate(c),
+                              child: Text(
+                                vaccinations.containsKey(c.ticket)
+                                    ? '重试接种登记'
+                                    : '登记疫苗接种',
+                              ),
+                            ),
                             for (final e in labels.entries)
                               OutlinedButton(
                                 onPressed: () => record(c, e.key),

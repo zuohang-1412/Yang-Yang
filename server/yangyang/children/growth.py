@@ -1,9 +1,10 @@
 import hmac
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID, uuid5
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
@@ -309,6 +310,8 @@ def add_growth(body: GrowthInput, request: Request, current: Current, db: DB) ->
                     fact = f"体重 {n / 10:g} kg"
                 case "vaccine" if 1 <= n <= 9 and body.vaccine in (1, 2):
                     fact = f"疫苗 {'AB'[body.vaccine - 1]} 第 {n} 剂"
+                    if prior_vaccinations(db, member, actor, request.app.state.key, fact):
+                        raise HTTPException(409, "growth_unavailable")
                 case "walk" | "read" if n == 0:
                     fact = ""
                 case _:
@@ -382,4 +385,93 @@ def measure(body: MeasurementInput, request: Request, current: Current, db: DB) 
             raise HTTPException(409, "growth_unavailable")
         db.commit()
         return GrowthResult(saved=True)
+    raise HTTPException(409, "growth_unavailable")
+
+
+class VaccinationInput(Model):
+    ticket: str
+    request_id: str
+    project: str
+    dose: int
+    given: str
+    clinic: str
+
+
+class VaccinationResult(Model):
+    previous: str
+
+
+def vaccine_key(value):
+    return "".join(value.split()).casefold()
+
+
+def prior_vaccinations(db, member, actor, key, label):
+    # 同一本家孩子串行登记，跨家仅核对当前有效的逐项分享，避免以重复响应探测私有记录。
+    db.execute(select(func.pg_advisory_xact_lock(member.member_ref.int >> 65)))
+    return [
+        r.fact
+        for r in history(db, member, actor, key)
+        if r.activity == "vaccine" and vaccine_key(r.fact.split(" · ")[0]) == vaccine_key(label)
+    ]
+
+
+@router.post("/growth/vaccinations", operation_id="recordVaccination")
+def vaccinate(
+    body: VaccinationInput, request: Request, current: Current, db: DB
+) -> VaccinationResult:
+    actor = current[1].account_id
+    key = request.app.state.key
+    try:
+        operation = UUID(body.request_id)
+        given = date.fromisoformat(body.given)
+    except ValueError:
+        raise HTTPException(422, "invalid_vaccination") from None
+    project, clinic = body.project.strip(), body.clinic.strip()
+    label = f"{project} 第 {body.dose} 剂"
+    fact = f"{label} · {given} · {clinic}"
+    if (
+        not 1 <= body.dose <= 99
+        or not project
+        or not clinic
+        or " · " in project
+        or not fact.isprintable()
+        or len(fact) > 64
+        or given.isoformat() != body.given
+        or given.year < 1900
+        or given > datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    ):
+        raise HTTPException(422, "invalid_vaccination")
+    for member, _, _, ticket, _ in scopes(db, actor, key):
+        if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
+            continue
+        prior = prior_vaccinations(db, member, actor, key, label)
+        entry_id = uuid5(actor, f"vaccination:{operation}")
+        existing = db.get(GrowthEntry, entry_id)
+        if existing:
+            if (
+                existing.activity != "vaccine"
+                or existing.author != actor
+                or existing.member_ref != member.member_ref
+                or existing.fact != fact
+            ):
+                raise HTTPException(409, "growth_unavailable")
+            return VaccinationResult(previous="")
+        if prior:
+            return VaccinationResult(previous="\n".join(prior))
+        saved = db.scalar(
+            insert(GrowthEntry)
+            .values(
+                entry_id=entry_id,
+                member_ref=member.member_ref,
+                author=actor,
+                activity="vaccine",
+                fact=fact,
+            )
+            .on_conflict_do_nothing()
+            .returning(GrowthEntry.entry_id)
+        )
+        if not saved:
+            raise HTTPException(409, "growth_unavailable")
+        db.commit()
+        return VaccinationResult(previous="")
     raise HTTPException(409, "growth_unavailable")

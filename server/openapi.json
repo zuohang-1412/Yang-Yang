@@ -11243,6 +11243,59 @@
         "title": "Usage",
         "type": "object"
       },
+      "VaccinationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "clinic": {
+            "title": "Clinic",
+            "type": "string"
+          },
+          "dose": {
+            "title": "Dose",
+            "type": "integer"
+          },
+          "given": {
+            "title": "Given",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "requestId",
+          "project",
+          "dose",
+          "given",
+          "clinic"
+        ],
+        "title": "VaccinationInput",
+        "type": "object"
+      },
+      "VaccinationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "previous": {
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous"
+        ],
+        "title": "VaccinationResult",
+        "type": "object"
+      },
       "VideoBlockData": {
         "additionalProperties": false,
         "properties": {
@@ -18455,6 +18508,59 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/growth/vaccinations": {
+      "post": {
+        "operationId": "recordVaccination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaccinationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaccinationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Vaccinate"
       }
     },
     "/v1/guardian-reviews": {

@@ -15,6 +15,77 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'family_support.dart';
 
 void main() {
+  testWidgets('接种只重试原请求，刷新时已撤回的共享不再列出', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'demo',
+    });
+    final posts = <String>[];
+    final client = MockClient((req) async {
+      if (req.method == 'POST') {
+        expect(req.url.path, '/v1/growth/vaccinations');
+        posts.add(req.body);
+        if (posts.length == 1) throw ClientException('lost');
+        return Response.bytes(
+          utf8.encode(
+            jsonEncode({'previous': '星苗 第 1 剂 · 2025-01-01 · 已撤回门诊'}),
+          ),
+          200,
+        );
+      }
+      return Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              {
+                'home': '111111',
+                'family': '虚构家',
+                'child': '豆豆',
+                'viewers': '我',
+                'ticket': 'x',
+                'shared': true,
+                'entries': [],
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: GrowthScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.textContaining('疫苗 A'), findsNothing);
+    await tapText(t, '登记疫苗接种');
+    final fields = find.byType(TextFormField);
+    for (final e in ['星苗', '1', '2025-02-29', '本家门诊'].indexed) {
+      await t.enterText(fields.at(e.$1), e.$2);
+    }
+    await tapText(t, '确认已接种');
+    expect(find.textContaining('请核对实际日期'), findsOneWidget);
+    expect(posts, isEmpty);
+    await t.enterText(fields.at(2), '2025-02-28');
+    await tapText(t, '确认已接种');
+    await t.tap(find.byIcon(Icons.refresh));
+    await t.pumpAndSettle();
+    await tapText(t, '重试接种登记');
+    expect(posts, hasLength(2));
+    expect(posts.last, posts.first);
+    expect(find.textContaining('已撤回门诊'), findsNothing);
+    expect(find.text('已有接种记录'), findsNothing);
+  });
+
   testWidgets('切家重查，换号关闭确认且不发送', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'demo',
