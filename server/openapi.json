@@ -3805,7 +3805,8 @@
           "unit": {
             "enum": [
               "毫升",
-              "克"
+              "克",
+              "分钟"
             ],
             "title": "Unit",
             "type": "string"
@@ -3898,7 +3899,8 @@
           "unit": {
             "enum": [
               "毫升",
-              "克"
+              "克",
+              "分钟"
             ],
             "title": "Unit",
             "type": "string"

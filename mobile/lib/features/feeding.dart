@@ -91,6 +91,15 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     final load = action == 'load';
     final number = double.tryParse(amount.text.trim());
     if (!load &&
+        unit == '分钟' &&
+        (number == null ||
+            number < 1 ||
+            number > 1440 ||
+            number != number.truncateToDouble())) {
+      setState(() => message = '请输入 1 至 1440 的整分钟数');
+      return;
+    }
+    if (!load &&
         (number == null || !number.isFinite || number <= 0 || number > 10000)) {
       setState(() => message = '数量须大于 0，最多 10000');
       return;
@@ -113,7 +122,9 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           if (!live) return;
           draftId = draft?.requestId;
           if (draft != null && widget.write) {
-            amount.text = draft.amount.toString();
+            amount.text = draft.unit == '分钟'
+                ? draft.amount.toInt().toString()
+                : draft.amount.toString();
             feeder.text = draft.feeder;
             note.text = draft.note;
             unit = draft.unit;
@@ -256,21 +267,25 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
               controller: amount,
               enabled: !busy,
               onChanged: edit,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              keyboardType: TextInputType.numberWithOptions(
+                decimal: unit != '分钟',
               ),
-              decoration: const InputDecoration(labelText: '数量'),
+              decoration: InputDecoration(
+                labelText: unit == '分钟' ? '亲喂时长（分钟）' : '数量',
+              ),
             ),
             Wrap(
               spacing: 8,
               children: [
-                for (final u in ['毫升', '克'])
+                for (final u in ['毫升', '克', '分钟'])
                   ChoiceChip(
-                    label: Text(u),
+                    label: Text(u == '分钟' ? '亲喂（分钟）' : u),
                     selected: unit == u,
                     onSelected: busy
                         ? null
                         : (_) {
+                            if (unit == u) return;
+                            amount.clear();
                             unit = u;
                             edit();
                           },
@@ -310,7 +325,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           for (final r in history?.items ?? <FeedEntry>[]) ...[
             ListTile(
               title: Text(
-                '${r.mergedInto.isEmpty ? "" : "合并来源 · "}${r.amount} ${r.unit} · ${DateTime.parse(r.occurred).toLocal()}',
+                '${r.mergedInto.isEmpty ? "" : "合并来源 · "}${r.unit == '分钟' ? '亲喂 · ${r.amount.toInt()}' : r.amount} ${r.unit} · ${DateTime.parse(r.occurred).toLocal()}',
               ),
               subtitle: Text(
                 '记录人 · ${r.author}\n实际喂养人 · ${r.feeder.isEmpty ? "未填" : r.feeder}\n备注 · ${r.note}\n记录时间 · ${DateTime.parse(r.recorded).toLocal()}',

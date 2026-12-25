@@ -177,6 +177,40 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  testWidgets('亲喂只收整分钟，切换单位不沿用数值', (t) async {
+    final repo = IdentityRepository(ApiClient(_Feeds()), _Vault());
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    final field = find.byType(TextField).first;
+    Future<void> press(String label) async {
+      await t.ensureVisible(find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+
+    await press('亲喂（分钟）');
+    for (final bad in ['', '0', '-1', 'NaN', '1.25', '1441']) {
+      await t.enterText(field, bad);
+      await press('确认保存本次喂养');
+      expect(find.textContaining('请输入 1 至 1440'), findsOneWidget);
+    }
+    await t.enterText(field, '15');
+    await press('毫升');
+    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    await t.enterText(field, '12.5');
+    await press('克');
+    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    await press('亲喂（分钟）');
+    await t.enterText(field, '1440');
+    await press('暂存喂养草稿');
+    final draft = await repo.feedingDraft(
+      'a',
+      IdentityRepository.sessionRevision.value,
+    );
+    expect(draft!.unit, '分钟');
+    expect(draft.amount, 1440);
+  });
+
   testWidgets('喂养草稿先核权，故障保留，撤权清屏', (t) async {
     final vault = _Vault();
     final link = _Feeds();

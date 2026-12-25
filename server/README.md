@@ -261,3 +261,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ## 0074 喂养记录
 
 仅在隔离的本地模拟库测试。升级新增 feedings，降级会删除实记，仅在可丢弃的空测试库做往返。用 pytest 运行 tests/test_feeding.py 与 tests/test_home_joins.py::test_two_households_independent_care，覆盖账号署名、过期与撤回、跨家同请求并发、只读与合并来源隔离。照护样例不会成为喂养实记。
+
+## v0.14.5 亲喂时长
+
+在 0074 上沿用 feed-record 和 feed-history，unit 为「分钟」时 amount 接受 1 至 1440 的整数值，feeder 和 note 可为空串。署名由登录会话决定。用独立测试库运行 `python -m pytest -q tests/test_feeding.py tests/test_home_joins.py`，覆盖两种单位的并发、权限和跨家请求号冲突。服务副本须保留同级 mobile/integration_test/backup_sample.dart，完整回归会读取该文件。
