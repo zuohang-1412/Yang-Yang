@@ -306,3 +306,13 @@ class GrowthShare(Base):
     generation: Mapped[int]
     active: Mapped[bool]
     last_ticket: Mapped[str] = mapped_column(String(110))
+
+
+class ClinicChange(Base):
+    __tablename__ = "clinic_changes"
+    member_ref: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    author: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    operation: Mapped[UUID]
+    day: Mapped[date | None]
+    __table_args__ = (UniqueConstraint("author", "operation"),)

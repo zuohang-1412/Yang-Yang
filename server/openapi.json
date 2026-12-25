@@ -2316,6 +2316,35 @@
         "title": "ChildSummary",
         "type": "object"
       },
+      "ClinicInput": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "requestId",
+          "revision",
+          "day"
+        ],
+        "title": "ClinicInput",
+        "type": "object"
+      },
       "CodeCheck": {
         "additionalProperties": false,
         "properties": {
@@ -4617,6 +4646,16 @@
           "child": {
             "title": "Child",
             "type": "string"
+          },
+          "clinicDay": {
+            "default": "",
+            "title": "Clinicday",
+            "type": "string"
+          },
+          "clinicRevision": {
+            "default": 0,
+            "title": "Clinicrevision",
+            "type": "integer"
           },
           "entries": {
             "items": {
@@ -18402,6 +18441,59 @@
           }
         ],
         "summary": "Add Growth"
+      }
+    },
+    "/v1/growth/clinic": {
+      "post": {
+        "operationId": "changeClinic",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClinicInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Clinic"
       }
     },
     "/v1/growth/measurements": {
