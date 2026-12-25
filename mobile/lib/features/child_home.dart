@@ -342,7 +342,7 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                       SleepPage(widget.repo, child.target, child.label),
                 ),
               ),
-              child: const Text('记录入睡（按授权共享）'),
+              child: const Text('记录入睡或醒来（按授权共享）'),
             ),
             Wrap(
               spacing: 8,

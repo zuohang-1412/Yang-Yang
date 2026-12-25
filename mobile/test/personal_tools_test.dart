@@ -175,14 +175,15 @@ class _Feeds extends Transport {
   }) async {
     if (failure != null) throw ApiFailure(failure!);
     if (path.endsWith('/sleep-current')) {
-      return {'items': [], 'conflict': false};
+      return {'items': [], 'history': [], 'conflict': false};
     }
     if (path.endsWith('/sleep-start')) {
       starts++;
       return {
         'items': [
-          {'occurred': body!['occurred'], 'author': '小禾'},
+          {'sleepId': 'id', 'occurred': body!['occurred'], 'author': '小禾'},
         ],
+        'history': [],
         'conflict': false,
       };
     }
@@ -191,6 +192,34 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  testWidgets('醒来草稿只绑定原睡眠，断网和撤权后不泄露', (t) async {
+    final api = _Feeds();
+    final repo = IdentityRepository(ApiClient(api), _Vault());
+    final revision = IdentityRepository.sessionRevision.value;
+    await t.pumpWidget(MaterialApp(home: SleepPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确认现在入睡'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '2021-02-30 01:02:03');
+    await t.tap(find.text('记录醒来'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('请核对醒来'), findsOneWidget);
+    expect(await repo.sleepDraft('a', revision), isNull);
+    await t.enterText(find.byType(TextField), '');
+    api.failure = 'network';
+    await t.tap(find.text('记录醒来'));
+    await t.pumpAndSettle();
+    final draft = await repo.sleepDraft('a', revision);
+    expect(draft!.sleepId, 'id');
+    expect(await repo.sleepDraft('b', revision), isNull);
+    api.failure = 'care_inactive';
+    await t.tap(find.text('重新核权'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核验草稿'), findsNothing);
+    expect(find.textContaining('小禾'), findsNothing);
+    expect((await repo.sleepDraft('a', revision))!.requestId, draft.requestId);
+  });
+
   testWidgets('无法核权时隐藏原时间，不误删同名孩子的草稿', (t) async {
     final api = _Feeds();
     final repo = IdentityRepository(ApiClient(api), _Vault());

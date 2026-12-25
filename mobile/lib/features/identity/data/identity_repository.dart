@@ -163,9 +163,14 @@ void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
 typedef CycleLog = ({String raw, Map<String, List<String>> days, bool predict});
 
 class IdentityRepository {
-  IdentityRepository(this._api, this._store, {DateTime Function()? eventClock})
-    : _eventClock = eventClock ?? DateTime.now;
-  final DateTime Function() _eventClock;
+  IdentityRepository(
+    this._api,
+    this._store, {
+    DateTime Function()? eventClock,
+    DateTime Function()? sleepClock,
+  }) : sleepNow = sleepClock ?? DateTime.now,
+       _eventClock = eventClock ?? DateTime.now;
+  final DateTime Function() _eventClock, sleepNow;
 
   final ApiClient _api;
   final FlutterSecureStorage _store;
@@ -1147,14 +1152,14 @@ class IdentityRepository {
     return result;
   }
 
-  Future<SleepRequest?> sleepDraft(
+  Future<SleepDraft?> sleepDraft(
     String target,
     int revision, {
-    SleepRequest? save,
+    SleepDraft? save,
     String? expectedId,
     String? remove,
   }) async {
-    SleepRequest? result;
+    SleepDraft? result;
     await _change(() async {
       final owner = await diaryOwner() ?? '';
       await _verifyOwner(owner, revision);
@@ -1163,13 +1168,16 @@ class IdentityRepository {
         await _store.read(key: key) ?? '{}',
       ) as Map<String, dynamic>;
       if (drafts[target] != null) {
-        result = SleepRequest.fromJson(drafts[target]);
+        result = SleepDraft(
+          SleepRequest.fromJson(drafts[target]),
+          drafts[target]['sleepId'],
+        );
       }
       if (save != null) {
-        if (result?.requestId != expectedId || save.target != target) {
+        if (result?.requestId != expectedId || save.request.target != target) {
           throw const ApiFailure('draft_changed');
         }
-        drafts[target] = save.toJson();
+        drafts[target] = {...save.request.toJson(), 'sleepId': save.sleepId};
       } else if (remove != null && result?.requestId == remove) {
         drafts.remove(target);
       } else {
@@ -2205,4 +2213,12 @@ class PersonalQuota {
   const PersonalQuota(this.owner, this.ownDevice);
   final String owner;
   final bool ownDevice;
+}
+
+class SleepDraft {
+  const SleepDraft(this.request, this.sleepId);
+  final SleepRequest request;
+  final String? sleepId;
+  String get requestId => request.requestId;
+  String get occurred => request.occurred;
 }

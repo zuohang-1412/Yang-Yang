@@ -25,7 +25,9 @@ class SleepPage extends StatefulWidget {
 }
 
 class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
-  SleepRequest? draft;
+  SleepDraft? draft;
+  List<FinishedSleep> history = [];
+  final wakeTime = TextEditingController();
   SleepEntry? current;
   String message = '';
   bool verified = false, offline = false;
@@ -65,6 +67,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    wakeTime.dispose();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(close);
@@ -91,6 +94,8 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           final saved = await widget.repo.sleepDraft(widget.target, revision);
           if (!live) return;
           current = state.items.firstOrNull;
+          history = state.history;
+          wakeTime.clear();
           draft = saved;
           verified = true;
           offline = false;
@@ -105,12 +110,32 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           draft = null;
           return;
         }
+        final waking = action == 'wake';
+        final now = widget.repo.sleepNow();
+        DateTime? time = now;
+        if (waking && wakeTime.text.trim().isNotEmpty) {
+          final raw = wakeTime.text.trim();
+          time = DateTime.tryParse(raw);
+          if (time == null ||
+              time.toString().split('.').first != raw ||
+              time.isAfter(now)) {
+            message = '请核对醒来日期和时间，不能晚于现在';
+            return;
+          }
+        }
+        if (waking && time.isBefore(DateTime.parse(current!.occurred))) {
+          message = '醒来早于入睡，请核对日期和时间';
+          return;
+        }
         final body =
             draft ??
-            SleepRequest(
-              target: widget.target,
-              occurred: DateTime.now().toUtc().toIso8601String(),
-              requestId: const Uuid().v4(),
+            SleepDraft(
+              SleepRequest(
+                target: widget.target,
+                occurred: time.toUtc().toIso8601String(),
+                requestId: const Uuid().v4(),
+              ),
+              waking ? current!.sleepId : null,
             );
         if (draft == null) {
           await widget.repo.sleepDraft(widget.target, revision, save: body);
@@ -121,11 +146,24 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           message = '已暂存本机，请联网核权';
           return;
         }
-        final result = await api.sleepStart(body, token);
+        final id = body.sleepId;
+        final result = id == null
+            ? await api.sleepStart(body.request, token)
+            : await api.sleepEnd(
+                WakeRequest(
+                  target: widget.target,
+                  occurred: body.occurred,
+                  requestId: body.requestId,
+                  sleepId: id,
+                ),
+                token,
+              );
         if (!live) return;
-        current = result.items.single;
+        current = result.items.firstOrNull;
+        history = result.history;
+        wakeTime.clear();
         if (result.conflict) {
-          message = '已有入睡记录，保留原起点。请核对草稿';
+          message = id != null ? '这次睡眠已结束，请核对草稿和历史' : '已有入睡记录，保留原起点。请核对草稿';
           return;
         }
         await widget.repo.sleepDraft(
@@ -134,16 +172,18 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           remove: body.requestId,
         );
         draft = null;
-        message = '已记录入睡';
+        message = id != null ? '已记录醒来' : '已记录入睡';
       });
     } catch (e) {
       if (!live) return;
       current = null;
+      history = [];
+      wakeTime.clear();
       verified = false;
       offline = e is ApiFailure && e.code == 'network';
       message = offline
           ? (draft == null ? '未联网，仅可暂存' : '本机草稿待核验')
-          : '未能确认，请重新核权并核对入睡时间';
+          : '未能确认，请重新核权并核对记录时间';
     } finally {
       if (live) setState(() => busy = false);
     }
@@ -179,7 +219,26 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
                 Text('记录人 · ${current!.author}'),
               ] else
                 const Text('当前没有可见的入睡记录'),
-              if (draft != null) Text('待核验草稿 · ${local(draft!.occurred)}'),
+              if (draft != null)
+                Text(
+                  '待核验草稿 · ${draft!.sleepId == null ? '入睡' : '醒来'} · ${local(draft!.occurred)}',
+                ),
+            ],
+            if (widget.write &&
+                verified &&
+                current != null &&
+                draft == null) ...[
+              TextField(
+                controller: wakeTime,
+                decoration: const InputDecoration(
+                  labelText: '醒来时间（本地，留空用现在）',
+                  hintText: 'YYYY-MM-DD HH:MM:SS',
+                ),
+              ),
+              FilledButton(
+                onPressed: () => run('wake', origin),
+                child: const Text('记录醒来'),
+              ),
             ],
             if (widget.write && verified && (current == null || draft != null))
               FilledButton(
@@ -200,6 +259,16 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
               onPressed: () => run('load', origin),
               child: const Text('重新核权'),
             ),
+            if (verified && history.isNotEmpty) ...[
+              const Text('已结束 · 最近 30 次以内'),
+              for (final row in history) ...[
+                Text('入睡 ${local(row.occurred)} · ${row.author}'),
+                Text('醒来 ${local(row.ended)} · ${row.endAuthor}'),
+                Text(
+                  '共 ${DateTime.parse(row.ended).difference(DateTime.parse(row.occurred)).inMinutes} 分钟',
+                ),
+              ],
+            ],
           ],
         ],
       ),
