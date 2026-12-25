@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import 'clip_viewer.dart';
@@ -3831,6 +3832,16 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         actions: owner == null
             ? null
             : [
+                if (tasks || inlineTasks)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (!await _leave() || !mounted) return;
+                            if (context.mounted) context.push('/care');
+                          },
+                    child: const Text('准备交班'),
+                  ),
                 if (tasks) ...[
                   TextButton(
                     onPressed: busy

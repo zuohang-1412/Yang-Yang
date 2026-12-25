@@ -40,12 +40,25 @@ def test_handoff(client, engine):
     preview = {"target": "preview:" + scope["target"]}
     expected = post(client, owner, READ, preview)
     assert len(expected["items"]) == 1
+    link = {"grantId": grant["grantId"]}
+    checklist = "/v1/care-checklist"
+    preview_list = post(client, owner, checklist, link)
+    assert len(preview_list["items"]) == 2 and "虚构早餐" not in str(preview_list)
+    (item,) = [row for row in preview_list["items"] if not row["todo"]]
+    assert item["key"] == "feed:" + expected["items"][0]["id"]
+    sent = post(
+        client,
+        owner,
+        checklist + "/send",
+        link | {"version": 0, "selection": [{"key": item["key"]}]},
+    )
     post(client, other, READ, preview, 404)
     post(client, gran, READ, preview, 404)
     post(client, owner, WRITE, feed(preview["target"]), 403)
     post(client, gran, READ, scope, 409)
     answer(client, gran, grant, take=False)
     assert post(client, gran, READ, scope) == expected
+    assert post(client, gran, checklist, link) == sent
     post(client, gran, "/v1/sleep-current", scope, 404)
     post(client, gran, WRITE, feed(scope["target"]) | {"occurred": ago(5)}, 409)
     take = {"grantId": scope["target"]}
@@ -77,6 +90,13 @@ def test_shift_lock(client, engine):
     wake = sleep(token) | {"sleepId": actual["items"][0]["sleepId"]}
     post(client, gran, "/v1/sleep-end", wake | {"occurred": earlier}, 409)
     assert len(post(client, gran, "/v1/sleep-end", wake)["history"]) == 1
+    checklist = "/v1/care-checklist"
+    selection = {
+        "grantId": token,
+        "version": 0,
+        "selection": [{"key": f"finished:{wake['sleepId']}"}],
+    }
+    assert post(client, owner, checklist + "/send", selection)["sent"]
     with ThreadPoolExecutor(2) as pool:
         with engine.begin() as conn:
             conn.execute(
@@ -91,6 +111,9 @@ def test_shift_lock(client, engine):
         a.result()
         b.result()
     post(client, gran, GRANTS + "/take", {"grantId": token}, 409)
+    for who in (owner, gran):
+        post(client, who, checklist, {"grantId": token}, 409)
+    post(client, owner, checklist + "/send", selection, 409)
     assert items(client, owner, "/v1/care-options")[0]["recipients"]
 
 
@@ -160,4 +183,60 @@ def test_hidden_merge_and_expired_owner(client, engine):
         )
     post(client, gran, READ, scope, 409)
     post(client, owner, READ, preview, 409)
+    for actor in (owner, gran):
+        post(client, actor, "/v1/care-checklist", {"grantId": grant["grantId"]}, 409)
     assert items(client, gran) == []
+
+
+def test_checklist(client, engine):
+    from alembic import command
+    from alembic.config import Config
+
+    owner, other, gran = bootstrap(client, engine, 9781)
+    key = target(items(client, owner, "/v1/managed-children")[0])
+    post(client, owner, WRITE, feed(key))
+    post(client, owner, "/v1/sleep-start", sleep(key))
+    grant = post(
+        client,
+        owner,
+        GRANTS,
+        request_for(client, owner, gran)
+        | {"historyMs": int((datetime.now(UTC).timestamp() - 600) * 1000)},
+    )
+    scope = {"grantId": grant["grantId"]}
+    read = "/v1/care-checklist"
+    send = read + "/send"
+    before = post(client, owner, read, scope)
+    assert len(before["items"]) == 3 and "喂养" not in str(before)
+    post(client, other, read, scope, 404)
+    post(client, gran, read, scope, 409)
+    answer(client, gran, grant, take=False)
+    assert post(client, gran, read, scope) == {"items": [], "sent": False, "version": 0}
+    post(client, owner, send, scope | {"version": 0, "selection": [{"key": "药箱"}]}, 409)
+    body = scope | {
+        "version": 0,
+        "selection": [{"key": i["key"]} for i in before["items"] if i["key"] != "take"],
+    }
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.map(lambda _: post(client, owner, send, body), range(2))
+    assert a == b and len(a["items"]) == 2 and sum(i["selected"] for i in a["items"]) == 2
+    post(client, owner, send, scope | {"version": 0, "selection": [{"key": "take"}]}, 409)
+    post(client, gran, send, body, 404)
+    assert post(client, gran, read, scope) == a
+    post(client, gran, read + "/candidates", scope, 404)
+    choices = post(client, owner, read + "/candidates", scope)
+    assert choices["version"] == 1 and len(choices["items"]) == 3
+    update = scope | {"version": 1, "selection": [{"key": "take"}]}
+    newer = post(client, owner, send, update)
+    assert newer["version"] == 2 and len(newer["items"]) == 1
+    post(client, owner, send, body, 409)
+    assert post(client, gran, read, scope) == newer
+    post(client, gran, READ, {"target": grant["grantId"]}, 404)
+    post(client, gran, "/v1/medication-history", {"target": grant["grantId"]}, 404)
+    with pytest.raises(RuntimeError, match="已有交班清单"), engine.begin() as c:
+        cfg = Config("alembic.ini")
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0084")
+    stop(client, owner, grant)
+    post(client, gran, read, scope, 409)
+    post(client, owner, send, body, 409)

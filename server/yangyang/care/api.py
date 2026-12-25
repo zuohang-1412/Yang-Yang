@@ -26,6 +26,9 @@ from .schema import (
     CareRevocation,
     CareScope,
     CareView,
+    ChecklistItem,
+    ChecklistResult,
+    ChecklistSend,
     FeedEntry,
     FeedHistory,
     FeedRequest,
@@ -551,7 +554,9 @@ def sleep_state(db, family, child, start, conflict=False):
             items.append(entry)
         else:
             history.append(
-                FinishedSleep(**entry.model_dump(), ended=row.ended, end_author=row.end_author)
+                FinishedSleep(
+                    **entry.model_dump(), ended=row.ended.astimezone(UTC), end_author=row.end_author
+                )
             )
     return SleepState(items=items, history=history[:30], conflict=conflict)
 
@@ -803,3 +808,92 @@ def withdraw_medication(
     body: MedicationKey, request: Request, current: Current, db: DB
 ) -> MedicationHistory:
     return medication_history(body, request, current, db, write=True)
+
+
+def checklist(body, current, db, *, sending, candidates=False):
+    actor = current[1].account_id
+    grant, _, now = current_grant(
+        db, body.grant_id, actor, side="sender" if sending or candidates else "either"
+    )
+    if grant.status not in ("pending", "accepted") or (
+        actor == grant.recipient_id and (grant.status != "accepted" or now < grant.starts_at)
+    ):
+        raise HTTPException(409, "care_inactive")
+    if actor == grant.recipient_id and not grant.checklist:
+        verify_care_session(current, db)
+        return ChecklistResult(items=[], sent=False, version=0)
+    start = grant.history_from or grant.starts_at
+    scope = (db, grant.family_id, grant.child_id, start)
+    items = []
+
+    def add(key, at, detail, todo=False):
+        if start <= at < grant.ends_at:
+            items.append(
+                ChecklistItem(
+                    key=key, occurred=at.astimezone(UTC), detail=detail, todo=todo, selected=False
+                )
+            )
+
+    if grant.history_from and not grant.taken_at:
+        add("take", grant.starts_at, "核对实记后确认接手", True)
+    if grant.category == "sleep":
+        data = sleep_state(*scope)
+        for row in data.items:
+            add(f"sleep:{row.sleep_id}", row.occurred, f"睡眠中 · {row.author}")
+            add(f"wake:{row.sleep_id}", row.occurred, "与家人核对孩子是否已醒", True)
+        for row in data.history:
+            add(
+                f"finished:{row.sleep_id}",
+                row.occurred,
+                f"入睡 · {row.author}，睡了 {int((row.ended - row.occurred).total_seconds() // 60)} 分钟 · 醒来记录人 {row.end_author}",
+            )
+    elif grant.category == "food":
+        for record in feed_list(*scope):
+            if not record.merged_into:
+                add(
+                    f"feed:{record.id}",
+                    record.occurred,
+                    f"喂养 {record.amount:g} {record.unit} · {record.author}",
+                )
+    else:
+        raise HTTPException(409, "care_inactive")
+    verify_care_session(current, db)
+    if db.scalar(select(func.clock_timestamp())) >= grant.ends_at:
+        raise HTTPException(409, "care_expired")
+    revision, _, previous = (grant.checklist or "0|").partition("|")
+    version = int(revision)
+    if sending:
+        keys = {item.key for item in body.selection}
+        if len(keys) != len(body.selection) or not keys.issubset({item.key for item in items}):
+            raise HTTPException(409, "care_changed")
+        value = ",".join(sorted(keys))
+        if body.version == version:
+            version += 1
+            previous = value
+            grant.checklist = f"{version}|{value}"
+        elif body.version != version - 1 or previous != value:
+            raise HTTPException(409, "care_changed")
+    selected = set(previous.split(","))
+    for item in items:
+        item.selected = item.key in selected
+    if grant.checklist and not candidates:
+        items = [item for item in items if item.selected]
+    result = ChecklistResult(items=items, sent=bool(grant.checklist), version=version)
+    if sending:
+        db.commit()
+    return result
+
+
+@router.post("/care-checklist", operation_id="careChecklist")
+def read_checklist(body: CareRevocation, current: Current, db: DB) -> ChecklistResult:
+    return checklist(body, current, db, sending=False)
+
+
+@router.post("/care-checklist/send", operation_id="sendChecklist")
+def send_checklist(body: ChecklistSend, current: Current, db: DB) -> ChecklistResult:
+    return checklist(body, current, db, sending=True)
+
+
+@router.post("/care-checklist/candidates", operation_id="checklistCandidates")
+def checklist_candidates(body: CareRevocation, current: Current, db: DB) -> ChecklistResult:
+    return checklist(body, current, db, sending=False, candidates=True)

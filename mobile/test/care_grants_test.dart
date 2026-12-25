@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
 import 'family_support.dart';
 
 void main() {
@@ -98,6 +100,66 @@ void main() {
     expect(sent, hasLength(1));
     expect(find.textContaining('等待对方接受'), findsOneWidget);
   });
+
+  for (final reason in ['到期', '撤权', '切家', '换号']) {
+    final expired = reason == '到期';
+    testWidgets('打开清单后$reason不留摘要与数目', (tester) async {
+      var revoked = false;
+      final expires = DateTime.now().toUtc().add(
+        Duration(seconds: expired ? 4 : 90),
+      );
+      await openFamily(tester, (request) async {
+        switch (request.url.path) {
+          case '/v1/me':
+            return ok(me);
+          case '/v1/care-options':
+            return ok({'items': []});
+          case '/v1/care-grants':
+            return ok({
+              'items': [
+                if (!revoked)
+                  {
+                    ...grant,
+                    'endsAt': expires.toIso8601String(),
+                    'status': 'accepted',
+                  },
+              ],
+            });
+          case '/v1/care-checklist':
+            expect(jsonDecode(request.body), {'grantId': 'grant'});
+            if (revoked) return Response('{"code":"care_inactive"}', 409);
+            return ok({
+              'sent': true,
+              'version': 1,
+              'items': [
+                for (final todo in [false, true])
+                  {
+                    'key': todo ? 'wake' : 'sleep',
+                    'occurred': begin.toIso8601String(),
+                    'detail': todo ? '是否已醒' : '虚构记录人',
+                    'todo': todo,
+                    'selected': true,
+                  },
+              ],
+            });
+          default:
+            throw StateError(request.url.path);
+        }
+      }, entry: '照护权限');
+      await tapText(tester, '筛选交班清单');
+      expect(find.text('实记 · 1 条'), findsOneWidget);
+      expect(find.text('待办 · 1 项'), findsOneWidget);
+      revoked = reason == '撤权';
+      if (reason == '切家') IdentityRepository.receiptScope.value++;
+      if (reason == '换号') IdentityRepository.sessionRevision.value++;
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.text('请返回重新核对授权'), findsOneWidget);
+      for (final label in ['待办 ·', '实记 ·', '虚构记录人', '是否已醒']) {
+        expect(find.textContaining(label), findsNothing);
+      }
+    });
+  }
 
   for (final access in ['record', 'view']) {
     testWidgets('明确接受后按 $access 权限核对睡眠，客户端不指定作者', (tester) async {

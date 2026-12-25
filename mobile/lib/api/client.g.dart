@@ -1255,6 +1255,90 @@ final class CheckedChild {
   };
 }
 
+final class ChecklistItem {
+  const ChecklistItem({
+    required this.key,
+    required this.occurred,
+    required this.detail,
+    required this.todo,
+    required this.selected,
+  });
+  final String key;
+  final String occurred;
+  final String detail;
+  final bool todo;
+  final bool selected;
+  factory ChecklistItem.fromJson(Map<String, dynamic> data) => ChecklistItem(
+    key: data['key'] as String,
+    occurred: data['occurred'] as String,
+    detail: data['detail'] as String,
+    todo: data['todo'] as bool,
+    selected: data['selected'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'occurred': occurred,
+    'detail': detail,
+    'todo': todo,
+    'selected': selected,
+  };
+}
+
+final class ChecklistKey {
+  const ChecklistKey({required this.key});
+  final String key;
+  factory ChecklistKey.fromJson(Map<String, dynamic> data) =>
+      ChecklistKey(key: data['key'] as String);
+  Map<String, dynamic> toJson() => {'key': key};
+}
+
+final class ChecklistResult {
+  const ChecklistResult({
+    required this.version,
+    required this.items,
+    required this.sent,
+  });
+  final int version;
+  final List<ChecklistItem> items;
+  final bool sent;
+  factory ChecklistResult.fromJson(Map<String, dynamic> data) =>
+      ChecklistResult(
+        version: data['version'] as int,
+        items: (data['items'] as List)
+            .map((item) => ChecklistItem.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        sent: data['sent'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'items': items.map((item) => item.toJson()).toList(),
+    'sent': sent,
+  };
+}
+
+final class ChecklistSend {
+  const ChecklistSend({
+    required this.grantId,
+    required this.version,
+    required this.selection,
+  });
+  final String grantId;
+  final int version;
+  final List<ChecklistKey> selection;
+  factory ChecklistSend.fromJson(Map<String, dynamic> data) => ChecklistSend(
+    grantId: data['grantId'] as String,
+    version: data['version'] as int,
+    selection: (data['selection'] as List)
+        .map((item) => ChecklistKey.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'grantId': grantId,
+    'version': version,
+    'selection': selection.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ChildAuthorization {
   const ChildAuthorization({
     required this.authorizationRef,
@@ -9603,6 +9687,48 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medication-withdraw',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ChecklistResult> careChecklist(
+    CareRevocation body,
+    String token,
+  ) async {
+    return ChecklistResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-checklist',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ChecklistResult> sendChecklist(
+    ChecklistSend body,
+    String token,
+  ) async {
+    return ChecklistResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-checklist/send',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ChecklistResult> checklistCandidates(
+    CareRevocation body,
+    String token,
+  ) async {
+    return ChecklistResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-checklist/candidates',
         body: body.toJson(),
         token: token,
       ),
