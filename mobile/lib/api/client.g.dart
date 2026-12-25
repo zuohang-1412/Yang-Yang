@@ -4560,6 +4560,52 @@ final class MedicineEntry {
   };
 }
 
+final class MedicineOutbound {
+  const MedicineOutbound({
+    required this.family,
+    required this.actor,
+    required this.roster,
+    required this.version,
+    required this.request,
+    required this.batch,
+    required this.unit,
+    required this.amount,
+    required this.before,
+  });
+  final String family;
+  final String actor;
+  final int roster;
+  final int version;
+  final String request;
+  final String batch;
+  final String unit;
+  final int amount;
+  final int before;
+  factory MedicineOutbound.fromJson(Map<String, dynamic> data) =>
+      MedicineOutbound(
+        family: data['family'] as String,
+        actor: data['actor'] as String,
+        roster: data['roster'] as int,
+        version: data['version'] as int,
+        request: data['request'] as String,
+        batch: data['batch'] as String,
+        unit: data['unit'] as String,
+        amount: data['amount'] as int,
+        before: data['before'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'actor': actor,
+    'roster': roster,
+    'version': version,
+    'request': request,
+    'batch': batch,
+    'unit': unit,
+    'amount': amount,
+    'before': before,
+  };
+}
+
 final class MemberGrant {
   const MemberGrant({
     required this.family,
@@ -8929,6 +8975,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/intake',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CabinetBoard> medicineOutbound(
+    MedicineOutbound body,
+    String token,
+  ) async {
+    return CabinetBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medicine/outbound',
         body: body.toJson(),
         token: token,
       ),
