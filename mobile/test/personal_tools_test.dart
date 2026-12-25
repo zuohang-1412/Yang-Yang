@@ -191,6 +191,7 @@ class _Vault implements FlutterSecureStorage {
 }
 
 class _Feeds extends Transport {
+  final orders = <Map<String, dynamic>>[];
   final writes = <String>[];
   bool lose = false;
   String conflict = "";
@@ -206,6 +207,12 @@ class _Feeds extends Transport {
     String? token,
   }) async {
     if (failure != null) throw ApiFailure(failure!);
+    if (path.endsWith('/milk-history')) return {'items': []};
+    if (path.endsWith('/milk-record')) {
+      orders.add(body!);
+      if (lose) throw const ApiFailure('network');
+      return {'items': []};
+    }
     if (path.endsWith('/feed-history')) {
       if (pendingRead != null) {
         final r = pendingRead!;
@@ -239,6 +246,150 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  testWidgets('离线重开不显示旧计时，联网核权恢复跨夜提醒，撤权关闭', (t) async {
+    final api = _Feeds()..failure = 'network';
+    final vault = _Vault();
+    final repo = IdentityRepository(ApiClient(api), vault);
+    final rev = IdentityRepository.sessionRevision.value;
+    final start = DateTime.now()
+        .subtract(const Duration(hours: 1))
+        .millisecondsSinceEpoch;
+    final raw = jsonEncode({
+      'kind': '亲喂',
+      'start': start,
+      'since': start,
+      'side': '左',
+      '左': 0,
+      '右': 0,
+      'remind': true,
+      'id': 'private',
+    });
+    await repo.milkDraft('grant', rev, () => true, replace: raw);
+    final restored = IdentityRepository(ApiClient(api), vault);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => FeedingPage(restored, 'grant', '豆豆'),
+              ),
+            ),
+            child: const Text('进入'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('进入'));
+    await t.pumpAndSettle();
+    expect(find.text('亲喂和吸奶计时'), findsNothing);
+    expect(find.textContaining('侧计时中'), findsNothing);
+    api.failure = null;
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    await t.tap(find.text('亲喂和吸奶计时'));
+    await t.pumpAndSettle();
+    expect(find.text('已到提醒时间，可换边'), findsOneWidget);
+    expect(api.orders, isEmpty);
+    api.failure = 'care_inactive';
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.textContaining('侧计时中'), findsNothing);
+    expect(find.text('进入'), findsOneWidget);
+    expect(api.orders, isEmpty);
+  });
+
+  testWidgets('跨夜短换边逐侧取整，离线隐藏，原单重试分秒不变', (t) async {
+    final api = _Feeds(), vault = _Vault();
+    final repo = IdentityRepository(ApiClient(api), vault);
+    final rev = IdentityRepository.sessionRevision.value;
+    final start = DateTime(2026, 1, 1, 23, 59, 59);
+    final raw = jsonEncode({
+      'kind': '亲喂',
+      'start': start.millisecondsSinceEpoch,
+      'side': '右',
+      '左': 1800,
+      '右': 1400,
+      'id': 'night',
+    });
+    await repo.milkDraft('a/b/c', rev, () => true, replace: raw);
+    for (final key in ['x/b/c', 'a/x/c', 'a/b/x']) {
+      expect(await repo.milkDraft(key, rev, () => true), isNull);
+    }
+    final binding = vault.data[IdentityRepository.bindingKey]!;
+    vault.data[IdentityRepository.bindingKey] = binding.replaceAll(
+      ':owner',
+      ':another',
+    );
+    expect(await repo.milkDraft('a/b/c', rev, () => true), isNull);
+    vault.data[IdentityRepository.bindingKey] = binding;
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a/b/c', '豆豆')));
+    Future<void> hit(String text) async {
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text(text));
+      await t.tap(find.text(text));
+      await t.pumpAndSettle();
+    }
+
+    await hit('亲喂和吸奶计时');
+    expect(find.text('左侧 0分1秒'), findsOneWidget);
+    expect(find.text('右侧 0分1秒'), findsOneWidget);
+    api.lose = true;
+    await hit('确认实记');
+    expect(find.textContaining('待确认'), findsNothing);
+    expect(api.orders.single['leftSeconds'], 1);
+    expect(api.orders.single['rightSeconds'], 1);
+    expect(DateTime.parse(api.orders.single['occurred']).toLocal(), start);
+    api.lose = false;
+    await hit('联网核对');
+    expect(find.text('右侧 0分1秒'), findsOneWidget);
+    await hit('原单重试');
+    expect(api.orders.last, api.orders.first);
+    expect(await repo.milkDraft('a/b/c', rev, () => true), isNull);
+  });
+
+  testWidgets('不足一秒换边不挪秒，重复结束只产生一份本机草稿', (t) async {
+    final api = _Feeds(), repo = IdentityRepository(ApiClient(api), _Vault());
+    final rev = IdentityRepository.sessionRevision.value;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await repo.milkDraft(
+      'a',
+      rev,
+      () => true,
+      replace: jsonEncode({
+        'kind': '亲喂',
+        'start': now - 2999,
+        'since': now - 2200,
+        'side': '右',
+        '左': 799,
+        '右': 0,
+        'id': 'same',
+        'remind': false,
+      }),
+    );
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('亲喂和吸奶计时'));
+    await t.pumpAndSettle();
+    final end = find.text('结束计时');
+    await t.ensureVisible(end);
+    await t.tap(end);
+    await t.tap(end);
+    await t.pumpAndSettle();
+    expect(find.textContaining('待确认'), findsOneWidget);
+    expect(find.text('左侧 0分0秒'), findsOneWidget);
+    expect(api.orders, isEmpty);
+    final saved = jsonDecode((await repo.milkDraft('a', rev, () => true))!);
+    expect(saved['id'], 'same');
+    expect(saved['since'], isNull);
+    await t.ensureVisible(find.text('确认实记'));
+    await t.tap(find.text('确认实记'));
+    await t.pumpAndSettle();
+    expect(api.orders.single['leftSeconds'], 0);
+    expect(api.orders.single['rightSeconds'], saved['右'] ~/ 1000);
+  });
+
   testWidgets('断网保存后撤权不显示排便草稿，换号切家不沿用', (t) async {
     final api = _Feeds();
     final vault = _Vault();

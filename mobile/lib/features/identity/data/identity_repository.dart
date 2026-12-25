@@ -1115,6 +1115,38 @@ class IdentityRepository {
     return result;
   }
 
+  Future<String?> milkDraft(
+    String target,
+    int revision,
+    bool Function() active, {
+    String? expected,
+    String? replace,
+  }) async {
+    String? value;
+    await _change(() async {
+      final owner = await diaryOwner() ?? '';
+      await _verifyOwner(owner, revision);
+      final key = _letterKey(owner, 'milk-drafts');
+      final drafts = jsonDecode(
+        await _store.read(key: key) ?? '{}',
+      ) as Map<String, dynamic>;
+      value = drafts[target];
+      if (replace == null) return;
+      if (value != expected || !active()) {
+        throw const ApiFailure('draft_changed');
+      }
+      if (replace.isEmpty) {
+        drafts.remove(target);
+      } else {
+        drafts[target] = replace;
+      }
+      await _verifyOwner(owner, revision);
+      if (!active()) throw const ApiFailure('session_changed');
+      await _store.write(key: key, value: jsonEncode(drafts));
+    });
+    return value;
+  }
+
   Future<FeedRequest?> feedingDraft(
     String target,
     int revision, {
@@ -2273,6 +2305,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
+        await _store.delete(key: _letterKey(owner, 'milk-drafts'));
         await _store.delete(key: _letterKey(owner, 'medication'));
         await _store.delete(key: _letterKey(owner, 'bowel-drafts'));
         await _store.delete(key: _letterKey(owner, 'sleep-drafts'));

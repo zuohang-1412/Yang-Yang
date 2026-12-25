@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +8,8 @@ import '../api/client.g.dart';
 import '../api/transport.dart';
 import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
+
+part 'milk.dart';
 
 class FeedingPage extends StatefulWidget {
   const FeedingPage(
@@ -30,6 +33,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       note = TextEditingController(),
       feeder = TextEditingController();
   String unit = '毫升', message = '', requestId = const Uuid().v4();
+  bool timing = false;
   bool denied = false;
   String? draftId;
   Timer? expiry;
@@ -315,6 +319,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!live) return const SizedBox.shrink();
+    if (timing && history != null) return _MilkPanel(this);
     final conflict = candidate;
     return Scaffold(
       appBar: AppBar(
@@ -328,6 +333,11 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(16),
         children: [
           Text(widget.label),
+          if (history != null)
+            OutlinedButton(
+              onPressed: busy ? null : () => setState(() => timing = true),
+              child: const Text('亲喂和吸奶计时'),
+            ),
           watch!.status(),
           if (widget.write && !denied) ...[
             TextButton(

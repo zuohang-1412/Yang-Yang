@@ -155,3 +155,25 @@ class SleepNote(Base):
     occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resumed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MilkEvent(Base):
+    __tablename__ = "milk_events"
+    __table_args__ = (UniqueConstraint("author_id", "request_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    family_id: Mapped[UUID]
+    child_id: Mapped[UUID]
+    author_id: Mapped[UUID]
+    author: Mapped[str]
+    request_id: Mapped[UUID]
+    target: Mapped[str]
+    occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str]
+    last_side: Mapped[str]
+    left_seconds: Mapped[int]
+    right_seconds: Mapped[int]
+    left_ml: Mapped[int]
+    right_ml: Mapped[int]
+    batch: Mapped[str]
+    used: Mapped[int]

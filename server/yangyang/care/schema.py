@@ -269,3 +269,47 @@ class TemporaryResult(Model):
     invitation: CareInvitation
     code: str
     expires_at: datetime
+
+
+class MilkValues(Model):
+    occurred: AwareDatetime
+    kind: Literal["亲喂", "吸奶", "取用"]
+    last_side: Literal["左", "右", ""]
+    left_seconds: int = Field(strict=True, ge=0, le=86400)
+    right_seconds: int = Field(strict=True, ge=0, le=86400)
+    left_ml: int = Field(strict=True, ge=0, le=10000)
+    right_ml: int = Field(strict=True, ge=0, le=10000)
+    batch: str = Field(max_length=36)
+    used: int = Field(strict=True, ge=0, le=20000)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        seconds = self.left_seconds + self.right_seconds
+        volume = self.left_ml + self.right_ml
+        if self.kind == "取用":
+            if not self.batch or not self.used or seconds or volume or self.last_side:
+                raise ValueError("invalid withdrawal")
+        elif (
+            self.batch
+            or self.used
+            or not self.last_side
+            or not 0 < seconds <= 86400
+            or (self.kind == "亲喂" and volume)
+        ):
+            raise ValueError("invalid timer")
+        return self
+
+
+class MilkRequest(MilkValues, FeedScope):
+    request_id: UUID
+
+
+class MilkEntry(MilkValues):
+    id: UUID
+    recorded: AwareDatetime
+    author: str
+    remaining: int
+
+
+class MilkHistory(Model):
+    items: list[MilkEntry]

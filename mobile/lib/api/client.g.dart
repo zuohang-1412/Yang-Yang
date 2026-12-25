@@ -4999,6 +4999,133 @@ final class MigrationView {
   };
 }
 
+final class MilkEntry {
+  const MilkEntry({
+    required this.occurred,
+    required this.kind,
+    required this.lastSide,
+    required this.leftSeconds,
+    required this.rightSeconds,
+    required this.leftMl,
+    required this.rightMl,
+    required this.batch,
+    required this.used,
+    required this.id,
+    required this.recorded,
+    required this.author,
+    required this.remaining,
+  });
+  final String occurred;
+  final String kind;
+  final String lastSide;
+  final int leftSeconds;
+  final int rightSeconds;
+  final int leftMl;
+  final int rightMl;
+  final String batch;
+  final int used;
+  final String id;
+  final String recorded;
+  final String author;
+  final int remaining;
+  factory MilkEntry.fromJson(Map<String, dynamic> data) => MilkEntry(
+    occurred: data['occurred'] as String,
+    kind: data['kind'] as String,
+    lastSide: data['lastSide'] as String,
+    leftSeconds: data['leftSeconds'] as int,
+    rightSeconds: data['rightSeconds'] as int,
+    leftMl: data['leftMl'] as int,
+    rightMl: data['rightMl'] as int,
+    batch: data['batch'] as String,
+    used: data['used'] as int,
+    id: data['id'] as String,
+    recorded: data['recorded'] as String,
+    author: data['author'] as String,
+    remaining: data['remaining'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'occurred': occurred,
+    'kind': kind,
+    'lastSide': lastSide,
+    'leftSeconds': leftSeconds,
+    'rightSeconds': rightSeconds,
+    'leftMl': leftMl,
+    'rightMl': rightMl,
+    'batch': batch,
+    'used': used,
+    'id': id,
+    'recorded': recorded,
+    'author': author,
+    'remaining': remaining,
+  };
+}
+
+final class MilkHistory {
+  const MilkHistory({required this.items});
+  final List<MilkEntry> items;
+  factory MilkHistory.fromJson(Map<String, dynamic> data) => MilkHistory(
+    items: (data['items'] as List)
+        .map((item) => MilkEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MilkRequest {
+  const MilkRequest({
+    required this.target,
+    required this.occurred,
+    required this.kind,
+    required this.lastSide,
+    required this.leftSeconds,
+    required this.rightSeconds,
+    required this.leftMl,
+    required this.rightMl,
+    required this.batch,
+    required this.used,
+    required this.requestId,
+  });
+  final String target;
+  final String occurred;
+  final String kind;
+  final String lastSide;
+  final int leftSeconds;
+  final int rightSeconds;
+  final int leftMl;
+  final int rightMl;
+  final String batch;
+  final int used;
+  final String requestId;
+  factory MilkRequest.fromJson(Map<String, dynamic> data) => MilkRequest(
+    target: data['target'] as String,
+    occurred: data['occurred'] as String,
+    kind: data['kind'] as String,
+    lastSide: data['lastSide'] as String,
+    leftSeconds: data['leftSeconds'] as int,
+    rightSeconds: data['rightSeconds'] as int,
+    leftMl: data['leftMl'] as int,
+    rightMl: data['rightMl'] as int,
+    batch: data['batch'] as String,
+    used: data['used'] as int,
+    requestId: data['requestId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'occurred': occurred,
+    'kind': kind,
+    'lastSide': lastSide,
+    'leftSeconds': leftSeconds,
+    'rightSeconds': rightSeconds,
+    'leftMl': leftMl,
+    'rightMl': rightMl,
+    'batch': batch,
+    'used': used,
+    'requestId': requestId,
+  };
+}
+
 final class Nickname {
   const Nickname({required this.nickname});
   final String nickname;
@@ -10822,6 +10949,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/temporary-care/claim',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MilkHistory> milkHistory(FeedScope body, String token) async {
+    return MilkHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/milk-history',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MilkHistory> milkRecord(MilkRequest body, String token) async {
+    return MilkHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/milk-record',
         body: body.toJson(),
         token: token,
       ),

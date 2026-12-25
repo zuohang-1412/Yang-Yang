@@ -6824,6 +6824,209 @@
         "title": "MigrationView",
         "type": "object"
       },
+      "MilkEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "batch": {
+            "maxLength": 36,
+            "title": "Batch",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "亲喂",
+              "吸奶",
+              "取用"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lastSide": {
+            "enum": [
+              "左",
+              "右",
+              ""
+            ],
+            "title": "Lastside",
+            "type": "string"
+          },
+          "leftMl": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Leftml",
+            "type": "integer"
+          },
+          "leftSeconds": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Leftseconds",
+            "type": "integer"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "recorded": {
+            "format": "date-time",
+            "title": "Recorded",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "rightMl": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Rightml",
+            "type": "integer"
+          },
+          "rightSeconds": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Rightseconds",
+            "type": "integer"
+          },
+          "used": {
+            "maximum": 20000.0,
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "occurred",
+          "kind",
+          "lastSide",
+          "leftSeconds",
+          "rightSeconds",
+          "leftMl",
+          "rightMl",
+          "batch",
+          "used",
+          "id",
+          "recorded",
+          "author",
+          "remaining"
+        ],
+        "title": "MilkEntry",
+        "type": "object"
+      },
+      "MilkHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MilkEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MilkHistory",
+        "type": "object"
+      },
+      "MilkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "maxLength": 36,
+            "title": "Batch",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "亲喂",
+              "吸奶",
+              "取用"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lastSide": {
+            "enum": [
+              "左",
+              "右",
+              ""
+            ],
+            "title": "Lastside",
+            "type": "string"
+          },
+          "leftMl": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Leftml",
+            "type": "integer"
+          },
+          "leftSeconds": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Leftseconds",
+            "type": "integer"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rightMl": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Rightml",
+            "type": "integer"
+          },
+          "rightSeconds": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Rightseconds",
+            "type": "integer"
+          },
+          "target": {
+            "maxLength": 110,
+            "title": "Target",
+            "type": "string"
+          },
+          "used": {
+            "maximum": 20000.0,
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "occurred",
+          "kind",
+          "lastSide",
+          "leftSeconds",
+          "rightSeconds",
+          "leftMl",
+          "rightMl",
+          "batch",
+          "used",
+          "requestId"
+        ],
+        "title": "MilkRequest",
+        "type": "object"
+      },
       "Nickname": {
         "additionalProperties": false,
         "properties": {
@@ -22491,6 +22694,172 @@
           }
         ],
         "summary": "Set Label"
+      }
+    },
+    "/v1/milk-history": {
+      "post": {
+        "operationId": "milkHistory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilkHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Milk History"
+      }
+    },
+    "/v1/milk-record": {
+      "post": {
+        "operationId": "milkRecord",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilkHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Milk Record"
       }
     },
     "/v1/parent-invitations": {
