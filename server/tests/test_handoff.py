@@ -96,7 +96,13 @@ def test_shift_lock(client, engine):
         "version": 0,
         "selection": [{"key": f"finished:{wake['sleepId']}"}],
     }
-    assert post(client, owner, checklist + "/send", selection)["sent"]
+    sent = post(client, owner, checklist + "/send", selection)
+    assert sent["sent"]
+    assert post(client, gran, checklist, {"grantId": token}) == sent
+    (row,) = sent["items"]
+    assert datetime.fromisoformat(row["ended"]) == datetime.fromisoformat(wake["occurred"])
+    assert datetime.fromisoformat(row["occurred"]) == datetime.fromisoformat(earlier)
+    assert "家人9744" in row["detail"] and "家人9746" in row["detail"]
     with ThreadPoolExecutor(2) as pool:
         with engine.begin() as conn:
             conn.execute(

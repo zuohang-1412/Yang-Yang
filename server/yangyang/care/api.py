@@ -826,11 +826,16 @@ def checklist(body, current, db, *, sending, candidates=False):
     scope = (db, grant.family_id, grant.child_id, start)
     items = []
 
-    def add(key, at, detail, todo=False):
+    def add(key, at, detail, todo=False, ended=None):
         if start <= at < grant.ends_at:
             items.append(
                 ChecklistItem(
-                    key=key, occurred=at.astimezone(UTC), detail=detail, todo=todo, selected=False
+                    key=key,
+                    occurred=at.astimezone(UTC),
+                    detail=detail,
+                    todo=todo,
+                    selected=False,
+                    ended=ended.astimezone(UTC).isoformat() if ended else "",
                 )
             )
 
@@ -846,6 +851,7 @@ def checklist(body, current, db, *, sending, candidates=False):
                 f"finished:{row.sleep_id}",
                 row.occurred,
                 f"入睡 · {row.author}，睡了 {int((row.ended - row.occurred).total_seconds() // 60)} 分钟 · 醒来记录人 {row.end_author}",
+                ended=row.ended,
             )
     elif grant.category == "food":
         for record in feed_list(*scope):

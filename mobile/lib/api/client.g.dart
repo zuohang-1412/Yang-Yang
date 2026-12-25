@@ -1258,18 +1258,21 @@ final class CheckedChild {
 final class ChecklistItem {
   const ChecklistItem({
     required this.key,
+    this.ended = '',
     required this.occurred,
     required this.detail,
     required this.todo,
     required this.selected,
   });
   final String key;
+  final String ended;
   final String occurred;
   final String detail;
   final bool todo;
   final bool selected;
   factory ChecklistItem.fromJson(Map<String, dynamic> data) => ChecklistItem(
     key: data['key'] as String,
+    ended: (data['ended'] ?? '') as String,
     occurred: data['occurred'] as String,
     detail: data['detail'] as String,
     todo: data['todo'] as bool,
@@ -1277,6 +1280,7 @@ final class ChecklistItem {
   );
   Map<String, dynamic> toJson() => {
     'key': key,
+    'ended': ended,
     'occurred': occurred,
     'detail': detail,
     'todo': todo,

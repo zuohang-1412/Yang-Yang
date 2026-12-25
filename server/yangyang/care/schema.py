@@ -231,6 +231,7 @@ class ChecklistSend(CareRevocation):
 
 
 class ChecklistItem(ChecklistKey):
+    ended: str = ""
     occurred: AwareDatetime
     detail: str
     todo: bool

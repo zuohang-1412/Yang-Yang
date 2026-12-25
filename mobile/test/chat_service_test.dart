@@ -1015,6 +1015,60 @@ void main() {
     expect(t.widget<Checkbox>(consent).value, isFalse);
     expect((await connection.load())?.model, 'fixture/demo');
   });
+  test('聊天粘贴同文仍是普通请求，交班润色不能替换引用', () async {
+    await configure();
+    await connection.send(model, shiftPrompt);
+    final ordinary = connection.lastReply;
+    expect(ordinary, isNotNull);
+    await connection.polishShift(model);
+    expect(connection.lastReply, same(ordinary));
+    expect((await UsageLedger(owner).read()).map((r) => r['basis']), [
+      '本人逐次确认',
+      '本人点击发送',
+    ]);
+  });
+  testWidgets('拒绝模板不发，失败不重试，可单独再次授权', (t) async {
+    final saved = await connection.configure(model, fake, adultConsent: true);
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: ChatSettings(connection, saved))),
+    );
+    Future<void> tap(String text) async {
+      final f = find.text(text);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    const label = '润色成人通用交班模板';
+    await tap(label);
+    expect(find.textContaining(shiftPrompt), findsOneWidget);
+    await tap('不发送，手动交接');
+    expect(requests, isEmpty);
+    status = 500;
+    await tap(label);
+    await tap('仅授权本次润色');
+    expect(find.textContaining('仍可在照护权限逐条手动交接'), findsOneWidget);
+    expect(requests, hasLength(1));
+    status = 200;
+    await tap(label);
+    await tap('仅授权本次润色');
+    expect(find.textContaining(reply), findsOneWidget);
+    expect(requests, hasLength(2));
+  });
+  test('成人交班只发固定模板，不带之前对话', () async {
+    await configure();
+    await connection.send(model, question);
+    expect(await connection.polishShift(model), reply);
+    final data = body(requests.last);
+    expect(data['messages'], [
+      {'role': 'user', 'content': shiftPrompt},
+    ]);
+    expect(requests.length, 2);
+    await connection.disable();
+    await expectLater(connection.polishShift(model), fails);
+    expect(requests.length, 2);
+  });
   test('测试连接只发固定样例，不保存或覆盖现有配置', () async {
     await configure(test: true);
     expect(await connection.load(), isNull);

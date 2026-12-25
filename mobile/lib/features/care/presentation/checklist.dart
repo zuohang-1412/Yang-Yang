@@ -186,6 +186,11 @@ class _ChecklistState extends State<Checklist> with WidgetsBindingObserver {
           at.isBefore(end) &&
           (!reviewing || picks.contains(r.key));
     }).toList();
+    final originals = visible.where((r) => !r.todo).toList()
+      ..sort(
+        (a, b) =>
+            DateTime.parse(b.occurred).compareTo(DateTime.parse(a.occurred)),
+      );
     final owner = g.direction == 'sent';
     if (!owner && !data.sent) return const Center(child: Text('尚未收到交班清单'));
     final editable = owner && (!data.sent || editing);
@@ -205,6 +210,12 @@ class _ChecklistState extends State<Checklist> with WidgetsBindingObserver {
         if (g.category == 'sleep') const Text('按入睡时间筛选，已结束睡眠最多显示最近 30 次。'),
         if (data.sent && !editing)
           Text(owner ? '已发送 · 仅显示仍有效的所选项' : '已收到 · 仅显示仍有效的所选项'),
+        if (originals.isNotEmpty)
+          LocalBrief(
+            key: ValueKey(originals.first.key),
+            latest: originals.first,
+            pending: visible.length - originals.length,
+          ),
         if (changed) const Text('清单已更新，请重新核对。'),
         if (data.sent && owner && !editing)
           TextButton(
@@ -263,7 +274,11 @@ class _ChecklistState extends State<Checklist> with WidgetsBindingObserver {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(r.detail),
-                subtitle: Text(careTime(r.occurred)),
+                subtitle: Text(
+                  r.todo
+                      ? careTime(r.occurred)
+                      : '${careTime(r.occurred)}${r.ended.isEmpty ? "" : " · 醒来 ${careTime(r.ended)}"}',
+                ),
                 value: picks.contains(r.key),
                 onChanged: !picks.contains(r.key) && picks.length >= 100
                     ? null
@@ -279,10 +294,50 @@ class _ChecklistState extends State<Checklist> with WidgetsBindingObserver {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(r.detail),
-                subtitle: Text(careTime(r.occurred)),
+                subtitle: Text(
+                  r.todo
+                      ? careTime(r.occurred)
+                      : '${careTime(r.occurred)}${r.ended.isEmpty ? "" : " · 醒来 ${careTime(r.ended)}"}',
+                ),
               ),
         ],
         const Text('待办来自未接手的授权或未结束的睡眠，不会写入实记。'),
+      ],
+    );
+  }
+}
+
+String exactTime(String value) => DateTime.parse(value).toLocal().toString();
+
+class LocalBrief extends StatefulWidget {
+  const LocalBrief({super.key, required this.latest, required this.pending});
+  final ChecklistItem latest;
+  final int pending;
+  @override
+  State<LocalBrief> createState() => _LocalBriefState();
+}
+
+class _LocalBriefState extends State<LocalBrief> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.latest;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('本机整理 · 最近实记 ${careTime(r.occurred)} · 待核对 ${widget.pending} 项'),
+        Text(
+          '仅按当前清单整理，不外发。逐条交接无需启用模型。',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        TextButton(
+          onPressed: () => setState(() => expanded = !expanded),
+          child: Text(expanded ? '收起原记录' : '回查最近原记录'),
+        ),
+        if (expanded)
+          Text(
+            '原记录 · ${r.detail}\n发生时间 · ${exactTime(r.occurred)}${r.ended.isEmpty ? "" : "\n醒来时间 · ${exactTime(r.ended)}"}',
+          ),
       ],
     );
   }

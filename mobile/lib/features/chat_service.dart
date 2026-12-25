@@ -27,6 +27,10 @@ final chatClientFactory = Provider<http.Client Function()>(
   (_) => http.Client.new,
 );
 
+const shiftPrompt = '请润色这份成人通用交班模板，只返回简短模板，保留空栏，不补充事实：已完成【】、待处理【】、请接班人确认【】。';
+
+enum _Purpose { normal, shift }
+
 class ChatIssue implements Exception {
   const ChatIssue(this.message);
   final String message;
@@ -371,6 +375,9 @@ class ChatConnection {
     });
   }
 
+  Future<String> polishShift(String model) =>
+      _send(model, shiftPrompt, purpose: _Purpose.shift);
+
   Future<String> send(
     String model,
     String input, {
@@ -381,6 +388,29 @@ class ChatConnection {
     bool training = false,
     bool automatic = false,
     bool background = false,
+  }) => _send(
+    model,
+    input,
+    review: review,
+    parseTask: parseTask,
+    shopping: shopping,
+    voice: voice,
+    training: training,
+    automatic: automatic,
+    background: background,
+  );
+
+  Future<String> _send(
+    String model,
+    String input, {
+    ChatReview? review,
+    bool parseTask = false,
+    bool shopping = false,
+    bool voice = false,
+    bool training = false,
+    bool automatic = false,
+    bool background = false,
+    _Purpose purpose = _Purpose.normal,
   }) async {
     _check(_generation);
     if (review != null) {
@@ -396,6 +426,17 @@ class ChatConnection {
       }
     }
     final content = review?.content ?? input;
+    if (purpose == _Purpose.shift &&
+        (input != shiftPrompt ||
+            review != null ||
+            parseTask ||
+            shopping ||
+            voice ||
+            training ||
+            automatic ||
+            background)) {
+      throw _changed;
+    }
     if (input.trim().isEmpty || input.length > 1000 || sensitiveChat(input)) {
       throw const ChatIssue('请移除敏感资料再发送。');
     }
@@ -430,6 +471,7 @@ class ChatConnection {
       content,
       automatic: automatic,
       background: background,
+      purpose: purpose,
       shopping: shopping,
       voice: voice,
       training: training,
@@ -444,6 +486,7 @@ class ChatConnection {
       throw const ChatIssue('已发出请求，无法重新核对权限，回复已丢弃。可能计费。');
     }
     _check(current);
+    if (purpose == _Purpose.shift) return answer;
     _lastReply = ChatReply._(
       answer,
       _conversation,
@@ -465,6 +508,7 @@ class ChatConnection {
     bool shopping = false,
     bool voice = false,
     bool training = false,
+    _Purpose purpose = _Purpose.normal,
     ChatSource? source,
     Future<void> Function()? validate,
   }) async {
@@ -543,6 +587,8 @@ class ChatConnection {
         model,
         test
             ? '固定问候'
+            : purpose == _Purpose.shift
+            ? '成人通用交班模板'
             : training
             ? '成人训练需求'
             : voice
@@ -554,7 +600,11 @@ class ChatConnection {
             : '本次问题 + ${source.label}',
         test
             ? '本人测试连接'
-            : !voice && !shopping && !training && source == null
+            : purpose != _Purpose.shift &&
+                  !voice &&
+                  !shopping &&
+                  !training &&
+                  source == null
             ? '本人点击发送'
             : '本人逐次确认',
       );
