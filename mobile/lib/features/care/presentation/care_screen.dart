@@ -1,3 +1,4 @@
+import '../../sleep.dart';
 import '../../feeding.dart';
 
 import 'dart:convert';
@@ -475,6 +476,22 @@ class _CareScreenState extends ConsumerState<CareScreen>
     child: const Text('喂养记录'),
   );
 
+  Widget _sleep(CareInvitation g) => TextButton(
+    onPressed: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SleepPage(
+          ref.read(identityProvider),
+          g.grantId,
+          '${g.familyName} · ${g.childName} · ${g.invitationTail}',
+          write: g.access == 'record',
+          endsAt: DateTime.parse(g.endsAt),
+        ),
+      ),
+    ),
+    child: const Text('睡眠记录'),
+  );
+
   Widget _card(CareInvitation g) {
     final mine = g.direction == 'sent';
     final now = DateTime.now();
@@ -497,7 +514,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     final view = _visible == g.grantId ? _view : null;
     final sleep = g.category == 'sleep';
     return _panel([
-      if (!mine && active && !sleep) _feeding(g),
+      if (!mine && active) sleep ? _sleep(g) : _feeding(g),
       Row(
         children: [
           Mark(sleep ? Icons.bedtime_outlined : Icons.restaurant_outlined),
@@ -636,7 +653,8 @@ class _CareScreenState extends ConsumerState<CareScreen>
                   if (!_busy && _draft == null && cached.isNotEmpty) ...[
                     const Text('本机上次授权可能已变，仅可暂存待核验草稿'),
                     for (final g in cached)
-                      if (_live(g) && g.category == 'food') _feeding(g),
+                      if (_live(g))
+                        g.category == 'sleep' ? _sleep(g) : _feeding(g),
                     for (final g in cached)
                       if (_live(g))
                         TextButton(

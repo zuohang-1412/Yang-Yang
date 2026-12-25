@@ -6114,6 +6114,54 @@ final class SignIn {
   };
 }
 
+final class SleepEntry {
+  const SleepEntry({required this.occurred, required this.author});
+  final String occurred;
+  final String author;
+  factory SleepEntry.fromJson(Map<String, dynamic> data) => SleepEntry(
+    occurred: data['occurred'] as String,
+    author: data['author'] as String,
+  );
+  Map<String, dynamic> toJson() => {'occurred': occurred, 'author': author};
+}
+
+final class SleepRequest {
+  const SleepRequest({
+    required this.target,
+    required this.occurred,
+    required this.requestId,
+  });
+  final String target;
+  final String occurred;
+  final String requestId;
+  factory SleepRequest.fromJson(Map<String, dynamic> data) => SleepRequest(
+    target: data['target'] as String,
+    occurred: data['occurred'] as String,
+    requestId: data['requestId'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'occurred': occurred,
+    'requestId': requestId,
+  };
+}
+
+final class SleepState {
+  const SleepState({required this.items, required this.conflict});
+  final List<SleepEntry> items;
+  final bool conflict;
+  factory SleepState.fromJson(Map<String, dynamic> data) => SleepState(
+    items: (data['items'] as List)
+        .map((item) => SleepEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    conflict: data['conflict'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'conflict': conflict,
+  };
+}
+
 final class Slot {
   const Slot({required this.ref, required this.start, required this.end});
   final String ref;
@@ -8391,6 +8439,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/feed-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SleepState> sleepCurrent(FeedScope body, String token) async {
+    return SleepState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/sleep-current',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SleepState> sleepStart(SleepRequest body, String token) async {
+    return SleepState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/sleep-start',
         body: body.toJson(),
         token: token,
       ),

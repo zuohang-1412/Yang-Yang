@@ -1,3 +1,4 @@
+import 'package:yangyang/features/sleep.dart';
 import 'package:yangyang/features/feeding.dart';
 import 'package:yangyang/features/child_home.dart';
 import 'package:yangyang/features/birth_story.dart';
@@ -163,6 +164,7 @@ class _Vault implements FlutterSecureStorage {
 }
 
 class _Feeds extends Transport {
+  int starts = 0;
   String? failure;
   @override
   Future<Map<String, dynamic>> send(
@@ -172,11 +174,74 @@ class _Feeds extends Transport {
     String? token,
   }) async {
     if (failure != null) throw ApiFailure(failure!);
+    if (path.endsWith('/sleep-current')) {
+      return {'items': [], 'conflict': false};
+    }
+    if (path.endsWith('/sleep-start')) {
+      starts++;
+      return {
+        'items': [
+          {'occurred': body!['occurred'], 'author': '小禾'},
+        ],
+        'conflict': false,
+      };
+    }
     return {'items': [], 'conflict': ''};
   }
 }
 
 void main() {
+  testWidgets('无法核权时隐藏原时间，不误删同名孩子的草稿', (t) async {
+    final api = _Feeds();
+    final repo = IdentityRepository(ApiClient(api), _Vault());
+    final revision = IdentityRepository.sessionRevision.value;
+    await t.pumpWidget(MaterialApp(home: SleepPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    api.failure = 'care_unavailable';
+    await t.tap(find.text('确认现在入睡'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核验草稿'), findsNothing);
+    final saved = await repo.sleepDraft('a', revision);
+    expect(saved, isNotNull);
+    expect(await repo.sleepDraft('b', revision), isNull);
+    api.failure = null;
+    await t.tap(find.text('重新核权'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核验草稿'), findsOneWidget);
+    expect(api.starts, 0);
+    await t.tap(find.text('放弃本机草稿'));
+    await t.pumpAndSettle();
+    expect(await repo.sleepDraft('a', revision), isNull);
+  });
+
+  for (final signal in [
+    IdentityRepository.sessionRevision,
+    IdentityRepository.receiptScope,
+  ]) {
+    testWidgets(
+      '入睡连点、旧回调和${signal == IdentityRepository.receiptScope ? '切家' : '换号'}隔离',
+      (t) async {
+        final api = _Feeds();
+        final repo = IdentityRepository(ApiClient(api), _Vault());
+        await t.pumpWidget(MaterialApp(home: SleepPage(repo, 'a', '豆豆')));
+        await t.pumpAndSettle();
+        final start = t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '确认现在入睡'))
+            .onPressed!;
+        start();
+        start();
+        await t.pumpAndSettle();
+        start();
+        await t.pumpAndSettle();
+        expect(api.starts, 1);
+        expect(find.text('记录人 · 小禾'), findsOneWidget);
+        signal.value++;
+        await t.pumpAndSettle();
+        expect(find.text('记录人 · 小禾'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('亲喂只收整分钟，切换单位不沿用数值', (t) async {
     final repo = IdentityRepository(ApiClient(_Feeds()), _Vault());
     await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));

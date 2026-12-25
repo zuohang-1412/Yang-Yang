@@ -442,6 +442,17 @@ def test_two_households_independent_care(client, engine):
     assert left["storyRef"] != right["storyRef"]
 
     from .test_feeding import READ, WRITE, feed, target
+    from .test_sleep import sleep
+
+    def start(child):
+        return client.post("/v1/sleep-start", headers=bearer(m), json=sleep(target(child)))
+
+    with ThreadPoolExecutor(2) as pool:
+        starts = list(pool.map(start, [left, right]))
+    assert sorted(r.status_code for r in starts) == [200, 409]
+    for child, response in zip([left, right], starts, strict=True):
+        state = post(client, m, "/v1/sleep-current", {"target": target(child)})
+        assert bool(state["items"]) == (response.status_code == 200)
 
     for unit in ("毫升", "分钟"):
         body = feed(target(left), unit)
