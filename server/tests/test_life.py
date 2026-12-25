@@ -365,3 +365,35 @@ def test_explicit_reshare_after_stop_rejects_delayed_writes(client, engine):
         assert [item["content"] for item in board(b)["items"]] == ["虚构纸船"]
         assert not board(b).get("shares")
         original = again
+
+
+def test_sample_locks_quota_peers_before_family(client, engine, monkeypatch):
+    """Check actual row locks without depending on UUID order or thread timing."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import OperationalError
+
+    from yangyang.family import life
+    from yangyang.identity.models import Account
+
+    a, b, _ = setup(client, engine, 9786, combined=False)
+    url = "/v1/life"
+    scope = client.get(url, headers=bearer(a)).json()["scopes"][0]
+    scope = post(client, a, url + "/scope", dict(scope, enabled=True))
+    verify = life.verify_foreground
+    checked = []
+
+    def probe(scope, current, db):
+        for actor in (a, b):
+            stmt = select(Account.account_id).where(Account.public_id == public(actor))
+            with engine.connect() as conn:
+                try:
+                    conn.execute(stmt.with_for_update(nowait=True))
+                except OperationalError as error:
+                    assert error.orig.sqlstate == "55P03"
+                    checked.append(public(actor))
+        return verify(scope, current, db)
+
+    monkeypatch.setattr(life, "verify_foreground", probe)
+    sample = {"scope": scope, "upload": {"sample": 2, "content": "fixture"}}
+    assert post(client, a, url + "/sample", sample)["created"]
+    assert checked == [public(a), public(b)]
