@@ -131,7 +131,12 @@ void main() {
     Future<void> depart(int after) async {
       await hit('家人');
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('成员与退出家庭'));
+      if (find.text('家庭管理').evaluate().isNotEmpty) {
+        await hit('家庭管理');
+      } else {
+        await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
+        await hit('成员与退出家庭');
+      }
       await t.pumpAndSettle();
       await hit('退出家庭');
       await see('本人文件 1 份');
@@ -143,7 +148,7 @@ void main() {
       await see('迁移未完成');
       await hit('退出家庭');
       await hit('迁移并核对');
-      await see('已读回核对 1 份');
+      await see('已核对 1 份');
       if (phase == 6) {
         await repo.authenticated(
           (a, t) =>
@@ -156,7 +161,7 @@ void main() {
         await hit('退出家庭');
         await see('本人文件 2 份');
         await hit('迁移并核对');
-        await see('已读回核对 2 份');
+        await see('已核对 2 份');
       }
       link.dropExit = phase == 10;
       await hit('确认退出');
@@ -187,10 +192,15 @@ void main() {
     if (exits && phase >= 4 && phase != 5 && phase != 6) {
       await hit('家人');
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('成员与退出家庭'));
+      if (find.text('家庭管理').evaluate().isNotEmpty) {
+        await hit('家庭管理');
+      } else {
+        await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
+        await hit('成员与退出家庭');
+      }
       await t.pumpAndSettle();
       link.offline = true;
-      await hit('查看本人退家副本');
+      await hit('查看本机副本');
       if (phase >= 8) {
         final title = find.textContaining('样本 #${phase == 8 ? 77 : 78}');
         expect(title, findsOneWidget);

@@ -1414,32 +1414,32 @@ final class ChildRequest {
   const ChildRequest({
     required this.familyId,
     required this.rosterVersion,
-    required this.consentId,
     required this.requestId,
     required this.nickname,
     required this.parentRole,
+    required this.consentId,
   });
   final String familyId;
   final int rosterVersion;
-  final String consentId;
   final String requestId;
   final String nickname;
   final String parentRole;
+  final String consentId;
   factory ChildRequest.fromJson(Map<String, dynamic> data) => ChildRequest(
     familyId: data['familyId'] as String,
     rosterVersion: data['rosterVersion'] as int,
-    consentId: data['consentId'] as String,
     requestId: data['requestId'] as String,
     nickname: data['nickname'] as String,
     parentRole: data['parentRole'] as String,
+    consentId: data['consentId'] as String,
   );
   Map<String, dynamic> toJson() => {
     'familyId': familyId,
     'rosterVersion': rosterVersion,
-    'consentId': consentId,
     'requestId': requestId,
     'nickname': nickname,
     'parentRole': parentRole,
+    'consentId': consentId,
   };
 }
 
@@ -1524,6 +1524,7 @@ final class ChildSummary {
     required this.canInviteElder,
     required this.canInviteParent,
     required this.canInviteJoint,
+    this.jointNeedsVerification = false,
     required this.parentInvitations,
   });
   final String childRef;
@@ -1537,6 +1538,7 @@ final class ChildSummary {
   final bool canInviteElder;
   final bool canInviteParent;
   final bool canInviteJoint;
+  final bool jointNeedsVerification;
   final List<ParentNotice> parentInvitations;
   factory ChildSummary.fromJson(Map<String, dynamic> data) => ChildSummary(
     childRef: data['childRef'] as String,
@@ -1561,6 +1563,7 @@ final class ChildSummary {
     canInviteElder: data['canInviteElder'] as bool,
     canInviteParent: data['canInviteParent'] as bool,
     canInviteJoint: data['canInviteJoint'] as bool,
+    jointNeedsVerification: (data['jointNeedsVerification'] ?? false) as bool,
     parentInvitations: (data['parentInvitations'] as List)
         .map((item) => ParentNotice.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -1579,6 +1582,7 @@ final class ChildSummary {
     'canInviteElder': canInviteElder,
     'canInviteParent': canInviteParent,
     'canInviteJoint': canInviteJoint,
+    'jointNeedsVerification': jointNeedsVerification,
     'parentInvitations': parentInvitations
         .map((item) => item.toJson())
         .toList(),
@@ -1690,6 +1694,77 @@ final class CompleteTodo {
     'operatedMs': operatedMs,
     'seenSenderMs': seenSenderMs,
     'seenRecipientMs': seenRecipientMs,
+  };
+}
+
+final class ConfirmedChild {
+  const ConfirmedChild({
+    required this.requestId,
+    required this.nickname,
+    required this.parentRole,
+    required this.guardianConsent,
+    this.birthday = '',
+  });
+  final String requestId;
+  final String nickname;
+  final String parentRole;
+  final bool guardianConsent;
+  final String birthday;
+  factory ConfirmedChild.fromJson(Map<String, dynamic> data) => ConfirmedChild(
+    requestId: data['requestId'] as String,
+    nickname: data['nickname'] as String,
+    parentRole: data['parentRole'] as String,
+    guardianConsent: data['guardianConsent'] as bool,
+    birthday: (data['birthday'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'nickname': nickname,
+    'parentRole': parentRole,
+    'guardianConsent': guardianConsent,
+    'birthday': birthday,
+  };
+}
+
+final class ConfirmedFamilyChild {
+  const ConfirmedFamilyChild({
+    required this.familyId,
+    required this.rosterVersion,
+    required this.requestId,
+    required this.nickname,
+    required this.parentRole,
+    required this.guardianConsent,
+    this.birthday = '',
+    this.recipientId = '',
+  });
+  final String familyId;
+  final int rosterVersion;
+  final String requestId;
+  final String nickname;
+  final String parentRole;
+  final bool guardianConsent;
+  final String birthday;
+  final String recipientId;
+  factory ConfirmedFamilyChild.fromJson(Map<String, dynamic> data) =>
+      ConfirmedFamilyChild(
+        familyId: data['familyId'] as String,
+        rosterVersion: data['rosterVersion'] as int,
+        requestId: data['requestId'] as String,
+        nickname: data['nickname'] as String,
+        parentRole: data['parentRole'] as String,
+        guardianConsent: data['guardianConsent'] as bool,
+        birthday: (data['birthday'] ?? '') as String,
+        recipientId: (data['recipientId'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'rosterVersion': rosterVersion,
+    'requestId': requestId,
+    'nickname': nickname,
+    'parentRole': parentRole,
+    'guardianConsent': guardianConsent,
+    'birthday': birthday,
+    'recipientId': recipientId,
   };
 }
 
@@ -2031,18 +2106,21 @@ final class Departure {
     required this.rosterVersion,
     required this.target,
     required this.block,
+    this.canDissolve = false,
   });
   final String familyId;
   final String name;
   final int rosterVersion;
   final String target;
   final String block;
+  final bool canDissolve;
   factory Departure.fromJson(Map<String, dynamic> data) => Departure(
     familyId: data['familyId'] as String,
     name: data['name'] as String,
     rosterVersion: data['rosterVersion'] as int,
     target: data['target'] as String,
     block: data['block'] as String,
+    canDissolve: (data['canDissolve'] ?? false) as bool,
   );
   Map<String, dynamic> toJson() => {
     'familyId': familyId,
@@ -2050,6 +2128,7 @@ final class Departure {
     'rosterVersion': rosterVersion,
     'target': target,
     'block': block,
+    'canDissolve': canDissolve,
   };
 }
 
@@ -7099,27 +7178,27 @@ final class Slot {
 
 final class SoloChildRequest {
   const SoloChildRequest({
-    required this.consentId,
     required this.requestId,
     required this.nickname,
     required this.parentRole,
+    required this.consentId,
   });
-  final String consentId;
   final String requestId;
   final String nickname;
   final String parentRole;
+  final String consentId;
   factory SoloChildRequest.fromJson(Map<String, dynamic> data) =>
       SoloChildRequest(
-        consentId: data['consentId'] as String,
         requestId: data['requestId'] as String,
         nickname: data['nickname'] as String,
         parentRole: data['parentRole'] as String,
+        consentId: data['consentId'] as String,
       );
   Map<String, dynamic> toJson() => {
-    'consentId': consentId,
     'requestId': requestId,
     'nickname': nickname,
     'parentRole': parentRole,
+    'consentId': consentId,
   };
 }
 
@@ -7905,36 +7984,36 @@ final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
     required this.rosterVersion,
-    required this.consentId,
     required this.requestId,
     required this.nickname,
     required this.parentRole,
+    required this.consentId,
     required this.recipientId,
   });
   final String familyId;
   final int rosterVersion;
-  final String consentId;
   final String requestId;
   final String nickname;
   final String parentRole;
+  final String consentId;
   final String recipientId;
   factory WithParentRequest.fromJson(Map<String, dynamic> data) =>
       WithParentRequest(
         familyId: data['familyId'] as String,
         rosterVersion: data['rosterVersion'] as int,
-        consentId: data['consentId'] as String,
         requestId: data['requestId'] as String,
         nickname: data['nickname'] as String,
         parentRole: data['parentRole'] as String,
+        consentId: data['consentId'] as String,
         recipientId: data['recipientId'] as String,
       );
   Map<String, dynamic> toJson() => {
     'familyId': familyId,
     'rosterVersion': rosterVersion,
-    'consentId': consentId,
     'requestId': requestId,
     'nickname': nickname,
     'parentRole': parentRole,
+    'consentId': consentId,
     'recipientId': recipientId,
   };
 }
@@ -9585,6 +9664,20 @@ final class ApiClient {
     );
   }
 
+  Future<RegistrationResult> confirmFamilyChild(
+    ConfirmedFamilyChild body,
+    String token,
+  ) async {
+    return RegistrationResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-registrations/confirm',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<ParentResult> inviteParent(ParentRequest body, String token) async {
     return ParentResult.fromJson(
       await transport.send(
@@ -9627,6 +9720,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/solo-children',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RegistrationResult> confirmSoloChild(
+    ConfirmedChild body,
+    String token,
+  ) async {
+    return RegistrationResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/solo-children/confirm',
         body: body.toJson(),
         token: token,
       ),

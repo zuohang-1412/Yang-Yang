@@ -675,13 +675,6 @@ class _CareScreenState extends ConsumerState<CareScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Note(
-                    Icons.volunteer_activism_outlined,
-                    '按孩子和类别分别邀请。接受后到点核对实记，确认接手后按权限代记，到期停止读写，亲属关系不变。预览显示当前可见实记。',
-                    title: '换班交接',
-                    tint: Leaf.blush,
-                    tone: Leaf.clay,
-                  ),
                   if (_busy) const LinearProgressIndicator(),
                   if (_message case final message?)
                     Semantics(
@@ -751,6 +744,19 @@ class _CareScreenState extends ConsumerState<CareScreen>
                           },
                     child: const Text('临时照护'),
                   ),
+                  if (_grants.any((g) => g.status == 'pending'))
+                    const Section('待确认的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status == 'pending',
+                  ))
+                    _card(grant),
+                  if (_grants.any((g) => g.status == 'accepted'))
+                    const Section('已接受的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status == 'accepted',
+                  ))
+                    _card(grant),
+                  if (_options.isNotEmpty) const Section('安排照护'),
                   for (final child in _options)
                     _panel([
                       Text('${child.familyName} · 档案 ${child.childNumber}'),
@@ -760,7 +766,22 @@ class _CareScreenState extends ConsumerState<CareScreen>
                         child: Text('为${child.childName}安排照护'),
                       ),
                     ]),
-                  for (final grant in _grants) _card(grant),
+                  if (_grants.any(
+                    (g) => g.status != 'accepted' && g.status != 'pending',
+                  ))
+                    const Section('已结束的照护'),
+                  for (final grant in _grants.where(
+                    (g) => g.status != 'pending' && g.status != 'accepted',
+                  ))
+                    _card(grant),
+                  if (!_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 14),
+                      child: Text(
+                        '换班时先核对记录，再确认接手。照护权限到期后自动失效。',
+                        style: Leaf.caption,
+                      ),
+                    ),
                 ],
               ),
             ),

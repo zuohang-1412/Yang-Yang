@@ -48,6 +48,8 @@ void main() {
             case '/v1/partner-invitations':
               return ok({'items': [], 'history': []});
             case '/v1/elder-invitations':
+            case '/v1/rosters':
+            case '/v1/departures':
             case '/v1/elder-families':
               return ok({'items': []});
             case '/v1/families':
@@ -106,6 +108,7 @@ void main() {
               throw StateError(req.url.path);
           }
         });
+        await tapText(tester, '家庭管理');
         await tapText(tester, '添加孩子');
         expect(find.text('沿用档案 1'), findsOneWidget);
         expect(find.text('沿用档案 2'), findsOneWidget);
@@ -131,11 +134,20 @@ void main() {
         expect(find.textContaining('暂停合并'), findsOneWidget);
         expect(find.text('建档人 · 小禾'), findsNWidgets(2));
         await tapText(tester, '取消核对');
-        expect(find.text('仍要新建'), findsOneWidget);
+        expect(find.text('添加另一个孩子'), findsOneWidget);
         await tapText(tester, '沿用档案 2');
         await tapText(tester, '确认沿用');
         expect(reviews, 2);
-        expect(find.text('正在查看档案 2'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('two')),
+            matching: find.text('邀请长辈'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('邀请长辈'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         expect(
           find.text(multiple ? '4 位成员 · 1 个账号' : '3 位成员 · 1 个账号'),
           findsOneWidget,
@@ -153,6 +165,8 @@ void main() {
         case '/v1/partner-invitations':
           return ok({'items': [], 'history': []});
         case '/v1/elder-invitations':
+        case '/v1/rosters':
+        case '/v1/departures':
         case '/v1/elder-families':
           return ok({'items': []});
         case '/v1/families':
@@ -194,14 +208,15 @@ void main() {
           throw StateError(req.url.path);
       }
     });
+    await tapText(tester, '家庭管理');
     await tapText(tester, '添加孩子');
-    await tapText(tester, '仍要新建');
+    await tapText(tester, '添加另一个孩子');
     expect(find.textContaining('双胞胎'), findsWidgets);
     await tapText(tester, '取消');
     expect(checked, 0);
-    await tapText(tester, '仍要新建');
+    await tapText(tester, '添加另一个孩子');
     await tapText(tester, '为另一个孩子建档');
-    expect(checked, 1);
+    expect(checked, 0);
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
   });
 }

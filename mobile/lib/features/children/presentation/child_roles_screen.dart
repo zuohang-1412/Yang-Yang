@@ -8,6 +8,9 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../data/child_roles_repository.dart';
 import 'binding_screen.dart';
+import '../../birth_story.dart';
+import '../../identity/data/identity_repository.dart';
+import '../../family/presentation/invitation_widgets.dart';
 
 class ChildRolesScreen extends ConsumerStatefulWidget {
   const ChildRolesScreen({super.key});
@@ -40,11 +43,46 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
     setState(() => _foreground = active);
   }
 
+  Future<void> _story() async {
+    final repo = ref.read(identityProvider);
+    final revision = IdentityRepository.sessionRevision.value;
+    try {
+      final owner = await repo.diaryOwner();
+      if (!mounted ||
+          !_foreground ||
+          revision != IdentityRepository.sessionRevision.value) {
+        return;
+      }
+      if (owner == null) {
+        context.go('/');
+        return;
+      }
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => BirthStory(repo, owner)));
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('请解锁设备后重试。')));
+      }
+    } on ApiFailure {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('暂时无法打开，请稍后再试。')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_foreground) return const SizedBox.shrink();
     final roles = ref.watch(childRolesProvider);
     void refresh() => ref.invalidate(childRolesProvider);
+    Future<void> visit(String path) async {
+      await context.push(path);
+      if (mounted) refresh();
+    }
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -69,96 +107,6 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Note(
-                    Icons.shield_outlined,
-                    '每个孩子单独核验。代管人可以维护获准的资料。重大变更需要由有效监护人分别确认。',
-                    title: '监护与代管',
-                  ),
-                  Surface(
-                    padding: 4,
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: Mark(
-                            Icons.auto_stories_outlined,
-                            tone: Leaf.ochre,
-                            tint: Leaf.cream,
-                          ),
-                          title: const Text('本家成长代记'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () async {
-                            await context.push("/growth");
-                            if (context.mounted) refresh();
-                          },
-                        ),
-                        ListTile(
-                          leading: Mark(
-                            Icons.link_rounded,
-                            tone: Leaf.lake,
-                            tint: Leaf.sky,
-                          ),
-                          title: const Text('为原档案绑定本人账号'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () async {
-                            await Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => const BindingScreen(),
-                              ),
-                            );
-                            if (context.mounted) refresh();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Section('邀请与授权'),
-                  Surface(
-                    padding: 4,
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: Mark(
-                            Icons.home_outlined,
-                            tone: Leaf.green,
-                            tint: Leaf.mint,
-                          ),
-                          title: const Text('在另一个家沿用档案'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () async {
-                            await context.push('/home-joins');
-                            if (context.mounted) refresh();
-                          },
-                        ),
-                        ListTile(
-                          leading: Mark(
-                            Icons.how_to_reg_outlined,
-                            tone: Leaf.clay,
-                            tint: Leaf.blush,
-                          ),
-                          title: const Text('重大变更'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () async {
-                            await context.push('/guardian-reviews');
-                            if (context.mounted) refresh();
-                          },
-                        ),
-                        ListTile(
-                          leading: Mark(
-                            Icons.policy_outlined,
-                            tone: Leaf.green,
-                            tint: Leaf.mint,
-                          ),
-                          title: const Text('授权与复核'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () async {
-                            await context.push('/child-reviews');
-                            if (context.mounted) refresh();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Section('档案列表'),
                   roles.when(
                     skipLoadingOnRefresh: false,
                     loading: () => const LinearProgressIndicator(),
@@ -180,8 +128,8 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
                       );
                     },
                     data: (items) => items.isEmpty
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 32),
+                        ? const Surface(
+                            padding: 22,
                             child: Text(
                               '暂无可查看的孩子档案',
                               textAlign: TextAlign.center,
@@ -195,10 +143,72 @@ class _ChildRolesState extends ConsumerState<ChildRolesScreen>
                             ],
                           ),
                   ),
-                  const Text(
-                    '本地模拟核验，仅用于开发测试。',
-                    textAlign: TextAlign.center,
-                    style: _note,
+                  const Section('成长记录'),
+                  Surface(
+                    padding: 0,
+                    child: Column(
+                      children: [
+                        FamilyLink(
+                          Icons.auto_stories_outlined,
+                          '本家成长代记',
+                          () => visit('/growth'),
+                        ),
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                        FamilyLink(
+                          Icons.local_florist_outlined,
+                          '给宝宝留出生故事',
+                          _story,
+                          tone: Leaf.ochre,
+                          tint: Leaf.cream,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Section('监护与授权'),
+                  Surface(
+                    padding: 0,
+                    child: Column(
+                      children: [
+                        FamilyLink(
+                          Icons.how_to_reg_outlined,
+                          '重大变更',
+                          () => visit('/guardian-reviews'),
+                          note: '需监护人确认',
+                        ),
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                        FamilyLink(
+                          Icons.policy_outlined,
+                          '授权与复核',
+                          () => visit('/child-reviews'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Surface(
+                    padding: 0,
+                    child: ExpansionTile(
+                      title: Text(
+                        '绑定账号或沿用档案',
+                        style: Leaf.title.copyWith(fontSize: 16),
+                      ),
+                      childrenPadding: const EdgeInsets.only(bottom: 6),
+                      children: [
+                        FamilyLink(Icons.link_rounded, '为原档案绑定本人账号', () async {
+                          await Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => const BindingScreen(),
+                            ),
+                          );
+                          if (mounted) refresh();
+                        }),
+                        FamilyLink(
+                          Icons.home_outlined,
+                          '在另一个家沿用档案',
+                          () => visit('/home-joins'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -221,7 +231,7 @@ class _ChildCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 16),
+    margin: const EdgeInsets.only(bottom: 8),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: Colors.white,
@@ -274,7 +284,7 @@ class _ChildCard extends StatelessWidget {
             const SizedBox(width: 7),
             Expanded(
               child: Text(
-                item.canConfirmAsGuardian ? '你可以参与重大变更的确认' : '你没有这份档案的监护确认资格',
+                item.canConfirmAsGuardian ? '你可以确认重大变更' : '重大变更需由监护人确认',
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   height: 1.5,

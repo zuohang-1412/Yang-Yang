@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../assistant.dart' show AssistantButton;
 import '../../daily_plan.dart';
+import '../../child_home.dart';
 import '../../personal_tools.dart';
 import '../../service_exit.dart';
 import '../../care/presentation/care_screen.dart';

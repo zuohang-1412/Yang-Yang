@@ -543,22 +543,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const SizedBox(height: 9),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.mic_none),
-                          label: const Text("记一笔 · 语音记小事"),
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => VoiceNotes(
-                                widget.repository,
-                                profile.yangyangId,
+                        // The local-only build has no central add button or My tab.
+                        if (!serverRecordsEnabled) ...[
+                          const SizedBox(height: 9),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.mic_none),
+                            label: const Text("记一笔 · 语音记小事"),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => VoiceNotes(
+                                  widget.repository,
+                                  profile.yangyangId,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        ReceiptEntry(profile.yangyangId, widget.repository),
-                        PlanEntry(profile.yangyangId, widget.repository),
-                        PersonalTools(profile.yangyangId, widget.repository),
+                          ReceiptEntry(profile.yangyangId, widget.repository),
+                          PlanEntry(profile.yangyangId, widget.repository),
+                          PersonalTools(profile.yangyangId, widget.repository),
+                        ],
                         _Heading('今日待办', '全部待办', _openTasks),
                         if (summary != null)
                           Padding(
@@ -646,6 +649,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ChildHome(
                             widget.repository,
                             profile.yangyangId,
+                            mode: serverRecordsEnabled
+                                ? ChildHomeMode.pinned
+                                : ChildHomeMode.inline,
                             key: ValueKey((profile.yangyangId, _revision)),
                           ),
                         _Heading('最近时光', '全部时光', () => _switch(1)),

@@ -64,7 +64,8 @@ List<String>? voiceLabels(String answer, int count) {
 }
 
 class VoiceNotes extends ConsumerStatefulWidget {
-  const VoiceNotes(this.repo, this.owner, {super.key});
+  const VoiceNotes(this.repo, this.owner, {super.key, this.draftTitle});
+  final String? draftTitle;
   final IdentityRepository repo;
   final String owner;
   @override
@@ -301,8 +302,13 @@ class _VoiceNotesState extends ConsumerState<VoiceNotes>
   @override
   Widget build(BuildContext context) {
     final idle = !busy && !listening && !saving;
+    final prefix = widget.draftTitle?.trim() ?? '';
+    final note = input.text.trim();
+    final draft = note.isEmpty
+        ? null
+        : todoTitle(prefix.isEmpty ? note : '$prefix，$note');
     return Scaffold(
-      appBar: AppBar(title: const Text('语音记小事')),
+      appBar: AppBar(title: Text(widget.draftTitle == null ? '语音记小事' : '语音输入')),
       body: !active
           ? const Text('账号或家庭已变化')
           : SingleChildScrollView(
@@ -328,7 +334,20 @@ class _VoiceNotesState extends ConsumerState<VoiceNotes>
                     decoration: const InputDecoration(hintText: '买纸巾，然后取快递'),
                     onChanged: (_) => setState(clear),
                   ),
-                  if (idle)
+                  if (idle && widget.draftTitle != null) ...[
+                    if (note.isNotEmpty && draft == null)
+                      const Text('待办限一行，合计不超过 120 字。'),
+                    FilledButton(
+                      onPressed: draft == null
+                          ? null
+                          : () => Navigator.pop(context, draft),
+                      child: Text(prefix.isEmpty ? '填入待办' : '追加到待办'),
+                    ),
+                    TextButton(
+                      onPressed: prepare,
+                      child: const Text('拆成多条本机待办'),
+                    ),
+                  ] else if (idle)
                     FilledButton(
                       onPressed: prepare,
                       child: const Text('本机拆分并核对'),

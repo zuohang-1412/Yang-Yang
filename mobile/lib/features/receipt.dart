@@ -5,7 +5,9 @@ import 'package:uuid/uuid.dart';
 import 'expenses.dart';
 import 'identity/data/identity_repository.dart';
 
-({String merchant, String amount}) receiptFields(String text) {
+typedef ReceiptDraft = ({String merchant, String amount});
+
+ReceiptDraft receiptFields(String text) {
   final label = RegExp(
     r'^(?:实付(?:金额)?|实际支付|amount paid|paid)\s*[:：]?\s*',
     caseSensitive: false,
@@ -52,6 +54,9 @@ class ReceiptEntry extends StatelessWidget {
   const ReceiptEntry(this.owner, this.repo, {super.key});
   final String owner;
   final IdentityRepository repo;
+  Widget forDraft({required bool replaceAmount}) =>
+      _Receipt(this, replaceAmount: replaceAmount);
+
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
     icon: const Icon(Icons.receipt_long_outlined),
@@ -63,7 +68,8 @@ class ReceiptEntry extends StatelessWidget {
 }
 
 class _Receipt extends StatefulWidget {
-  const _Receipt(this.entry);
+  const _Receipt(this.entry, {this.replaceAmount});
+  final bool? replaceAmount;
   final ReceiptEntry entry;
   @override
   State<_Receipt> createState() => _ReceiptState();
@@ -193,17 +199,23 @@ class _ReceiptState extends State<_Receipt> {
 
   @override
   Widget build(BuildContext context) {
+    final forDraft = widget.replaceAmount != null;
     final cents = expenseCents(amount.text);
     final valid =
         validExpenseLabel(merchant.text) && cents != null && cents > 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('本人本机账本')),
+      appBar: AppBar(title: Text(forDraft ? '票据识别' : '本人本机账本')),
       body: !current
           ? const Text('范围已变化，请返回重开')
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                const Text('照片只在本机识别，不保存图片、原文和商品明细。确认后仅在本机记录商户、实付和时间，不进共同账本。'),
+                if (forDraft)
+                  const Text('照片仅在本机识别。填入草稿后，点保存才会同步到账户。')
+                else
+                  const Text(
+                    '照片只在本机识别，不保存图片、原文和商品明细。确认后仅在本机记录商户、实付和时间，不进共同账本。',
+                  ),
                 OutlinedButton(
                   onPressed: busy || reading ? null : scan,
                   child: const Text('选票据照片识别'),
@@ -235,10 +247,25 @@ class _ReceiptState extends State<_Receipt> {
                       : null,
                   title: const Text('已核对商户和实付金额'),
                 ),
-                FilledButton(
-                  onPressed: review && !busy ? () => ledger(true) : null,
-                  child: const Text('确认入账'),
-                ),
+                if (forDraft) ...[
+                  FilledButton(
+                    onPressed: review && !busy && !reading && current
+                        ? () => Navigator.pop<ReceiptDraft>(context, (
+                            amount: amount.text.trim(),
+                            merchant: merchant.text.trim(),
+                          ))
+                        : null,
+                    child: Text(widget.replaceAmount! ? '替换草稿金额' : '填入账目草稿'),
+                  ),
+                  TextButton(
+                    onPressed: review && !busy ? () => ledger(true) : null,
+                    child: const Text('仅存入本机账本'),
+                  ),
+                ] else
+                  FilledButton(
+                    onPressed: review && !busy ? () => ledger(true) : null,
+                    child: const Text('确认入账'),
+                  ),
                 TextButton(
                   onPressed: busy ? null : () => setState(clear),
                   child: const Text('取消草稿'),

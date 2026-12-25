@@ -5,11 +5,52 @@ import 'feeding.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app/design.dart';
 import 'diary.dart';
 import 'identity/data/identity_repository.dart';
 
+enum ChildHomeMode { inline, pinned, preferences, records }
+
+class ChildHomePage extends StatelessWidget {
+  const ChildHomePage(this.repo, this.owner, {super.key, this.records = false});
+  final IdentityRepository repo;
+  final String owner;
+  final bool records;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(records ? '常用记录' : '首页设置')),
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: Surface(
+              child: ChildHome(
+                repo,
+                owner,
+                mode: records
+                    ? ChildHomeMode.records
+                    : ChildHomeMode.preferences,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class ChildHome extends StatefulWidget {
-  const ChildHome(this.repo, this.owner, {super.key});
+  const ChildHome(
+    this.repo,
+    this.owner, {
+    super.key,
+    this.mode = ChildHomeMode.inline,
+  });
+  final ChildHomeMode mode;
   final IdentityRepository repo;
   final String owner;
   @override
@@ -86,6 +127,12 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
         rendered != generation ||
         revision != IdentityRepository.sessionRevision.value) {
       return;
+    }
+    if (widget.mode == ChildHomeMode.preferences) {
+      adjust = true;
+      edit = true;
+    } else if (widget.mode == ChildHomeMode.records) {
+      records = true;
     }
     final ticket = ++generation;
     bool active() =>
@@ -182,6 +229,9 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
           .push(MaterialPageRoute(builder: (_) => Diary(initialView: view)));
     }
 
+    final inline = widget.mode == ChildHomeMode.inline;
+    final pinned = widget.mode == ChildHomeMode.pinned;
+    final preferences = widget.mode == ChildHomeMode.preferences;
     final editing = settings;
     final recording = custom;
     final names = events.map((e) => e.name).toSet();
@@ -207,7 +257,9 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (personal != null) ...[
+        if (personal != null &&
+            (pinned || inline) &&
+            (personal.mood || personal.anniversary))
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 8,
@@ -224,13 +276,21 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ),
             ],
           ),
-          TextButton.icon(
-            icon: const Icon(Icons.tune),
-            onPressed: busy ? null : () => load(ticket, adjust: !adjusting),
-            label: Text(adjusting ? '完成调整' : '调整常用入口'),
-          ),
+        if (personal != null && (inline || preferences)) ...[
+          if (inline)
+            TextButton.icon(
+              icon: const Icon(Icons.tune),
+              onPressed: busy ? null : () => load(ticket, adjust: !adjusting),
+              label: Text(adjusting ? '完成调整' : '调整常用入口'),
+            ),
           if (adjusting) ...[
-            const Text('个人入口仅自己在本机可见。心情写入私人日记。隐藏入口会保留原选择和历史。'),
+            if (preferences) ...[
+              const Text('常用入口', style: Leaf.title),
+              const SizedBox(height: 6),
+              const Text('只调整本机首页。心情保存在私人日记里。', style: Leaf.caption),
+              const SizedBox(height: 10),
+            ] else
+              const Text('个人入口仅自己在本机可见。心情写入私人日记。隐藏入口会保留原选择和历史。'),
             Wrap(
               spacing: 8,
               children: [
@@ -267,56 +327,72 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ),
           ],
         ],
-        for (final row in rows.entries)
-          if (!row.value.hidden)
-            if (row.value.entry case final entry?)
-              ListTile(
-                leading: Icon(
-                  entry == HomeEntry.reading
-                      ? Icons.menu_book
-                      : Icons.restaurant,
-                ),
-                title: Text(
-                  entry == HomeEntry.reading ? '首页入口 · 阅读' : '首页入口 · 喂养',
-                ),
-                onTap: entry == HomeEntry.feeding
-                    ? () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => FeedingPage(
-                            widget.repo,
-                            row.key.target,
-                            row.key.label,
+        if (inline || pinned)
+          for (final row in rows.entries)
+            if (!row.value.hidden)
+              if (row.value.entry case final entry?)
+                ListTile(
+                  leading: Icon(
+                    entry == HomeEntry.reading
+                        ? Icons.menu_book
+                        : Icons.restaurant,
+                  ),
+                  title: Text(
+                    pinned
+                        ? (entry == HomeEntry.reading ? '阅读' : '喂养')
+                        : (entry == HomeEntry.reading
+                              ? '首页入口 · 阅读'
+                              : '首页入口 · 喂养'),
+                  ),
+                  onTap: entry == HomeEntry.feeding
+                      ? () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => FeedingPage(
+                              widget.repo,
+                              row.key.target,
+                              row.key.label,
+                            ),
                           ),
-                        ),
-                      )
-                    : null,
-                subtitle: Text(
-                  entry == HomeEntry.feeding
-                      ? row.key.label
-                      : '${row.key.label}\n已保留入口，记录功能尚未开放。',
+                        )
+                      : null,
+                  subtitle: Text(
+                    entry == HomeEntry.feeding
+                        ? row.key.label
+                        : '${row.key.label}\n已保留入口，记录功能尚未开放。',
+                  ),
                 ),
-              ),
-        TextButton.icon(
-          onPressed: busy ? null : () => load(ticket, edit: !editing),
-          icon: const Icon(Icons.tune),
-          label: Text(editing ? '收起设置' : '按人选择首页'),
-        ),
-        TextButton.icon(
-          onPressed: busy ? null : () => load(ticket, records: !recording),
-          icon: const Icon(Icons.add_circle_outline),
-          label: Text(recording ? '收起常用记录' : '常用记录'),
-        ),
+        if (inline) ...[
+          TextButton.icon(
+            onPressed: busy ? null : () => load(ticket, edit: !editing),
+            icon: const Icon(Icons.tune),
+            label: Text(editing ? '收起设置' : '按人选择首页'),
+          ),
+          TextButton.icon(
+            onPressed: busy ? null : () => load(ticket, records: !recording),
+            icon: const Icon(Icons.add_circle_outline),
+            label: Text(recording ? '收起常用记录' : '常用记录'),
+          ),
+        ],
         if (busy && (editing || recording))
           const LinearProgressIndicator()
-        else if (failed)
-          const Text('无法确认权限或选择有变化，请联网重新选择档案。')
+        else if (failed && !pinned)
+          TextButton.icon(
+            onPressed: () => load(ticket),
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('档案加载失败，点击重试'),
+          )
         else if ((editing || recording) && !busy) ...[
-          Text(
-            recording
-                ? '自定义记录仅本人在本机可见。切换孩子可保留草稿，收起后清空。'
-                : '仅在本机为自己设置。切换入口不会改变家人的首页或权限。',
-          ),
+          if (preferences) ...[
+            const Divider(),
+            const Text('孩子的常用入口', style: Leaf.title),
+            const SizedBox(height: 6),
+            const Text('选一个孩子，设置阅读或喂养入口。', style: Leaf.caption),
+          ] else if (recording) ...[
+            const Text('自定义记录仅自己可见。切换孩子会保留草稿，离开后清空。', style: Leaf.caption),
+          ] else
+            const Text('仅在本机为自己设置。切换入口不会改变家人的首页或权限。'),
+          const SizedBox(height: 12),
           if (recording)
             OutlinedButton(
               onPressed: () => Navigator.push(
@@ -337,12 +413,26 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
               ),
               child: const Text('本人 · 记录排便'),
             ),
-          if (rows.isEmpty) const Text('暂无可代管的未绑定孩子档案'),
+          if (rows.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                inline ? '暂无可代管的未绑定孩子档案' : '暂无可选的孩子档案',
+                style: Leaf.caption,
+              ),
+            ),
           for (final item in rows.keys)
-            OutlinedButton(
-              onPressed: () =>
-                  load(ticket, edit: editing, records: recording, child: item),
-              child: Text(item.label),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: OutlinedButton(
+                onPressed: () => load(
+                  ticket,
+                  edit: editing,
+                  records: recording,
+                  child: item,
+                ),
+                child: Text(item.label),
+              ),
             ),
           if (recording && child != null) ...[
             Text('正在记录 · ${child.label}'),

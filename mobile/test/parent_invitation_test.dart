@@ -22,6 +22,9 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(sending ? a : b);
+          case '/v1/rosters':
+          case '/v1/departures':
+            return Response('{"items":[]}', 200);
           case '/v1/elder-invitations':
             return Response('{"items":[]}', 200);
           case '/v1/elder-families':
@@ -97,6 +100,7 @@ void main() {
         }
       });
       if (sending) {
+        await tapText(tester, '豆豆');
         await tapText(tester, '邀请另一位家长');
         expect(find.textContaining('YY0000000002'), findsWidgets);
         await tapText(tester, '取消');
@@ -108,6 +112,7 @@ void main() {
         await tapText(tester, '确认撤回');
         expect(calls, 2);
       } else {
+        await tapText(tester, '豆豆有邀请待确认');
         await tapText(tester, '确认亲子关系');
         expect(find.textContaining('代管'), findsWidgets);
         await tapText(tester, '爸爸');
@@ -115,8 +120,11 @@ void main() {
         await tapText(tester, '仅确认亲子关系');
         expect(calls, 1);
         expect(find.textContaining('阿远是爸爸'), findsOneWidget);
+        expect(find.text('亲子关系已确认'), findsOneWidget);
         expect(find.text('邀请共同代管'), findsNothing);
       }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
     });
   }
@@ -133,6 +141,9 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(b);
+          case '/v1/rosters':
+          case '/v1/departures':
+            return Response('{"items":[]}', 200);
           case '/v1/elder-invitations':
             return Response('{"items":[]}', 200);
           case '/v1/elder-families':
@@ -196,6 +207,7 @@ void main() {
             throw StateError('unexpected');
         }
       });
+      await tapText(tester, '家庭管理');
       await tapText(tester, '接受代管邀请');
       await tapText(tester, '同意参与代管');
       expect(decisions, ['accept_joint']);

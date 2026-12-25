@@ -640,83 +640,115 @@ class _ContentState extends ConsumerState<ContentScreen> {
   Widget controls(ContentRow row) {
     final granted = row.permissions.split(',');
     final id = (row.outgoing ? row.recipient : row.creator).substring(0, 6);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(),
-        if (row.asset == "home") const Text("居家阅读"),
-        if (row.asset == "group") const Text("甲乙合影"),
-        if (!row.outgoing)
-          for (final g in row.grants)
-            if (cache.previews[access(row, g.key)] case final value?)
-              Text(value),
-        if (row.recordText.isNotEmpty)
-          TextButton(
-            onPressed: busy ? null : () => remove(row),
-            child: Text(row.outgoing ? '删除共同记录' : '从我这里移除'),
+    final label = switch (row.asset) {
+      'home' => '居家阅读',
+      'group' => '甲乙合影',
+      _ => '春游',
+    };
+    return Padding(
+      key: ValueKey((
+        row.familyId,
+        row.creator,
+        row.recipient,
+        row.asset,
+        row.outgoing,
+      )),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Surface(
+        padding: 0,
+        child: ExpansionTile(
+          maintainState: true,
+          title: Text(
+            '$label · ${row.outgoing ? "授权给" : "来自"}${row.name}',
+            style: Leaf.title.copyWith(fontSize: 16),
           ),
-        if (row.recordText.isNotEmpty) Text('共同记录 · ${row.recordText}'),
-        if (!row.outgoing &&
-            granted.contains('view') &&
-            granted.contains('edit'))
-          _Editor(
-            key: ValueKey(draftKey(row)),
-            row: row,
-            save: busy ? null : updateRecord,
-            invalidate: () {
-              setState(() {
-                rows.removeWhere((r) => !r.outgoing);
-                cache.previews.clear();
-                message = '记录或权限已变化，请刷新核对';
-              });
-            },
+          subtitle: Text(
+            '${row.home} · ${row.familyId.substring(0, 6)}　成员 $id',
+            style: Leaf.caption,
           ),
-        Text('${row.home} · ${row.familyId.substring(0, 6)}'),
-        Text('${row.outgoing ? "授权给" : "来自"} ${row.name} · $id'),
-        Wrap(
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const Divider(height: 16),
             if (!row.outgoing)
-              for (final k in ['share', 'transfer'])
-                if (granted.contains(k))
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() {
-                            final a = access(row, k);
-                            if (!cache.pending.add(a)) cache.pending.remove(a);
-                          }),
-                    child: Text(
-                      '${cache.pending.contains(access(row, k)) ? "取消暂存" : "暂存"}${labels[k]}',
-                    ),
-                  ),
-            for (final e in labels.entries)
-              if (row.outgoing || granted.contains(e.key))
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : row.asset != "spring"
-                      ? () => submit([row], "use", e.key)
-                      : () => load(
-                          ContentAction(
-                            familyId: row.familyId,
-                            creator: row.creator,
-                            recipient: row.recipient,
-                            key: e.key,
-                            mode: !row.outgoing
-                                ? 'use'
-                                : granted.contains(e.key)
-                                ? 'deny'
-                                : 'allow',
-                          ),
-                          row.outgoing ? null : access(row, e.key),
+              for (final g in row.grants)
+                if (cache.previews[access(row, g.key)] case final value?)
+                  Text(value),
+            if (row.recordText.isNotEmpty)
+              TextButton(
+                onPressed: busy ? null : () => remove(row),
+                child: Text(row.outgoing ? '删除共同记录' : '从我这里移除'),
+              ),
+            if (row.recordText.isNotEmpty) Text('共同记录 · ${row.recordText}'),
+            if (!row.outgoing &&
+                granted.contains('view') &&
+                granted.contains('edit'))
+              _Editor(
+                key: ValueKey(draftKey(row)),
+                row: row,
+                save: busy ? null : updateRecord,
+                invalidate: () {
+                  setState(() {
+                    rows.removeWhere((r) => !r.outgoing);
+                    cache.previews.clear();
+                    message = '记录或权限已变化，请刷新核对';
+                  });
+                },
+              ),
+            Text(
+              row.permissions.isEmpty
+                  ? '尚未授权'
+                  : '已授权 · ${granted.map((k) => labels[k] ?? k).join('、')}',
+              style: Leaf.caption,
+            ),
+            Wrap(
+              children: [
+                if (!row.outgoing)
+                  for (final k in ['share', 'transfer'])
+                    if (granted.contains(k))
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                final a = access(row, k);
+                                if (!cache.pending.add(a)) {
+                                  cache.pending.remove(a);
+                                }
+                              }),
+                        child: Text(
+                          '${cache.pending.contains(access(row, k)) ? "取消暂存" : "暂存"}${labels[k]}',
                         ),
-                  child: Text(
-                    '${row.outgoing ? (granted.contains(e.key) ? "撤销" : "允许") : "使用"}${e.value}',
-                  ),
-                ),
+                      ),
+                for (final e in labels.entries)
+                  if (row.outgoing || granted.contains(e.key))
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : row.asset != "spring"
+                          ? () => submit([row], "use", e.key)
+                          : () => load(
+                              ContentAction(
+                                familyId: row.familyId,
+                                creator: row.creator,
+                                recipient: row.recipient,
+                                key: e.key,
+                                mode: !row.outgoing
+                                    ? 'use'
+                                    : granted.contains(e.key)
+                                    ? 'deny'
+                                    : 'allow',
+                              ),
+                              row.outgoing ? null : access(row, e.key),
+                            ),
+                      child: Text(
+                        '${row.outgoing ? (granted.contains(e.key) ? "撤销" : "允许") : "使用"}${e.value}',
+                      ),
+                    ),
+              ],
+            ),
           ],
         ),
-      ],
+      ),
     );
   }
 
@@ -726,7 +758,7 @@ class _ContentState extends ConsumerState<ContentScreen> {
       ? Scaffold(appBar: AppBar(title: const Text('账号变化，请重新打开')))
       : Scaffold(
           appBar: AppBar(
-            title: const Text('内容权限'),
+            title: const Text('共享与权限'),
             actions: [
               IconButton(
                 onPressed: busy ? null : () => load(),
@@ -761,12 +793,22 @@ class _ContentState extends ConsumerState<ContentScreen> {
                     children: [
                       const Note(
                         Icons.lock_outline_rounded,
-                        '春游 · 本地模拟记录\n每项单独生效。查看仅提供预览，下载可取原件。分享摘要或转交副本至接收人模拟收件箱，撤销无法收回已另存的副本。暂存仅在本页有效。',
+                        '按记录分别授权。查看只提供预览，下载可保存原件。撤销后无法收回已保存的副本。',
                         tint: Leaf.sky,
                         tone: Leaf.lake,
                       ),
                       if (!busy && rows.isEmpty && message.isEmpty)
                         const Text('暂无可授权的成年家人'),
+                      if (rows.any((r) => !r.outgoing)) const Section('家人分享给我'),
+                      for (final row in rows.where((r) => !r.outgoing))
+                        controls(row),
+                      if (rows.any((r) => r.outgoing && r.asset == 'spring'))
+                        const Section('我分享给家人'),
+                      for (final row in rows.where(
+                        (r) => r.outgoing && r.asset == 'spring',
+                      ))
+                        controls(row),
+                      if (rows.any((r) => r.outgoing)) const Section('批量管理'),
                       if (trash.isNotEmpty)
                         ExpansionTile(
                           title: const Text('家庭记录回收站'),
@@ -790,8 +832,6 @@ class _ContentState extends ConsumerState<ContentScreen> {
                               ),
                           ],
                         ),
-                      for (final row in rows.where((r) => !r.outgoing))
-                        controls(row),
                       for (final id
                           in rows
                               .where((r) => r.outgoing)
@@ -802,10 +842,13 @@ class _ContentState extends ConsumerState<ContentScreen> {
                               .where((r) => r.outgoing && r.familyId == id)
                               .toList(),
                         ),
-                      for (final row in rows.where(
-                        (r) => r.outgoing && r.asset == "spring",
-                      ))
-                        controls(row),
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          '这里使用示例记录。分享摘要和转交副本仅在模拟收件箱中展示，暂存内容仅在本页有效。',
+                          style: Leaf.caption,
+                        ),
+                      ),
                     ],
                   ),
                 ),

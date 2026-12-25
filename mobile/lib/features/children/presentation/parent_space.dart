@@ -37,8 +37,9 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
         if (!mounted) return;
         final message = switch (result.status) {
           'declined' => '已拒绝，原有权限不变。',
-          'pending' => '已记录，仍需其他确认。',
-          _ => notice.kind == 'parent' ? '亲子关系已确认。' : '已确认，可在孩子的档案查看代管人。',
+          'pending' => '已提交，等待确认',
+          'accepted' => notice.kind == 'parent' ? '亲子关系已确认' : '已开启共同代管',
+          _ => '邀请已失效',
         };
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -135,7 +136,7 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
           ),
           const SizedBox(height: 12),
           if (linked)
-            const Text('已沿用孩子的原档案。代管权限需另行确认。', style: _body)
+            const Text('共同代管需另行确认。', style: _body)
           else ...[
             Text(
               '有效至 ${end.year} 年 ${end.month} 月 ${end.day} 日 ${end.hour}:${end.minute.toString().padLeft(2, '0')}',
@@ -184,8 +185,8 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
     final box = _box;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('家长与孩子'),
-        backgroundColor: Colors.transparent,
+        title: const Text('亲子邀请'),
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         scrolledUnderElevation: 0,
         actions: [
           IconButton(
@@ -211,38 +212,31 @@ class _ParentSpaceState extends ConsumerState<ParentSpace> {
                       child: Text(error, style: _body),
                     ),
                   if (box != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(22),
-                      child: Image.asset(
-                        'assets/meadow.png',
-                        fit: BoxFit.cover,
-                        height: 155,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    for (final item in box.items) _card(item),
+                    if (box.items.isEmpty)
+                      const Note(Icons.mail_outline_rounded, '暂无亲子邀请')
+                    else ...[
+                      if (box.items.any((item) => item.status != 'accepted'))
+                        const Section('待确认'),
+                      for (final item in box.items.where(
+                        (item) => item.status != 'accepted',
+                      ))
+                        _card(item),
+                      if (box.items.any((item) => item.status == 'accepted'))
+                        const Section('已确认'),
+                      for (final item in box.items.where(
+                        (item) => item.status == 'accepted',
+                      ))
+                        _card(item),
+                    ],
                     if (box.hasHome) ...[
-                      const Text('在原来的小家继续', style: _heading),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '从孩子的档案旁邀请另一位家长。添加孩子前，请先核对家里的名单。',
-                        style: _body,
-                      ),
-                      const SizedBox(height: 20),
                       FilledButton(
-                        onPressed: _busy
-                            ? null
-                            : () => context.push('/invitations'),
+                        onPressed: _busy ? null : () => context.pop(),
                         child: const Text('查看我的小家'),
                       ),
                     ] else ...[
-                      const Text('一个人也能为孩子建家', style: _heading),
+                      const Text('为孩子建一个小家', style: _heading),
                       const SizedBox(height: 10),
-                      const Text(
-                        '先为还没有档案的孩子建家，以后再邀请家人。孩子已有档案时，请让建档人邀请你，避免重复建档。',
-                        style: _body,
-                      ),
+                      const Text('孩子已有档案？请建档人邀请你。', style: _body),
                       const SizedBox(height: 20),
                       FilledButton(
                         onPressed: _busy ? null : _start,

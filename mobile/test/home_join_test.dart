@@ -33,6 +33,7 @@ void main() {
       }
       return handler(req);
     }, entry: '孩子的档案');
+    await tapText(tester, '绑定账号或沿用档案');
     await tapText(tester, '在另一个家沿用档案');
   }
 

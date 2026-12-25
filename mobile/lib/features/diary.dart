@@ -27,6 +27,8 @@ import '../api/transport.dart';
 import 'moment_record.dart';
 import '../app/design.dart';
 import 'todo.dart';
+import 'receipt.dart';
+import 'child_home.dart';
 import 'task_week.dart';
 import 'anniversary.dart';
 import 'archive_marks.dart';
@@ -2826,6 +2828,41 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _readReceipt() async {
+    final id = owner;
+    if (id == null || busy || !active) return;
+    final repo = ref.read(identityProvider);
+    final scope = IdentityRepository.receiptScope.value;
+    final previous = detail.text;
+    FocusScope.of(context).unfocus();
+    final draft = await Navigator.push<ReceiptDraft>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReceiptEntry(
+          id,
+          repo,
+        ).forDraft(replaceAmount: previous.trim().isNotEmpty),
+      ),
+    );
+    if (draft == null ||
+        !active ||
+        await repo.diaryOwner() != id ||
+        !active ||
+        owner != id ||
+        scope != IdentityRepository.receiptScope.value ||
+        view != DiaryView.write ||
+        editing != null ||
+        kind != '账目' ||
+        busy ||
+        previous != detail.text) {
+      return;
+    }
+    setState(() {
+      detail.text = draft.amount;
+      if (body.text.trim().isEmpty) body.text = draft.merchant;
+    });
+  }
+
   Widget _accountRecordFields(bool Function() stillHere) {
     final creating = editing == null;
     final media = kind == '时光日记';
@@ -2921,6 +2958,13 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 _ => '支出金额（元）',
               },
               helperText: kind == '购物清单' ? prompts[kind] : null,
+              suffixIcon: modern && creating && kind == '账目'
+                  ? TextButton.icon(
+                      onPressed: busy ? null : _readReceipt,
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('票据识别'),
+                    )
+                  : null,
             ),
           ),
         ],
@@ -4262,7 +4306,36 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                         _ => '仅自己可见，保存后可选择分享。',
                       }, style: Leaf.caption),
                       const SizedBox(height: 16),
-                      _typePicker(),
+                      if (modern && kind == '健康')
+                        Row(
+                          children: [
+                            Expanded(child: _typePicker()),
+                            const SizedBox(width: 8),
+                            TextButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      FocusScope.of(context).unfocus();
+                                      final page = ChildHomePage(
+                                        ref.read(identityProvider),
+                                        owner!,
+                                        records: true,
+                                      );
+                                      Navigator.push<void>(
+                                        context,
+                                        MaterialPageRoute(builder: (_) => page),
+                                      );
+                                    },
+                              icon: const Icon(
+                                Icons.baby_changing_station_outlined,
+                                size: 19,
+                              ),
+                              label: const Text('常用记录'),
+                            ),
+                          ],
+                        )
+                      else
+                        _typePicker(),
                       SizedBox(height: special == null ? 8 : 20),
                     ],
                     if (letters)

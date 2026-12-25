@@ -90,8 +90,8 @@ void main() {
     expect(find.text('日常代管人'), findsNWidgets(2));
     expect(find.textContaining('主要代管'), findsOneWidget);
     expect(find.textContaining('共同代管'), findsOneWidget);
-    expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
-    expect(find.text('你没有这份档案的监护确认资格'), findsOneWidget);
+    expect(find.text('你可以确认重大变更'), findsOneWidget);
+    expect(find.text('重大变更需由监护人确认'), findsOneWidget);
     await tester.tap(find.byTooltip('刷新孩子档案'));
     await tester.pumpAndSettle();
     expect(calls, 2);

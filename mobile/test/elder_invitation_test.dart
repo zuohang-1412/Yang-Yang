@@ -87,6 +87,9 @@ void main() {
                     },
                 ],
               });
+            case '/v1/rosters':
+            case '/v1/departures':
+              return Response('{"items":[]}', 200);
             case '/v1/elder-candidates':
             case '/v1/elder-invitations':
               if (request.method == 'GET') {
@@ -123,6 +126,7 @@ void main() {
           }
         });
         if (sending) {
+          await tapText(tester, '豆豆');
           await tapText(tester, '邀请长辈');
           expect(
             tester.widget<AppBar>(find.byType(AppBar)).systemOverlayStyle,
@@ -155,6 +159,8 @@ void main() {
           expect(sent, false);
           await tapText(tester, '重试同一请求');
           expect(sent, true);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
           expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
           expect(find.text('撤回长辈邀请'), findsOneWidget);
         } else {

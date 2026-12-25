@@ -70,6 +70,7 @@ void main() {
     expect(find.textContaining('，小禾'), findsOneWidget);
     await tap(find.text('孩子的档案'));
     await checkGrowth();
+    await tap(find.text('绑定账号或沿用档案'));
     await tap(find.text('为原档案绑定本人账号'));
     await tap(find.textContaining('绑定本人手机号'));
     await fill('档案昵称', '豆豆');

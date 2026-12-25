@@ -31,6 +31,21 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> openArchive() async {
+      final archive = find.text('孩子的档案');
+      final manage = find.text('家庭管理');
+      final more = find.text('更多服务');
+      if (archive.evaluate().isEmpty &&
+          manage.evaluate().isEmpty &&
+          more.evaluate().isEmpty) {
+        await tap(find.text('家人').last);
+      }
+      if (archive.evaluate().isEmpty) {
+        await tap(manage.evaluate().isNotEmpty ? manage : more);
+      }
+      await tap(archive);
+    }
+
     Future<void> capture(String name) async {
       if (hold > 0) {
         debugPrint('YY_SCREEN_$name');
@@ -67,7 +82,8 @@ void main() {
     await tap(find.byTooltip('返回首页'));
     const joinMode = String.fromEnvironment('YY_HOME_JOIN');
     if (joinMode.isNotEmpty) {
-      await tap(find.text('孩子的档案'));
+      await openArchive();
+      await tap(find.text('绑定账号或沿用档案'));
       await tap(find.text('在另一个家沿用档案'));
       Future<void> accept(Finder action) async {
         await tap(action);
@@ -120,14 +136,15 @@ void main() {
     const inviteJoint = bool.fromEnvironment('YY_INVITE_JOINT');
     const approveJoint = bool.fromEnvironment('YY_APPROVE_JOINT');
     if (inviteParent || inviteJoint || approveJoint) {
-      await tap(find.text('小家与邀请'));
+      await tap(find.text('家人').last);
       expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
       expect(find.text('豆豆'), findsOneWidget);
+      await tap(find.text('豆豆'));
       if (inviteParent) {
         await tap(find.text('邀请另一位家长'));
         await capture('PARENTCHECK');
         await tap(find.text('发送亲子邀请'));
-        await tap(find.byTooltip('刷新邀请'));
+        await tap(find.byTooltip('刷新家庭名单'));
         expect(find.text('等待阿远确认亲子邀请'), findsOneWidget);
         await capture('PARENTINVITE');
       } else if (inviteJoint) {
@@ -135,7 +152,7 @@ void main() {
         await tap(find.text('邀请共同代管'));
         await capture('JOINTCHECK');
         await tap(find.text('发送代管邀请'));
-        await tap(find.byTooltip('刷新邀请'));
+        await tap(find.byTooltip('刷新家庭名单'));
         expect(find.text('等待阿远确认代管邀请'), findsOneWidget);
         await capture('JOINTINVITE');
       }
@@ -143,7 +160,7 @@ void main() {
         await tap(find.text('同意代管'));
         await capture('REVIEW');
         await tap(find.text('确认同意'));
-        await tap(find.byTooltip('刷新邀请'));
+        await tap(find.byTooltip('刷新家庭名单'));
         expect(find.text('同意代管'), findsNothing);
         expect(find.text('阿远是爸爸'), findsOneWidget);
       }
@@ -209,7 +226,7 @@ void main() {
       await tester.pumpAndSettle();
       await capture('RELATIVES');
       await tap(find.byType(BackButton));
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       expect(find.textContaining('小禾（我） · 主要代管'), findsOneWidget);
       expect(find.textContaining('阿远 · 共同代管'), findsOneWidget);
       for (final name in ['云姨', '明叔', '林伯', '桂姨']) {
@@ -347,19 +364,21 @@ void main() {
     const soloId = String.fromEnvironment('YY_SOLO_PARENT');
     if (soloId.isNotEmpty) {
       expect(soloId, matches(r'^YY[0-9]{10}$'));
-      await tap(find.text('家长与孩子'));
+      await tap(find.text('家人'));
+      await tap(find.text('邀请'));
+      await tap(find.text('亲子邀请'));
       if (find.text('为孩子建家').evaluate().isNotEmpty) {
         await tap(find.text('为孩子建家'));
         await tap(find.text('暂不建档'));
         await tap(find.text('为孩子建家'));
-        await tap(find.text('核验建档同意'));
         await tester.enterText(find.byType(TextField), '小满');
         await tap(find.text('妈妈'));
         expect(find.text('同时邀请另一位家长'), findsNothing);
-        await tap(find.text('预览档案'));
-        expect(find.text('确认建家并添加孩子'), findsOneWidget);
+        await tap(find.text('下一步'));
+        expect(find.text('确认添加孩子'), findsOneWidget);
         await capture('SOLOPREVIEW');
-        await tap(find.text('确认建档'));
+        await tap(find.text('我已获得监护人同意，为孩子建立档案'));
+        await tap(find.text('确认添加'));
       }
       await tap(find.text('查看我的小家'));
       expect(find.text('小满'), findsOneWidget);
@@ -394,7 +413,7 @@ void main() {
       await tap(find.byType(BackButton));
       await tap(find.byType(BackButton));
       await tap(find.byType(BackButton));
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       expect(find.text('小满'), findsOneWidget);
       expect(find.textContaining('知夏（我） · 主要代管'), findsOneWidget);
       expect(find.textContaining('阿江'), findsNothing);
@@ -402,21 +421,22 @@ void main() {
     }
     if (const bool.fromEnvironment('YY_CHECK_PROFILES')) {
       const twinsHold = int.fromEnvironment('YY_TWIN_HOLD');
-      await tap(find.text('小家与邀请'));
+      await tap(find.text('家人'));
       Future<void> create({required bool twin}) async {
+        await tap(find.text('家庭管理'));
         await tap(find.text('添加孩子'));
         if (twin) {
-          await tap(find.text('仍要新建'));
+          await tap(find.text('添加另一个孩子'));
           expect(find.textContaining('双胞胎'), findsWidgets);
           await capture('TWINCHECK');
           await tap(find.text('为另一个孩子建档'));
-        } else {
-          await tap(find.text('核验建档同意'));
         }
         await tester.enterText(find.byType(TextField), 'AnAn');
         await tap(find.text('妈妈'));
-        await tap(find.text('预览档案'));
-        await tap(find.text('确认建档'));
+        await tap(find.text('下一步'));
+        await tap(find.text('我已获得监护人同意，为孩子建立档案'));
+        await tap(find.text('确认添加'));
+        await tap(find.byType(BackButton));
       }
 
       if (find.text('AnAn').evaluate().isEmpty) {
@@ -433,6 +453,7 @@ void main() {
       expect(find.text('AnAn'), findsNWidgets(2));
       expect(find.text('4 位成员 · 2 个账号'), findsOneWidget);
       await capture('TWINSAVED');
+      await tap(find.text('家庭管理'));
       await tap(find.text('添加孩子'));
       await tap(find.text('核对两份档案'));
       expect(find.textContaining('暂停合并'), findsOneWidget);
@@ -443,7 +464,16 @@ void main() {
       await tap(find.text('沿用档案 2'));
       await capture('REVIEWTWO');
       await tap(find.text('确认沿用'));
-      expect(find.text('正在查看档案 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('档案 2'),
+            matching: find.byType(ListTile),
+          ),
+          matching: find.byIcon(Icons.expand_less_rounded),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('AnAn'), findsNWidgets(2));
       await capture('EXACTTWIN');
       await tap(find.byType(BackButton));
@@ -514,8 +544,8 @@ void main() {
       await tap(find.byType(BackButton));
     }
     if (const bool.fromEnvironment('YY_REVIEW_RESUME')) {
-      await tap(find.text('孩子的档案'));
-      expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
+      await openArchive();
+      expect(find.text('你可以确认重大变更'), findsOneWidget);
       await tap(find.text('授权与复核'));
       await tap(find.text('监护资格存疑'));
       expect(find.text('确认申请复核'), findsOneWidget);
@@ -538,7 +568,7 @@ void main() {
       await tap(find.byType(BackButton));
     }
     if (const bool.fromEnvironment('YY_WITHDRAW_JOINT')) {
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       await tap(find.text('授权与复核'));
       expect(find.textContaining('授权尾号'), findsOneWidget);
       await tap(find.text('申请撤回'));
@@ -554,7 +584,7 @@ void main() {
       await tap(find.byType(BackButton));
     }
     if (const bool.fromEnvironment('YY_CHECK_APPEAL')) {
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       await tap(find.text('授权与复核'));
       expect(find.text('小苗 · 云枫'), findsOneWidget);
       expect(find.textContaining('授权尾号'), findsOneWidget);
@@ -576,7 +606,7 @@ void main() {
         fail('未收到模拟复核结果。');
       }
 
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       await tap(find.text('授权与复核'));
       expect(find.text('小苗 · 云枫'), findsOneWidget);
       expect(find.text('豆豆 · 云枫'), findsOneWidget);
@@ -629,7 +659,7 @@ void main() {
       }
       expect(find.text('撤回代管邀请'), findsOneWidget);
       await tap(find.byType(BackButton));
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       expect(find.textContaining('阿江 · 共同代管'), findsNothing);
       await tap(find.text('重大变更'));
       if (find.textContaining('0 / 2').evaluate().isNotEmpty) {
@@ -663,36 +693,38 @@ void main() {
       await tap(find.byType(BackButton));
     }
     if (addChild) {
-      await tap(find.text('小家与邀请'));
-      expect(find.text('2 位成员 · 已确认伴侣关系'), findsOneWidget);
+      await tap(find.text('家人'));
+      expect(find.text('2 位家人'), findsOneWidget);
+      expect(find.text('添加孩子'), findsNothing);
+      await tap(find.text('家庭管理'));
       await tap(find.text('添加孩子'));
-      await tap(find.text('核验建档同意'));
       await tester.enterText(find.byType(TextField), '豆豆');
       await tap(find.text('妈妈'));
-      await tap(find.text('预览档案'));
+      await tap(find.text('下一步'));
       expect(find.textContaining('主要代管人'), findsOneWidget);
       await capture('PREVIEW');
-      await tap(find.text('确认建档'));
+      await tap(find.text('我已获得监护人同意，为孩子建立档案'));
+      await tap(find.text('确认添加'));
+      await tap(find.byType(BackButton));
       expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
       await tap(find.byTooltip('刷新邀请'));
       expect(find.text('豆豆'), findsOneWidget);
       await capture('THREE');
-      await tap(find.byType(BackButton));
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       expect(find.text('豆豆'), findsOneWidget);
       expect(find.textContaining('主要代管'), findsOneWidget);
-      expect(find.text('你没有这份档案的监护确认资格'), findsOneWidget);
+      expect(find.text('重大变更需由监护人确认'), findsOneWidget);
       await capture('MANAGER');
       await tap(find.byType(BackButton));
     }
     if (checkRoles) {
-      await tap(find.text('孩子的档案'));
+      await openArchive();
       expect(find.text('豆豆'), findsOneWidget);
       expect(find.text('暖暖'), findsOneWidget);
       expect(find.text('有效监护人'), findsNWidgets(2));
       expect(find.text('日常代管人'), findsNWidgets(2));
-      expect(find.text('你可以参与重大变更的确认'), findsOneWidget);
-      expect(find.text('你没有这份档案的监护确认资格'), findsOneWidget);
+      expect(find.text('你可以确认重大变更'), findsOneWidget);
+      expect(find.text('重大变更需由监护人确认'), findsOneWidget);
       await capture('ROLES');
       await tap(find.byTooltip('刷新孩子档案'));
       expect(find.text('豆豆'), findsOneWidget);

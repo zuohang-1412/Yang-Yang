@@ -159,6 +159,7 @@ void main() {
     );
     await see('家人');
     await hit('家人');
+    await hit('孩子的档案');
     await hit('给宝宝留出生故事');
     await see(' · 豆豆（');
     final label = t.widget<Text>(find.textContaining(' · 豆豆（')).data!;

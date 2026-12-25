@@ -8,12 +8,12 @@ import 'family_support.dart';
 
 void main() {
   for (final competing in [false, true]) {
-    testWidgets(competing ? '名单变化后必须重新核对，不能自动重复建档' : '先核验同意，再预览称呼并确认建档', (
+    testWidgets(competing ? '名单变化后必须重新核对，不能自动重复建档' : '先填写资料，主动同意后才提交一次', (
       tester,
     ) async {
       const a = {'nickname': '小禾', 'yangyangId': 'YY0000000001'};
       const b = {'nickname': '阿远', 'yangyangId': 'YY0000000002'};
-      var checked = 0;
+
       var submitted = 0;
       Response ok(Object data) =>
           Response.bytes(utf8.encode(jsonEncode(data)), 200);
@@ -22,6 +22,9 @@ void main() {
         switch (request.url.path) {
           case '/v1/me':
             return ok(a);
+          case '/v1/rosters':
+          case '/v1/departures':
+            return Response('{"items":[]}', 200);
           case '/v1/elder-invitations':
             return Response('{"items":[]}', 200);
           case '/v1/elder-families':
@@ -59,25 +62,15 @@ void main() {
                 },
               ],
             });
-          case '/v1/child-registration-checks':
-            expect(jsonDecode(request.body), {
-              'familyId': 'family',
-              'rosterVersion': 1,
-            });
-            checked++;
-            return ok({
-              'consentId': 'consent',
-              'expiresAt': '2030-01-02T04:00:00Z',
-            });
-          case '/v1/child-registrations/with-parent':
-          case '/v1/child-registrations':
+          case '/v1/child-registrations/confirm':
             final data = jsonDecode(request.body);
-            expect(request.url.path.endsWith('/with-parent'), competing);
-            expect(data['recipientId'], competing ? b['yangyangId'] : null);
+            expect(data['recipientId'], competing ? b['yangyangId'] : '');
+            expect(data['guardianConsent'], true);
+            expect(data['birthday'], '');
             expect(data['nickname'], '豆豆');
             expect(data['parentRole'], 'mother');
             expect(data['rosterVersion'], 1);
-            expect(data['consentId'], 'consent');
+            expect(data.containsKey('consentId'), isFalse);
             expect(data['familyId'], 'family');
             expect(data['requestId'], isNotEmpty);
             submitted++;
@@ -87,12 +80,12 @@ void main() {
             throw StateError('unexpected');
         }
       });
+      await tapText(tester, '家庭管理');
       await tapText(tester, '添加孩子');
-      expect(find.text('核验建档同意'), findsOneWidget);
-      expect(checked, 0);
-      expect(find.byType(TextField).hitTestable(), findsNothing);
-      await tapText(tester, '核验建档同意');
-      expect(checked, 1);
+      expect(find.text('核验建档同意'), findsNothing);
+      expect(find.text('出生日期（选填）'), findsOneWidget);
+      await tapText(tester, '下一步');
+      expect(submitted, 0);
       await tester.enterText(find.byType(TextField).hitTestable(), '豆豆');
       await tapText(tester, '妈妈');
       expect(
@@ -100,16 +93,36 @@ void main() {
         false,
       );
       if (competing) await tapText(tester, '同时邀请另一位家长');
-      await tapText(tester, '预览档案');
+      await tapText(tester, '下一步');
       expect(submitted, 0);
       expect(find.textContaining('主要代管'), findsWidgets);
-      await tapText(tester, competing ? '建档并发送邀请' : '确认建档');
+      final confirm = competing ? '确认添加并邀请' : '确认添加';
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, confirm))
+            .onPressed,
+        isNull,
+      );
+      await tapText(tester, '我已获得监护人同意，为孩子建立档案');
+      await tapText(tester, '返回修改');
+      expect(submitted, 0);
+      await tapText(tester, '下一步');
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, confirm))
+            .onPressed,
+        isNull,
+      );
+      await tapText(tester, '我已获得监护人同意，为孩子建立档案');
+      await tapText(tester, confirm);
       expect(submitted, 1);
       if (competing) {
         expect(find.textContaining('名单已更新'), findsOneWidget);
         expect(find.text('仍要新建'), findsOneWidget);
         await tapText(tester, '已有孩子');
       }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.text('3 位成员 · 2 个账号'), findsOneWidget);
       expect(find.text('豆豆'), findsOneWidget);
       expect(submitted, 1);

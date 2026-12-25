@@ -13,6 +13,8 @@ from yangyang.children.models import (
     HomeJoin,
     ParentInvitation,
     ParentLink,
+    RegistrationConsent,
+    SoloStart,
 )
 from yangyang.identity.api import DB, Current, StoredSample, cloud_owner
 from yangyang.identity.models import Account, CloudSample, Person
@@ -53,7 +55,7 @@ class RosterChange(Model):
     proof: int = 0
     family_id: UUID
     roster_version: int
-    action: Literal["assign", "cancel", "remove", "leave", "allow_name", "deny_name"]
+    action: Literal["assign", "cancel", "remove", "leave", "dissolve", "allow_name", "deny_name"]
     target: UUID
 
 
@@ -93,10 +95,14 @@ class Departure(Model):
     roster_version: int
     target: UUID
     block: str
+    can_dissolve: bool = False
 
 
 class Departures(Model):
     items: list[Departure]
+
+
+LAST_FOUNDER = "本家需保留一位建家人。"
 
 
 def protection(db, m):
@@ -126,8 +132,26 @@ def protection(db, m):
     if m.manages_roster and not db.scalar(
         select(M).where(M.family_id == fid, M.manages_roster, M.person_id != m.person_id)
     ):
-        return "本家需保留一位建家人。"
+        return LAST_FOUNDER
     return ""
+
+
+def can_dissolve(db, member, block):
+    # Only a sole adult founder. Count actual members, including hidden children.
+    return block == LAST_FOUNDER and not db.scalar(
+        select(M.member_ref)
+        .where(M.family_id == member.family_id, M.person_id != member.person_id)
+        .limit(1)
+    )
+
+
+def check_departure(db, member, action):
+    block = protection(db, member)
+    if action == "dissolve":
+        if not can_dissolve(db, member, block):
+            raise HTTPException(409, "departure_blocked")
+    elif block:
+        raise HTTPException(409, "departure_blocked")
 
 
 @router.get("/departures", operation_id="myDepartures")
@@ -139,7 +163,8 @@ def departures(current: Current, db: DB) -> Departures:
                 name=h.name,
                 roster_version=h.roster_version,
                 target=m.member_ref,
-                block=protection(db, m),
+                block=(block := protection(db, m)),
+                can_dissolve=can_dissolve(db, m, block),
             )
             for h, m in db.execute(
                 select(Family, M)
@@ -152,11 +177,10 @@ def departures(current: Current, db: DB) -> Departures:
     )
 
 
-def depart(db, target):
+def depart(db, target, action="leave"):
     fid, pid = target.family_id, target.person_id
     uid = db.get(Person, pid).account_id
-    if protection(db, target):
-        raise HTTPException(409, "departure_blocked")
+    check_departure(db, target, action)
     if target.delegate_ref:
         delegate = db.scalar(
             select(Person.account_id).join(M).where(M.member_ref == target.delegate_ref)
@@ -221,6 +245,35 @@ def depart(db, target):
         )
     )
     db.delete(target)
+
+
+def dissolve(db, home):
+    fid = home.family_id
+    db.flush()
+    if db.scalar(select(M.member_ref).where(M.family_id == fid).limit(1)):
+        raise HTTPException(409, "roster_changed")
+    db.execute(
+        update(HomeJoin)
+        .where(HomeJoin.family_id == fid, HomeJoin.status.in_(["invited", "review"]))
+        .values(status="stale")
+    )
+    db.execute(
+        update(RegistrationConsent)
+        .where(
+            RegistrationConsent.family_id == fid,
+            RegistrationConsent.used_at.is_(None),
+            RegistrationConsent.revoked_at.is_(None),
+        )
+        .values(revoked_at=func.now())
+    )
+    # Keep an unnamed reference only when historical consent or join records need it.
+    if any(
+        db.scalar(select(model.family_id).where(model.family_id == fid).limit(1))
+        for model in (RegistrationConsent, SoloStart, HomeJoin)
+    ):
+        home.name = ""
+    else:
+        db.delete(home)
 
 
 def describe(db, actor, rows):
@@ -317,6 +370,8 @@ def exit_plan(db, current, body):
         str(
             (
                 body.family_id,
+                body.action,
+                db.get(Family, body.family_id).name,
                 body.target,
                 body.roster_version,
                 current[0].scope_id,
@@ -357,13 +412,13 @@ def preview_exit(body: RosterChange, current: Current, db: DB) -> ExitPlan:
     home = db.get(Family, body.family_id, with_for_update=True)
     actor = db.get(M, (body.family_id, current[2].person_id))
     if (
-        body.action != "leave"
+        body.action not in ("leave", "dissolve")
         or not actor
         or actor.member_ref != body.target
         or home.roster_version != body.roster_version
-        or protection(db, actor)
     ):
         raise HTTPException(409, "roster_changed")
+    check_departure(db, actor, body.action)
     plan, _, _ = exit_plan(db, current, body)
     return plan
 
@@ -381,9 +436,12 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
         raise HTTPException(404, "family_unavailable")
     if h.roster_version != body.roster_version:
         raise HTTPException(409, "roster_changed")
-    if body.action == "leave":
+    if body.action in ("leave", "dissolve"):
+        if actor.member_ref != body.target:
+            raise HTTPException(409, "roster_changed")
+        check_departure(db, actor, body.action)
         _, proof, required = exit_plan(db, current, body)
-        if (body.proof or required) and proof != body.proof:
+        if (body.action == "dissolve" or body.proof or required) and proof != body.proof:
             raise HTTPException(409, "preview_changed")
     rows = members(db, fid)
     person = next((p for p in describe(db, actor, rows) if p.ref == body.target), None)
@@ -400,8 +458,8 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
         actor.grants_name = False
     elif body.action == "remove" and person.removable:
         depart(db, next(m for m in rows if m.member_ref == body.target))
-    elif body.action == "leave" and actor.member_ref == body.target:
-        depart(db, actor)
+    elif body.action in ("leave", "dissolve"):
+        depart(db, actor, body.action)
     else:
         raise HTTPException(409, "roster_changed")
     if old and old != actor.delegate_ref:
@@ -416,6 +474,8 @@ def change(body: RosterChange, current: Current, db: DB) -> Rosters:
             .values(status="stale")
         )
     h.roster_version += 1
+    if body.action == "dissolve":
+        dissolve(db, h)
     db.commit()
     return rosters(current, db)
 

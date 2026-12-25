@@ -27,8 +27,20 @@ class _ChildRegistrationScreenState
   final _nickname = TextEditingController();
   String? _role;
   String? _error;
-  RegistrationPermission? _consent;
-  SoloChildRequest? _preview;
+  late bool _checkList = _children.isNotEmpty;
+  String? _requestId;
+  DateTime? _birthday;
+  bool _agreed = false;
+  String get _name => _nickname.text.trim();
+  String get _date => _birthday?.toIso8601String().split('T').first ?? '';
+  String get _relation => _role == 'mother' ? '妈妈' : '爸爸';
+  final _scroll = ScrollController();
+
+  void _top() {
+    FocusScope.of(context).unfocus();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   bool _busy = false;
   bool _changed = false;
   bool _uncertain = false;
@@ -40,6 +52,7 @@ class _ChildRegistrationScreenState
 
   @override
   void dispose() {
+    _scroll.dispose();
     _nickname.dispose();
     super.dispose();
   }
@@ -47,9 +60,10 @@ class _ChildRegistrationScreenState
   void _reset() {
     _comparison = null;
     _selected.clear();
-    _consent = null;
+    _checkList = true;
+    _agreed = false;
     _invite = false;
-    _preview = null;
+    _requestId = null;
     _uncertain = false;
   }
 
@@ -71,6 +85,7 @@ class _ChildRegistrationScreenState
         _reset();
         _changed = true;
         _home = await repo.reload(_home!.familyId);
+        if (mounted) _top();
       }
     } on ApiFailure catch (e) {
       if (!mounted) return;
@@ -82,16 +97,14 @@ class _ChildRegistrationScreenState
         context.pop(true);
         return;
       }
-      if (e.code == 'registration_consent_required' ||
-          e.code == 'family_unavailable') {
-        _reset();
-      }
+      _uncertain = e.code == 'network' && _requestId != null;
       _error = switch (e.code) {
-        'registration_consent_required' =>
-          '没有可用的建档同意记录。请先完成监护核验，本地测试需准备一次模拟同意。',
-        'family_unavailable' => '无法在这个家庭建档，请返回核对成员权限。',
-        'network' => _uncertain ? '提交结果尚未确认，请重试同一请求或返回刷新小家。' : '暂时无法连接，请稍后重试。',
-        _ => '未能完成建档，请核对输入或返回小家刷新。',
+        'child_confirmation_unavailable' => '暂时无法添加孩子，请稍后再试。',
+        'family_unavailable' => '当前账号无法添加孩子，请返回小家核对成员权限。',
+        'network' =>
+          _uncertain ? '还没收到添加结果。请联网后重试，或返回小家刷新查看。' : '暂时无法连接，请稍后再试。',
+        'request_conflict' => '资料有变化，请返回小家刷新后核对。',
+        _ => '暂时无法添加孩子，请核对资料后再试。',
       };
     } on PlatformException {
       _error = '请解锁设备后重试。';
@@ -105,17 +118,14 @@ class _ChildRegistrationScreenState
     if (mounted) _comparison = checked;
   });
 
-  Future<void> _check() async {
+  Future<void> _anotherChild() async {
     if (_children.isNotEmpty) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
           title: const Text('确定是另一个孩子吗？'),
-          content: const Text(
-            '双胞胎即使同名、生日相同，也应分别建档。请确认名单中还没有这个孩子。新档案不会复制其他孩子的关系、权限或记录。',
-            style: _note,
-          ),
+          content: const Text('请确认孩子还没建档。双胞胎即使同名，也要分别建档。', style: _note),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -130,49 +140,95 @@ class _ChildRegistrationScreenState
       );
       if (!mounted || confirmed != true) return;
     }
-    await _run((repo) async {
-      final consent = await repo.check(_home);
-      if (!mounted) return;
-      _consent = consent;
+    _top();
+    setState(() {
+      _checkList = false;
       _changed = false;
+      _error = null;
     });
+  }
+
+  Future<void> _pickBirthday() async {
+    FocusScope.of(context).unfocus();
+    final today = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: today,
+      initialDate: _birthday ?? today,
+      helpText: '选择出生日期',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (mounted && day != null) setState(() => _birthday = day);
   }
 
   void _review() {
-    FocusScope.of(context).unfocus();
-    final name = _nickname.text.trim();
-    if (name.isEmpty || name.runes.length > 24 || _role == null) {
-      setState(() => _error = '请填写不超过 24 个字的小名，并选择你是妈妈还是爸爸。');
-      return;
-    }
+    _top();
     setState(() {
-      _error = null;
-      _preview = SoloChildRequest(
-        requestId: const Uuid().v4(),
-        consentId: _consent!.consentId,
-        nickname: name,
-        parentRole: _role!,
-      );
+      _error = _name.isEmpty
+          ? '请填写孩子的小名。'
+          : _name.runes.length > 24
+          ? '小名最多 24 个字。'
+          : _role == null
+          ? '请选择你是孩子的妈妈还是爸爸。'
+          : null;
+      if (_error != null) return;
+      _requestId = const Uuid().v4();
+      _agreed = false;
     });
   }
 
-  void _submit() => _run((repo) async {
-    _uncertain = true;
-    await repo.register(
-      _preview!,
-      home: _home,
-      recipient: _invite ? _partner : null,
-    );
-    if (mounted) context.pop(true);
-  });
+  void _edit() {
+    _top();
+    setState(() {
+      _requestId = null;
+      _error = null;
+      _agreed = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (!_agreed || _requestId == null || _busy) return;
+    await _run((repo) async {
+      final result = await repo.register(
+        ConfirmedChild(
+          requestId: _requestId!,
+          nickname: _name,
+          parentRole: _role!,
+          guardianConsent: _agreed,
+          birthday: _date,
+        ),
+        home: _home,
+        recipient: _invite ? _partner : null,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                _invite
+                    ? '已添加${result.nickname}，亲子邀请已发出'
+                    : '已将${result.nickname}添加到小家',
+              ),
+            ),
+          );
+        context.pop(true);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     ref.watch(childRegistrationProvider);
-    final preview = _preview;
+    final reviewing = _requestId != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('添加孩子'),
+        title: Text(reviewing ? '确认添加孩子' : '添加孩子'),
+        leading: reviewing && !_uncertain
+            ? BackButton(onPressed: _busy ? () {} : _edit)
+            : null,
         scrolledUnderElevation: 0,
         backgroundColor: Colors.transparent,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
@@ -180,41 +236,15 @@ class _ChildRegistrationScreenState
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 40),
+          controller: _scroll,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 450),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Surface(
-                    color: Leaf.mint,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_home?.name ?? '从个人空间建家', style: Leaf.title),
-                        const SizedBox(height: 12),
-                        LinearProgressIndicator(
-                          value: _consent == null
-                              ? 1 / 3
-                              : preview == null
-                              ? 2 / 3
-                              : 1,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _consent == null
-                              ? '第 1 步 · 核对档案'
-                              : preview == null
-                              ? '第 2 步 · 填写资料'
-                              : '第 3 步 · 确认建档',
-                          style: Leaf.caption,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   if (_comparison case final review?)
                     ProfileReviewPanel(
                       review: review,
@@ -222,26 +252,14 @@ class _ChildRegistrationScreenState
                       cancel: () => setState(() => _comparison = null),
                       reuse: (ref) => context.pop(ref),
                     )
-                  else if (_consent == null)
+                  else if (_checkList)
                     ..._existing()
-                  else if (preview == null)
-                    ..._details()
+                  else if (reviewing)
+                    ..._summary()
                   else
-                    ..._summary(preview),
+                    ..._details(),
                   if (_busy) const LinearProgressIndicator(),
-                  if (_error case final text?)
-                    Semantics(
-                      liveRegion: true,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(
-                          text,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
+                  if (_error != null && (_checkList || reviewing)) _warning(),
                 ],
               ),
             ),
@@ -251,15 +269,24 @@ class _ChildRegistrationScreenState
     );
   }
 
+  Widget _warning() => Semantics(
+    liveRegion: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        _error!,
+        style: const TextStyle(color: Leaf.clay, fontSize: 15),
+      ),
+    ),
+  );
+
   List<Widget> _existing() => [
-    Text(_changed ? '成员名单已更新，请重新核对' : '孩子已有档案吗？', style: _title),
-    const SizedBox(height: 12),
-    const Text('请先查看家中已有的孩子。孩子已在其他家庭建档或已有账号时，请沿用原档案，避免重复创建。', style: _note),
-    const SizedBox(height: 18),
-    if (_home == null)
-      const Text('确认建档时才会创建小家。你和孩子共用这份家庭名单，孩子暂不开通账号。', style: _note)
-    else if (_children.isEmpty)
-      const Text('当前家庭还没有孩子档案。', style: _note),
+    Text(_home?.name ?? '我的小家', style: Leaf.caption),
+    const SizedBox(height: 8),
+    Text(_changed ? '成员名单已更新，请重新核对' : '家里已有的孩子', style: _title),
+    const SizedBox(height: 8),
+    const Text('如果是同一个孩子，请沿用已有档案。', style: _note),
+    const SizedBox(height: 16),
     if (_children.length > 2) const Text('请勾选两份需要核对的档案。', style: _note),
     for (final (index, child) in _children.indexed)
       Container(
@@ -326,116 +353,203 @@ class _ChildRegistrationScreenState
         child: const Text('核对两份档案'),
       ),
     const SizedBox(height: 22),
-    const Text('仅为首次建档的孩子新建。先核验本次监护同意，再填写小名。开发版仅使用虚构数据。', style: _note),
-    const SizedBox(height: 18),
     FilledButton(
-      onPressed: _busy ? null : _check,
-      child: Text(_changed || _children.isNotEmpty ? '仍要新建' : '核验建档同意'),
+      onPressed: _busy ? null : _anotherChild,
+      child: Text(_changed ? '仍要新建' : '添加另一个孩子'),
     ),
     TextButton(
       onPressed: _busy ? null : () => context.pop(true),
-      child: Text(
-        _home == null
-            ? '暂不建档'
-            : _changed || _children.isNotEmpty
-            ? '已有孩子'
-            : '返回小家',
-      ),
+      child: const Text('已有孩子'),
     ),
   ];
 
-  List<Widget> _details() => [
-    const Text('填写孩子的档案', style: _title),
-    const SizedBox(height: 12),
-    const Text('本次模拟建档同意已核验。只需填写小名，生日和头像以后再补。', style: _note),
-    const SizedBox(height: 20),
-    TextField(
-      controller: _nickname,
-      enabled: !_busy,
-      autocorrect: false,
-      enableSuggestions: false,
-      decoration: const InputDecoration(labelText: '孩子的小名'),
-    ),
-    const SizedBox(height: 18),
-    const Text('我是孩子的', style: _note),
-    Wrap(
-      spacing: 12,
+  Widget _banner(String title, String subtitle) => Surface(
+    color: Leaf.mint,
+    child: Row(
       children: [
-        for (final value in ['mother', 'father'])
-          ChoiceChip(
-            label: Text(value == 'mother' ? '妈妈' : '爸爸'),
-            selected: _role == value,
-            onSelected: _busy ? null : (_) => setState(() => _role = value),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Image.asset(
+            'assets/avatar_dou.png',
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
           ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: Leaf.title),
+              const SizedBox(height: 3),
+              Text(subtitle, style: Leaf.caption),
+            ],
+          ),
+        ),
       ],
     ),
-    const SizedBox(height: 14),
-    if (_home?.members.any((m) => m.relation == 'partner') ?? false)
-      CheckboxListTile(
-        value: _invite,
-        onChanged: _busy
-            ? null
-            : (value) => setState(() => _invite = value ?? false),
-        contentPadding: EdgeInsets.zero,
-        controlAffinity: ListTileControlAffinity.leading,
-        title: const Text('同时邀请另一位家长'),
-        subtitle: Text(
-          '${_partner.nickname} · ${_partner.yangyangId}\n仅邀请确认亲子关系。',
-        ),
-      ),
-    const SizedBox(height: 18),
-    FilledButton(onPressed: _busy ? null : _review, child: const Text('预览档案')),
-  ];
+  );
 
-  List<Widget> _summary(SoloChildRequest request) => [
-    Text(_home == null ? '确认建家并添加孩子' : '确认新建档案', style: _title),
-    const SizedBox(height: 18),
-    Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE6EEDC),
-        borderRadius: BorderRadius.circular(22),
-      ),
+  List<Widget> _details() => [
+    _banner(
+      _home?.name ?? '为孩子建家',
+      _home == null ? '确认添加后，你和孩子就有了一个小家。' : '已有档案？请联系家人沿用。',
+    ),
+    const SizedBox(height: 16),
+    Surface(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(request.nickname, style: _title),
-          const SizedBox(height: 8),
-          Text(
-            '你是孩子的${request.parentRole == 'mother' ? '妈妈' : '爸爸'}，也是主要代管人。',
-            style: _note,
+          const Text('孩子的小名', style: Leaf.title),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _nickname,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: const InputDecoration(hintText: '例如，豆豆'),
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('出生日期（选填）'),
+                  subtitle: _birthday == null ? null : Text(_date),
+                  trailing: const Icon(Icons.calendar_today_outlined, size: 20),
+                  onTap: _pickBirthday,
+                ),
+              ),
+              if (_birthday != null)
+                IconButton(
+                  tooltip: '清除出生日期',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(() => _birthday = null),
+                ),
+            ],
+          ),
+          const Divider(height: 23),
+          const Text('我是孩子的', style: Leaf.title),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final role in ['mother', 'father']) ...[
+                if (role == 'father') const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: _role == role ? Leaf.mint : Colors.white,
+                      side: BorderSide(
+                        color: _role == role ? Leaf.green : Leaf.line,
+                      ),
+                    ),
+                    onPressed: () => setState(() {
+                      _role = role;
+                      _error = null;
+                    }),
+                    child: Semantics(
+                      selected: _role == role,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (_role == role)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 6),
+                              child: Icon(Icons.check_rounded, size: 18),
+                            ),
+                          Text(role == 'mother' ? '妈妈' : '爸爸'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (_error != null) _warning(),
         ],
       ),
     ),
-    const SizedBox(height: 18),
-    const Text(
-      '家人能看到小名和你与孩子的关系。孩子将获得永久档案，不开通登录账号。另一位家长需另行确认，代管和监护资格分别核验。',
-      style: _note,
-    ),
-    if (_invite)
-      Text(
-        '同时邀请 ${_partner.nickname}（${_partner.yangyangId}）确认亲子关系。',
-        style: _note,
+    if (_home?.members.any((m) => m.relation == 'partner') ?? false) ...[
+      const SizedBox(height: 12),
+      Surface(
+        padding: 2,
+        child: CheckboxListTile(
+          value: _invite,
+          onChanged: (value) => setState(() => _invite = value ?? false),
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('同时邀请另一位家长'),
+          subtitle: Text('请${_partner.nickname}确认亲子关系', style: Leaf.caption),
+        ),
       ),
+    ],
     const SizedBox(height: 20),
+    FilledButton(onPressed: _review, child: const Text('下一步')),
+    TextButton(
+      onPressed: () => context.pop(),
+      child: Text(_home == null ? '暂不建档' : '返回小家'),
+    ),
+  ];
+
+  List<Widget> _summary() => [
+    _banner(_name, '${_home?.name ?? '新建小家'} · 你是孩子的$_relation'),
+    const SizedBox(height: 16),
+    Surface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('家人能看到什么？', style: Leaf.title),
+          const SizedBox(height: 10),
+          const Text('家人能看到小名和亲子关系。建档不会开通登录账号。', style: _note),
+          if (_birthday != null) ...[
+            const SizedBox(height: 12),
+            Text('生日 $_date 不显示在家庭名单中。', style: _note),
+          ],
+          const Divider(height: 28),
+          const Text('你是主要代管人', style: Leaf.title),
+          const SizedBox(height: 8),
+          const Text('共同代管需另行邀请，监护人身份需单独核实。', style: _note),
+          if (_invite) ...[
+            const Divider(height: 28),
+            Text(
+              '将邀请${_partner.nickname}（${_partner.yangyangId}）确认亲子关系。',
+              style: _note,
+            ),
+          ],
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: _agreed,
+      onChanged: _busy || _uncertain
+          ? null
+          : (value) => setState(() => _agreed = value ?? false),
+      controlAffinity: ListTileControlAffinity.leading,
+      title: const Text('我已获得监护人同意，为孩子建立档案'),
+    ),
+    const SizedBox(height: 14),
     FilledButton(
-      onPressed: _busy ? null : _submit,
+      onPressed: _busy || !_agreed ? null : _submit,
       child: Text(
         _uncertain
             ? '重试同一请求'
             : _invite
-            ? '建档并发送邀请'
-            : '确认建档',
+            ? '确认添加并邀请'
+            : '确认添加',
       ),
     ),
     if (!_uncertain)
-      TextButton(
-        onPressed: _busy ? null : () => setState(() => _preview = null),
-        child: const Text('返回修改'),
-      ),
+      TextButton(onPressed: _busy ? null : _edit, child: const Text('返回修改')),
   ];
 }
 
-const _title = TextStyle(fontSize: 24, fontWeight: FontWeight.bold);
-const _note = TextStyle(fontSize: 16, height: 1.6, color: Color(0xFF526754));
+const _title = TextStyle(fontSize: 23, fontWeight: FontWeight.bold);
+const _note = TextStyle(fontSize: 16, height: 1.55, color: Leaf.soft);

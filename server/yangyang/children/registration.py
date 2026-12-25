@@ -1,7 +1,8 @@
+import os
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field, field_validator
@@ -29,8 +30,7 @@ class RegistrationPermission(Model):
     expires_at: datetime
 
 
-class SoloChildRequest(Model):
-    consent_id: UUID
+class ChildDetails(Model):
     request_id: UUID
     nickname: str = Field(max_length=24)
     parent_role: Literal["mother", "father"]
@@ -41,6 +41,59 @@ class SoloChildRequest(Model):
         if not value.strip() or any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
             raise ValueError("请填写孩子小名")
         return value.strip()
+
+
+class SoloChildRequest(ChildDetails):
+    consent_id: UUID
+
+
+class ConfirmedChild(ChildDetails):
+    guardian_consent: bool = Field(strict=True)
+    birthday: str = ""
+
+    @field_validator("guardian_consent")
+    @classmethod
+    def require_consent(cls, value):
+        if not value:
+            raise ValueError("请先确认监护人同意")
+        return value
+
+    @field_validator("birthday")
+    @classmethod
+    def check_birthday(cls, value):
+        if value:
+            birth = date.fromisoformat(value)
+            today = datetime.now(timezone(timedelta(hours=8))).date()
+            if birth.isoformat() != value or birth > today or birth.year < 1900:
+                raise ValueError("请检查出生日期")
+        return value
+
+    @property
+    def birth(self):
+        return date.fromisoformat(self.birthday) if self.birthday else None
+
+
+class ConfirmedFamilyChild(ConfirmedChild, RosterCheck):
+    recipient_id: str = Field(default="", pattern=r"^(?:YY[0-9]{10})?$")
+
+
+def check_trial_enabled():
+    # 试用环境的声明只对应本次建档，绝不签发监护资格或通用凭证。
+    if (
+        os.getenv("YY_ENV") not in ("development", "test")
+        or os.getenv("YY_TEST_CHILD_CONSENT") != "1"
+    ):
+        raise HTTPException(403, "child_confirmation_unavailable")
+
+
+def consent_fields(db, account_id):
+    now = db.scalar(select(func.clock_timestamp()))
+    return {
+        "consent_id": uuid4(),
+        "account_id": account_id,
+        "granted_at": now,
+        "expires_at": now + timedelta(minutes=30),
+    }
 
 
 class ChildRequest(SoloChildRequest, RosterCheck):
@@ -123,7 +176,14 @@ def register_with_parent(body: WithParentRequest, current: Current, db: DB) -> R
     return create_child(db, current, body, body.recipient_id)
 
 
-def create_child(db, current, body, recipient_id=None):
+@router.post("/child-registrations/confirm", operation_id="confirmFamilyChild")
+def confirm_child(body: ConfirmedFamilyChild, current: Current, db: DB) -> RegistrationResult:
+    check_trial_enabled()
+    return create_child(db, current, body, body.recipient_id or None, birthday=body.birth)
+
+
+def create_child(db, current, body, recipient_id=None, *, birthday=None):
+    in_app = isinstance(body, ConfirmedFamilyChild)
     _, actor, parent = current
     recipient = None
     if recipient_id:
@@ -163,19 +223,32 @@ def create_child(db, current, body, recipient_id=None):
     if prior:
         if recipient and not original:
             raise HTTPException(409, "request_conflict")
-        if prior.family_id != family.family_id or prior.consent_id != body.consent_id:
+        if prior.family_id != family.family_id or (
+            not in_app and prior.consent_id != body.consent_id
+        ):
             raise HTTPException(409, "request_conflict")
         link = db.get(ParentLink, (family.family_id, prior.child_id, parent.person_id))
         if (
             not link
             or link.role != body.parent_role
             or db.get(Person, prior.child_id).nickname != body.nickname
+            or db.get(ChildOrigin, prior.child_id).birth_date != birthday
         ):
             raise HTTPException(409, "request_conflict")
         return result
 
     latest_version(family, body)
-    grant, now = permission(db, family, actor, body.consent_id)
+    if in_app:
+        # 先锁账号、名单和权限。确认记录的创建、核验、消费与孩子建档同成同败。
+        grant = RegistrationConsent(
+            family_id=family.family_id, **consent_fields(db, actor.account_id)
+        )
+        db.add(grant)
+        db.flush()
+        consent_id = grant.consent_id
+    else:
+        consent_id = body.consent_id
+    grant, now = permission(db, family, actor, consent_id)
     kid = Person(nickname=body.nickname)
     db.add(kid)
     db.flush()
@@ -183,7 +256,7 @@ def create_child(db, current, body, recipient_id=None):
     db.flush()
     db.add_all(
         [
-            ChildOrigin(child_id=kid.person_id, created_by=actor.account_id),
+            ChildOrigin(child_id=kid.person_id, created_by=actor.account_id, birth_date=birthday),
             ChildManager(child_id=kid.person_id, account_id=actor.account_id, role="primary"),
             ParentLink(
                 family_id=family.family_id,

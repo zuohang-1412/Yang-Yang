@@ -140,6 +140,7 @@ class TaskComposer extends StatefulWidget {
     this.initialTime,
     this.clock = DateTime.now,
     this.onSave,
+    this.onVoice,
     this.embedded = false,
     this.editTiming = false,
     this.editLabel,
@@ -153,6 +154,7 @@ class TaskComposer extends StatefulWidget {
   final DateTime? initialDate;
   final DateTime Function() clock;
   final Future<void> Function(String title, TaskTiming timing)? onSave;
+  final Future<String?> Function(String title)? onVoice;
   final bool embedded, editTiming, initialReminder, shared;
   @override
   State<TaskComposer> createState() => TaskComposerState();
@@ -166,6 +168,17 @@ class TaskComposerState extends State<TaskComposer> {
   late bool remind = widget.initialReminder;
   bool saving = false;
   final form = GlobalKey<FormState>();
+  final _titleField = GlobalKey<FormFieldState<String>>();
+
+  Future<void> _voice() async {
+    final before = title;
+    FocusScope.of(context).unfocus();
+    final result = await widget.onVoice!(before);
+    if (!mounted || result == null || saving || title != before) return;
+    title = result;
+    _titleField.currentState?.didChange(result);
+  }
+
   bool get hasDraft =>
       title != (widget.initialTitle ?? '') ||
       !DateUtils.isSameDay(date, widget.initialDate) ||
@@ -269,6 +282,7 @@ class TaskComposerState extends State<TaskComposer> {
               const SizedBox(height: 14),
             ] else
               TextFormField(
+                key: _titleField,
                 initialValue: widget.initialTitle,
                 autofocus: widget.initialTitle == null,
                 enableSuggestions: false,
@@ -277,9 +291,16 @@ class TaskComposerState extends State<TaskComposer> {
                 onChanged: (value) => title = value,
                 validator: (value) =>
                     (value ?? '').trim().isEmpty ? '请填写待办内容' : null,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '待办内容',
                   hintText: '想做些什么？',
+                  suffixIcon: widget.onVoice == null
+                      ? null
+                      : TextButton.icon(
+                          onPressed: saving ? null : _voice,
+                          icon: const Icon(Icons.mic_none_rounded, size: 19),
+                          label: const Text('语音输入'),
+                        ),
                 ),
               ),
             if (widget.allowTiming)

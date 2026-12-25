@@ -177,21 +177,10 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
           children: [
             const Note(
               Icons.auto_stories_outlined,
-              '代管权跟随孩子。交接后请刷新，新伴侣不会自动获得权限。身高、体重和疫苗使用虚构样例。只能逐条共享本人记录。',
-              title: '给孩子记一笔',
+              '请选择要记录的孩子。身高、体重和疫苗使用示例数据，仅能逐条分享自己记录的内容。',
               tone: Leaf.ochre,
               tint: Leaf.cream,
             ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Image.asset(
-                'assets/meadow.png',
-                height: 136,
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-              ),
-            ),
-            const SizedBox(height: 16),
             if (busy) const LinearProgressIndicator(),
             if (message != null) Text(message!),
             if (data != null) ...[

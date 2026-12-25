@@ -13,19 +13,6 @@ class ChildRegistrationRepository {
   ChildRegistrationRepository(this._identity);
   final IdentityRepository _identity;
 
-  Future<RegistrationPermission> check(FamilyOverview? home) =>
-      _identity.authenticated(
-        (api, token) => home == null
-            ? api.checkSoloChild(token)
-            : api.checkChildRegistration(
-                RosterCheck(
-                  familyId: home.familyId,
-                  rosterVersion: home.rosterVersion,
-                ),
-                token,
-              ),
-      );
-
   Future<ProfileReview> review(FamilyOverview home, List<String> refs) =>
       _identity.authenticated(
         (api, token) => api.checkChildProfiles(
@@ -48,33 +35,22 @@ class ChildRegistrationRepository {
       });
 
   Future<RegistrationResult> register(
-    SoloChildRequest request, {
+    ConfirmedChild request, {
     required FamilyOverview? home,
     Profile? recipient,
   }) => _identity.authenticated(
     (api, token) => home == null
-        ? api.registerSoloChild(request, token)
-        : recipient == null
-        ? api.registerChild(
-            ChildRequest(
+        ? api.confirmSoloChild(request, token)
+        : api.confirmFamilyChild(
+            ConfirmedFamilyChild(
               familyId: home.familyId,
               rosterVersion: home.rosterVersion,
               requestId: request.requestId,
-              consentId: request.consentId,
               nickname: request.nickname,
               parentRole: request.parentRole,
-            ),
-            token,
-          )
-        : api.registerAndInviteParent(
-            WithParentRequest(
-              familyId: home.familyId,
-              rosterVersion: home.rosterVersion,
-              requestId: request.requestId,
-              consentId: request.consentId,
-              nickname: request.nickname,
-              parentRole: request.parentRole,
-              recipientId: recipient.yangyangId,
+              birthday: request.birthday,
+              guardianConsent: request.guardianConsent,
+              recipientId: recipient?.yangyangId ?? '',
             ),
             token,
           ),

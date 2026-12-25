@@ -42,7 +42,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('只邀请对方确认与${widget.child.nickname}的关系。先核对昵称和 ID，再决定是否发送。'),
+            Text('邀请对方确认和${widget.child.nickname}的关系。'),
             const SizedBox(height: 16),
             TextField(
               autocorrect: false,
@@ -104,7 +104,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     final person = candidate;
     await ask(
       '确认邀请这位家长？',
-      '对方会看到你的昵称、ID、家庭名称和孩子小名。确认后加入原家庭，不建立伴侣关系，也不会自动获得代管权。',
+      '对方会看到你的昵称、ID、家名和孩子小名。确认后加入这个家，不会成为伴侣或代管人。',
       '发送亲子邀请',
       (repo) => repo.invite(home, child, person, joint: false),
       candidate: person,
@@ -112,8 +112,9 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
   }
 
   Future<void> run(
-    Future<ParentResult> Function(ParentRepository) operation,
-  ) async {
+    Future<ParentResult> Function(ParentRepository) operation, {
+    String? decision,
+  }) async {
     final refresh = widget.refresh;
     if (busy || refresh == null) return;
     setState(() {
@@ -126,11 +127,19 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
       await refresh();
       if (!mounted) return;
       final message = switch (result.status) {
-        'accepted' => '已确认，可在小家或孩子的档案查看。',
-        'declined' => '已拒绝，原有关系和权限保持不变。',
-        'withdrawn' => '邀请已撤回。',
-        'pending' => '已记录，等待其他确认。',
-        _ => '邀请已失效，请核对最新状态。',
+        'accepted' => switch (decision) {
+          'approve' || 'accept_joint' => '已开启共同代管',
+          'mother' || 'father' => '亲子关系已确认',
+          _ => '邀请已确认',
+        },
+        'declined' => '已拒绝邀请',
+        'withdrawn' => '邀请已撤回',
+        'pending' => switch (decision) {
+          'accept_joint' => '已接受代管邀请',
+          'approve' => '已同意代管',
+          _ => '邀请已发送',
+        },
+        _ => '邀请已失效',
       };
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -141,14 +150,30 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         context.go('/');
         return;
       }
+      if (f.code == 'invitation_unavailable') {
+        final noParent = widget.child.otherParents.isEmpty;
+        await refresh();
+        if (!mounted) return;
+        final confirmed = noParent && widget.child.otherParents.isNotEmpty;
+        final text = switch (decision) {
+          'withdraw' when confirmed => '对方已确认，无法撤回',
+          'withdraw' => '这条邀请已无法撤回',
+          'mother' || 'father' when confirmed => '亲子关系已确认',
+          _ => '这条邀请已无法处理',
+        };
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(text)));
+        return;
+      }
       error = switch (f.code) {
-        'review_pending' => '这项共同代管正在复核，暂时不能重复邀请。',
-        'guardians_required' => '尚未核实全部监护资格。请先核验，再发送共同代管邀请。',
-        'guardians_changed' => '监护资格有变化，本次申请已停止。请重新核验并邀请。',
+        'review_pending' => '代管申请正在复核',
+        'guardians_required' => '共同代管需先核实监护人身份',
+        'guardians_changed' => '监护人有变，本次申请已停止',
         'invitation_expired' => '邀请已过期，请重新发起。',
-        'network' => '暂未收到结果，请先刷新小家核对。',
-        'roster_changed' => '成员名单有变化，请重新核对。',
-        _ => '邀请或权限已变化，请核对当前状态。',
+        'network' => '未收到结果，请刷新后查看',
+        'roster_changed' => '家庭成员已变动，请重新确认',
+        _ => '暂时无法处理这条邀请',
       };
       if (f.code != 'network' && f.code != 'guardians_required') {
         await refresh();
@@ -166,6 +191,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     String action,
     Future<ParentResult> Function(ParentRepository) operation, {
     Profile? candidate,
+    String? decision,
   }) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -192,7 +218,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
         ],
       ),
     );
-    if (mounted && confirmed == true) await run(operation);
+    if (mounted && confirmed == true) await run(operation, decision: decision);
   }
 
   Widget details([Profile? candidate]) {
@@ -206,8 +232,8 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
   void invite(bool joint) => ask(
     joint ? '邀请共同代管？' : '邀请另一位家长？',
     joint
-        ? '范围仅限维护孩子的基础资料。对方须单独接受，全部有效监护人确认后生效。不能替孩子登录或换绑账号。'
-        : '请对方本人确认与孩子的关系。确认后沿用已有成员身份。不会开通代管或共享私人记录。',
+        ? '对方接受、所有监护人同意后，可一起编辑孩子的基本资料，不能代登录或换绑账号。'
+        : '请对方确认和孩子的关系。不会开通代管或共享私人记录。',
     joint ? '发送代管邀请' : '发送亲子邀请',
     (repo) => repo.invite(widget.home, widget.child, other!, joint: joint),
   );
@@ -219,16 +245,13 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           scrollable: true,
-          title: const Text('你是孩子的谁？'),
+          title: const Text('你和孩子的关系'),
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               details(),
               const SizedBox(height: 14),
-              const Text(
-                '只确认亲子称呼。你仍是原来的家庭成员，不会自动获得代管权。',
-                style: TextStyle(height: 1.6),
-              ),
+              const Text('确认后不会自动获得代管权。', style: TextStyle(height: 1.6)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 12,
@@ -259,7 +282,7 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
       ),
     );
     if (mounted && response != null) {
-      await run((repo) => repo.decide(notice, response));
+      await run((repo) => repo.decide(notice, response), decision: response);
     }
   }
 
@@ -281,17 +304,12 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
       const SizedBox(height: 8),
       Text(
         notice.recipientAgreed
-            ? '${sent ? '对方' : '你'}已接受，等待监护确认。'
+            ? '${sent ? name : '你'}已接受，等待监护人确认'
             : sent
             ? '等待$name确认$kind邀请'
             : '$name发来了$kind邀请',
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
-      if (joint)
-        const Text(
-          '范围仅限孩子的基础资料。本人接受和监护人确认分开办理。',
-          style: TextStyle(height: 1.55),
-        ),
       Text(
         '有效至 ${end.year} 年 ${end.month} 月 ${end.day} 日 ${TimeOfDay.fromDateTime(end).format(context)}',
         style: Theme.of(context).textTheme.bodySmall,
@@ -301,9 +319,10 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
           '撤回$kind邀请',
           () => ask(
             '撤回这份邀请？',
-            '撤回后对方无法再确认。原有关系和权限不变。',
+            '撤回后，对方不能再接受。',
             '确认撤回',
             (repo) => repo.decide(notice, 'withdraw'),
+            decision: 'withdraw',
           ),
           subtle: true,
         )
@@ -314,26 +333,28 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
           button(
             '接受代管邀请',
             () => ask(
-              '愿意共同维护基础资料吗？',
-              '仅维护孩子的基础资料。全部有效监护人确认后才会生效，不会获得孩子的登录或换绑权限。',
+              '接受代管邀请？',
+              '所有监护人同意后，你可以编辑孩子的基本资料，不能代登录或换绑账号。',
               '同意参与代管',
               (repo) => repo.decide(notice, 'accept_joint'),
+              decision: 'accept_joint',
             ),
           ),
         button(
           '拒绝$kind邀请',
           () => ask(
             '拒绝这份邀请？',
-            '原有关系和权限不变。',
+            '拒绝不会改变现有关系。',
             '确认拒绝',
             (repo) => repo.decide(notice, 'decline'),
+            decision: 'decline',
           ),
           subtle: true,
         ),
       ],
       if (joint && notice.canReview) ...[
         const Divider(),
-        Text('请以监护人身份确认，是否允许$target共同维护孩子的基础资料？'),
+        Text('监护人确认 · 是否同意$target一起管理孩子的资料？'),
         Wrap(
           spacing: 8,
           children: [
@@ -341,18 +362,20 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
               '同意代管',
               () => ask(
                 '以监护人身份同意？',
-                '同意$target共同维护孩子的基础资料。所有必要确认齐全后生效。',
+                '$target接受邀请、所有监护人同意后生效。',
                 '确认同意',
                 (repo) => repo.decide(notice, 'approve'),
+                decision: 'approve',
               ),
             ),
             button(
               '不同意',
               () => ask(
                 '不同意本次代管？',
-                '本次申请将停止，已确认的亲子关系和已有代管不变。',
+                '申请将结束，现有关系和代管权限不变。',
                 '确认不同意',
                 (repo) => repo.decide(notice, 'oppose'),
+                decision: 'oppose',
               ),
               subtle: true,
             ),
@@ -368,12 +391,16 @@ class _ParentActionsState extends ConsumerState<ParentActions> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final parent in child.otherParents)
-          Text('${parent.nickname}是${parent.role == 'mother' ? '妈妈' : '爸爸'}'),
         if (child.canInviteParent)
           button('邀请另一位家长', partner == null ? inviteById : () => invite(false)),
         if (child.canInviteJoint && other != null)
-          button('邀请共同代管', () => invite(true)),
+          if (child.jointNeedsVerification)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('共同代管需先核实监护人身份', textAlign: TextAlign.center),
+            )
+          else
+            button('邀请共同代管', () => invite(true)),
         for (final notice in child.parentInvitations) ...pending(notice),
         if (busy) const LinearProgressIndicator(),
         if (error case final message?)

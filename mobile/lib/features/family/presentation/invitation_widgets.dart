@@ -58,78 +58,58 @@ class InviteHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final pending = item;
     final sent = pending?.direction == 'sent';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      padding: const EdgeInsets.fromLTRB(20, 20, 10, 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(25),
-        gradient: const LinearGradient(
-          colors: [Color(0xfffff7e6), Color(0xfff8eedb)],
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 6,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Landscape(
+        asset: pending == null ? 'cottage' : 'letter',
+        color: pending == null
+            ? const Color(0xffedf5df)
+            : const Color(0xfffff5e2),
+        child: FractionallySizedBox(
+          widthFactor: .72,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pending != null) ...[
                 Text(
-                  '●  ${pending == null
-                      ? '我的小家'
-                      : sent
-                      ? '已发出伴侣邀请'
-                      : '收到伴侣邀请'}',
-                  style: const TextStyle(
-                    color: Leaf.ochre,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  sent ? '已发出伴侣邀请' : '收到伴侣邀请',
+                  style: Leaf.caption.copyWith(color: Leaf.ochre),
                 ),
-                const SizedBox(height: 11),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                pending == null
+                    ? '和家人一起\n建立小家'
+                    : sent
+                    ? '等待${pending.partner.nickname}\n确认邀请'
+                    : '${pending.partner.nickname}邀请你\n一起建个家',
+                style: Leaf.title.copyWith(fontSize: 24, height: 1.32),
+              ),
+              if (pending != null) ...[
+                const SizedBox(height: 7),
                 Text(
-                  pending == null
-                      ? '和家人一起\n建立小家'
-                      : sent
-                      ? '等待${pending.partner.nickname}\n确认邀请'
-                      : '${pending.partner.nickname}邀请你\n一起建个家',
-                  style: Leaf.title.copyWith(fontSize: 24, height: 1.32),
-                ),
-                if (pending != null) ...[
-                  const SizedBox(height: 7),
-                  Text(
-                    '${deadline(pending)} 前有效',
-                    style: Leaf.caption.copyWith(fontSize: 13),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: open,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                  ),
-                  iconAlignment: IconAlignment.end,
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                  label: Text(pending == null ? '邀请伴侣' : '查看邀请'),
+                  '${deadline(pending)} 前有效',
+                  style: Leaf.caption.copyWith(fontSize: 13),
                 ),
               ],
-            ),
-          ),
-          Expanded(
-            flex: 5,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Image.asset(
-                pending == null ? 'assets/cottage.png' : 'assets/letter.png',
-                excludeFromSemantics: true,
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: open,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 46),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                ),
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                label: Text(pending == null ? '邀请伴侣' : '查看邀请'),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

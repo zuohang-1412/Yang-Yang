@@ -9,6 +9,7 @@ import 'inventory.dart';
 import 'expenses.dart';
 import 'shared_review.dart';
 import 'task_week.dart';
+import 'voice_notes.dart';
 import 'reminders.dart'
     show
         cancelTodoReminder,
@@ -772,6 +773,22 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted) setState(() => message = '读取失败，请重新打开待办');
     }
+  }
+
+  Future<String?> _voiceTitle(String title) async {
+    final scope = IdentityRepository.receiptScope.value;
+    final page = VoiceNotes(widget.repo, widget.owner, draftTitle: title);
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (result == null ||
+        !await current() ||
+        !widget.composing ||
+        IdentityRepository.receiptScope.value != scope) {
+      return null;
+    }
+    return result;
   }
 
   Future<void> createTask() => taskSheet(
@@ -1907,6 +1924,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             TaskComposer(
               key: _composer,
               embedded: true,
+              onVoice: serverRecordsEnabled ? _voiceTitle : null,
               initialDate: day,
               clock: widget.clock,
               onSave: saveTask,
