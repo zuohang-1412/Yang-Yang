@@ -1,3 +1,4 @@
+import 'package:yangyang/features/medication.dart';
 import 'package:yangyang/features/bowel.dart';
 import 'package:yangyang/features/sleep.dart';
 import 'package:yangyang/features/feeding.dart';
@@ -90,6 +91,7 @@ class _Closure extends Transport {
 }
 
 class _Choices extends Transport {
+  bool offline = false;
   bool reverse = false;
   int version = 1;
   String home = 'family-0001', grant = 'grant-a';
@@ -101,6 +103,11 @@ class _Choices extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (offline) throw const ApiFailure('network');
+    if (path == '/v1/me') {
+      expectSync(body, isNull);
+      return {'yangyangId': 'owner', 'nickname': '小禾'};
+    }
     expectSync(path, '/v1/managed-children');
     expectSync(method, 'GET');
     expectSync(body, isNull);
@@ -398,6 +405,128 @@ void main() {
     addTearDown(link.close);
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
+  });
+
+  testWidgets('用药核对取消无草稿，连点和旧回调无效，重连失权隐藏实记', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final child = (await repo.letterChildren('owner', revision)).first;
+    await t.pumpWidget(
+      MaterialApp(home: MedicationPage(repo, child.target, child.label)),
+    );
+    await t.pumpAndSettle();
+    final before = Map.of(vault.data);
+    Future<VoidCallback> review() async {
+      await t.enterText(find.byType(TextField).first, '星云虚构片');
+      await t.enterText(find.byType(TextField).last, '2025-03-01 10:10:10');
+      await t.tap(find.text('核对用药'));
+      await t.pumpAndSettle();
+      return t
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '确认已用药'))
+          .onPressed!;
+    }
+
+    final stale = await review();
+    expect(vault.data, before);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    stale();
+    await t.pumpAndSettle();
+    expect(vault.data, before);
+    final commit = await review();
+    commit();
+    commit();
+    await t.pumpAndSettle();
+    commit();
+    await t.pumpAndSettle();
+    expect(find.textContaining('本机历史 · 1'), findsOneWidget);
+    final saved = Map.of(vault.data);
+    await t.ensureVisible(find.text('撤销误记'));
+    await t.tap(find.text('撤销误记'));
+    await t.pumpAndSettle();
+    expect(vault.data, saved);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(vault.data, saved);
+    link.offline = true;
+    await t.ensureVisible(find.text('撤销误记'));
+    await t.tap(find.text('撤销误记'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('星云虚构片'), findsNothing);
+    link.offline = false;
+    link.revoked = true;
+    await t.tap(find.text('刷新核权'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('星云虚构片'), findsNothing);
+    IdentityRepository.sessionRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('刷新核权'), findsNothing);
+  });
+
+  test('相近记录跨日双向含边界，超过一秒排除', () {
+    final at = DateTime.utc(2025, 1, 2);
+    for (final sign in [-1, 1]) {
+      expect(
+        nearbyMedication(at, at.add(Duration(seconds: 1800 * sign))),
+        isTrue,
+      );
+      expect(
+        nearbyMedication(at, at.add(Duration(seconds: 1801 * sign))),
+        isFalse,
+      );
+    }
+  });
+  test('本机用药串行防重、读回失败和撤权回滚、注销清除', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final kid = (await repo.letterChildren('owner', revision)).first;
+    final scope = IdentityRepository.receiptScope.value;
+    Future<List<Map<String, dynamic>>> save(
+      List<Map<String, dynamic>>? before, {
+      int? undo,
+    }) => repo.medication(
+      kid.target,
+      kid.label,
+      revision,
+      () => scope == IdentityRepository.receiptScope.value,
+      expected: before,
+      name: '星云虚构片',
+      at: DateTime(2025),
+      undo: undo,
+    );
+    final empty = Map.of(vault.data);
+    vault.afterWrite = () => link.revoked = true;
+    await expectLater(save([]), throwsStateError);
+    expect(vault.data, empty);
+    link.revoked = false;
+    final first = save([]);
+    final conflict = expectLater(save([]), throwsA(isA<ApiFailure>()));
+    final rows = await first;
+    await conflict;
+    expect(rows, hasLength(1));
+    final original = Map.of(vault.data);
+    for (final undo in <int?>[null, 0]) {
+      vault.afterWrite = () => throw StateError('partial');
+      await expectLater(save(rows, undo: undo), throwsStateError);
+      expect(vault.data, original);
+      vault.afterWrite = () =>
+          vault.data.removeWhere((k, v) => v.contains('星云虚构片'));
+      await expectLater(save(rows, undo: undo), throwsStateError);
+      expect(vault.data, original);
+    }
+    vault.afterWrite = () => IdentityRepository.receiptScope.value++;
+    await expectLater(save(rows, undo: 0), throwsA(isA<ApiFailure>()));
+    expect(vault.data, original);
+    final close = _Closure();
+    addTearDown(close.close);
+    await IdentityRepository(
+      ApiClient(close),
+      vault,
+    ).decideClosure(const Decision(ticket: 'fixture', confirmed: true));
+    expect(vault.data.values.any((v) => v.contains('星云虚构片')), isFalse);
   });
 
   Future<WeekBook> guide({

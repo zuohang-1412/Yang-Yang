@@ -1152,6 +1152,81 @@ class IdentityRepository {
     return result;
   }
 
+  // Only the identity and current authority are requested from the service.
+  Future<List<Map<String, dynamic>>> medication(
+    String target,
+    String label,
+    int revision,
+    bool Function() live, {
+    List<Map<String, dynamic>>? expected,
+    String? name,
+    DateTime? at,
+    int? undo,
+  }) async {
+    final owner = await diaryOwner() ?? '';
+    late List<Map<String, dynamic>> rows;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      if (!live()) throw const ApiFailure('session_changed');
+      final profile = await authenticated((api, t) => api.myProfile(t));
+      if (profile.yangyangId != owner) {
+        throw const ApiFailure('session_changed');
+      }
+      LetterChild? child;
+      if (target != 'self') {
+        final children = await letterChildren(owner, revision);
+        child = children.singleWhere(
+          (c) => c.target == target && c.label == label,
+        );
+      }
+      final key = _letterKey(owner, 'medication');
+      final raw = await _store.read(key: key);
+      final book = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
+      rows = List<Map<String, dynamic>>.from(book[target] ?? []);
+      await _verifyOwner(owner, revision);
+      if (!live()) throw const ApiFailure('session_changed');
+      if (expected == null) return;
+      if (jsonEncode(expected) != jsonEncode(rows)) {
+        throw const ApiFailure('changed');
+      }
+      final now = DateTime.now().toUtc();
+      if (undo != null) {
+        if (rows[undo]['undone'] != null) throw const ApiFailure('changed');
+        rows[undo]['undone'] = now.toIso8601String();
+      } else {
+        if (name == null ||
+            name.trim().isEmpty ||
+            at == null ||
+            at.isAfter(now)) {
+          throw const ApiFailure('invalid');
+        }
+        rows.add({
+          'name': name,
+          'at': at.toUtc().toIso8601String(),
+          'author': profile.nickname,
+          'confirmed': now.toIso8601String(),
+        });
+      }
+      book[target] = rows;
+      await _saveChildBook(
+        key,
+        raw,
+        jsonEncode(book),
+        owner,
+        revision,
+        child,
+        () async {
+          final current = await authenticated((api, t) => api.myProfile(t));
+          await _verifyOwner(owner, revision);
+          if (!live() || current.yangyangId != owner) {
+            throw const ApiFailure('session_changed');
+          }
+        },
+      );
+    });
+    return rows;
+  }
+
   Future<BowelRequest?> bowelDraft(
     String target,
     int revision, {
@@ -2111,6 +2186,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
+        await _store.delete(key: _letterKey(owner, 'medication'));
         await _store.delete(key: _letterKey(owner, 'bowel-drafts'));
         await _store.delete(key: _letterKey(owner, 'sleep-drafts'));
         await _store.delete(key: _letterKey(owner, 'personal-links'));

@@ -728,3 +728,7 @@ yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=
 ## v0.14.8 记录排便
 
 在隔离服务和专用模拟器执行 `flutter test --no-uninstall integration_test/child_home_test.dart -d "$DEVICE" --dart-define=BOWEL=true --dart-define=PHONE="$PHONE" --dart-define=YY_API_ORIGIN="$ORIGIN"`。使用全新虚构号码，按首次建家和第二个孩子分别注入一次模拟同意。同一设备原命令追加 `--dart-define=RESTORE=true` 冷启，核对会话摘要、本人及两位同名孩子的历史、草稿和手动重试。传输层模拟断网和丢回执。
+
+## v0.14.9 确认一次已发生的用药
+
+常用记录 → 本人或孩子 → 确认用药。填写实际时间和药名，核对相近记录后确认。历史可单独撤销误记。仅本机保存，联网核权。集成测试 child_home_test.dart 使用 MEDICATION=true、独立虚构 PHONE 和回环 YY_API_ORIGIN，分别准备一次单人建家及第二次建档同意。两轮均用 flutter test --no-uninstall，第二轮加 RESTORE=true，保持设备、服务地址和会话不变。

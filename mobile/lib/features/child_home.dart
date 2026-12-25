@@ -1,3 +1,4 @@
+import 'medication.dart';
 import 'bowel.dart';
 import 'sleep.dart';
 import 'feeding.dart';
@@ -321,6 +322,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
+                  builder: (_) => MedicationPage(widget.repo, 'self', '本人'),
+                ),
+              ),
+              child: const Text('本人 · 确认用药'),
+            ),
+          if (recording)
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
                   builder: (_) => BowelPage(widget.repo, 'self', '本人'),
                 ),
               ),
@@ -354,6 +365,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ),
               ),
               child: const Text('记录入睡或醒来（按授权共享）'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      MedicationPage(widget.repo, child.target, child.label),
+                ),
+              ),
+              child: const Text('确认用药'),
             ),
             OutlinedButton(
               onPressed: () => Navigator.push(
