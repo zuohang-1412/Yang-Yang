@@ -316,3 +316,15 @@ class ClinicChange(Base):
     operation: Mapped[UUID]
     day: Mapped[date | None]
     __table_args__ = (UniqueConstraint("author", "operation"),)
+
+
+class ToothChange(Base):
+    __tablename__ = "tooth_changes"
+    member_ref: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    author: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"))
+    operation: Mapped[UUID]
+    source: Mapped[str] = mapped_column(String(3))
+    position: Mapped[str] = mapped_column(String(3))
+    day: Mapped[date]
+    __table_args__ = (UniqueConstraint("author", "operation"),)

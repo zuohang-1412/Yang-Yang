@@ -34,6 +34,8 @@ void main() {
                 'home': '111111',
                 'family': '虚构家',
                 'child': '豆豆',
+                'teeth': [],
+                'toothRevision': 0,
                 'viewers': '我',
                 'ticket': 'x',
                 'shared': true,
@@ -102,6 +104,8 @@ void main() {
                 'home': '111111',
                 'family': '虚构家',
                 'child': '豆豆',
+                'teeth': [],
+                'toothRevision': 0,
                 'viewers': '我',
                 'ticket': 'x',
                 'shared': true,
@@ -148,85 +152,110 @@ void main() {
     expect(find.text('已有接种记录'), findsNothing);
   });
 
-  testWidgets('切家重查，换号关闭确认且不发送', (t) async {
-    FlutterSecureStorage.setMockInitialValues({
-      IdentityRepository.sessionKey: 'demo',
-    });
-    int reads = 0, writes = 0;
-    final client = MockClient((request) async {
-      if (request.method != 'GET') writes++;
-      reads++;
-      return Response.bytes(
-        utf8.encode(
-          jsonEncode({
-            'items': [
-              for (final h in ['111111', '222222'])
-                {
-                  'home': h,
-                  'clinicDay': '2030-01-0${h[0]}',
-                  'family': '同名家 · $h',
-                  'child': '小满',
-                  'viewers': '我',
-                  'shared': true,
-                  'ticket': 'x',
-                  'entries': [
-                    {
-                      'activity': 'height',
-                      'createdAt': '2026-01-01T00:00:00Z',
-                      'fact': '身高 ${h[0]}01 cm',
-                      'incoming': false,
-                      'targets': [
-                        {
-                          'family': '乙家',
-                          'viewer': '授权人',
-                          'active': false,
-                          'ticket': 't',
-                        },
-                      ],
-                    },
-                  ],
-                },
-            ],
-          }),
-        ),
-        200,
-        headers: {'content-type': 'application/json'},
-      );
-    });
-    addTearDown(client.close);
-    await t.pumpWidget(
-      ProviderScope(
-        overrides: [
-          identityProvider.overrideWithValue(
-            IdentityRepository(
-              ApiClient(Transport(client)),
-              const FlutterSecureStorage(),
-            ),
+  for (final dental in [false, true]) {
+    testWidgets('切家重查，换号关闭${dental ? "牙位图" : "共享确认"}且不发送', (t) async {
+      FlutterSecureStorage.setMockInitialValues({
+        IdentityRepository.sessionKey: 'demo',
+      });
+      int reads = 0, writes = 0;
+      final client = MockClient((request) async {
+        if (request.method != 'GET') writes++;
+        reads++;
+        return Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'items': [
+                for (final h in ['111111', '222222'])
+                  {
+                    'home': h,
+                    'clinicDay': '2030-01-0${h[0]}',
+                    'family': '同名家 · $h',
+                    'child': '小满',
+                    'teeth': [
+                      {'position': 'UL${h[0]}', 'day': '2025-01-0${h[0]}'},
+                    ],
+                    'toothRevision': 1,
+                    'viewers': '我',
+                    'shared': true,
+                    'ticket': 'x',
+                    'entries': [
+                      {
+                        'activity': 'height',
+                        'createdAt': '2026-01-01T00:00:00Z',
+                        'fact': '身高 ${h[0]}01 cm',
+                        'incoming': false,
+                        'targets': [
+                          {
+                            'family': '乙家',
+                            'viewer': '授权人',
+                            'active': false,
+                            'ticket': 't',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+              ],
+            }),
           ),
-        ],
-        child: const MaterialApp(home: GrowthScreen()),
-      ),
-    );
-    await t.pumpAndSettle();
-    expect(find.textContaining('101 cm'), findsNothing);
-    await tapText(t, '同名家 · 111111');
-    expect(find.textContaining('101 cm'), findsOneWidget);
-    expect(find.textContaining('2030-01-01'), findsOneWidget);
-    await tapText(t, '同名家 · 222222');
-    expect(find.textContaining('2030-01-01'), findsNothing);
-    expect(find.textContaining('2030-01-02'), findsOneWidget);
-    expect(find.textContaining('101 cm'), findsNothing);
-    expect(find.textContaining('201 cm'), findsOneWidget);
-    expect(reads, 3);
-    await tapText(t, '预览共享给 乙家 · 授权人');
-    expect(find.text('确认共享'), findsOneWidget);
-    IdentityRepository.sessionRevision.value++;
-    await t.pumpAndSettle();
-    expect(find.text('确认共享'), findsNothing);
-    expect(find.textContaining('201 cm'), findsNothing);
-    expect(find.textContaining('2030-01-02'), findsNothing);
-    expect(writes, 0);
-  });
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      addTearDown(client.close);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            identityProvider.overrideWithValue(
+              IdentityRepository(
+                ApiClient(Transport(client)),
+                const FlutterSecureStorage(),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: GrowthScreen()),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('101 cm'), findsNothing);
+      await tapText(t, '同名家 · 111111');
+      expect(find.textContaining('101 cm'), findsOneWidget);
+      expect(find.textContaining('2030-01-01'), findsOneWidget);
+      if (dental) {
+        await tapText(t, '记长牙');
+        await tapText(t, '上左1✓');
+        expect(find.text('原日期 2025-01-01'), findsOneWidget);
+        await tapText(t, '关闭牙位图');
+      }
+      await tapText(t, '同名家 · 222222');
+      expect(find.textContaining('2030-01-01'), findsNothing);
+      expect(find.textContaining('2030-01-02'), findsOneWidget);
+      expect(find.textContaining('101 cm'), findsNothing);
+      expect(find.textContaining('201 cm'), findsOneWidget);
+      expect(reads, 3);
+      if (dental) {
+        await tapText(t, '记长牙');
+        expect(find.text('上左1✓'), findsNothing);
+        await tapText(t, '上左2✓');
+        expect(find.text('原日期 2025-01-02'), findsOneWidget);
+        await tapText(t, '更正牙位');
+        await tapText(t, '下左5');
+        await t.enterText(find.byType(TextFormField), '2025-02-29');
+        await tapText(t, '保存更正');
+        expect(find.textContaining('日期无效'), findsOneWidget);
+      } else {
+        await tapText(t, '预览共享给 乙家 · 授权人');
+        expect(find.text('确认共享'), findsOneWidget);
+      }
+      IdentityRepository.sessionRevision.value++;
+      await t.pumpAndSettle();
+      expect(find.text('确认共享'), findsNothing);
+      expect(find.textContaining('201 cm'), findsNothing);
+      expect(find.textContaining('2030-01-02'), findsNothing);
+      expect(find.textContaining('原日期'), findsNothing);
+      expect(writes, 0);
+    });
+  }
   testWidgets('两名孩子交错登记，丢回执后仅重试原笔', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'demo',
@@ -248,6 +277,8 @@ void main() {
                   'clinicDay': '2030-01-0${h[0]}',
                   'family': '家 · $h',
                   'child': h,
+                  'teeth': [],
+                  'toothRevision': 0,
                   'viewers': '我',
                   'shared': false,
                   'ticket': h,
@@ -306,6 +337,8 @@ void main() {
     Completer<void>? hold;
     final client = MockClient((req) async {
       final snapshot = GrowthCard(
+        teeth: const [],
+        toothRevision: 0,
         home: home,
         family: '家 · $home',
         child: child,

@@ -586,6 +586,21 @@ def test_vaccine_visibility(client, engine):
 
     toggle("share")
     facts = records(client, m)["entries"]
+    post(
+        client,
+        m,
+        "/v1/growth/tooth",
+        {
+            "ticket": records(client, m)["ticket"],
+            "requestId": str(uuid4()),
+            "revision": 0,
+            "source": "",
+            "position": "UR5",
+            "day": "2025-03-01",
+        },
+    )
+    assert records(client, m)["teeth"] == [{"position": "UR5", "day": "2025-03-01"}]
+    assert not records(receiver, a)["teeth"]
     for rev, day in enumerate(["2030-01-01", "2030-01-04", ""]):
         post(
             client,

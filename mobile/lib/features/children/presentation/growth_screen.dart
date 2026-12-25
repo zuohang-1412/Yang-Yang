@@ -7,6 +7,7 @@ import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../../identity/data/identity_repository.dart';
 import 'clinic.dart';
+import 'teeth.dart';
 import 'measurement_dialog.dart';
 import 'vaccination_dialog.dart';
 import 'growth_trend.dart';
@@ -71,6 +72,25 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
 
   final vaccinations = <String, VaccinationInput>{};
   static const labels = {'walk': '散步', 'read': '共读'};
+
+  Future<void> teeth(GrowthCard c) async {
+    late ToothInput input;
+    if (!await confirm((_) => TeethDialog(c, (v) => input = v))) return;
+    await refresh(
+      submit: () async {
+        try {
+          await ref
+              .read(identityProvider)
+              .authenticated((api, t) => api.saveTooth(input, t));
+          return '已保存长牙，请在乳牙图核对';
+        } on ApiFailure catch (e) {
+          if (e.code == 'growth_unavailable') return '牙位或权限已变化，请重开核对';
+          if (e.code == 'network') return '未收到回执，请重开乳牙图核对后再操作';
+          rethrow;
+        }
+      },
+    );
+  }
 
   Future<void> clinic(GrowthCard c, {bool cancel = false}) async {
     var day = '';
@@ -365,6 +385,10 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                         Wrap(
                           spacing: 8,
                           children: [
+                            OutlinedButton(
+                              onPressed: busy ? null : () => teeth(c),
+                              child: const Text('记长牙'),
+                            ),
                             OutlinedButton(
                               onPressed: busy ? null : () => clinic(c),
                               child: Text(c.clinicDay.isEmpty ? '记门诊约定' : '改期'),
