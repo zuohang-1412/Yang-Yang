@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import Field, field_validator
-from sqlalchemy import ForeignKey, select
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, ForeignKeyConstraint, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -33,6 +33,21 @@ class Intake(Base):
     payload: Mapped[str]
 
 
+class Outbound(Base):
+    __tablename__ = "medicine_outbounds"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner", "batch"], ["medicine_intakes.owner", "medicine_intakes.request"]
+        ),
+        CheckConstraint("amount > 0 AND amount <= before"),
+    )
+    owner: Mapped[UUID] = mapped_column(primary_key=True)
+    request: Mapped[UUID] = mapped_column(primary_key=True)
+    batch: Mapped[UUID]
+    amount: Mapped[int] = mapped_column(BigInteger)
+    before: Mapped[int] = mapped_column(BigInteger)
+
+
 class CabinetKey(Model):
     family: UUID
     actor: str
@@ -51,7 +66,7 @@ class MedicineBatch(Model):
     lot: str = Field(max_length=64)
     location: str = Field(max_length=80)
     unit: str = Field(pattern="^(片|粒|袋|支|瓶|盒|克|毫升)$")
-    thousandths: int = Field(strict=True, gt=0, le=999999999999)
+    thousandths: int = Field(strict=True, ge=0, le=999999999999)
     expiry: str = Field(max_length=10)
 
     @field_validator("name", "specification", "lot", "location")
@@ -72,6 +87,15 @@ class MedicineBatch(Model):
 class MedicineEntry(CabinetKey):
     version: int
     batch: MedicineBatch
+
+
+class MedicineOutbound(CabinetKey):
+    version: int
+    request: UUID
+    batch: UUID
+    unit: str
+    amount: int = Field(strict=True, gt=0, le=999999999999)
+    before: int = Field(strict=True, gt=0, le=999999999999)
 
 
 class CabinetBoard(Model):
@@ -111,7 +135,7 @@ def cabinet(body, current, db):
         if not enabled or version != body.version:
             raise denied
         b = body.batch
-        if b.unit not in ("克", "毫升") and b.thousandths % 1000:
+        if not b.thousandths or (b.unit not in ("克", "毫升") and b.thousandths % 1000):
             raise HTTPException(422, "invalid_quantity")
         old = db.get(Intake, (owner, b.request))
         payload = b.model_dump_json()
@@ -126,6 +150,41 @@ def cabinet(body, current, db):
             select(Intake.payload).where(Intake.owner == owner).order_by(Intake.request)
         )
         items = [MedicineBatch.model_validate_json(row) for row in rows]
+        # 家庭行锁覆盖核权、读取流水、比较确认时余量和追加流水。
+        totals = dict(
+            db.execute(
+                select(Outbound.batch, func.sum(Outbound.amount))
+                .where(Outbound.owner == owner)
+                .group_by(Outbound.batch)
+            ).all()
+        )
+        for item in items:
+            item.thousandths -= int(totals.get(item.request, 0))
+    if isinstance(body, MedicineOutbound):
+        if not enabled or version != body.version:
+            raise denied
+        target = next((i for i in items if i.request == body.batch), None)
+        if not target or body.unit != target.unit:
+            raise denied
+        if target.unit not in ("克", "毫升") and body.amount % 1000:
+            raise HTTPException(422, "invalid_quantity")
+        old = db.get(Outbound, (owner, body.request))
+        if old:
+            if (old.batch, old.amount, old.before) != (body.batch, body.amount, body.before):
+                raise HTTPException(409, "outbound_conflict")
+        else:
+            if target.thousandths != body.before or body.amount > target.thousandths:
+                raise HTTPException(409, "outbound_conflict")
+            db.add(
+                Outbound(
+                    owner=owner,
+                    request=body.request,
+                    batch=body.batch,
+                    amount=body.amount,
+                    before=body.before,
+                )
+            )
+            target.thousandths -= body.amount
     db.commit()
     return CabinetBoard(version=version, enabled=enabled, items=items)
 
@@ -142,4 +201,9 @@ def change_cabinet(body: CabinetChange, current: Current, db: DB) -> CabinetBoar
 
 @router.post("/medicine/intake", operation_id="medicineIntake")
 def intake(body: MedicineEntry, current: Current, db: DB) -> CabinetBoard:
+    return cabinet(body, current, db)
+
+
+@router.post("/medicine/outbound", operation_id="medicineOutbound")
+def outbound(body: MedicineOutbound, current: Current, db: DB) -> CabinetBoard:
     return cabinet(body, current, db)

@@ -27,8 +27,14 @@ String expiryStatus(String expiry, DateTime localNow) {
 }
 
 class BatchList extends StatefulWidget {
-  const BatchList(this.items, {super.key, this.clock = DateTime.now});
+  const BatchList(
+    this.items, {
+    super.key,
+    this.select,
+    this.clock = DateTime.now,
+  });
   final List<MedicineBatch> items;
+  final ValueChanged<MedicineBatch>? select;
   final DateTime Function() clock;
   @override
   State<BatchList> createState() => _BatchListState();
@@ -72,8 +78,14 @@ class _BatchListState extends State<BatchList> {
     return Column(
       children: [
         const Text('按本地日期，距到期 1–30 天为临期。仅在此页提醒，请核对包装。'),
-        for (final b in unique.values)
+        for (final b in unique.values) ...[
           batchRow(b, status: expiryStatus(b.expiry, now)),
+          if (widget.select != null && b.thousandths > 0)
+            TextButton(
+              onPressed: () => widget.select!(b),
+              child: Text('登记出库 · 批号 ${b.lot}'),
+            ),
+        ],
       ],
     );
   }
@@ -130,6 +142,41 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   static const channel = MethodChannel('yangyang/reminders');
   CabinetBoard? board;
   MedicineEntry? pending;
+  MedicineBatch? selected;
+  MedicineOutbound? outgoing;
+  final quantity = TextEditingController();
+  int? selectedVersion;
+
+  void resetOutbound() {
+    selected = null;
+    selectedVersion = null;
+    outgoing = null;
+    quantity.clear();
+  }
+
+  void reviewOutbound() {
+    final item = selected!;
+    final n = medicineAmount(quantity.text.trim(), item.unit);
+    setState(() {
+      if (n == 0 || n > item.thousandths) {
+        message = '请核对单位、精度和本批余量';
+        return;
+      }
+      message = '';
+      outgoing = MedicineOutbound(
+        actor: actor,
+        family: home.familyId,
+        roster: home.rosterVersion,
+        version: selectedVersion!,
+        request: const Uuid().v4(),
+        batch: item.request,
+        unit: item.unit,
+        before: item.thousandths,
+        amount: n,
+      );
+    });
+  }
+
   bool busy = false, hidden = false, scanning = false;
   String unit = '片', message = '';
   late final home = widget.home;
@@ -161,6 +208,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   }
 
   void clear() {
+    resetOutbound();
     pending = null;
     for (final c in fields) {
       c.clear();
@@ -180,6 +228,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
 
   @override
   void dispose() {
+    quantity.dispose();
     timer.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(lock);
@@ -189,13 +238,18 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     super.dispose();
   }
 
-  Future<void> load({bool? enable, MedicineEntry? entry}) async {
+  Future<void> load({
+    bool? enable,
+    MedicineEntry? entry,
+    MedicineOutbound? out,
+  }) async {
     if (!valid || busy) return;
     final version = board?.version ?? 0;
     setState(() => busy = true);
     try {
       final result = await ref.read(identityProvider).authenticated((api, t) {
         if (!valid) throw StateError('session');
+        if (out != null) return api.medicineOutbound(out, t);
         if (entry != null) return api.medicineIntake(entry, t);
         if (enable != null) {
           return api.changeCabinet(
@@ -226,13 +280,24 @@ class _MedicineState extends ConsumerState<MedicineScreen>
             result.items.any((i) => i.request == pending?.batch.request)) {
           clear();
         }
+        if (selected != null &&
+            (result.version != selectedVersion ||
+                !result.items.any(
+                  (i) =>
+                      i.request == selected!.request &&
+                      i.thousandths == selected!.thousandths,
+                ))) {
+          resetOutbound();
+          message = '权限或余量已变化，请核对最新余量';
+        }
+        if (out != null && result.enabled) message = '已出库，未登记用药';
         if (entry != null) message = '已入库，未登记用药';
       });
     } catch (_) {
       if (valid) {
         setState(() {
           board = null;
-          message = '请联网重新核对权限和入库结果';
+          message = selected == null ? '请联网重新核对权限和入库结果' : '请联网重新核对权限和出库结果';
         });
       }
     } finally {
@@ -326,48 +391,92 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                     child: Text(b.enabled ? '撤销本会话药箱权限' : '授权本会话查看和登记本人药箱'),
                   ),
                   if (b.enabled) ...[
-                    if (pending == null) ...[
-                      OutlinedButton(
-                        onPressed: busy ? null : scan,
-                        child: const Text('选择药盒照片识别有效期'),
-                      ),
-                      for (var i = 0; i < fields.length; i++)
-                        TextField(
-                          controller: fields[i],
-                          enabled: !scanning,
-                          decoration: InputDecoration(labelText: labels[i]),
+                    if (selected case final item?) ...[
+                      BatchList([item]),
+                      Text('本批余量 ${balance(item.thousandths)}${item.unit}'),
+                      const Text('只扣本批库存，不登记用药。克和毫升最多三位小数，其他单位填整数。'),
+                      if (outgoing case final out?) ...[
+                        Text(
+                          '领走 ${balance(out.amount)}${item.unit}，剩余 ${balance(out.before - out.amount)}${item.unit}',
                         ),
-                      DropdownButton<String>(
-                        value: unit,
-                        items: [
-                          for (final u in [
-                            '片',
-                            '粒',
-                            '袋',
-                            '支',
-                            '瓶',
-                            '盒',
-                            '克',
-                            '毫升',
-                          ])
-                            DropdownMenuItem(value: u, child: Text(u)),
-                        ],
-                        onChanged: (u) => setState(() => unit = u!),
+                        FilledButton(
+                          onPressed: busy ? null : () => load(out: out),
+                          child: const Text('确认出库'),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: quantity,
+                          decoration: InputDecoration(
+                            labelText: '出库数量（${item.unit}）',
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: busy ? null : reviewOutbound,
+                          child: const Text('核对出库信息'),
+                        ),
+                      ],
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                resetOutbound();
+                                message = '';
+                              }),
+                        child: const Text('取消出库'),
                       ),
-                      const Text('克和毫升最多三位小数，其他单位填整数。日期为空或无效时保留待核对。'),
-                    ] else
-                      batchRow(pending!.batch),
-                    FilledButton(
-                      onPressed: busy ? null : confirm,
-                      child: Text(pending == null ? '核对入库信息' : '确认入库'),
-                    ),
-                    TextButton(
-                      onPressed: busy ? null : () => setState(clear),
-                      child: const Text('取消'),
-                    ),
-                    const Divider(),
-                    const Text('入库批次与余量'),
-                    BatchList(b.items),
+                    ] else ...[
+                      if (pending == null) ...[
+                        OutlinedButton(
+                          onPressed: busy ? null : scan,
+                          child: const Text('选择药盒照片识别有效期'),
+                        ),
+                        for (var i = 0; i < fields.length; i++)
+                          TextField(
+                            controller: fields[i],
+                            enabled: !scanning,
+                            decoration: InputDecoration(labelText: labels[i]),
+                          ),
+                        DropdownButton<String>(
+                          value: unit,
+                          items: [
+                            for (final u in [
+                              '片',
+                              '粒',
+                              '袋',
+                              '支',
+                              '瓶',
+                              '盒',
+                              '克',
+                              '毫升',
+                            ])
+                              DropdownMenuItem(value: u, child: Text(u)),
+                          ],
+                          onChanged: (u) => setState(() => unit = u!),
+                        ),
+                        const Text('克和毫升最多三位小数，其他单位填整数。日期为空或无效时保留待核对。'),
+                      ] else
+                        batchRow(pending!.batch),
+                      FilledButton(
+                        onPressed: busy ? null : confirm,
+                        child: Text(pending == null ? '核对入库信息' : '确认入库'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : () => setState(clear),
+                        child: const Text('取消'),
+                      ),
+                      const Divider(),
+                      const Text('入库批次与余量'),
+                      BatchList(
+                        b.items,
+                        select: busy || pending != null
+                            ? null
+                            : (item) => setState(() {
+                                selected = item;
+                                selectedVersion = b.version;
+                                message = '';
+                              }),
+                      ),
+                    ],
                   ],
                 ],
               ],

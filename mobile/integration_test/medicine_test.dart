@@ -31,7 +31,9 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (offline) throw const ApiFailure('network');
-    return super.send(method, path, body: body, token: token);
+    final result = await super.send(method, path, body: body, token: token);
+    if (path.endsWith('/outbound')) throw const ApiFailure('network');
+    return result;
   }
 }
 
@@ -64,6 +66,13 @@ void main() {
       await t.pumpAndSettle();
       await t.pump(const Duration(milliseconds: 400));
       final f = find.text(label);
+      if (label.startsWith('登记出库') && f.evaluate().isEmpty) {
+        await t.scrollUntilVisible(
+          f,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
       for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
@@ -90,7 +99,7 @@ void main() {
       );
     }
 
-    final base = Platform.isAndroid ? '1390022151' : '1390022153';
+    final base = Platform.isAndroid ? '1390022161' : '1390022165';
     final a = '${base}1', b = '${base}2';
     const cold = bool.fromEnvironment('READ_BACK');
     if (!cold && !const bool.fromEnvironment("REUSE")) {
@@ -133,8 +142,8 @@ void main() {
     if (cold) {
       await see("撤销本会话药箱权限");
       await see('虚构样本');
-      await see('批号 B · 上层 · 12片\n有效期至 待核对');
-      await see('批号 A · 上层 · 12片\n有效期至 2028-02-29');
+      await see('批号 B · 上层 · 12盒\n有效期至 待核对');
+      await see('批号 A · 上层 · 11盒\n有效期至 2028-02-29');
       expect(
         find.textContaining('虚构样本', skipOffstage: false),
         findsNWidgets(4),
@@ -164,13 +173,16 @@ void main() {
       expect(find.textContaining('虚构样本', skipOffstage: false), findsNothing);
       link.offline = false;
       await hit('重新核对');
-      await see('批号 A · 上层 · 12片\n有效期至 2028-02-29');
+      await see('批号 A · 上层 · 11盒\n有效期至 2028-02-29');
       await hit('撤销本会话药箱权限');
       await see('授权本会话查看');
       expect(find.textContaining('虚构样本', skipOffstage: false), findsNothing);
       return;
     }
     await hit('授权本会话查看和登记本人药箱');
+    await see('核对入库信息');
+    await hit('片');
+    await hit('盒');
     addTearDown(() => MedicineScreen.testPhoto = null);
     for (final clear in [true, false]) {
       MedicineScreen.testPhoto = () => ticket(clear);
@@ -201,6 +213,23 @@ void main() {
       await hit('核对入库信息');
       await hit('确认入库');
       await see('批号 $lot · 下层');
+    }
+    for (final cancel in [true, false]) {
+      await hit('登记出库 · 批号 A');
+      await see('本批余量 12盒');
+      await t.enterText(find.byType(TextField).first, '1');
+      await hit('核对出库信息');
+      await see('领走 1盒，剩余 11盒');
+      if (cancel) {
+        await hit('取消出库');
+        await see('批号 A · 上层 · 12盒');
+      } else {
+        await hit('确认出库');
+        await see('请联网重新核对权限和出库结果');
+        await hit('重新核对');
+        await see('批号 A · 上层 · 11盒');
+        await see('批号 B · 上层 · 12盒');
+      }
     }
   });
 }
