@@ -146,6 +146,8 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           message = '已暂存本机，请联网核权';
           return;
         }
+        await api.sleepCurrent(FeedScope(target: widget.target), token);
+        if (!live) return;
         final id = body.sleepId;
         final result = id == null
             ? await api.sleepStart(body.request, token)
@@ -208,6 +210,9 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(16),
         children: [
           Text(widget.label),
+          const Text(
+            '确认入睡、记录醒来或重试只同步本次时间及署名。本家该孩子的代管人及时段内获准查看睡眠的照护人可见。离线仅暂存本机。',
+          ),
           const SizedBox(height: 16),
           if (busy)
             const LinearProgressIndicator()

@@ -91,6 +91,7 @@ class _Closure extends Transport {
 }
 
 class _Choices extends Transport {
+  bool otherMedication = false;
   bool offline = false;
   bool reverse = false;
   int version = 1;
@@ -107,6 +108,24 @@ class _Choices extends Transport {
     if (path == '/v1/me') {
       expectSync(body, isNull);
       return {'yangyangId': 'owner', 'nickname': '小禾'};
+    }
+    if (path == '/v1/medication-history') {
+      expectSync(body!.keys.toList(), ['target']);
+      return {
+        'items': otherMedication
+            ? [
+                {
+                  'id': 'another',
+                  'author': '另一位代管人',
+                  'mine': false,
+                  'name': '模拟乙',
+                  'occurred': '2025-03-01T10:40:10',
+                  'confirmed': '2025-03-01T10:40:11',
+                  'withdrawn': '',
+                },
+              ]
+            : [],
+      };
     }
     expectSync(path, '/v1/managed-children');
     expectSync(method, 'GET');
@@ -407,6 +426,43 @@ void main() {
     revision = IdentityRepository.sessionRevision.value;
   });
 
+  testWidgets('同步刷新保留输入并在确认前核对另一作者相近记录', (t) async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final child = (await repo.letterChildren('owner', revision)).first;
+    await t.pumpWidget(
+      MaterialApp(home: MedicationPage(repo, child.target, child.label)),
+    );
+    await t.pumpAndSettle();
+    final before = Map.of(vault.data);
+
+    link.otherMedication = true;
+    await t.ensureVisible(find.text('核对本家同步记录'));
+    await t.tap(find.text('核对本家同步记录'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '本机甲');
+    await t.enterText(find.byType(TextField).last, '2025-03-01 10:10:10');
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.text('本机甲'), findsOneWidget);
+    await t.ensureVisible(find.text('核对用药'));
+    await t.tap(find.text('核对用药'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('另一位代管人'), findsOneWidget);
+    expect(find.text('已核对，另记一次'), findsOneWidget);
+    link.otherMedication = false;
+    await t.tap(find.text('已核对，另记一次'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('相近记录有变化'), findsOneWidget);
+    expect(vault.data, before);
+    link.otherMedication = true;
+    await t.tap(find.text('确认已用药'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('另一位代管人'), findsOneWidget);
+    expect(vault.data, before);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('用药核对取消无草稿，连点和旧回调无效，重连失权隐藏实记', (t) async {
     final link = _Choices();
     addTearDown(link.close);

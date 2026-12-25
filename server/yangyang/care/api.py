@@ -11,7 +11,7 @@ from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import DeviceSession, Person
 from yangyang.identity.schema import Problem
 
-from .models import BowelRecord, CareGrant, CareSample, Feeding, SleepStart
+from .models import BowelRecord, CareGrant, CareSample, Feeding, MedicationShare, SleepStart
 from .schema import (
     BowelEntry,
     BowelHistory,
@@ -33,6 +33,10 @@ from .schema import (
     FinishedSleep,
     ManagedChild,
     ManagedChildren,
+    MedicationFact,
+    MedicationHistory,
+    MedicationKey,
+    MedicationUpload,
     SampleReceipt,
     SampleRequest,
     SleepEntry,
@@ -452,6 +456,8 @@ def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -
     db.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"{actor}:{body.request_id}", 0)))
     )
+    family, child, start, now = record_scope(body, request, current, db, True)
+    verify_care_session(current, db)
     previous = db.scalar(
         select(Feeding).where(Feeding.author_id == actor, Feeding.request_id == body.request_id)
     )
@@ -527,6 +533,7 @@ def sleep_write(body, request, current, db, kind):
     family, child, start, now = record_scope(body, request, current, db, True, "sleep")
     if body.occurred > now or (start and body.occurred < start):
         raise HTTPException(409, "care_time")
+    verify_care_session(current, db)
     return actor, family, child, start, now
 
 
@@ -607,6 +614,11 @@ def bowel_scope(body, request, current, db):
     else:
         # Invitations never confer access to bowel records.
         raise HTTPException(404, "care_unavailable")
+    verify_care_session(current, db)
+    return family, child
+
+
+def verify_care_session(current, db):
     if not db.scalar(
         select(DeviceSession.scope_id).where(
             DeviceSession.scope_id == current[0].scope_id,
@@ -614,7 +626,6 @@ def bowel_scope(body, request, current, db):
         )
     ):
         raise HTTPException(401, "sign_in_required")
-    return family, child
 
 
 def bowel_history(db, family, child):
@@ -665,3 +676,93 @@ def bowel_record(body: BowelRequest, request: Request, current: Current, db: DB)
     result = bowel_history(db, family, child)
     db.commit()
     return result
+
+
+def medication_history(body, request, current, db, *, write=False):
+    # 饮食与睡眠邀请不授予任何用药权限。
+    if "/" not in body.target:
+        raise HTTPException(404, "care_unavailable")
+    family, child, _, now = record_scope(body, request, current, db, write)
+    actor = current[1].account_id
+    if write:
+        db.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(f"med:{actor}:{body.id}", 0)))
+        )
+        family, child, _, now = record_scope(body, request, current, db, True)
+        verify_care_session(current, db)
+        row = db.get(MedicationShare, (body.id, actor))
+        if row and row.target != body.target:
+            raise HTTPException(409, "request_mismatch")
+        if not row:
+            row = MedicationShare(
+                id=body.id,
+                author_id=actor,
+                author=current[2].nickname,
+                family_id=family,
+                child_id=child,
+                target=body.target,
+            )
+            db.add(row)
+        if isinstance(body, MedicationUpload):
+            if (
+                "\x00" in body.name
+                or not body.name.strip()
+                or not body.occurred <= body.confirmed <= now
+            ):
+                raise HTTPException(409, "care_time")
+            values = (body.name, body.occurred, body.confirmed)
+            if row.withdrawn or (row.name and values != (row.name, row.occurred, row.confirmed)):
+                raise HTTPException(409, "request_mismatch")
+            row.name, row.occurred, row.confirmed = values
+        elif not row.withdrawn:
+            # 先到的撤销也保留编号，拦截迟到的首次提交。
+            row.withdrawn = now
+        db.flush()
+    verify_care_session(current, db)
+    rows = db.scalars(
+        select(MedicationShare)
+        .where(
+            MedicationShare.family_id == family,
+            MedicationShare.child_id == child,
+            MedicationShare.name.is_not(None),
+        )
+        .order_by(MedicationShare.occurred.desc(), MedicationShare.id)
+    )
+    result = MedicationHistory(
+        items=[
+            MedicationFact(
+                id=r.id,
+                mine=r.author_id == actor,
+                author=r.author,
+                name=r.name,
+                occurred=r.occurred,
+                confirmed=r.confirmed,
+                withdrawn=r.withdrawn.isoformat() if r.withdrawn else "",
+            )
+            for r in rows
+        ]
+    )
+    if write:
+        db.commit()
+    return result
+
+
+@router.post("/medication-history", operation_id="medicationHistory")
+def read_medication(
+    body: FeedScope, request: Request, current: Current, db: DB
+) -> MedicationHistory:
+    return medication_history(body, request, current, db)
+
+
+@router.post("/medication-share", operation_id="medicationShare")
+def share_medication(
+    body: MedicationUpload, request: Request, current: Current, db: DB
+) -> MedicationHistory:
+    return medication_history(body, request, current, db, write=True)
+
+
+@router.post("/medication-withdraw", operation_id="medicationWithdraw")
+def withdraw_medication(
+    body: MedicationKey, request: Request, current: Current, db: DB
+) -> MedicationHistory:
+    return medication_history(body, request, current, db, write=True)

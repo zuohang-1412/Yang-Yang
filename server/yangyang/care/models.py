@@ -117,3 +117,17 @@ class BowelRecord(Base):
     occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     note: Mapped[str]
+
+
+class MedicationShare(Base):
+    __tablename__ = "medication_shares"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    author_id: Mapped[UUID] = mapped_column(primary_key=True)
+    family_id: Mapped[UUID]
+    child_id: Mapped[UUID]
+    target: Mapped[str]
+    author: Mapped[str]
+    name: Mapped[str | None]
+    occurred: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawn: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

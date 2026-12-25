@@ -4128,6 +4128,98 @@ final class MediaItem {
   };
 }
 
+final class MedicationFact {
+  const MedicationFact({
+    required this.id,
+    required this.mine,
+    required this.author,
+    required this.name,
+    required this.occurred,
+    required this.confirmed,
+    required this.withdrawn,
+  });
+  final String id;
+  final bool mine;
+  final String author;
+  final String name;
+  final String occurred;
+  final String confirmed;
+  final String withdrawn;
+  factory MedicationFact.fromJson(Map<String, dynamic> data) => MedicationFact(
+    id: data['id'] as String,
+    mine: data['mine'] as bool,
+    author: data['author'] as String,
+    name: data['name'] as String,
+    occurred: data['occurred'] as String,
+    confirmed: data['confirmed'] as String,
+    withdrawn: data['withdrawn'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'mine': mine,
+    'author': author,
+    'name': name,
+    'occurred': occurred,
+    'confirmed': confirmed,
+    'withdrawn': withdrawn,
+  };
+}
+
+final class MedicationHistory {
+  const MedicationHistory({required this.items});
+  final List<MedicationFact> items;
+  factory MedicationHistory.fromJson(Map<String, dynamic> data) =>
+      MedicationHistory(
+        items: (data['items'] as List)
+            .map(
+              (item) => MedicationFact.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MedicationKey {
+  const MedicationKey({required this.target, required this.id});
+  final String target;
+  final String id;
+  factory MedicationKey.fromJson(Map<String, dynamic> data) =>
+      MedicationKey(target: data['target'] as String, id: data['id'] as String);
+  Map<String, dynamic> toJson() => {'target': target, 'id': id};
+}
+
+final class MedicationUpload {
+  const MedicationUpload({
+    required this.target,
+    required this.id,
+    required this.name,
+    required this.occurred,
+    required this.confirmed,
+  });
+  final String target;
+  final String id;
+  final String name;
+  final String occurred;
+  final String confirmed;
+  factory MedicationUpload.fromJson(Map<String, dynamic> data) =>
+      MedicationUpload(
+        target: data['target'] as String,
+        id: data['id'] as String,
+        name: data['name'] as String,
+        occurred: data['occurred'] as String,
+        confirmed: data['confirmed'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'id': id,
+    'name': name,
+    'occurred': occurred,
+    'confirmed': confirmed,
+  };
+}
+
 final class MemberGrant {
   const MemberGrant({
     required this.family,
@@ -9446,6 +9538,48 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/bowel-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MedicationHistory> medicationHistory(
+    FeedScope body,
+    String token,
+  ) async {
+    return MedicationHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medication-history',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MedicationHistory> medicationShare(
+    MedicationUpload body,
+    String token,
+  ) async {
+    return MedicationHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medication-share',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MedicationHistory> medicationWithdraw(
+    MedicationKey body,
+    String token,
+  ) async {
+    return MedicationHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/medication-withdraw',
         body: body.toJson(),
         token: token,
       ),

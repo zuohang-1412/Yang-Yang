@@ -732,3 +732,9 @@ yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=
 ## v0.14.9 确认一次已发生的用药
 
 常用记录 → 本人或孩子 → 确认用药。填写实际时间和药名，核对相近记录后确认。历史可单独撤销误记。仅本机保存，联网核权。集成测试 child_home_test.dart 使用 MEDICATION=true、独立虚构 PHONE 和回环 YY_API_ORIGIN，分别准备一次单人建家及第二次建档同意。两轮均用 flutter test --no-uninstall，第二轮加 RESTORE=true，保持设备、服务地址和会话不变。
+
+## v0.14.10 同步照护记录
+
+从首页「常用记录」选择孩子。确认单次喂养或睡眠前核对范围。用药先存本机，点对应行的「同步这一条」后才共享给本家有效代管人。「核对本家同步记录」只读，前后半小时内的相近记录分别显示。断网期间未确认的用药输入只暂留本页。撤销待核对时请按原条重试。
+
+集成用例为 integration_test/care_sync_test.dart。仅在独立临时 PostgreSQL schema 和虚构测试服务中运行，用 tests.test_parent_invitations.joint 创建编号 9651 的样例，受邀方 accept_joint，两名模拟监护人分别 approve。服务只绑定回环地址 19841，Android 使用 adb reverse。固定两台模拟器，依次以 PHASE 1 至 6 交替执行，奇数 Android、偶数 iOS。从首轮使用 flutter test --no-uninstall，设置 YY_SERVER_RECORDS=true 及 YY_API_ORIGIN=http://127.0.0.1:19841。后续轮次核对本机登录标识摘要。断网与遗失响应在请求层注入，服务端实际执行权限检查。

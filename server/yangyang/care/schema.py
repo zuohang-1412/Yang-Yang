@@ -192,3 +192,27 @@ class BowelEntry(Model):
 
 class BowelHistory(Model):
     items: list[BowelEntry]
+
+
+class MedicationKey(FeedScope):
+    id: UUID
+
+
+class MedicationUpload(MedicationKey):
+    name: str = Field(min_length=1, max_length=80)
+    occurred: AwareDatetime
+    confirmed: AwareDatetime
+
+
+class MedicationFact(Model):
+    id: UUID
+    mine: bool
+    author: str
+    name: str
+    occurred: AwareDatetime
+    confirmed: AwareDatetime
+    withdrawn: str
+
+
+class MedicationHistory(Model):
+    items: list[MedicationFact]
