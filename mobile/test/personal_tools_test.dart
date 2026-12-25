@@ -697,6 +697,44 @@ void main() {
       );
     }
   });
+  test('实际确认后才有稳定关联编号，过期快照与失去代管均禁止操作', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final kid = (await repo.letterChildren('owner', revision)).first;
+    final first = await repo.medication(
+      kid.target,
+      kid.label,
+      revision,
+      () => true,
+      expected: [],
+      name: '虚构药',
+      at: DateTime(2025),
+    );
+    expect(first.single['stockId'], isNull);
+    final calls = <String>[];
+    Future<List<Map<String, dynamic>>> check(List<Map<String, dynamic>> rows) =>
+        repo.medication(
+          kid.target,
+          kid.label,
+          revision,
+          () => true,
+          expected: rows,
+          stockIndex: 0,
+          stockOperation: (owner, id) async {
+            expect(owner, 'owner');
+            calls.add(id);
+          },
+        );
+    final bound = await check(first);
+    await expectLater(check(first), throwsA(isA<ApiFailure>()));
+    await check(bound);
+    expect(calls, [bound.single['stockId'], bound.single['stockId']]);
+    link.revoked = true;
+    await expectLater(check(bound), throwsStateError);
+    expect(calls, hasLength(2));
+  });
   test('本机用药串行防重、读回失败和撤权回滚、注销清除', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final link = _Choices();

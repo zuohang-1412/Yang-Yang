@@ -2,7 +2,7 @@ from datetime import date
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import Field, field_validator
 from sqlalchemy import (
     BigInteger,
@@ -107,6 +107,147 @@ class MedicineOutbound(CabinetKey):
     unit: str
     amount: int = Field(strict=True, gt=0, le=999999999999)
     before: int = Field(strict=True, gt=0, le=999999999999)
+
+
+class MedicineLink(Base):
+    __tablename__ = "medicine_links"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner", "request"], ["medicine_outbounds.owner", "medicine_outbounds.request"]
+        ),
+    )
+    record: Mapped[UUID] = mapped_column(primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[UUID]
+    subject: Mapped[str]
+    request: Mapped[UUID]
+    action: Mapped[str]
+
+
+class LinkScope(CabinetKey):
+    version: int
+    record: UUID
+    target: str = Field(max_length=120)
+
+
+class LinkChange(LinkScope):
+    action: str = Field(pattern="^(new|reuse|detach)$")
+    revision: int = Field(ge=0)
+    request: UUID
+    batch: UUID
+    unit: str
+    amount: int = Field(strict=True, gt=0, le=999999999999)
+    before: int = Field(strict=True, gt=0, le=999999999999)
+
+
+class StockReceipt(Model):
+    request: UUID
+    batch: UUID
+    amount: int
+    before: int
+
+
+class LinkEvent(Model):
+    action: str
+    request: UUID
+
+
+class LinkBoard(Model):
+    items: list[MedicineBatch]
+    receipts: list[StockReceipt]
+    events: list[LinkEvent]
+
+
+def link_board(db, body, owner, items, denied):
+    subject = sha256(body.target.encode()).hexdigest()
+    history = list(
+        db.scalars(
+            select(MedicineLink).filter_by(record=body.record).order_by(MedicineLink.revision)
+        )
+    )
+    if history and (history[0].owner != owner or history[0].subject != subject):
+        raise denied
+    receipts = {
+        r.request: r
+        for r in db.scalars(
+            select(Outbound).filter_by(owner=owner).order_by(Outbound.batch, Outbound.before.desc())
+        )
+    }
+    # 同一家庭行锁下，每笔出库最多有一个当前关联。
+    active = {}
+    for event in db.scalars(
+        select(MedicineLink)
+        .filter_by(owner=owner)
+        .order_by(MedicineLink.record, MedicineLink.revision)
+    ):
+        active[event.record] = None if event.action == "detach" else event.request
+    if isinstance(body, LinkChange):
+        last = history[-1] if history else None
+        repeat = (
+            last
+            and last.revision == body.revision + 1
+            and (last.action, last.request) == (body.action, body.request)
+        )
+        if not repeat and body.revision != len(history):
+            raise denied
+        item = next((i for i in items if i.request == body.batch), None)
+        if not item or item.unit != body.unit:
+            raise denied
+        old = receipts.get(body.request)
+        if old and (old.batch, old.amount, old.before) != (body.batch, body.amount, body.before):
+            raise denied
+        if not repeat:
+            if body.action == "detach":
+                if active.get(body.record) != body.request:
+                    raise denied
+            elif active.get(body.record) or body.request in active.values():
+                raise denied
+            elif body.action == "new":
+                if (
+                    old
+                    or history
+                    or item.thousandths != body.before
+                    or body.amount > body.before
+                    or (item.unit not in ("克", "毫升") and body.amount % 1000)
+                ):
+                    raise denied
+                row = Outbound(
+                    owner=owner,
+                    request=body.request,
+                    batch=body.batch,
+                    amount=body.amount,
+                    before=body.before,
+                )
+                db.add(row)
+                db.flush()
+                receipts[row.request] = row
+                item.thousandths -= row.amount
+            elif not old:
+                raise denied
+            event = MedicineLink(
+                record=body.record,
+                revision=len(history) + 1,
+                owner=owner,
+                subject=subject,
+                request=body.request,
+                action=body.action,
+            )
+            db.add(event)
+            history.append(event)
+            active[body.record] = None if body.action == "detach" else body.request
+    taken = set(active.values())
+    own = {e.request for e in history}
+    board = LinkBoard(
+        items=items,
+        receipts=[
+            StockReceipt.model_validate(r, from_attributes=True)
+            for k, r in receipts.items()
+            if k not in taken or k in own
+        ],
+        events=[LinkEvent(action=e.action, request=e.request) for e in history],
+    )
+    db.commit()
+    return board
 
 
 class MedicineView(Base):
@@ -271,7 +412,7 @@ class CabinetBoard(Model):
     items: list[MedicineBatch]
 
 
-def cabinet(body, current, db, *, include_views=False):
+def cabinet(body, current, db, *, include_views=False, request=None):
     session, account, person = current
     denied = HTTPException(409, "cabinet_unavailable")
     if not session.trusted or body.actor != account.public_id:
@@ -336,6 +477,16 @@ def cabinet(body, current, db, *, include_views=False):
         )
         for item in items:
             item.thousandths -= int(totals.get(item.request, 0))
+    if isinstance(body, LinkScope):
+        if not enabled or body.version != version:
+            raise denied
+        if body.target != "self":
+            from yangyang.care.api import record_scope
+
+            if not body.target.startswith(f"{body.family}/"):
+                raise denied
+            record_scope(body, request, current, db, True)
+        return link_board(db, body, owner, items, denied)
     if isinstance(body, MedicineOutbound):
         if not enabled or version != body.version:
             raise denied
@@ -405,3 +556,13 @@ def allow_medicine(body: AllowMedicine, current: Current, db: DB) -> CabinetBoar
 @router.post("/medicine/withdraw", operation_id="withdrawMedicine")
 def withdraw_medicine(body: WithdrawMedicine, current: Current, db: DB) -> CabinetBoard:
     return cabinet(body, current, db, include_views=True)
+
+
+@router.post("/medicine/links", operation_id="medicineLinks")
+def medicine_links(body: LinkScope, request: Request, current: Current, db: DB) -> LinkBoard:
+    return cabinet(body, current, db, request=request)
+
+
+@router.post("/medicine/link", operation_id="medicineLink")
+def medicine_link(body: LinkChange, request: Request, current: Current, db: DB) -> LinkBoard:
+    return cabinet(body, current, db, request=request)

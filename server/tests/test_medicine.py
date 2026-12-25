@@ -199,8 +199,8 @@ def test_batch_reader(client, engine):
     def key(user):
         return {"family": h["familyId"], "actor": public(user), "roster": h["rosterVersion"]}
 
-    def call(user, action="views", status=200, **data):
-        return post(client, user, url + action, key(user) | data, status)
+    def call(user, endpoint="views", status=200, **data):
+        return post(client, user, url + endpoint, key(user) | data, status)
 
     def shopping(user):
         return client.get("/v1/assignments", headers=bearer(user)).json()
@@ -281,6 +281,21 @@ def test_batch_reader(client, engine):
     call(b, "check", 409, actor=public(a))
     call(b, "access", enabled=True, version=0)
     for guessed in (batch["request"], ref, other["request"]):
+        call(
+            b,
+            "link",
+            409,
+            version=1,
+            target="self",
+            record=str(uuid4()),
+            action="new",
+            revision=0,
+            request=str(uuid4()),
+            batch=guessed,
+            unit="盒",
+            amount=1000,
+            before=3000,
+        )
         call(
             b,
             "outbound",
@@ -466,3 +481,92 @@ def test_view_scope_and_device_revocation(client, engine):
         {"password": credentials(9590)["password"], "sessionId": here(a)["sessionId"]},
     )
     assert not call(b2)["received"] and not call(a2)["sent"]
+
+
+def test_link(client, engine):
+    a, b, _ = setup(client, engine, 9710, combined=False)
+    h = home(client, a)
+    key = {"family": h["familyId"], "actor": public(a), "roster": h["rosterVersion"]}
+
+    def send(action, data, status=200, user=a):
+        return post(client, user, "/v1/medicine/" + action, data, status)
+
+    send("access", dict(key, version=0, enabled=True))
+    batches = []
+    for lot in "AB":
+        batch = {
+            "name": "同名",
+            "specification": "虚构",
+            "location": "上",
+            "lot": lot,
+            "unit": "片",
+            "expiry": "",
+            "thousandths": 3000,
+            "request": str(uuid4()),
+        }
+        send("intake", dict(key, version=1, batch=batch))
+        batches.append(batch["request"])
+    scope = dict(key, version=1, record=str(uuid4()), target="self")
+    out = dict(
+        scope,
+        request=str(uuid4()),
+        amount=1000,
+        batch=batches[1],
+        unit="片",
+        before=3000,
+        action="new",
+        revision=0,
+    )
+    assert not send("links", scope)["events"]
+    send("link", dict(out, amount=4000), 409)
+    send("link", dict(out, unit="克"), 409)
+    send("link", out, 409, b)
+    peer = dict(key, actor=public(b))
+    send("access", dict(peer, enabled=True, version=0), 200, b)
+    send("link", dict(out, **peer), 409, b)
+    send("link", dict(out, family=str(uuid4())), 409)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: send("link", out), range(2)))
+    assert results[0] == results[1]
+    assert {i["lot"]: i["thousandths"] for i in results[0]["items"]} == {"A": 3000, "B": 2000}
+    send("link", dict(out, request=str(uuid4()), before=2000), 409)
+    send("link", dict(out, action="reuse", record=str(uuid4())), 409)
+    send("links", dict(scope, **peer), 409, b)
+    send("link", dict(out, **peer, action="reuse"), 409, b)
+    released = send("link", dict(out, action="detach", revision=1))
+    assert len(released["events"]) == 2
+    send("link", out, 409)
+    send("link", dict(out, revision=2, request=str(uuid4()), before=2000), 409)
+    restored = send("link", dict(out, revision=2, action="reuse"))
+    assert restored["items"] == results[0]["items"]
+    assert send("links", scope) == restored
+    second = dict(out, request=str(uuid4()), before=2000)
+    send(
+        "outbound",
+        {k: v for k, v in second.items() if k not in {"action", "revision", "record", "target"}},
+    )
+    send("link", dict(out, action="detach", revision=3))
+    changed = send("link", dict(second, action="reuse", revision=4))
+    assert [r["before"] for r in changed["receipts"]] == [3000, 2000]
+    assert next(i["thousandths"] for i in changed["items"] if i["lot"] == "B") == 1000
+    kid = target(items(client, a, "/v1/managed-children")[0])
+    child = dict(out, action="reuse", target=kid, record=str(uuid4()))
+    send("link", dict(child, request=second["request"], before=2000), 409)
+    send("link", child)
+    send("link", dict(child, target="self"), 409)
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update child_managers set ends_at=clock_timestamp() where child_id=(select person_id from memberships where member_ref=:ref)"
+            ),
+            {"ref": kid.split("/")[1]},
+        )
+    send("link", dict(child, action="detach", revision=1), 404)
+    send("link", dict(child, record=str(uuid4())), 404)
+    with pytest.raises(RuntimeError, match="仍有用药关联流水"), engine.begin() as c:
+        cfg = Config("alembic.ini")
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0090")
+    send("access", dict(key, version=1, enabled=False))
+    send("links", scope, 409)
+    send("link", out, 409)

@@ -5737,6 +5737,186 @@
         "title": "LifeShareState",
         "type": "object"
       },
+      "LinkBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LinkEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineBatch"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/StockReceipt"
+            },
+            "title": "Receipts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "receipts",
+          "events"
+        ],
+        "title": "LinkBoard",
+        "type": "object"
+      },
+      "LinkChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "pattern": "^(new|reuse|detach)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 999999999999.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "batch": {
+            "format": "uuid",
+            "title": "Batch",
+            "type": "string"
+          },
+          "before": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 999999999999.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "request": {
+            "format": "uuid",
+            "title": "Request",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "target": {
+            "maxLength": 120,
+            "title": "Target",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "version",
+          "record",
+          "target",
+          "action",
+          "revision",
+          "request",
+          "batch",
+          "unit",
+          "amount",
+          "before"
+        ],
+        "title": "LinkChange",
+        "type": "object"
+      },
+      "LinkEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "request": {
+            "format": "uuid",
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "request"
+        ],
+        "title": "LinkEvent",
+        "type": "object"
+      },
+      "LinkScope": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "target": {
+            "maxLength": 120,
+            "title": "Target",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "actor",
+          "roster",
+          "version",
+          "record",
+          "target"
+        ],
+        "title": "LinkScope",
+        "type": "object"
+      },
       "LinkedElder": {
         "additionalProperties": false,
         "properties": {
@@ -10453,6 +10633,37 @@
           "authorization"
         ],
         "title": "StartBinding",
+        "type": "object"
+      },
+      "StockReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "batch": {
+            "format": "uuid",
+            "title": "Batch",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "request": {
+            "format": "uuid",
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "batch",
+          "amount",
+          "before"
+        ],
+        "title": "StockReceipt",
         "type": "object"
       },
       "StopLife": {
@@ -21422,6 +21633,152 @@
           }
         ],
         "summary": "Intake"
+      }
+    },
+    "/v1/medicine/link": {
+      "post": {
+        "operationId": "medicineLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Medicine Link"
+      }
+    },
+    "/v1/medicine/links": {
+      "post": {
+        "operationId": "medicineLinks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Medicine Links"
       }
     },
     "/v1/medicine/outbound": {

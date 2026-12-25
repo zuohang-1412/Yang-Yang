@@ -7,6 +7,7 @@ import '../api/transport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
+import 'medicine_link.dart';
 
 bool nearbyMedication(DateTime a, DateTime b) =>
     a.difference(b).abs() <= const Duration(minutes: 30);
@@ -32,7 +33,7 @@ class _MedicationState extends State<MedicationPage>
   Timer? refresh;
   bool watching = false;
   DateTime? pending;
-  int? undo;
+  int? undo, stock;
   bool get live =>
       mounted &&
       !closed &&
@@ -260,6 +261,23 @@ class _MedicationState extends State<MedicationPage>
               const Text('核对中…')
             else if (!ready)
               button('刷新核权', () => run(sync: widget.target != 'self'))
+            else if (stock != null)
+              MedicineLinkPanel(
+                repo: widget.repo,
+                target: widget.target,
+                label: widget.label,
+                rows: rows,
+                index: stock!,
+                description: entry(rows[stock!]),
+                revision: revision,
+                live: () => live,
+                onClose: () {
+                  setState(() {
+                    stock = null;
+                  });
+                  run();
+                },
+              )
             else if (at != null || index != null) ...[
               if (at != null) ...[
                 Text('核对已发生的用药 · ${name.text.trim()} · ${time.text.trim()}'),
@@ -321,6 +339,18 @@ class _MedicationState extends State<MedicationPage>
               Text('本机历史 · ${rows.length} 条（含撤销）'),
               for (var i = rows.length - 1; i >= 0; i--) ...[
                 Text(entry(rows[i])),
+                if (rows[i]['withdrawing'] != true &&
+                    (rows[i]['undone'] == null || rows[i]['stockId'] != null))
+                  button('核对库存关联', () {
+                    refresh?.cancel();
+                    setState(() {
+                      stock = i;
+                      watching = false;
+                      shared = [];
+                      clear();
+                      message = '';
+                    });
+                  }),
                 if (rows[i]['withdrawing'] == true)
                   const Text('撤销待核对 · 请重试撤销，暂不计为有效记录'),
                 if (widget.target != 'self' &&
