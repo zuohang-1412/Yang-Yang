@@ -15,6 +15,79 @@ String verifiedDay(String text) {
       : '';
 }
 
+String expiryStatus(String expiry, DateTime localNow) {
+  if (verifiedDay(expiry).isEmpty) return '日期待核对';
+  // 用 UTC 表示日历上的日期，避免夏令时使相邻两天相差不足 24 小时。
+  final today = DateTime.utc(localNow.year, localNow.month, localNow.day);
+  final days = DateTime.parse('${expiry}T00:00:00Z').difference(today).inDays;
+  if (days < 0) return '已过期';
+  if (days == 0) return '今日到期';
+  if (days <= 30) return '临期 · 还有 $days 天';
+  return '距到期超过 30 天';
+}
+
+class BatchList extends StatefulWidget {
+  const BatchList(this.items, {super.key, this.clock = DateTime.now});
+  final List<MedicineBatch> items;
+  final DateTime Function() clock;
+  @override
+  State<BatchList> createState() => _BatchListState();
+}
+
+class _BatchListState extends State<BatchList> {
+  Timer? midnight;
+  void schedule() {
+    midnight?.cancel();
+    final now = widget.clock();
+    midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now),
+      () {
+        setState(schedule);
+      },
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    schedule();
+  }
+
+  @override
+  void didUpdateWidget(BatchList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    schedule();
+  }
+
+  @override
+  void dispose() {
+    midnight?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = widget.clock();
+    final unique = {for (final b in widget.items) b.request: b};
+    return Column(
+      children: [
+        const Text('按本地日期，距到期 1–30 天为临期。仅在此页提醒，请核对包装。'),
+        for (final b in unique.values)
+          batchRow(b, status: expiryStatus(b.expiry, now)),
+      ],
+    );
+  }
+}
+
+Widget batchRow(MedicineBatch b, {String? status}) => ListTile(
+  key: ValueKey(b.request),
+  title: Text(['${b.name} · ${b.specification}', ?status].join('\n')),
+  subtitle: Text(
+    '批号 ${b.lot} · ${b.location} · ${balance(b.thousandths)}${b.unit}\n有效期至 ${b.expiry.isEmpty ? "待核对" : b.expiry}',
+  ),
+  isThreeLine: true,
+);
+
 String expiryCandidate(String text) {
   final lines = text
       .split('\n')
@@ -228,12 +301,6 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     });
   }
 
-  Widget row(MedicineBatch b) => ListTile(
-    title: Text('${b.name} · ${b.specification}'),
-    subtitle: Text(
-      '批号 ${b.lot} · ${b.location} · ${balance(b.thousandths)}${b.unit}\n有效期至 ${b.expiry.isEmpty ? "待核对" : b.expiry}',
-    ),
-  );
   @override
   Widget build(BuildContext context) {
     ref.watch(identityProvider);
@@ -289,7 +356,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                       ),
                       const Text('克和毫升最多三位小数，其他单位填整数。日期为空或无效时保留待核对。'),
                     ] else
-                      row(pending!.batch),
+                      batchRow(pending!.batch),
                     FilledButton(
                       onPressed: busy ? null : confirm,
                       child: Text(pending == null ? '核对入库信息' : '确认入库'),
@@ -300,7 +367,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                     ),
                     const Divider(),
                     const Text('入库批次与余量'),
-                    ...b.items.map(row),
+                    BatchList(b.items),
                   ],
                 ],
               ],
