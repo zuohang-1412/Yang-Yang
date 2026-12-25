@@ -7,8 +7,9 @@ from sqlalchemy import BigInteger, ForeignKey, Identity, delete, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
-from yangyang.identity.api import DB, Current, QuotaUpload, Usage, sample_usage
+from yangyang.identity.api import DB, Current, QuotaUpload, Usage, account_usage, cloud_owner
 from yangyang.identity.models import Account, Person
+from yangyang.identity.pool import pool
 from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model
 
@@ -460,13 +461,12 @@ def foreground_text(body: ForegroundText, current: Current, db: DB) -> LifeBoard
 
 @router.post("/life/sample", operation_id="foregroundSample")
 def foreground_sample(body: ForegroundSample, current: Current, db: DB) -> Usage:
-    db.execute(
-        select(Account.account_id)
-        .where(Account.account_id == current[1].account_id)
-        .with_for_update()
-    )
+    # Like foreground_text, lock accounts in ID order before the family.
+    # Locking the caller alone first can invert that order with a reader.
+    account = cloud_owner(current)
+    _, limit = pool(db, account)
     verify_foreground(body.scope, current, db)
-    return sample_usage(db, current, body.upload)
+    return account_usage(db, account, limit, body.upload)
 
 
 @router.post("/life/verify", operation_id="verifyForeground")
