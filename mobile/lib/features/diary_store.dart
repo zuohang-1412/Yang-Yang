@@ -13,7 +13,7 @@ import '../api/client.g.dart';
 import 'account_storage.dart';
 import 'identity/data/identity_repository.dart';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting, listEquals;
 
 import 'offline_record.dart' show decodePhoto, recordAcceptsEmptyBody;
 
@@ -2332,6 +2332,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   bool returning = false,
   StockBatch? batch,
   bool? mask,
+  bool omitPhotos = false,
   Map<String, dynamic>? add,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('session');
@@ -2515,7 +2516,7 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
     for (final r in await db.customSelect('SELECT * FROM stock_rules').get())
       r.data['item']: r.data,
   };
-  final columns = hidden
+  final columns = hidden || omitPhotos
       ? 'id,name,location,quantity,unit'
       : 'id,name,location,quantity,unit,photo';
   final rows = await db
@@ -2962,4 +2963,110 @@ Future<BagPlan> bagPlan(
   }
   if (!await verify()) throw StateError('session');
   return save ?? plan;
+});
+
+const diaperKinds = ['干', '湿', '便便', '混合'];
+typedef CareEntry = ({
+  String id,
+  String kind,
+  String name,
+  int time,
+  String? item,
+  String? batch,
+  Uint8List? photo,
+});
+
+Future<List<Map<String, dynamic>>> localCare(
+  String owner,
+  String target,
+  Future<bool> Function() verify, {
+  CareEntry? entry,
+}) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  await db.customStatement('''CREATE TABLE IF NOT EXISTS diaper_care(
+ id TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,
+ name TEXT NOT NULL,time INTEGER NOT NULL,item TEXT,batch TEXT,photo BLOB)''');
+  if (entry != null) {
+    final e = entry;
+    if (e.id.isEmpty ||
+        (e.photo != null && (e.photo!.isEmpty || e.photo!.length > 524288)) ||
+        ![...diaperKinds, '洗澡', '抚触', '自定义'].contains(e.kind) ||
+        (e.kind == '自定义'
+            ? e.name.trim().isEmpty || e.name.runes.length > 32
+            : e.name.isNotEmpty) ||
+        (e.item == null ? e.batch != null : !diaperKinds.contains(e.kind))) {
+      throw ArgumentError('care');
+    }
+    final args = [
+      e.id,
+      target,
+      e.kind,
+      e.name,
+      e.time,
+      e.item,
+      e.batch,
+      e.photo,
+    ];
+    final old = await db
+        .customSelect(
+          'SELECT * FROM diaper_care WHERE id=?',
+          variables: [Variable.withString(e.id)],
+        )
+        .getSingleOrNull();
+    if (old != null) {
+      if (!listEquals(
+            old.data.values.take(7).toList(),
+            args.take(7).toList(),
+          ) ||
+          !listEquals(old.data['photo'] as Uint8List?, e.photo)) {
+        throw StateError('conflict');
+      }
+    } else {
+      if (e.item != null) {
+        final item = await db
+            .customSelect(
+              'SELECT unit FROM inventory WHERE id=?',
+              variables: [Variable.withString(e.item!)],
+            )
+            .getSingleOrNull();
+        if (item?.data['unit'] != '片') throw StateError('stock');
+        await _consume(db, (
+          id: 'care:${e.id}',
+          item: e.item!,
+          batch: e.batch,
+          quantity: 1,
+          discard: false,
+        ), false);
+      }
+      await db.customStatement(
+        'INSERT INTO diaper_care VALUES(?,?,?,?,?,?,?,?)',
+        args,
+      );
+    }
+  }
+  final rows = await db
+      .customSelect(
+        'SELECT id,kind,name,time,item,photo IS NOT NULL AS attached FROM diaper_care WHERE target=? ORDER BY time DESC,rowid DESC',
+        variables: [Variable.withString(target)],
+      )
+      .get();
+  if (!await verify()) throw StateError('session');
+  return rows.map((r) => r.data).toList();
+});
+
+Future<Uint8List> carePhoto(
+  String owner,
+  String target,
+  String id,
+  Future<bool> Function() verify,
+) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  final row = await db
+      .customSelect(
+        'SELECT photo FROM diaper_care WHERE target=? AND id=? AND photo IS NOT NULL',
+        variables: [Variable.withString(target), Variable.withString(id)],
+      )
+      .getSingle();
+  if (!await verify()) throw StateError('session');
+  return row.read<Uint8List>('photo');
 });
