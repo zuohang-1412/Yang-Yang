@@ -1,142 +1,136 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoDatePicker, CupertinoDatePickerMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../app/design.dart';
 
-class TaskWeek extends StatelessWidget {
-  const TaskWeek({
+String recordDateLabel(DateTime date) =>
+    '${date.year}年${date.month}月${date.day}日';
+
+class RecordDateFilter extends StatelessWidget {
+  const RecordDateFilter({
     super.key,
-    required this.today,
-    required this.selected,
-    required this.dates,
-    required this.choose,
+    required this.date,
+    required this.onPick,
+    this.onClear,
   });
-  final DateTime today;
-  final DateTime? selected;
-  final Set<DateTime> dates;
-  final ValueChanged<DateTime?> choose;
+
+  final DateTime? date;
+  final VoidCallback? onPick, onClear;
+
   @override
-  Widget build(BuildContext context) {
-    final focus = selected ?? today;
-    DateTime offset(int by) =>
-        DateTime(focus.year, focus.month, focus.day + by);
-    final first = offset(1 - focus.weekday);
-    return Surface(
-      padding: 10,
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  onPressed: () async {
-                    final date = await showDatePicker(
-                      context: context,
-                      initialDate: focus,
-                      firstDate: DateTime(1971),
-                      lastDate: DateTime(2100, 12, 31),
-                    );
-                    if (date != null && context.mounted) choose(date);
-                  },
-                  child: Text(
-                    '${focus.year} 年 ${focus.month} 月',
-                    style: Leaf.title.copyWith(fontSize: 16),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '上一周',
-                onPressed: !first.isAfter(DateTime(1971, 1, 7))
-                    ? null
-                    : () => choose(offset(-7)),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              IconButton(
-                tooltip: '下一周',
-                onPressed: offset(7).year > 2100
-                    ? null
-                    : () => choose(offset(7)),
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                day(context, offset(1 - focus.weekday + i)),
-            ],
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) => InputChip(
+    avatar: const Icon(Icons.calendar_today_outlined, size: 16),
+    label: Text(date == null ? '按日期' : '${date!.month}月${date!.day}日'),
+    tooltip: '按日期',
+    deleteButtonTooltipMessage: '清除日期',
+    onPressed: onPick,
+    onDeleted: onClear,
+  );
+}
+
+Future<DateTime?> pickRecordDate(
+  BuildContext context,
+  DateTime date, {
+  DateTime? firstDate,
+  DateTime? lastDate,
+  DateTime? today,
+  String helpText = '选择日期',
+}) {
+  final first = DateUtils.dateOnly(firstDate ?? DateTime(1));
+  final last = DateUtils.dateOnly(lastDate ?? DateTime(9999, 12, 31));
+  final initial = DateUtils.dateOnly(date);
+  return showDatePicker(
+    context: context,
+    initialDate: initial.isBefore(first)
+        ? first
+        : initial.isAfter(last)
+        ? last
+        : initial,
+    currentDate: today,
+    firstDate: first,
+    lastDate: last,
+    initialEntryMode: DatePickerEntryMode.calendarOnly,
+    helpText: helpText,
+    confirmText: '确定',
+    cancelText: '取消',
+  );
+}
+
+Future<TimeOfDay?> pickRecordTime(
+  BuildContext context,
+  TimeOfDay initial, {
+  String helpText = '选择时间',
+}) {
+  if (Theme.of(context).platform != TargetPlatform.iOS) {
+    return showTimePicker(
+      context: context,
+      initialTime: initial,
+      helpText: helpText,
+      confirmText: '确定',
+      cancelText: '取消',
     );
   }
-
-  Widget day(BuildContext context, DateTime date) {
-    final active = DateUtils.isSameDay(date, selected);
-    final todayMark = DateUtils.isSameDay(date, today);
-    final color = active
-        ? Colors.white
-        : todayMark
-        ? Leaf.green
-        : Leaf.ink;
-    return Expanded(
-      child: Semantics(
-        selected: active,
-        button: true,
-        label: '${date.month}月${date.day}日',
-        child: InkWell(
-          onTap: date.year < 1971 || date.year > 2100
-              ? null
-              : () => choose(active ? null : date),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            decoration: BoxDecoration(
-              color: active
-                  ? Leaf.green
-                  : todayMark
-                  ? Leaf.mint
-                  : null,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
+  FocusScope.of(context).unfocus();
+  var selected = initial;
+  return showModalBottomSheet<TimeOfDay>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    showDragHandle: false,
+    backgroundColor: Colors.white,
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+            child: Row(
               children: [
-                Text(
-                  '一二三四五六日'[date.weekday - 1],
-                  style: TextStyle(
-                    color: active ? Colors.white : Leaf.soft,
-                    fontSize: 12,
-                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: const Text('取消'),
                 ),
-                FittedBox(
+                Expanded(
                   child: Text(
-                    '${date.day}',
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    helpText,
+                    textAlign: TextAlign.center,
+                    style: Leaf.title.copyWith(fontSize: 17),
                   ),
                 ),
-                const SizedBox(height: 3),
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: dates.contains(date)
-                        ? active
-                              ? Colors.white
-                              : Leaf.ochre
-                        : Colors.transparent,
-                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet, selected),
+                  child: const Text('确定'),
                 ),
               ],
             ),
           ),
-        ),
+          Flexible(
+            child: SizedBox(
+              height: 216,
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.time,
+                use24hFormat: true,
+                initialDateTime: DateTime(
+                  2000,
+                  1,
+                  1,
+                  initial.hour,
+                  initial.minute,
+                ),
+                onDateTimeChanged: (date) =>
+                    selected = TimeOfDay.fromDateTime(date),
+              ),
+            ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
+
+typedef TaskTiming = ({int due, bool remind});
 
 class TaskComposer extends StatefulWidget {
   const TaskComposer({
@@ -144,132 +138,241 @@ class TaskComposer extends StatefulWidget {
     required this.initialDate,
     this.initialTitle,
     this.initialTime,
+    this.clock = DateTime.now,
+    this.onSave,
+    this.embedded = false,
+    this.editTiming = false,
+    this.editLabel,
+    this.allowTiming = true,
+    this.initialReminder = false,
+    this.shared = false,
   });
-  final String? initialTitle;
+  final String? initialTitle, editLabel;
+  final bool allowTiming;
   final TimeOfDay? initialTime;
   final DateTime? initialDate;
+  final DateTime Function() clock;
+  final Future<void> Function(String title, TaskTiming timing)? onSave;
+  final bool embedded, editTiming, initialReminder, shared;
   @override
-  State<TaskComposer> createState() => _TaskComposerState();
+  State<TaskComposer> createState() => TaskComposerState();
 }
 
-class _TaskComposerState extends State<TaskComposer> {
+class TaskComposerState extends State<TaskComposer> {
   late DateTime? date = widget.initialDate;
   late TimeOfDay time =
       widget.initialTime ?? const TimeOfDay(hour: 18, minute: 0);
   late String title = widget.initialTitle ?? '';
+  late bool remind = widget.initialReminder;
+  bool saving = false;
   final form = GlobalKey<FormState>();
+  bool get hasDraft =>
+      title != (widget.initialTitle ?? '') ||
+      !DateUtils.isSameDay(date, widget.initialDate) ||
+      time != (widget.initialTime ?? const TimeOfDay(hour: 18, minute: 0)) ||
+      remind != widget.initialReminder;
+
+  DateTime? get due {
+    final d = date;
+    return d == null
+        ? null
+        : DateTime(d.year, d.month, d.day, time.hour, time.minute);
+  }
+
+  bool get canRemind =>
+      widget.onSave != null &&
+      Theme.of(context).platform == TargetPlatform.iOS &&
+      (due?.isAfter(widget.clock()) ?? false);
+
+  Future<void> chooseDate() async {
+    FocusScope.of(context).unfocus();
+    final today = widget.clock().toLocal();
+    final result = await pickRecordDate(
+      context,
+      date ?? today,
+      firstDate: DateTime(1971),
+      lastDate: DateTime(2100, 12, 31),
+      today: today,
+      helpText: '到期日期',
+    );
+    if (mounted && result != null) setState(() => date = result);
+  }
+
+  Future<void> chooseTime() async {
+    final result = await pickRecordTime(context, time, helpText: '到期时间');
+    if (mounted && result != null) setState(() => time = result);
+  }
+
+  Future<void> save() async {
+    if (saving || !form.currentState!.validate()) return;
+    // Keep the precise stored instant for content-only edits.
+    final initial = widget.initialDate;
+    final ms =
+        initial != null &&
+            DateUtils.isSameDay(date, initial) &&
+            time == widget.initialTime
+        ? initial.millisecondsSinceEpoch
+        : due?.millisecondsSinceEpoch ?? 0;
+    final submit = widget.onSave;
+    if (submit == null) {
+      Navigator.pop(context, (title: title, due: ms));
+      return;
+    }
+    if (remind && !canRemind) {
+      setState(() {});
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => saving = true);
+    try {
+      await submit(title, (due: ms, remind: remind));
+      if (mounted && !widget.embedded) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.fromLTRB(
-      20,
-      20,
-      20,
-      MediaQuery.viewInsetsOf(context).bottom + 22,
-    ),
-    child: SafeArea(
+  Widget build(BuildContext context) {
+    final fields = AbsorbPointer(
+      absorbing: saving,
       child: Form(
         key: form,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.initialTitle == null ? '新建待办' : '确认个人待办',
-                    style: Leaf.title,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '关闭',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              initialValue: widget.initialTitle,
-              autofocus: widget.initialTitle == null,
-              enableSuggestions: false,
-              autocorrect: false,
-              maxLength: 120,
-              onChanged: (value) => title = value,
-              validator: (value) =>
-                  (value ?? '').trim().isEmpty ? '请填写待办内容' : null,
-              decoration: const InputDecoration(
-                labelText: '待办内容',
-                hintText: '想做些什么？',
-              ),
-            ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                TextButton.icon(
-                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                  onPressed: () async {
-                    final result = await showDatePicker(
-                      context: context,
-                      initialDate: date ?? DateTime.now(),
-                      firstDate: DateTime(1971),
-                      lastDate: DateTime(2100, 12, 31),
-                    );
-                    if (mounted && result != null) {
-                      setState(() => date = result);
-                    }
-                  },
-                  label: Text(
-                    date == null
-                        ? '添加日期'
-                        : date!.toIso8601String().substring(0, 10),
-                  ),
-                ),
-                if (date != null) ...[
-                  TextButton(
-                    onPressed: () async {
-                      final result = await showTimePicker(
-                        context: context,
-                        initialTime: time,
-                      );
-                      if (mounted && result != null) {
-                        setState(() => time = result);
-                      }
-                    },
-                    child: Text(time.format(context)),
+            if (!widget.embedded)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.editTiming
+                          ? '设定到期时间'
+                          : widget.initialTitle == null
+                          ? '新建待办'
+                          : '确认个人待办',
+                      style: Leaf.title,
+                    ),
                   ),
                   IconButton(
-                    tooltip: '清除日期',
-                    onPressed: () => setState(() => date = null),
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
                   ),
                 ],
-              ],
-            ),
-            if (widget.initialTitle != null)
-              const Text('仅保存在本机，家人不会收到通知。', style: Leaf.caption),
+              ),
+            if (!widget.embedded) const SizedBox(height: 14),
+            if (widget.editTiming) ...[
+              Text(title, style: Leaf.title.copyWith(fontSize: 17)),
+              if (widget.shared)
+                const Text('对方也会看到修改后的时间', style: Leaf.caption),
+              const SizedBox(height: 14),
+            ] else
+              TextFormField(
+                initialValue: widget.initialTitle,
+                autofocus: widget.initialTitle == null,
+                enableSuggestions: false,
+                autocorrect: false,
+                maxLength: 120,
+                onChanged: (value) => title = value,
+                validator: (value) =>
+                    (value ?? '').trim().isEmpty ? '请填写待办内容' : null,
+                decoration: const InputDecoration(
+                  labelText: '待办内容',
+                  hintText: '想做些什么？',
+                ),
+              ),
+            if (widget.allowTiming)
+              Surface(
+                padding: 0,
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 21,
+                      ),
+                      title: Text(
+                        date == null ? '添加日期' : recordDateLabel(date!),
+                      ),
+                      onTap: chooseDate,
+                      trailing: date == null
+                          ? const Icon(Icons.chevron_right_rounded)
+                          : IconButton(
+                              tooltip: '清除日期',
+                              onPressed: () => setState(() {
+                                date = null;
+                                remind = false;
+                              }),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                    ),
+                    if (date != null) ...[
+                      const Divider(height: 1, indent: 50),
+                      ListTile(
+                        leading: const Icon(Icons.schedule_rounded, size: 22),
+                        title: const Text('到期时间'),
+                        onTap: chooseTime,
+                        trailing: Text(
+                          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+                          style: Leaf.title.copyWith(
+                            fontSize: 17,
+                            color: Leaf.green,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (canRemind || remind) ...[
+                      const Divider(height: 1, indent: 50),
+                      SwitchListTile.adaptive(
+                        secondary: const Icon(Icons.notifications_none_rounded),
+                        title: const Text('到时提醒我'),
+                        subtitle: canRemind
+                            ? const Text('只在这台设备提醒，通知隐藏内容', style: Leaf.caption)
+                            : const Text(
+                                '请选择未来的时间，或关闭提醒后保存',
+                                style: TextStyle(color: Leaf.clay),
+                              ),
+                        value: remind,
+                        onChanged: (v) => setState(() => remind = v),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            if (widget.initialTitle != null &&
+                !widget.editTiming &&
+                widget.editLabel == null)
+              const Text('这是个人待办，家人不会收到通知。', style: Leaf.caption),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () {
-                if (!form.currentState!.validate()) return;
-                final d = date;
-                Navigator.pop(context, (
-                  title: title,
-                  due: d == null
-                      ? 0
-                      : DateTime(
-                          d.year,
-                          d.month,
-                          d.day,
-                          time.hour,
-                          time.minute,
-                        ).millisecondsSinceEpoch,
-                ));
-              },
-              child: const Text('保存待办'),
+              onPressed: saving ? null : save,
+              child: Text(
+                saving
+                    ? (remind ? '正在保存并安排提醒…' : '正在保存…')
+                    : widget.editTiming
+                    ? date == null
+                          ? '清除到期时间'
+                          : '保存到期时间'
+                    : widget.editLabel ?? '保存待办',
+              ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+    if (widget.embedded) return fields;
+    return PopScope(
+      canPop: !saving,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 22,
+        ),
+        child: SafeArea(child: fields),
+      ),
+    );
+  }
 }

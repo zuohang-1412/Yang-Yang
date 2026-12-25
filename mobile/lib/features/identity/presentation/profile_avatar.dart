@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -6,6 +7,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../api/client.g.dart';
 import '../../../app/design.dart';
 import '../data/identity_repository.dart';
 import '../data/local_profile.dart';
@@ -15,9 +17,42 @@ final localProfileProvider = FutureProvider.autoDispose
       (ref, key) => ref.watch(identityProvider).localProfile(key.$1),
     );
 
+AvatarChoice? accountPortrait(String preset, String photo) =>
+    LocalProfile.avatars.containsKey(preset)
+    ? (avatar: preset, photo: photo.isEmpty ? null : base64Decode(photo))
+    : null;
+
+final publishedAvatarProvider = FutureProvider.autoDispose
+    .family<AvatarChoice?, (String, int, String, String)>((ref, key) async {
+      final portrait = accountPortrait(key.$3, key.$4);
+      if (portrait != null) return portrait;
+      final repo = ref.watch(identityProvider);
+      final data = await ref.watch(
+        localProfileProvider((key.$1, key.$2)).future,
+      );
+      if (data.photo == null && data.avatar == 'he') return null;
+      final updated = await repo.updateProfile(
+        key.$1,
+        (api, token) => api.initializeFamilyAvatar(
+          FamilyAvatar(
+            avatar: data.avatar,
+            photo: data.photo == null ? '' : base64Encode(data.photo!),
+          ),
+          token,
+        ),
+      );
+      return accountPortrait(updated.avatar, updated.avatarPhoto);
+    });
+
 class ProfileAvatar extends StatelessWidget {
-  const ProfileAvatar({super.key, required this.owner, required this.size});
-  final String owner;
+  const ProfileAvatar({
+    super.key,
+    required this.owner,
+    required this.size,
+    this.preset = '',
+    this.photo = '',
+  });
+  final String owner, preset, photo;
   final double size;
 
   @override
@@ -29,10 +64,14 @@ class ProfileAvatar extends StatelessWidget {
             .watch(localProfileProvider((owner, revision)))
             .asData
             ?.value;
+        final published = ref
+            .watch(publishedAvatarProvider((owner, revision, preset, photo)))
+            .asData
+            ?.value;
         return AvatarImage(
           size: size,
-          avatar: data?.avatar ?? 'he',
-          photo: data?.photo,
+          avatar: published?.avatar ?? data?.avatar ?? 'he',
+          photo: published == null ? data?.photo : published.photo,
         );
       },
     ),
@@ -186,7 +225,7 @@ class _AvatarPickerState extends State<AvatarPicker> {
         children: [
           Row(
             children: [
-              const Expanded(child: Text('更换头像', style: Leaf.title)),
+              Expanded(child: Text('更换头像', style: Leaf.title)),
               CloseButton(onPressed: () => Navigator.pop(context)),
             ],
           ),
@@ -256,7 +295,7 @@ class _AvatarPickerState extends State<AvatarPicker> {
           ),
           const SizedBox(height: 8),
           Text(
-            error ?? '头像仅保存在本机，点「保存」后生效。',
+            error ?? '保存后，你和家人看到的是同一张头像。',
             style: Leaf.caption.copyWith(
               color: error == null ? Leaf.soft : Leaf.clay,
             ),

@@ -69,12 +69,21 @@ def test_life(client, engine):
         return client.get("/v1/timeline", headers=bearer(b)).json()["items"]
 
     assert [m["title"] for m in memories()] == ["虚构风筝"]
+
+    def shares(user):
+        return client.get(url, headers=bearer(user)).json().get("shares", [])
+
+    assert {"record": body["record"], "stopped": False} in shares(a)
+    assert not shares(b) and not shares(x)
     stop = {"author": public(a), "record": body["record"]}
     post(client, x, url + "/stop", stop, 409)
     for _ in range(2):
         post(client, a, url + "/stop", stop)
     assert board(b) == [] and board(a) == []
     assert not memories()
+    assert {"record": body["record"], "stopped": True, "shareGeneration": 1} in shares(a)
+    assert {"record": body["record"], "stopped": False} not in shares(a)
+    assert not shares(b) and not shares(x)
     post(client, a, url + "/check", dict(check, record=body["record"]), 409)
     post(client, a, url, body, 409)
     post(client, a, url, dict(body, version=10), 409)
@@ -268,3 +277,91 @@ def test_foreground(client, engine):
         post(client, b, url + endpoint, data, 409)
     enable(a)
     post(client, a, url + "/sample", sample, 409)
+
+
+def test_simultaneous_partner_shares(client, engine):
+    """Reciprocal previews and sends must lock the same two accounts in the same order."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    a, b, _ = setup(client, engine, 9680, combined=False)
+    url = "/v1/life"
+    for user in (a, b):
+        scope = client.get(url, headers=bearer(user)).json()["scopes"][0]
+        post(client, user, url + "/scope", dict(scope, enabled=True))
+
+    def body(author, recipient):
+        return {
+            "author": public(author),
+            "family": scope["family"],
+            "rosterVersion": scope["revision"],
+            "record": str(uuid4()),
+            "version": 0,
+            "readers": [{"publicId": public(recipient)}],
+        }
+
+    payloads = [body(a, b), body(b, a)]
+
+    def share(start, user, data, send):
+        start.wait(timeout=10)
+        if send:
+            post(client, user, url, dict(data, content="虚构纸船"))
+        else:
+            assert post(client, user, url + "/check", data) == data
+
+    with ThreadPoolExecutor(2) as pool:
+        for send in (False, False, False, True):
+            start = Barrier(2)
+            futures = [
+                pool.submit(share, start, user, data, send)
+                for user, data in zip((a, b), payloads, strict=True)
+            ]
+            for future in futures:
+                future.result(timeout=15)
+    for user, received in ((a, payloads[1]), (b, payloads[0])):
+        items = client.get(url, headers=bearer(user)).json()["items"]
+        assert [row["record"] for row in items if row["incoming"]] == [received["record"]]
+
+
+def test_explicit_reshare_after_stop_rejects_delayed_writes(client, engine):
+    a, b, _ = setup(client, engine, 9690, combined=False)
+    h = home(client, a)
+    url = "/v1/life"
+
+    def board(user):
+        return client.get(url, headers=bearer(user)).json()
+
+    post(client, b, url + "/scope", board(b)["scopes"][0] | {"enabled": True})
+    key = {"author": public(a), "record": str(uuid4())}
+    original = {
+        **key,
+        "family": h["familyId"],
+        "rosterVersion": h["rosterVersion"],
+        "readers": [{"publicId": public(b)}],
+        "version": 0,
+        "content": "虚构纸船",
+    }
+    post(client, a, url, original)
+    assert len(board(b)["items"]) == 1
+    for generation in (1, 2):
+        stop = key | ({"shareGeneration": generation - 1} if generation > 1 else {})
+        receipt = post(client, a, url + "/stop", stop)
+        assert receipt["shareGeneration"] == generation
+        assert post(client, a, url + "/stop", stop) == receipt
+        assert board(b)["items"] == []
+        assert board(a)["shares"] == [receipt | {"stopped": True}]
+        post(client, a, url, original | {"version": 20}, 409)
+        again = original | {"shareGeneration": generation}
+        check = {k: v for k, v in again.items() if k != "content"}
+        post(client, b, url + "/check", check, 409)
+        post(client, a, url + "/check", check | {"rosterVersion": 0}, 409)
+        assert post(client, a, url + "/check", check) == check
+        assert board(b)["items"] == []
+        post(client, a, url, again)
+        post(client, a, url, again)
+        post(client, a, url, original | {"version": 50, "content": "旧请求"}, 409)
+        post(client, a, url + "/stop", stop, 409)
+        assert board(a)["shares"] == [receipt | {"stopped": False}]
+        assert [item["content"] for item in board(b)["items"]] == ["虚构纸船"]
+        assert not board(b).get("shares")
+        original = again

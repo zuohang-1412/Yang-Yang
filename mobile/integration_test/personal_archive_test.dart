@@ -114,16 +114,21 @@ void main() {
     await t.pumpAndSettle();
     await hit('时光');
     if (!cold) {
+      await hit('记录详情与编辑');
       await hit('收入往事归档');
       await hit('仅本机');
       await wait('已收入往事归档');
       expect((await api.personalArchive(first!.user.token)).items, isEmpty);
       expect((await checkArchive(repo, owner)).items, isEmpty);
+      await t.tap(find.byTooltip('更多时光选项'));
+      await t.pumpAndSettle();
       await hit('往事归档');
+      await hit('记录详情与编辑');
       await hit('移出往事归档');
       await hit('仅本机');
       await wait('已移出往事归档');
-      await hit('往事归档');
+      await hit('日记');
+      await hit('记录详情与编辑');
       await hit('收入往事归档');
       await hit('同步本篇设置');
       await wait('已收入往事归档');
@@ -164,6 +169,8 @@ void main() {
       }
     }
     expect(find.text(story), findsNothing);
+    await t.tap(find.byTooltip('更多时光选项'));
+    await t.pumpAndSettle();
     await hit('往事归档');
     await wait(story);
     await hit('待办');

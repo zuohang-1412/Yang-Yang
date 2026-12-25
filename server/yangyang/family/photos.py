@@ -2,7 +2,9 @@ import base64
 import hmac
 import io
 import os
+from datetime import datetime
 from hashlib import sha256
+from json import loads
 from typing import Literal
 from uuid import UUID
 
@@ -12,12 +14,15 @@ from fastapi import APIRouter, HTTPException, Request
 from PIL import Image, ImageOps
 from pydantic import Field
 from sqlalchemy import func, select
+from sqlalchemy.orm import defer
 
-from yangyang.identity.api import DB, Current
+from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import DeviceSession, Person
+from yangyang.identity.records import PrivateRecord, PrivateVideoBlock
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
+from .assign import roster
 from .elder_models import ElderInvitation, ElderLink
 from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
 
@@ -219,6 +224,35 @@ async def video_change(request: Request, current: Current, db: DB) -> PhotoInfo:
     return media_change(body, request, current, db, VideoGrant, raw)
 
 
+def playback_copy(raw):
+    # Keep the picture and sound without sharing the source container, its
+    # location tags or ancillary tracks. Never fall back to sending the original.
+    out = io.BytesIO()
+    try:
+        with (
+            av.open(io.BytesIO(raw), format="mov", options={"enable_drefs": "0"}) as source,
+            av.open(out, "w", format="mp4") as target,
+        ):
+            streams = [source.streams.video[0], *source.streams.audio[:1]]
+            tracks = {s.index: target.add_stream_from_template(s) for s in streams}
+            for stream in streams:
+                track = tracks[stream.index]
+                track.metadata.clear()
+                # Preserve the iPhone HEVC sample entry when remuxing into MP4.
+                if stream.type == "video" and stream.codec_context.codec_tag == "hvc1":
+                    track.codec_context.codec_tag = "hvc1"
+            for packet in source.demux(streams):
+                if packet.dts is None:
+                    continue
+                packet.stream = tracks[packet.stream.index]
+                target.mux(packet)
+                if out.tell() > LIMIT:
+                    raise ValueError
+        return out.getvalue()
+    except (ValueError, IndexError, av.FFmpegError, OSError):
+        raise HTTPException(422, "invalid_video") from None
+
+
 def video_preview(raw):
     try:
         if raw[4:8] != b"ftyp":
@@ -237,9 +271,11 @@ def video_preview(raw):
         raise HTTPException(422, "invalid_video") from None
 
 
-def media_change(body, request, current, db, grant, payload=None):
+def media_change(body, request, current, db, grant, payload=None, *, record=None, record_time=None):
     people = check(body, current, db)
-    row = db.get(grant, body.asset)
+    row = db.get(grant, body.asset, with_for_update=True)
+    if row and record and row.record != record:
+        raise HTTPException(409, "stale_photo")
     if row and row.target != body.target:
         raise HTTPException(403, "unavailable")
     if row and (row.family, row.sender, row.recipient) != (
@@ -264,7 +300,7 @@ def media_change(body, request, current, db, grant, payload=None):
             or body.digest != row.digest
             or body.data
             or payload
-            or body.access == "original"
+            or body.access in ("original", "playback")
         ):
             raise HTTPException(409, "stale_photo")
         row.version += 1
@@ -326,6 +362,9 @@ def media_change(body, request, current, db, grant, payload=None):
 
         if grant is CoupleGrant:
             row.relation = body.relation
+        elif record is not None:
+            row.record = record
+            row.record_time = record_time
 
         def seal(kind, data):
             nonce = os.urandom(12)
@@ -334,10 +373,10 @@ def media_change(body, request, current, db, grant, payload=None):
         row.preview = seal(
             "preview",
             video_preview(raw)
-            if grant is VideoGrant and body.access == "original"
+            if grant is VideoGrant and body.access in ("original", "playback")
             else preview(raw),
         )
-        if body.access == "original":
+        if body.access in ("original", "playback"):
             row.original = (
                 b"".join(
                     seal(f"part-{i // BLOCK}", bytes(raw[i : i + BLOCK]))
@@ -358,6 +397,7 @@ def read(body: PhotoRead, request: Request, current: Current, db: DB) -> PhotoFi
 
 
 class VideoRead(PhotoRead):
+    kind: Literal["preview", "playback", "original"]
     part: int = Field(ge=0, lt=400)
 
 
@@ -368,7 +408,9 @@ def video_read(body: VideoRead, request: Request, current: Current, db: DB) -> P
 
 def media_read(body, request, current, db, grant):
     people = check(body, current, db)
-    row = db.get(grant, body.asset)
+    # The original may be fetched lazily in another statement. Keep the grant
+    # stable until decryption finishes, including against a bulk record deletion.
+    row = db.get(grant, body.asset, with_for_update={"read": True})
     if (
         not row
         or row.family != body.family
@@ -376,13 +418,13 @@ def media_read(body, request, current, db, grant):
         or row.recipient != body.member
         or row.sender not in people
         or row.access == "revoked"
-        or (body.kind == "original" and row.access != "original")
+        or (body.kind != "preview" and row.access != body.kind)
     ):
         raise HTTPException(403, "unavailable")
     if row.version != body.version:
         raise HTTPException(409, "stale_photo")
     kind = body.kind
-    if grant is VideoGrant and kind == "original":
+    if grant is VideoGrant and kind in ("original", "playback"):
         if body.part * BLOCK >= row.size:
             raise HTTPException(422, "invalid_part")
         kind = f"part-{body.part}"
@@ -565,3 +607,242 @@ def couple_read(body: PhotoRead, request: Request, current: Current, db: DB) -> 
     ):
         raise HTTPException(403, "unavailable")
     return media_read(body, request, current, db, CoupleGrant)
+
+
+# One board for the account diary. The independent upload and couple endpoints
+# remain available to older clients, with their original permission checks.
+MediaKind = Literal["photo", "video", "couple"]
+MEDIA_GRANTS = {"photo": PhotoGrant, "video": VideoGrant, "couple": CoupleGrant}
+
+
+def active_access(grant):
+    if grant is VideoGrant:
+        return ("preview", "playback", "original")
+    return ("preview", "original")
+
+
+class MediaItem(PhotoInfo):
+    kind: MediaKind
+    name: str
+    record: str
+    time: str
+
+
+class MediaBoard(Model):
+    here: UUID
+    devices: list[PhotoTarget]
+    items: list[MediaItem]
+
+
+@router.post("/media", operation_id="mediaBoard")
+def media_board_for_diary(body: PhotoScope, current: Current, db: DB) -> MediaBoard:
+    people, pair, directions = couple_scope(body, current, db)
+    here = current[0].scope_id
+    pairs = roster(db, current)
+    available = {
+        ref: pid for ref, pid in people.items() if ref in pairs and pairs[ref][0] == body.member
+    }
+    items = []
+    for kind, grant in MEDIA_GRANTS.items():
+        rows = db.scalars(
+            select(grant)
+            .options(defer(grant.preview))
+            .where(
+                grant.family == body.family,
+                grant.access.in_(active_access(grant)),
+                (grant.sender == body.member)
+                | ((grant.recipient == body.member) & (grant.target == here)),
+            )
+            .order_by(grant.shared_at.desc(), grant.asset)
+        )
+        for row in rows:
+            sent = row.sender == body.member
+            peer = row.recipient if sent else row.sender
+            if peer not in people:
+                continue
+            if grant is CoupleGrant and (
+                not pair
+                or row.relation != pair.invitation_id
+                or directions.get(row.sender) != row.recipient
+            ):
+                continue
+            # A receiving device never learns the ID of a private record.
+            source = getattr(row, "record", None)
+            items.append(
+                MediaItem(
+                    **info(row).model_dump(),
+                    kind=kind,
+                    name=db.get(Person, people[peer]).nickname,
+                    record=str(source) if sent and source else "",
+                    time=getattr(row, "record_time", None) or "",
+                )
+            )
+    return MediaBoard(here=here, devices=list(targets(db, available)), items=items)
+
+
+RecordAccess = Literal["preview", "playback", "original"]
+
+
+class _RecordChange(PhotoChange):
+    access: RecordAccess
+
+
+class RecordMediaShare(PhotoScope):
+    asset: UUID
+    recipient: UUID
+    target: UUID
+    record: UUID
+    video: bool
+    access: RecordAccess
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+def checked_attachment(db, account, body):
+    row = db.get(PrivateRecord, (account.account_id, "diary", body.record))
+    denied = HTTPException(409, "record_changed")
+    if not row or not row.payload:
+        raise denied
+    data = loads(row.payload)
+    family = str(body.family)
+    recipients = data.get("recipients", [])
+    if (
+        data.get("author") != account.public_id
+        or data.get("trashedAt") is not None
+        or data.get("journalFamily") not in (None, family)
+        or (
+            data.get("memberKey") is not None
+            and not str(data["memberKey"]).startswith(f"member:{family}:")
+        )
+        or (
+            recipients is not None
+            and (
+                not isinstance(recipients, list)
+                or any(not isinstance(p, dict) or p.get("family") != family for p in recipients)
+            )
+        )
+    ):
+        raise denied
+    if body.video:
+        if not row.video or row.video != body.digest:
+            raise denied
+        raw = b"".join(
+            db.scalars(
+                select(PrivateVideoBlock.data)
+                .where(
+                    PrivateVideoBlock.owner == account.account_id,
+                    PrivateVideoBlock.record == row.record,
+                    PrivateVideoBlock.video == row.video,
+                )
+                .order_by(PrivateVideoBlock.part)
+            )
+        )
+    else:
+        try:
+            raw = base64.b64decode(data["photo"], validate=True)
+        except (KeyError, TypeError, ValueError):
+            raise denied from None
+    if sha256(raw).hexdigest() != body.digest:
+        raise denied
+    stamp = data.get("occurredAt") or data.get("time")
+    try:
+        date = datetime.fromisoformat(stamp).isoformat()
+    except (TypeError, ValueError):
+        date = None
+    if body.access == "preview":
+        raw = video_preview(raw) if body.video else preview(raw)
+    elif body.access == "playback":
+        raw = playback_copy(raw)
+    return raw, date
+
+
+@router.post("/share-record", operation_id="shareRecordMedia")
+def share_record_media(
+    body: RecordMediaShare, request: Request, current: Current, db: DB
+) -> PhotoInfo:
+    if body.access == "playback" and not body.video:
+        raise HTTPException(422, "invalid_access")
+    # Serialize issuance with record deletion. Compare the selected attachment
+    # before using its bytes, never identify a story by the hash of a file.
+    account, _ = lock_self(db, current)
+    people = check(body, current, db)
+    pairs = roster(db, current)
+    if (
+        body.recipient not in people
+        or body.recipient not in pairs
+        or pairs[body.recipient][0] != body.member
+        or not any(
+            t.target == body.target for t in targets(db, {body.recipient: people[body.recipient]})
+        )
+    ):
+        raise HTTPException(403, "unavailable")
+    grant = VideoGrant if body.video else PhotoGrant
+    duplicate = db.scalar(
+        select(grant.asset).where(
+            grant.sender == body.member,
+            grant.record == body.record,
+            grant.target == body.target,
+            grant.access != "revoked",
+        )
+    )
+    if duplicate and duplicate != body.asset:
+        raise HTTPException(409, "already_shared")
+    raw, time = checked_attachment(db, account, body)
+    change = _RecordChange(
+        family=body.family,
+        member=body.member,
+        asset=body.asset,
+        recipient=body.recipient,
+        target=body.target,
+        version=0,
+        access=body.access,
+        data="",
+        digest=sha256(raw).hexdigest(),
+    )
+    return media_change(
+        change, request, current, db, grant, raw, record=body.record, record_time=time
+    )
+
+
+class SentMedia(PhotoScope):
+    asset: UUID
+    version: int
+    kind: MediaKind
+
+
+def sent_grant(body, current, db):
+    people = check(body, current, db)
+    grant = MEDIA_GRANTS[body.kind]
+    row = db.get(grant, body.asset, with_for_update=True)
+    if not row or row.family != body.family or row.sender != body.member:
+        raise HTTPException(403, "unavailable")
+    if row.version != body.version or row.access == "revoked":
+        raise HTTPException(409, "stale_photo")
+    return row, people
+
+
+@router.post("/sent-preview", operation_id="readSentPreview")
+def sent_preview(body: SentMedia, request: Request, current: Current, db: DB) -> PhotoFile:
+    row, people = sent_grant(body, current, db)
+    if row.recipient not in people:
+        raise HTTPException(403, "unavailable")
+    if body.kind == "couple":
+        _, pair, directions = couple_scope(body, current, db)
+        if (
+            not pair
+            or pair.invitation_id != row.relation
+            or directions.get(row.sender) != row.recipient
+        ):
+            raise HTTPException(403, "unavailable")
+    raw = cipher(request).decrypt(row.preview[:12], row.preview[12:], aad(row, "preview"))
+    return PhotoFile(
+        data=base64.b64encode(raw).decode(), size=len(raw), digest=sha256(raw).hexdigest()
+    )
+
+
+@router.post("/stop", operation_id="stopMedia", status_code=204)
+def stop_media(body: SentMedia, current: Current, db: DB):
+    row, _ = sent_grant(body, current, db)
+    row.access = "revoked"
+    row.version += 1
+    row.preview = row.original = b""
+    db.commit()

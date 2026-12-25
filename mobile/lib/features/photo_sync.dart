@@ -639,7 +639,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                     active: () => valid && epoch == reviewEpoch,
                   ),
                   Text(
-                    '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "允许原图，可能含位置" : "仅发预览"}。不含正文或其他附件。删除本机记录不会撤回已发照片，另存副本无法收回。',
+                    '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "允许原图，可能含位置" : "仅发预览"}。不含正文或其他附件。删除记录不会撤回已发照片，另存副本无法收回。',
                   ),
                 ],
               ),
@@ -712,14 +712,18 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(video ? '确认同步视频' : '确认同步照片'),
+        title: Text(
+          serverRecordsEnabled
+              ? (video ? '确认分享视频' : '确认分享照片')
+              : (video ? '确认同步视频' : '确认同步照片'),
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (video)
                 Text(
-                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。" : "只发送本机提取的静态封面，不含声音和定位，不能恢复原片。"}删除故事不会撤回授权，已另存文件无法收回。',
+                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n${full ? "发送完整视频，可能含位置和声音。服务端提取封面，降为预览后仍保留封面。" : "只发送静态封面，不含声音和定位，不能恢复原片。"}删除记录不会撤回授权，已另存文件无法收回。',
                 )
               else ...[
                 StoryPhoto(
@@ -728,7 +732,7 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                   active: widget.active,
                 ),
                 Text(
-                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除本机故事不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅发送去除元数据的缩略图，原件留在本机。"}',
+                  '${widget.home!.name} · ${device.name} · ${device.member.substring(0, 8)} · ${device.device} ${device.target.substring(0, 8)}\n附件 1 张，不含正文。删除记录不会撤回这份授权。\n${full ? "允许下载原图，可能含位置等信息。撤回不能收回已另存文件。" : "仅分享去除元数据的缩略图，不含原图。"}',
                 ),
               ],
             ],
@@ -808,25 +812,43 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(video ? '同步视频' : '同步照片')),
+    appBar: AppBar(
+      title: Text(
+        serverRecordsEnabled
+            ? video
+                  ? '共享视频'
+                  : '共享照片'
+            : video
+            ? '同步视频'
+            : '同步照片',
+      ),
+    ),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (widget.active() && foreground) ...[
             Text(message),
-            Text(video ? '同步和封面均不算备份。默认仅本机。仅预览时换机缺少视频原件。' : '预览不算异机备份。默认仅本机。'),
+            if (!serverRecordsEnabled)
+              Text(
+                video ? '同步和封面均不算备份。默认仅本机。仅预览时换机缺少视频原件。' : '预览不算异机备份。默认仅本机。',
+              ),
             if (!busy && !reviewing) ...[
               TextButton(
                 onPressed: () => run(),
-                child: const Text('联网核对 / 重试'),
+                child: const Text(serverRecordsEnabled ? '重新加载' : '联网核对 / 重试'),
               ),
-              TextButton(
-                onPressed: () => run(clear: true),
-                child: const Text('清除本机同步副本'),
-              ),
+              if (!serverRecordsEnabled)
+                TextButton(
+                  onPressed: () => run(clear: true),
+                  child: const Text('清除本机同步副本'),
+                ),
               if (board != null) ...[
-                Text('家庭 ${scope!.family.substring(0, 8)}'),
+                Text(
+                  serverRecordsEnabled
+                      ? widget.home!.name
+                      : '家庭 ${scope!.family.substring(0, 8)}',
+                ),
                 if (widget.row != null && online)
                   for (final d in board!.devices.where(
                     (d) => d.target != board!.here,
@@ -871,7 +893,9 @@ class _PhotosState extends State<_Photos> with WidgetsBindingObserver {
                     if (video && originals.contains(i.asset))
                       TextButton(
                         onPressed: () => play(i),
-                        child: const Text('播放同步原片'),
+                        child: const Text(
+                          serverRecordsEnabled ? '播放原片' : '播放同步原片',
+                        ),
                       )
                     else if (files.containsKey(i.asset)) ...[
                       StoryPhoto(

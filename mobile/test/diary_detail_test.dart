@@ -1,0 +1,672 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/app/design.dart';
+import 'package:yangyang/features/diary.dart';
+import 'package:yangyang/features/diary_store.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+const _owner = 'YY0000000001';
+const _body = '正文只在阅读时可见';
+
+class _Board extends Transport {
+  bool received = false;
+  String? receivedContent;
+  List<LetterInfo> envelopes = const [];
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (path == '/v1/me/letters' && method == 'GET') {
+      return LetterList(items: envelopes).toJson();
+    }
+    if (path == '/v1/photos/media') {
+      return {'here': 'session', 'devices': [], 'items': []};
+    }
+    if (path != '/v1/life') throw const ApiFailure('network');
+    return {
+      'items': [
+        if (received)
+          LifeItem(
+            family: 'family',
+            record: 'incoming',
+            version: 1,
+            content:
+                receivedContent ??
+                '日记 · ${minuteLabel(DateTime.now())} · 纸船\n家人的正文',
+            incoming: true,
+            peer: '小林',
+          ).toJson(),
+      ],
+      'scopes': [
+        {
+          'account': _owner,
+          'member': 'me',
+          'family': 'family',
+          'session': 'session',
+          'device': 'ios',
+          'name': '一家人',
+          'enabled': true,
+          'revision': 1,
+          'generation': 0,
+        },
+      ],
+    };
+  }
+}
+
+class _Account extends IdentityRepository {
+  _Account(this.api) : super(api, const FlutterSecureStorage());
+  final ApiClient api;
+  @override
+  Future<T> authenticatedOwner<T>(
+    String owner,
+    Future<T> Function(ApiClient, String) request,
+  ) => authenticated(request);
+  @override
+  Future<String?> diaryOwner() async => _owner;
+  @override
+  Future<T> authenticated<T>(Future<T> Function(ApiClient, String) request) =>
+      request(api, 'session');
+}
+
+Future<void> _start(
+  WidgetTester t,
+  _Board board, {
+  String? title,
+  bool shared = false,
+  bool stopped = false,
+  bool history = false,
+  bool mixed = false,
+  bool tasks = false,
+}) async {
+  FlutterSecureStorage.setMockInitialValues({});
+  final dir = Directory.systemTemp.createTempSync();
+  const channel = MethodChannel('yangyang/epoch');
+  final messenger = t.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+  addTearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    dir.deleteSync(recursive: true);
+  });
+  if (tasks) {
+    for (final state in ['sent', 'draft:小林', 'retry:小林']) {
+      final task = (await todoRows(
+        _owner,
+        append: '任务$state',
+        verify: () async => true,
+      )).first;
+      await todoState(_owner, task.id, state, () async => true);
+    }
+  }
+  if (!board.received) {
+    final now = DateTime.now();
+    if (mixed) {
+      for (final data in [
+        {
+          'kind': '购物清单',
+          'body': '周末采购',
+          'shopping': {'鲜花': false},
+        },
+        {'kind': '账目', 'body': '午餐', 'cents': 3680},
+        {'kind': '健康', 'body': '晨起', 'temperature': 36.5},
+      ]) {
+        await diaryRows(
+          _owner,
+          append: {
+            'author': _owner,
+            'subject': '自己',
+            'time': now.toIso8601String(),
+            ...data,
+          },
+        );
+      }
+    }
+    if (history) {
+      final yesterday = DateTime(now.year, now.month, now.day - 1, 10);
+      for (final date in [false, true]) {
+        await diaryRows(
+          _owner,
+          append: {
+            'author': _owner,
+            'subject': '自己',
+            'kind': '日记',
+            'title': '昨日散步',
+            'body': date ? '河畔约会' : '散步',
+            'time': yesterday.toIso8601String(),
+            'date': date,
+          },
+        );
+      }
+    }
+    await diaryRows(
+      _owner,
+      append: {
+        'kind': '日记',
+        'author': _owner,
+        'subject': '自己',
+        'body': _body,
+        'time': DateTime(
+          now.year,
+          now.month,
+          now.day,
+          15,
+          19,
+        ).toIso8601String(),
+        'title': ?title,
+        if (stopped) 'textSharingStopped': true,
+        if (shared) ...{
+          'textSharedVersion': 0,
+          'recipients': [
+            {
+              'name': '小林',
+              'id': 'YY0000000002',
+              'family': 'family',
+              'version': 1,
+            },
+          ],
+        },
+      },
+    );
+  }
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [
+        identityProvider.overrideWithValue(_Account(ApiClient(board))),
+        letterRepository.overrideWithValue(_Account(ApiClient(board))),
+      ],
+      child: MaterialApp(
+        theme: yangTheme(),
+        home: ForegroundHost(
+          unlocked: () => true,
+          child: const Diary(embedded: true, initialView: DiaryView.history),
+        ),
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+}
+
+Future<void> _hit(WidgetTester t, Finder target) async {
+  await t.ensureVisible(target);
+  await t.pumpAndSettle();
+  await t.tap(target);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  group('时光筛选', () {
+    Finder key(String name) => find.byKey(ValueKey(name));
+    for (final (type, name, action) in [
+      ('todo', '待办', '保存待办'),
+      ('anniversary', '纪念日', '保存纪念日'),
+      ('letter', '未来的信', '封存信件'),
+    ]) {
+      testWidgets('统一新建：$name 在完整页面填写，放弃返回原筛选', (t) async {
+        await _start(t, _Board());
+        await _hit(t, key('filter-category'));
+        await _hit(t, key('moment-diary'));
+        await _hit(t, key('filter-sharing'));
+        await _hit(t, key('sharing-sent'));
+        await _hit(t, find.byTooltip('新建记录'));
+        await _hit(t, key('create-$type'));
+        expect(find.text('新建记录'), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(key('filter-category'), findsNothing);
+        expect(find.byType(DropdownButton<String>), findsOneWidget);
+        expect(
+          t
+              .widget<DropdownButton<String>>(
+                find.byType(DropdownButton<String>),
+              )
+              .value,
+          name,
+        );
+        expect(find.text(action), findsOneWidget);
+        expect(find.text('取消写信'), findsNothing);
+        await t.enterText(find.byType(TextField), '未保存的内容');
+        await _hit(t, find.byTooltip('返回'));
+        await _hit(t, find.text('继续编辑'));
+        expect(find.text('未保存的内容'), findsOneWidget);
+        await _hit(t, find.byTooltip('返回'));
+        await _hit(t, find.text('放弃修改'));
+        expect(find.text('时光'), findsOneWidget);
+        expect(find.text('我分享的'), findsOneWidget);
+        expect(find.text('日记'), findsOneWidget);
+        expect(find.text('未保存的内容'), findsNothing);
+      });
+    }
+    testWidgets('统一新建：切换类型时保留或放弃输入，不能误存为普通记录', (t) async {
+      await _start(t, _Board());
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-diary'));
+      Future<void> select(String type) async {
+        await _hit(t, find.byType(DropdownButton<String>));
+        await _hit(t, find.text(type).last);
+      }
+
+      await select('待办');
+      await _hit(t, find.byTooltip('清除日期'));
+      await select('纪念日');
+      await _hit(t, find.text('继续编辑'));
+      expect(find.text('添加日期'), findsOneWidget);
+      await select('纪念日');
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('纪念日名称'), findsOneWidget);
+      await _hit(t, find.text('提前 1 天'));
+      await select('未来的信');
+      await _hit(t, find.text('放弃修改'));
+      await t.enterText(key('letter-body'), '只写进信里');
+      await select('日记');
+      await _hit(t, find.text('放弃修改'));
+      expect(key('entryBody'), findsOneWidget);
+      expect(find.text('只写进信里'), findsNothing);
+      expect(find.text('封存信件'), findsNothing);
+      await _hit(t, find.byTooltip('返回'));
+      expect(find.text('时光'), findsOneWidget);
+    });
+
+    testWidgets('统一新建：从信件列表退出写信不遗留正文', (t) async {
+      await _start(t, _Board());
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-letter'));
+      expect(key('letter-body'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-letter'));
+      await t.enterText(key('letter-body'), '只给明天');
+      await _hit(t, find.byTooltip('返回'));
+      await _hit(t, find.text('放弃修改'));
+      expect(key('letter-body'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-letter'));
+      expect(key('letter-body'), findsOneWidget);
+      expect(find.text('只给明天'), findsNothing);
+      await _hit(t, find.byTooltip('返回'));
+      expect(find.text('时光'), findsOneWidget);
+    });
+
+    testWidgets('统一新建：保存待办回到目标分类和日期，列表不自动打开表单', (t) async {
+      await _start(t, _Board());
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-yesterday'));
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-todo'));
+      await _hit(t, find.text('保存待办'));
+      expect(find.text('请填写待办内容'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '去取快递');
+      await _hit(t, find.text('保存待办'));
+      expect(find.text('时光'), findsOneWidget);
+      expect(find.text('去取快递'), findsOneWidget);
+      expect(find.text('新建记录'), findsNothing);
+      expect(find.text('保存待办'), findsNothing);
+      expect((await todoRows(_owner)).single.title, '去取快递');
+    });
+
+    testWidgets('待办从分类和全部记录进入同一编辑页，返回可放弃，保存不新增', (t) async {
+      await _start(t, _Board());
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-todo'));
+      await t.enterText(find.byType(TextField), '取鲜花');
+      await _hit(t, find.text('保存待办'));
+      final original = (await todoRows(_owner)).single;
+      for (final overview in [false, true]) {
+        if (overview) await _hit(t, key('reset-filters'));
+        await _hit(t, find.text('取鲜花'));
+        expect(find.text('待办详情'), findsOneWidget);
+        expect(find.text('修改时间与提醒'), findsNothing);
+        await _hit(t, find.text('修改记录'));
+        expect(find.text('编辑记录'), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.text('取鲜花'), findsOneWidget);
+        expect(find.text('到期时间'), findsOneWidget);
+        expect(find.byType(DropdownButton<String>), findsNothing);
+        await t.enterText(find.byType(TextField), '取花和花瓶');
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        if (overview) {
+          await _hit(t, find.text('继续编辑'));
+          expect(find.text('取花和花瓶'), findsOneWidget);
+          await _hit(t, find.text('保存修改'));
+          expect(find.text('取花和花瓶'), findsOneWidget);
+        } else {
+          await _hit(t, find.text('放弃修改'));
+          expect(find.text('取鲜花'), findsOneWidget);
+        }
+        expect(find.text('待办详情'), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(find.text('时光'), findsOneWidget);
+      }
+      final updated = (await todoRows(_owner)).single;
+      expect(updated.title, '取花和花瓶');
+      expect(updated.id, original.id);
+      expect(updated.due, original.due);
+      expect(find.text('取花和花瓶'), findsOneWidget);
+    });
+
+    testWidgets('不同分类共用一行和详情底栏，清单勾选后仍在详情且更新列表', (t) async {
+      await _start(t, _Board(), mixed: true);
+      for (final (name, kind, value) in [
+        ('午餐', '账目', '¥36.80'),
+        ('晨起', '健康', '36.5 ℃'),
+        ('周末采购', '购物清单', '0/1'),
+      ]) {
+        final tile = find.ancestor(
+          of: find.text(name),
+          matching: find.byType(Card),
+        );
+        Finder inside(Finder target) =>
+            find.descendant(of: tile, matching: target);
+        expect(
+          inside(find.byIcon(Icons.chevron_right_rounded)),
+          findsOneWidget,
+        );
+        expect(inside(find.byIcon(Icons.lock_outline_rounded)), findsOneWidget);
+        expect(inside(find.text(value)), findsOneWidget);
+        expect(t.getSize(tile).height, lessThan(80));
+        expect(find.text('鲜花'), findsNothing);
+        await _hit(t, find.text(name));
+        expect(find.text('$kind详情'), findsOneWidget);
+        for (final text in ['管理分享', '修改记录', '删除记录']) {
+          expect(find.text(text), findsOneWidget);
+        }
+        if (kind == '购物清单') {
+          await _hit(t, find.text('鲜花'));
+          expect(
+            t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+            isTrue,
+          );
+        }
+        await t.pageBack();
+        await t.pumpAndSettle();
+      }
+      expect(find.text('1/1'), findsOneWidget);
+    });
+    testWidgets('默认今天全类，日期与分类独立选择，重置恢复今天且清掉关键词', (t) async {
+      await _start(t, _Board(), title: '今日晴', history: true);
+      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('全部分类'), findsOneWidget);
+      expect(find.text('所有日期'), findsNothing);
+      expect(key('moment-diary'), findsNothing);
+      expect(find.text('今日晴'), findsOneWidget);
+      expect(find.text('昨日散步'), findsNothing);
+      expect(find.text('重置'), findsNothing);
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-yesterday'));
+      expect(find.text('今日晴'), findsNothing);
+      expect(find.text('昨日散步'), findsOneWidget);
+      expect(find.text('河畔约会'), findsOneWidget);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-diary'));
+      expect(find.text('昨天'), findsOneWidget);
+      expect(find.text('昨日散步'), findsOneWidget);
+      expect(find.text('河畔约会'), findsNothing);
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-all'));
+      expect(find.text('今日晴'), findsOneWidget);
+      expect(find.text('昨日散步'), findsOneWidget);
+      expect(find.text('河畔约会'), findsNothing);
+      await _hit(t, find.byTooltip('搜索时光'));
+      await t.enterText(find.byType(TextFormField), '散步');
+      await _hit(t, find.text('搜索'));
+      expect(find.text('今日晴'), findsNothing);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-all'));
+      expect(find.text('所有日期'), findsOneWidget);
+      expect(find.text('昨日散步'), findsOneWidget);
+      expect(find.text('今日晴'), findsNothing);
+      await _hit(t, find.text('重置'));
+      expect(find.text('今日晴'), findsOneWidget);
+      expect(find.text('昨日散步'), findsNothing);
+      expect(find.text('全部分类'), findsOneWidget);
+      expect(find.text('重置'), findsNothing);
+    });
+    testWidgets('我分享的与日期、分类和搜索取交集，重置恢复默认', (t) async {
+      await _start(
+        t,
+        _Board(),
+        title: '今日晴',
+        shared: true,
+        history: true,
+        mixed: true,
+      );
+      expect(find.text('分享范围'), findsOneWidget);
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, find.text('我分享的'));
+      expect(find.text('今日晴'), findsOneWidget);
+      expect(find.text('午餐'), findsNothing);
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-yesterday'));
+      expect(find.text('昨日散步'), findsNothing);
+      expect(find.text('今日晴'), findsNothing);
+      await _hit(t, find.text('查看所有日期'));
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-money'));
+      expect(find.text('午餐'), findsNothing);
+      expect(find.text('今日晴'), findsNothing);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-diary'));
+      expect(find.text('今日晴'), findsOneWidget);
+      expect(find.text('昨日散步'), findsNothing);
+      await _hit(t, find.byTooltip('搜索时光'));
+      await t.enterText(find.byType(TextFormField), '昨日');
+      await _hit(t, find.text('搜索'));
+      expect(find.text('今日晴'), findsNothing);
+      expect(find.text('昨日散步'), findsNothing);
+      await _hit(t, key('reset-filters'));
+      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('全部分类'), findsOneWidget);
+      expect(find.text('分享范围'), findsOneWidget);
+      expect(find.text('午餐'), findsOneWidget);
+    });
+    testWidgets('已停止的文字不再算我分享的，退出筛选仍保留原件', (t) async {
+      await _start(t, _Board(), title: '已收回', shared: true, stopped: true);
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, key('sharing-sent'));
+      expect(find.text('已收回'), findsNothing);
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, key('sharing-all'));
+      expect(find.text('已收回'), findsOneWidget);
+    });
+    testWidgets('我分享的只列出已发出的待办，排除草稿和待核对的指派', (t) async {
+      await _start(t, _Board(), tasks: true);
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, key('sharing-sent'));
+      expect(find.text('任务sent'), findsOneWidget);
+      expect(find.textContaining('任务draft'), findsNothing);
+      expect(find.textContaining('任务retry'), findsNothing);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-todo'));
+      expect(find.text('任务sent'), findsOneWidget);
+      expect(find.textContaining('任务draft'), findsNothing);
+      expect(find.textContaining('任务retry'), findsNothing);
+    });
+    testWidgets('全部分类按拆信日列出信封，选日记时隐藏信件', (t) async {
+      final today = DateTime.now();
+      final board = _Board()
+        ..envelopes = [
+          for (final i in [0, 1])
+            LetterInfo(
+              letter: 'letter-$i',
+              version: 1,
+              day: letterDay(DateTime(today.year, today.month, today.day + i)),
+              opensMs: DateTime(
+                today.year,
+                today.month,
+                today.day + i,
+              ).millisecondsSinceEpoch,
+              state: 'sealed',
+            ),
+        ];
+      await _start(t, board);
+      expect(key('timeline-letter-letter-0'), findsOneWidget);
+      expect(key('timeline-letter-letter-1'), findsNothing);
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-all'));
+      expect(key('timeline-letter-letter-1'), findsOneWidget);
+      await _hit(t, key('timeline-letter-letter-1'));
+      expect(find.text('未来的信详情'), findsOneWidget);
+      expect(find.text('到期后可拆阅'), findsOneWidget);
+      expect(find.text('拆阅'), findsNothing);
+      expect(find.text('管理分享'), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('所有日期'), findsOneWidget);
+      expect(find.text('全部分类'), findsOneWidget);
+
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-diary'));
+      expect(key('timeline-letter-letter-0'), findsNothing);
+    });
+  }, skip: !serverRecordsEnabled);
+
+  group('时光日记单行入口', () {
+    testWidgets('全部记录和日记均为单行，点击时间阅读，取消修改返回当前分类', (t) async {
+      await _start(t, _Board());
+      for (final category in ['全部记录', '日记']) {
+        if (category == '日记') {
+          await _hit(t, find.byKey(const ValueKey('filter-category')));
+          await _hit(t, find.byKey(const ValueKey('moment-diary')));
+        }
+        final title = find.text('未命名日记');
+        final tile = find.ancestor(of: title, matching: find.byType(Card));
+        Finder inside(Finder f) => find.descendant(of: tile, matching: f);
+        expect(inside(find.byIcon(Icons.expand_more)), findsNothing);
+        expect(
+          inside(find.byIcon(Icons.chevron_right_rounded)),
+          findsOneWidget,
+        );
+        expect(inside(find.byIcon(Icons.lock_outline_rounded)), findsOneWidget);
+        expect(inside(find.textContaining('仅自己')), findsNothing);
+        expect(
+          t.getCenter(title).dy,
+          closeTo(t.getCenter(inside(find.text('15:19'))).dy, 1),
+        );
+        expect(find.text(_body), findsNothing);
+        expect(find.text('管理分享'), findsNothing);
+        await _hit(t, inside(find.text('15:19')));
+        expect(find.text(_body), findsOneWidget);
+        final share = find.text('管理分享');
+        final edit = find.text('修改记录');
+        final remove = find.text('删除记录');
+        expect(t.getCenter(share).dy, t.getCenter(edit).dy);
+        expect(t.getCenter(remove).dy, t.getCenter(edit).dy);
+        expect(t.getCenter(share).dx, lessThan(t.getCenter(edit).dx));
+        expect(t.getCenter(edit).dx, lessThan(t.getCenter(remove).dx));
+        if (category == '全部记录') {
+          await t.pageBack();
+          await t.pumpAndSettle();
+        } else {
+          await _hit(t, edit);
+          expect(find.text('保存修改'), findsOneWidget);
+          await _hit(t, find.text('取消修改'));
+        }
+        expect(find.text(_body), findsNothing);
+        expect(title, findsOneWidget);
+      }
+    });
+
+    testWidgets('长标题单行省略，共享对象只在详情出现，取消删除保留详情', (t) async {
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 750);
+      t.platformDispatcher.textScaleFactorTestValue = 1.5;
+      const title = '风筝飞过麦田和远处的山谷，那天我们沿着溪流走得很远';
+      await _start(t, _Board(), title: title, shared: true);
+      expect(find.textContaining('小林'), findsNothing);
+      expect(t.widget<Text>(find.text(title)).maxLines, 1);
+      await _hit(t, find.byIcon(Icons.people_outline_rounded));
+      expect(find.textContaining('已分享给小林'), findsOneWidget);
+      await _hit(t, find.text('管理分享'));
+      expect(find.text('停止分享'), findsOneWidget);
+      await _hit(t, find.byType(CloseButton));
+      await _hit(t, find.text('删除记录'));
+      await _hit(t, find.text('取消'));
+      expect(find.text(_body), findsOneWidget);
+      await _hit(t, find.text('删除记录'));
+      await _hit(t, find.text('永久删除'));
+      expect(find.text(_body), findsNothing);
+      expect(find.text(title), findsNothing);
+      expect(await diaryRows(_owner), isEmpty);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('旧记录停止分享后显示锁，仍可管理分享、修改和删除', (t) async {
+      await _start(t, _Board(), shared: true, stopped: true);
+      expect(find.textContaining('小林'), findsNothing);
+      await _hit(t, find.byIcon(Icons.lock_outline_rounded));
+      expect(find.textContaining('分享已停止'), findsOneWidget);
+      expect(find.textContaining('无法再次分享'), findsNothing);
+      for (final label in ['管理分享', '修改记录', '删除记录']) {
+        final button = t.widget<TextButton>(
+          find.widgetWithText(TextButton, label),
+        );
+        expect(button.onPressed, isNotNull);
+      }
+    });
+
+    testWidgets('阅读时记录已有更新，删除失败的提示在详情可见', (t) async {
+      await _start(t, _Board());
+      await _hit(t, find.text('未命名日记'));
+      final saved = (await diaryRows(_owner)).single;
+      await diaryRows(
+        _owner,
+        edit: (
+          id: saved['id'] as String,
+          version: saved['version'] ?? 0,
+          active: () => true,
+          text: '更新后的正文',
+        ),
+      );
+      await _hit(t, find.text('删除记录'));
+      await _hit(t, find.text('永久删除'));
+      expect((await diaryRows(_owner)).single['body'], '更新后的正文');
+      expect(find.text('删除未完成，请重新打开核对'), findsOneWidget);
+    });
+
+    testWidgets('家人的清单与自己共用行样式，详情不能修改或再次分享', (t) async {
+      final board = _Board()
+        ..received = true
+        ..receivedContent =
+            '购物清单 · ${minuteLabel(DateTime.now())}\n已购 苹果\n待购 牛奶\n早餐采购';
+      await _start(t, board);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('牛奶'), findsNothing);
+      await _hit(t, find.text('早餐采购'));
+      expect(find.text('购物清单详情'), findsOneWidget);
+      expect(find.text('小林分享给你'), findsOneWidget);
+      expect(find.text('牛奶'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.text('修改记录'), findsNothing);
+      expect(find.text('管理分享'), findsNothing);
+      expect(find.text('删除记录'), findsNothing);
+    });
+    testWidgets('家人分享只读，撤回时自动关闭阅读页', (t) async {
+      final board = _Board()..received = true;
+      await _start(t, board);
+      expect(find.text('家人的正文'), findsNothing);
+      expect(find.textContaining('小林'), findsNothing);
+      await _hit(t, find.text('纸船'));
+      expect(find.text('家人的正文'), findsOneWidget);
+      expect(find.textContaining('小林分享给你'), findsOneWidget);
+      for (final label in ['管理分享', '修改记录', '删除记录']) {
+        expect(find.text(label), findsNothing);
+      }
+      board.received = false;
+      await t.pump(const Duration(seconds: 9));
+      await t.pumpAndSettle();
+      expect(find.text('家人的正文'), findsNothing);
+      expect(find.text('纸船'), findsNothing);
+    });
+  }, skip: !serverRecordsEnabled);
+}

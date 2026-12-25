@@ -21,9 +21,17 @@ def name(schema):
 def model(title, schema):
     fields = schema["properties"]
     optional = set(fields) - set(schema["required"])
-    if any(fields[k].get("type") != "integer" or fields[k].get("default") != 0 for k in optional):
-        raise ValueError(f"{title} 存在可选字段，请先补充生成规则")
-    args = ", ".join(f"this.{k}=0" if k in optional else f"required this.{k}" for k in fields)
+    defaults = {"integer": (0, "0"), "string": ("", "''"), "array": ([], "const []")}
+    fallback = {}
+    for key in optional:
+        field = fields[key]
+        default = defaults.get(field.get("type"))
+        if default is None or field.get("default") != default[0]:
+            raise ValueError(f"{title}.{key} 存在可选字段，请先补充生成规则")
+        fallback[key] = default[1]
+    args = ", ".join(
+        f"this.{k}={fallback[k]}" if k in optional else f"required this.{k}" for k in fields
+    )
     yield f"final class {title} {{ const {title}({{{args}}});"
     for key, field in fields.items():
         yield f"final {name(field)} {key};"
@@ -31,7 +39,7 @@ def model(title, schema):
     for key, field in fields.items():
         expr = f"data['{key}']"
         if key in optional:
-            expr = f"({expr} ?? 0)"
+            expr = f"({expr} ?? {fallback[key]})"
         type_name = name(field)
         if field.get("type") == "array":
             inner = name(field["items"])

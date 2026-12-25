@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../api/transport.dart';
+import 'assistant_draft.dart' show taskInstructions;
 import 'chat_vault.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -149,37 +150,23 @@ class ChatConnection {
     if (test) {
       await _request(current, model, secret, '请只回复“你好”。', test: true);
     } else {
-      await _store(current, model, secret, true);
+      await _store(current, model, secret);
     }
     return ChatChoice(model, true);
   }
 
-  Future<void> _store(
-    int current,
-    String model,
-    String secret,
-    bool enabled,
-  ) async {
+  Future<void> _store(int current, String model, String secret) async {
     await _verify(current);
     await ChatVault.storage.write(
       key: _key,
       value: jsonEncode({
         'model': model,
         'key': secret,
-        'enabled': enabled,
+        'enabled': true,
         'adultConsent': true,
       }),
     );
     _check(current);
-  }
-
-  Future<void> disable() async {
-    cancel();
-    final current = _generation;
-    final existing = await _read(current);
-    if (existing != null) {
-      await _store(current, existing.choice.model, existing.secret, false);
-    }
   }
 
   Future<String> send(String model, String input, {String? quote}) async {
@@ -226,6 +213,7 @@ class ChatConnection {
         jsonEncode({
           'model': model,
           'messages': [
+            if (!test) const {'role': 'system', 'content': taskInstructions},
             {
               'role': 'user',
               'content': quote == null

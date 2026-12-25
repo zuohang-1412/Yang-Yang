@@ -13,7 +13,7 @@ from yangyang.family import (
     life,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401
-from yangyang.identity import models  # noqa: F401
+from yangyang.identity import models, personal_entries, records  # noqa: F401
 
 
 def migrate(connection):

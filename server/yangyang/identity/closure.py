@@ -23,6 +23,8 @@ from .api import (
     lock_self,
 )
 from .models import Challenge, DeviceSession, Person
+from .personal_entries import PrivateAnniversaries, PrivateLetter
+from .records import PrivateRecord, PrivateVideoBlock
 from .passwords import verify_password
 from .schema import Model, PasswordProof, Problem
 
@@ -269,6 +271,8 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         )
         if not child:
             person.nickname = "已注销"
+        person.family_avatar = None
+        person.family_avatar_photo = None
         account.phone_key = None
         account.password_hash = None
         account.failed_attempts = 0
@@ -281,6 +285,10 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         report.append(
             "待处理｜原账号素材如有留存，已限制访问，待核对期限。\n待处理｜各设备私密数据按账号隔离，待逐机清理。"
         )
+        db.execute(delete(PrivateVideoBlock).where(PrivateVideoBlock.owner == account.account_id))
+        db.execute(delete(PrivateRecord).where(PrivateRecord.owner == account.account_id))
+        db.execute(delete(PrivateAnniversaries).where(PrivateAnniversaries.owner == account.account_id))
+        db.execute(delete(PrivateLetter).where(PrivateLetter.owner == account.account_id))
         account.active = False
         account.closure_requested_at = func.clock_timestamp()
         db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.account_id))

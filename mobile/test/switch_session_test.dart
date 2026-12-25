@@ -143,7 +143,7 @@ void main() {
     expect(find.textContaining('当前家庭'), findsNothing);
     await t.tap(find.byTooltip('更多时光选项'));
     await t.pumpAndSettle();
-    await t.tap(find.text('联网核对同步文字'));
+    await t.tap(find.text('分享接收设置'));
     await t.pumpAndSettle();
     expect(transport.requested, isTrue);
     Future<void> checkPersonal() async {
@@ -159,7 +159,7 @@ void main() {
     await t.pumpAndSettle();
     transport.board.complete({'items': [], 'scopes': []});
     await t.pumpAndSettle();
-    expect(find.text('生活内容同步'), findsNothing);
+    expect(find.text('分享接收设置'), findsNothing);
     expect(find.textContaining('当前家庭'), findsNothing);
     await choose('另一个账号', openPhotos: false);
     transport.next = true;

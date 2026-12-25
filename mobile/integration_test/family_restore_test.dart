@@ -247,11 +247,9 @@ void main() {
     await t.pumpAndSettle();
     await hit(find.text('时光'));
     Future<void> view() async {
-      await hit(find.byTooltip('更多时光选项'));
-      await hit(find.text('联网核对同步文字'));
-      await t.pump(const Duration(seconds: 1));
-      expect(find.text('生活内容同步'), findsOneWidget);
-      expect(find.text('保留'), findsOneWidget);
+      await t.pump(const Duration(seconds: 9));
+      await t.pumpAndSettle();
+      expect(find.textContaining('保留'), findsOneWidget);
       for (final hidden in ['撤回', '过期', '更新']) {
         expect(find.text(hidden), findsNothing);
       }
@@ -259,9 +257,9 @@ void main() {
 
     await view();
     net.offline = true;
-    await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(seconds: 9));
     await t.pumpAndSettle();
-    expect(find.text('保留'), findsNothing);
+    expect(find.textContaining('保留'), findsNothing);
     net.offline = false;
     await view();
     await repo.authenticated(
@@ -271,13 +269,10 @@ void main() {
       ),
     );
     expect((await board()).items, isEmpty);
-    await t.pump(const Duration(seconds: 4));
+    await t.pump(const Duration(seconds: 9));
     await t.pumpAndSettle();
-    expect(find.text('保留'), findsNothing);
-    await hit(find.byTooltip('更多时光选项'));
-    await hit(find.text('联网核对同步文字'));
-    await t.pump(const Duration(seconds: 1));
-    expect(find.text('暂无可查看的同步文字'), findsOneWidget);
+    expect(find.textContaining('保留'), findsNothing);
+
     await storage.write(key: marker, value: 'ok');
   });
 }

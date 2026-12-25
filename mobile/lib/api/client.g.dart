@@ -85,6 +85,18 @@ final class AlbumContact {
   };
 }
 
+final class AnniversaryState {
+  const AnniversaryState({required this.version, required this.payload});
+  final int version;
+  final String payload;
+  factory AnniversaryState.fromJson(Map<String, dynamic> data) =>
+      AnniversaryState(
+        version: data['version'] as int,
+        payload: data['payload'] as String,
+      );
+  Map<String, dynamic> toJson() => {'version': version, 'payload': payload};
+}
+
 final class Appointment {
   const Appointment({
     required this.key,
@@ -1944,6 +1956,17 @@ final class FaceResult {
   };
 }
 
+final class FamilyAvatar {
+  const FamilyAvatar({required this.avatar, this.photo = ''});
+  final String avatar;
+  final String photo;
+  factory FamilyAvatar.fromJson(Map<String, dynamic> data) => FamilyAvatar(
+    avatar: data['avatar'] as String,
+    photo: (data['photo'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {'avatar': avatar, 'photo': photo};
+}
+
 final class FamilyList {
   const FamilyList({required this.items});
   final List<FamilyOverview> items;
@@ -1958,15 +1981,26 @@ final class FamilyList {
 }
 
 final class FamilyMember {
-  const FamilyMember({required this.profile, required this.relation});
+  const FamilyMember({
+    required this.profile,
+    this.avatar = '',
+    this.avatarPhoto = '',
+    required this.relation,
+  });
   final Profile profile;
+  final String avatar;
+  final String avatarPhoto;
   final String relation;
   factory FamilyMember.fromJson(Map<String, dynamic> data) => FamilyMember(
     profile: Profile.fromJson(data['profile'] as Map<String, dynamic>),
+    avatar: (data['avatar'] ?? '') as String,
+    avatarPhoto: (data['avatarPhoto'] ?? '') as String,
     relation: data['relation'] as String,
   );
   Map<String, dynamic> toJson() => {
     'profile': profile.toJson(),
+    'avatar': avatar,
+    'avatarPhoto': avatarPhoto,
     'relation': relation,
   };
 }
@@ -2362,6 +2396,19 @@ final class HouseholdSelection {
   Map<String, dynamic> toJson() => {'familyId': familyId};
 }
 
+final class ImportLetters {
+  const ImportLetters({required this.items});
+  final List<LegacyLetter> items;
+  factory ImportLetters.fromJson(Map<String, dynamic> data) => ImportLetters(
+    items: (data['items'] as List)
+        .map((item) => LegacyLetter.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class InvitationAction {
   const InvitationAction({required this.invitationId});
   final String invitationId;
@@ -2553,10 +2600,130 @@ final class LabelResult {
   Map<String, dynamic> toJson() => {'label': label};
 }
 
+final class LegacyLetter {
+  const LegacyLetter({
+    required this.letter,
+    required this.day,
+    required this.opensMs,
+    required this.state,
+    required this.body,
+  });
+  final String letter;
+  final String day;
+  final int opensMs;
+  final String state;
+  final String body;
+  factory LegacyLetter.fromJson(Map<String, dynamic> data) => LegacyLetter(
+    letter: data['letter'] as String,
+    day: data['day'] as String,
+    opensMs: data['opensMs'] as int,
+    state: data['state'] as String,
+    body: data['body'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'letter': letter,
+    'day': day,
+    'opensMs': opensMs,
+    'state': state,
+    'body': body,
+  };
+}
+
+final class LetterCommand {
+  const LetterCommand({
+    required this.action,
+    required this.letter,
+    required this.version,
+    required this.day,
+    required this.opensMs,
+    required this.body,
+  });
+  final String action;
+  final String letter;
+  final int version;
+  final String day;
+  final int opensMs;
+  final String body;
+  factory LetterCommand.fromJson(Map<String, dynamic> data) => LetterCommand(
+    action: data['action'] as String,
+    letter: data['letter'] as String,
+    version: data['version'] as int,
+    day: data['day'] as String,
+    opensMs: data['opensMs'] as int,
+    body: data['body'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'letter': letter,
+    'version': version,
+    'day': day,
+    'opensMs': opensMs,
+    'body': body,
+  };
+}
+
+final class LetterInfo {
+  const LetterInfo({
+    required this.letter,
+    required this.day,
+    required this.opensMs,
+    required this.state,
+    required this.version,
+  });
+  final String letter;
+  final String day;
+  final int opensMs;
+  final String state;
+  final int version;
+  factory LetterInfo.fromJson(Map<String, dynamic> data) => LetterInfo(
+    letter: data['letter'] as String,
+    day: data['day'] as String,
+    opensMs: data['opensMs'] as int,
+    state: data['state'] as String,
+    version: data['version'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'letter': letter,
+    'day': day,
+    'opensMs': opensMs,
+    'state': state,
+    'version': version,
+  };
+}
+
+final class LetterList {
+  const LetterList({required this.items});
+  final List<LetterInfo> items;
+  factory LetterList.fromJson(Map<String, dynamic> data) => LetterList(
+    items: (data['items'] as List)
+        .map((item) => LetterInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LetterResult {
+  const LetterResult({required this.item, required this.body});
+  final LetterInfo item;
+  final String body;
+  factory LetterResult.fromJson(Map<String, dynamic> data) => LetterResult(
+    item: LetterInfo.fromJson(data['item'] as Map<String, dynamic>),
+    body: data['body'] as String,
+  );
+  Map<String, dynamic> toJson() => {'item': item.toJson(), 'body': body};
+}
+
 final class LifeBoard {
-  const LifeBoard({required this.items, required this.scopes});
+  const LifeBoard({
+    required this.items,
+    required this.scopes,
+    this.shares = const [],
+  });
   final List<LifeItem> items;
   final List<LifeScope> scopes;
+  final List<LifeShareState> shares;
   factory LifeBoard.fromJson(Map<String, dynamic> data) => LifeBoard(
     items: (data['items'] as List)
         .map((item) => LifeItem.fromJson(item as Map<String, dynamic>))
@@ -2564,10 +2731,14 @@ final class LifeBoard {
     scopes: (data['scopes'] as List)
         .map((item) => LifeScope.fromJson(item as Map<String, dynamic>))
         .toList(),
+    shares: ((data['shares'] ?? const []) as List)
+        .map((item) => LifeShareState.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
     'scopes': scopes.map((item) => item.toJson()).toList(),
+    'shares': shares.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -2579,6 +2750,7 @@ final class LifeCheck {
     required this.record,
     required this.version,
     required this.readers,
+    this.shareGeneration = 0,
   });
   final String author;
   final String family;
@@ -2586,6 +2758,7 @@ final class LifeCheck {
   final String record;
   final int version;
   final List<LifeReader> readers;
+  final int shareGeneration;
   factory LifeCheck.fromJson(Map<String, dynamic> data) => LifeCheck(
     author: data['author'] as String,
     family: data['family'] as String,
@@ -2595,6 +2768,7 @@ final class LifeCheck {
     readers: (data['readers'] as List)
         .map((item) => LifeReader.fromJson(item as Map<String, dynamic>))
         .toList(),
+    shareGeneration: (data['shareGeneration'] ?? 0) as int,
   );
   Map<String, dynamic> toJson() => {
     'author': author,
@@ -2603,6 +2777,7 @@ final class LifeCheck {
     'record': record,
     'version': version,
     'readers': readers.map((item) => item.toJson()).toList(),
+    'shareGeneration': shareGeneration,
   };
 }
 
@@ -2655,6 +2830,7 @@ final class LifeRequest {
     required this.record,
     required this.version,
     required this.readers,
+    this.shareGeneration = 0,
     required this.content,
   });
   final String author;
@@ -2663,6 +2839,7 @@ final class LifeRequest {
   final String record;
   final int version;
   final List<LifeReader> readers;
+  final int shareGeneration;
   final String content;
   factory LifeRequest.fromJson(Map<String, dynamic> data) => LifeRequest(
     author: data['author'] as String,
@@ -2673,6 +2850,7 @@ final class LifeRequest {
     readers: (data['readers'] as List)
         .map((item) => LifeReader.fromJson(item as Map<String, dynamic>))
         .toList(),
+    shareGeneration: (data['shareGeneration'] ?? 0) as int,
     content: data['content'] as String,
   );
   Map<String, dynamic> toJson() => {
@@ -2682,6 +2860,7 @@ final class LifeRequest {
     'record': record,
     'version': version,
     'readers': readers.map((item) => item.toJson()).toList(),
+    'shareGeneration': shareGeneration,
     'content': content,
   };
 }
@@ -2728,6 +2907,27 @@ final class LifeScope {
     'revision': revision,
     'generation': generation,
     'enabled': enabled,
+  };
+}
+
+final class LifeShareState {
+  const LifeShareState({
+    required this.record,
+    required this.stopped,
+    this.shareGeneration = 0,
+  });
+  final String record;
+  final bool stopped;
+  final int shareGeneration;
+  factory LifeShareState.fromJson(Map<String, dynamic> data) => LifeShareState(
+    record: data['record'] as String,
+    stopped: data['stopped'] as bool,
+    shareGeneration: (data['shareGeneration'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'stopped': stopped,
+    'shareGeneration': shareGeneration,
   };
 }
 
@@ -2883,6 +3083,88 @@ final class MealTimes {
   Map<String, dynamic> toJson() => {
     'allowed': allowed.map((item) => item.toJson()).toList(),
     'available': available.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MediaBoard {
+  const MediaBoard({
+    required this.here,
+    required this.devices,
+    required this.items,
+  });
+  final String here;
+  final List<PhotoTarget> devices;
+  final List<MediaItem> items;
+  factory MediaBoard.fromJson(Map<String, dynamic> data) => MediaBoard(
+    here: data['here'] as String,
+    devices: (data['devices'] as List)
+        .map((item) => PhotoTarget.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => MediaItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'here': here,
+    'devices': devices.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MediaItem {
+  const MediaItem({
+    required this.asset,
+    required this.sender,
+    required this.target,
+    required this.recipient,
+    required this.version,
+    required this.access,
+    required this.size,
+    required this.digest,
+    required this.kind,
+    required this.name,
+    required this.record,
+    required this.time,
+  });
+  final String asset;
+  final String sender;
+  final String target;
+  final String recipient;
+  final int version;
+  final String access;
+  final int size;
+  final String digest;
+  final String kind;
+  final String name;
+  final String record;
+  final String time;
+  factory MediaItem.fromJson(Map<String, dynamic> data) => MediaItem(
+    asset: data['asset'] as String,
+    sender: data['sender'] as String,
+    target: data['target'] as String,
+    recipient: data['recipient'] as String,
+    version: data['version'] as int,
+    access: data['access'] as String,
+    size: data['size'] as int,
+    digest: data['digest'] as String,
+    kind: data['kind'] as String,
+    name: data['name'] as String,
+    record: data['record'] as String,
+    time: data['time'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'asset': asset,
+    'sender': sender,
+    'target': target,
+    'recipient': recipient,
+    'version': version,
+    'access': access,
+    'size': size,
+    'digest': digest,
+    'kind': kind,
+    'name': name,
+    'record': record,
+    'time': time,
   };
 }
 
@@ -3689,16 +3971,27 @@ final class Problem {
 }
 
 final class Profile {
-  const Profile({required this.yangyangId, required this.nickname});
+  const Profile({
+    required this.yangyangId,
+    required this.nickname,
+    this.avatar = '',
+    this.avatarPhoto = '',
+  });
   final String yangyangId;
   final String nickname;
+  final String avatar;
+  final String avatarPhoto;
   factory Profile.fromJson(Map<String, dynamic> data) => Profile(
     yangyangId: data['yangyangId'] as String,
     nickname: data['nickname'] as String,
+    avatar: (data['avatar'] ?? '') as String,
+    avatarPhoto: (data['avatarPhoto'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'yangyangId': yangyangId,
     'nickname': nickname,
+    'avatar': avatar,
+    'avatarPhoto': avatarPhoto,
   };
 }
 
@@ -3769,6 +4062,22 @@ final class Receipt {
     report: data['report'] as String,
   );
   Map<String, dynamic> toJson() => {'submitted': submitted, 'report': report};
+}
+
+final class RecordChanges {
+  const RecordChanges({required this.items, required this.importing});
+  final List<RecordUpdate> items;
+  final bool importing;
+  factory RecordChanges.fromJson(Map<String, dynamic> data) => RecordChanges(
+    items: (data['items'] as List)
+        .map((item) => RecordUpdate.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    importing: data['importing'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'importing': importing,
+  };
 }
 
 final class RecordDelete {
@@ -3858,6 +4167,213 @@ final class RecordEdit {
     'version': version,
     'editRevision': editRevision,
     'viewRevision': viewRevision,
+  };
+}
+
+final class RecordIndex {
+  const RecordIndex({required this.items});
+  final List<RecordStamp> items;
+  factory RecordIndex.fromJson(Map<String, dynamic> data) => RecordIndex(
+    items: (data['items'] as List)
+        .map((item) => RecordStamp.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class RecordKey {
+  const RecordKey({required this.kind, required this.record});
+  final String kind;
+  final String record;
+  factory RecordKey.fromJson(Map<String, dynamic> data) =>
+      RecordKey(kind: data['kind'] as String, record: data['record'] as String);
+  Map<String, dynamic> toJson() => {'kind': kind, 'record': record};
+}
+
+final class RecordMediaShare {
+  const RecordMediaShare({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.recipient,
+    required this.target,
+    required this.record,
+    required this.video,
+    required this.access,
+    required this.digest,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final String recipient;
+  final String target;
+  final String record;
+  final bool video;
+  final String access;
+  final String digest;
+  factory RecordMediaShare.fromJson(Map<String, dynamic> data) =>
+      RecordMediaShare(
+        family: data['family'] as String,
+        member: data['member'] as String,
+        asset: data['asset'] as String,
+        recipient: data['recipient'] as String,
+        target: data['target'] as String,
+        record: data['record'] as String,
+        video: data['video'] as bool,
+        access: data['access'] as String,
+        digest: data['digest'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'recipient': recipient,
+    'target': target,
+    'record': record,
+    'video': video,
+    'access': access,
+    'digest': digest,
+  };
+}
+
+final class RecordOverview {
+  const RecordOverview({
+    required this.todayTasks,
+    required this.tasks,
+    required this.recent,
+  });
+  final int todayTasks;
+  final List<RecordOverviewTask> tasks;
+  final List<RecordOverviewDiary> recent;
+  factory RecordOverview.fromJson(Map<String, dynamic> data) => RecordOverview(
+    todayTasks: data['todayTasks'] as int,
+    tasks: (data['tasks'] as List)
+        .map(
+          (item) => RecordOverviewTask.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+    recent: (data['recent'] as List)
+        .map(
+          (item) => RecordOverviewDiary.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'todayTasks': todayTasks,
+    'tasks': tasks.map((item) => item.toJson()).toList(),
+    'recent': recent.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class RecordOverviewDiary {
+  const RecordOverviewDiary({
+    required this.subject,
+    required this.when,
+    required this.appointment,
+  });
+  final String subject;
+  final String when;
+  final bool appointment;
+  factory RecordOverviewDiary.fromJson(Map<String, dynamic> data) =>
+      RecordOverviewDiary(
+        subject: data['subject'] as String,
+        when: data['when'] as String,
+        appointment: data['appointment'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'subject': subject,
+    'when': when,
+    'appointment': appointment,
+  };
+}
+
+final class RecordOverviewTask {
+  const RecordOverviewTask({
+    required this.record,
+    required this.title,
+    required this.dueMs,
+    required this.past,
+  });
+  final String record;
+  final String title;
+  final int dueMs;
+  final String past;
+  factory RecordOverviewTask.fromJson(Map<String, dynamic> data) =>
+      RecordOverviewTask(
+        record: data['record'] as String,
+        title: data['title'] as String,
+        dueMs: data['dueMs'] as int,
+        past: data['past'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'title': title,
+    'dueMs': dueMs,
+    'past': past,
+  };
+}
+
+final class RecordOverviewWindow {
+  const RecordOverviewWindow({required this.startMs, required this.endMs});
+  final int startMs;
+  final int endMs;
+  factory RecordOverviewWindow.fromJson(Map<String, dynamic> data) =>
+      RecordOverviewWindow(
+        startMs: data['startMs'] as int,
+        endMs: data['endMs'] as int,
+      );
+  Map<String, dynamic> toJson() => {'startMs': startMs, 'endMs': endMs};
+}
+
+final class RecordStamp {
+  const RecordStamp({
+    required this.kind,
+    required this.record,
+    required this.version,
+    required this.deleted,
+  });
+  final String kind;
+  final String record;
+  final int version;
+  final bool deleted;
+  factory RecordStamp.fromJson(Map<String, dynamic> data) => RecordStamp(
+    kind: data['kind'] as String,
+    record: data['record'] as String,
+    version: data['version'] as int,
+    deleted: data['deleted'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'record': record,
+    'version': version,
+    'deleted': deleted,
+  };
+}
+
+final class RecordUpdate {
+  const RecordUpdate({
+    required this.kind,
+    required this.record,
+    required this.version,
+    required this.payload,
+  });
+  final String kind;
+  final String record;
+  final int version;
+  final String payload;
+  factory RecordUpdate.fromJson(Map<String, dynamic> data) => RecordUpdate(
+    kind: data['kind'] as String,
+    record: data['record'] as String,
+    version: data['version'] as int,
+    payload: data['payload'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'record': record,
+    'version': version,
+    'payload': payload,
   };
 }
 
@@ -4577,6 +5093,35 @@ final class SentMatch {
   };
 }
 
+final class SentMedia {
+  const SentMedia({
+    required this.family,
+    required this.member,
+    required this.asset,
+    required this.version,
+    required this.kind,
+  });
+  final String family;
+  final String member;
+  final String asset;
+  final int version;
+  final String kind;
+  factory SentMedia.fromJson(Map<String, dynamic> data) => SentMedia(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    asset: data['asset'] as String,
+    version: data['version'] as int,
+    kind: data['kind'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'asset': asset,
+    'version': version,
+    'kind': kind,
+  };
+}
+
 final class SignIn {
   const SignIn({
     required this.token,
@@ -4698,22 +5243,38 @@ final class StartBinding {
 }
 
 final class StopLife {
-  const StopLife({required this.author, required this.record});
+  const StopLife({
+    required this.author,
+    required this.record,
+    this.shareGeneration = 0,
+  });
   final String author;
   final String record;
+  final int shareGeneration;
   factory StopLife.fromJson(Map<String, dynamic> data) => StopLife(
     author: data['author'] as String,
     record: data['record'] as String,
+    shareGeneration: (data['shareGeneration'] ?? 0) as int,
   );
-  Map<String, dynamic> toJson() => {'author': author, 'record': record};
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'record': record,
+    'shareGeneration': shareGeneration,
+  };
 }
 
 final class StopReceipt {
-  const StopReceipt({required this.record});
+  const StopReceipt({required this.record, this.shareGeneration = 0});
   final String record;
-  factory StopReceipt.fromJson(Map<String, dynamic> data) =>
-      StopReceipt(record: data['record'] as String);
-  Map<String, dynamic> toJson() => {'record': record};
+  final int shareGeneration;
+  factory StopReceipt.fromJson(Map<String, dynamic> data) => StopReceipt(
+    record: data['record'] as String,
+    shareGeneration: (data['shareGeneration'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'shareGeneration': shareGeneration,
+  };
 }
 
 final class StoredSample {
@@ -4983,6 +5544,61 @@ final class Usage {
   };
 }
 
+final class VideoBlockData {
+  const VideoBlockData({required this.data});
+  final String data;
+  factory VideoBlockData.fromJson(Map<String, dynamic> data) =>
+      VideoBlockData(data: data['data'] as String);
+  Map<String, dynamic> toJson() => {'data': data};
+}
+
+final class VideoBlockKey {
+  const VideoBlockKey({
+    required this.record,
+    required this.video,
+    required this.part,
+  });
+  final String record;
+  final String video;
+  final int part;
+  factory VideoBlockKey.fromJson(Map<String, dynamic> data) => VideoBlockKey(
+    record: data['record'] as String,
+    video: data['video'] as String,
+    part: data['part'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'video': video,
+    'part': part,
+  };
+}
+
+final class VideoBlockWrite {
+  const VideoBlockWrite({
+    required this.data,
+    required this.record,
+    required this.video,
+    required this.part,
+  });
+  final String data;
+  final String record;
+  final String video;
+  final int part;
+  factory VideoBlockWrite.fromJson(Map<String, dynamic> data) =>
+      VideoBlockWrite(
+        data: data['data'] as String,
+        record: data['record'] as String,
+        video: data['video'] as String,
+        part: data['part'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'data': data,
+    'record': record,
+    'video': video,
+    'part': part,
+  };
+}
+
 final class VideoRead {
   const VideoRead({
     required this.family,
@@ -5174,6 +5790,31 @@ final class ApiClient {
     );
   }
 
+  Future<Profile> setFamilyAvatar(FamilyAvatar body, String token) async {
+    return Profile.fromJson(
+      await transport.send(
+        'PUT',
+        '/v1/me/family-avatar',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<Profile> initializeFamilyAvatar(
+    FamilyAvatar body,
+    String token,
+  ) async {
+    return Profile.fromJson(
+      await transport.send(
+        'PUT',
+        '/v1/me/family-avatar/default',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<Profile> changePhone(PhonePassword body, String token) async {
     return Profile.fromJson(
       await transport.send(
@@ -5291,6 +5932,140 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/closure/decision',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RecordIndex> privateRecordIndex(String token) async {
+    return RecordIndex.fromJson(
+      await transport.send('GET', '/v1/me/records', token: token),
+    );
+  }
+
+  Future<RecordIndex> writePrivateRecords(
+    RecordChanges body,
+    String token,
+  ) async {
+    return RecordIndex.fromJson(
+      await transport.send(
+        'PUT',
+        '/v1/me/records',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RecordUpdate> readPrivateRecord(RecordKey body, String token) async {
+    return RecordUpdate.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/records/read',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<void> writePrivateVideoBlock(
+    VideoBlockWrite body,
+    String token,
+  ) async {
+    await transport.send(
+      'PUT',
+      '/v1/me/records/video',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<VideoBlockData> readPrivateVideoBlock(
+    VideoBlockKey body,
+    String token,
+  ) async {
+    return VideoBlockData.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/records/video',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<RecordOverview> privateRecordOverview(
+    RecordOverviewWindow body,
+    String token,
+  ) async {
+    return RecordOverview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/records/overview',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LetterList> privateLetters(String token) async {
+    return LetterList.fromJson(
+      await transport.send('GET', '/v1/me/letters', token: token),
+    );
+  }
+
+  Future<LetterResult> changePrivateLetter(
+    LetterCommand body,
+    String token,
+  ) async {
+    return LetterResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/letters',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<void> importPrivateLetters(ImportLetters body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/letters/import',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<AnniversaryState> privateAnniversaries(String token) async {
+    return AnniversaryState.fromJson(
+      await transport.send('GET', '/v1/me/anniversaries', token: token),
+    );
+  }
+
+  Future<AnniversaryState> writePrivateAnniversaries(
+    AnniversaryState body,
+    String token,
+  ) async {
+    return AnniversaryState.fromJson(
+      await transport.send(
+        'PUT',
+        '/v1/me/anniversaries',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AnniversaryState> importPrivateAnniversaries(
+    AnniversaryState body,
+    String token,
+  ) async {
+    return AnniversaryState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/anniversaries/import',
         body: body.toJson(),
         token: token,
       ),
@@ -5993,6 +6768,51 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<MediaBoard> mediaBoard(PhotoScope body, String token) async {
+    return MediaBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/media',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoInfo> shareRecordMedia(
+    RecordMediaShare body,
+    String token,
+  ) async {
+    return PhotoInfo.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/share-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoFile> readSentPreview(SentMedia body, String token) async {
+    return PhotoFile.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/sent-preview',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<void> stopMedia(SentMedia body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/photos/stop',
+      body: body.toJson(),
+      token: token,
     );
   }
 

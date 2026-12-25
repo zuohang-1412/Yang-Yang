@@ -66,7 +66,11 @@ void main() {
     await hit('留一封未来的信');
     expect(find.text('虚构草稿'), findsOneWidget);
     await hit('改期');
-    await t.enterText(find.byKey(const Key('letter-day')), '2028-01-02');
+    final picker = t.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(picker.firstDate, DateTime(2028, 1, 2));
+    expect(picker.initialEntryMode, DatePickerEntryMode.calendarOnly);
+    await hit('确定');
+    expect(find.text('2028年1月2日'), findsOneWidget);
     await hit('确认改期');
     expect(await vault.read(key: key), original);
     fail = false;
@@ -79,7 +83,7 @@ void main() {
     expect(await vault.read(key: key), changed);
     expect(find.text('信封已更新，请重新核对'), findsOneWidget);
     final callback = t
-        .widget<TextButton>(find.widgetWithText(TextButton, '封存信件'))
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '封存信件'))
         .onPressed!;
     live = false;
     callback();

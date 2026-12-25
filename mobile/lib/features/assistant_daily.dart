@@ -61,6 +61,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     setState(() {
       if (choice?.model != next?.model || choice?.enabled != next?.enabled) {
         turns.clear();
+        draft = null;
+        saved = null;
         quote = null;
       }
       choice = next;
@@ -120,7 +122,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     if (active) setState(() => available = enabled);
   }
 
-  PersonalDraft? draft;
+  AssistantTask? draft;
+  bool showNotificationSettings = false;
   String? error, saved;
   bool get active =>
       mounted && IdentityRepository.sessionRevision.value == widget.revision;
@@ -190,12 +193,17 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   Future<void> submit(String id) async {
     final text = field.text.trim();
     if (blocked || !active || text.isEmpty) return;
-    final task = RegExp(
-      r'^(?:请)?(?:帮我)?(?:记一下|记一件事|记个待办|提醒我|(?:时间)?(?:改到|改成|改为|换到|推迟到))',
-    ).hasMatch(text);
-    final question = RegExp(r'[吗呢？?]$').hasMatch(text);
-    final parsed = question ? null : personalDraft(text, DateTime.now(), draft);
     final external = online;
+    final task =
+        !external &&
+        RegExp(
+          r'^(?:请)?(?:帮我)?(?:记一下|记一件事|记个待办|提醒我|(?:时间)?(?:改到|改成|改为|换到|推迟到))',
+        ).hasMatch(text);
+    final question = RegExp(r'[吗呢？?]$').hasMatch(text);
+    final now = DateTime.now();
+    final parsed = external || question
+        ? null
+        : personalDraft(text, now, draft?.draft);
     final cited = external ? quote : null;
     if (external &&
         (sensitiveChat(text) || (cited != null && sensitiveChat(cited)))) {
@@ -210,10 +218,15 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     field.clear();
     setState(() {
       quote = null;
+      showNotificationSettings = false;
       say(text, mine: true);
       error = saved = null;
       if (cited == null && parsed != null && (task || parsed.exact)) {
-        draft = parsed;
+        final change = RegExp(r'^(?:时间)?(?:改到|改成|改为|换到|推迟到)').hasMatch(text);
+        draft = (
+          draft: parsed,
+          remind: text.contains('提醒我') || (change && draft?.remind == true),
+        );
       } else if (cited == null && task && !question) {
         say('还没记下来。请把时间和要做的事写在一起，比如「明天上午十点买花」。');
       } else {
@@ -248,7 +261,18 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
             : fallback(text);
       }
       if (!await verify(id) || !current()) return;
-      setState(() => say(answer, canQuote: external));
+      final proposal = external ? modelTask(answer, now, draft) : null;
+      if (proposal != null) {
+        if (sensitiveChat(proposal.draft.title)) throw const FormatException();
+        focus.unfocus();
+        setState(() => draft = proposal);
+      } else {
+        setState(() => say(answer, canQuote: external));
+      }
+    } on FormatException {
+      if (current()) {
+        setState(() => error = '没能核对这次的待办内容或时间，没有保存。请换个说法再试。');
+      }
     } on MissingPluginException {
       if (current()) {
         setState(() => say(external ? '无法访问本机安全存储。' : fallback(text)));
@@ -282,62 +306,113 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     if (text.toUpperCase().replaceAll(' ', '').contains('秧秧ID')) {
       return '点首页头像，在个人空间可以复制自己的秧秧 ID。';
     }
-    return '本机对话模型暂不可用。点顶部「选择模型」，填写硅基流动 API Key 后即可使用在线对话。';
+    return choice == null
+        ? '本机对话模型暂不可用。点顶部「选择模型」，填写硅基流动 API Key 后即可使用在线对话。'
+        : '点顶部「选择模型」可以重新启用已保存的模型。';
   }
 
-  Future<void> save(String id) async {
+  bool get canNotify => Theme.of(context).platform == TargetPlatform.iOS;
+  bool requested(AssistantTask item) => item.remind && canNotify;
+
+  Future<void> save(String id, {bool edit = true}) async {
     final item = draft;
-    if (writing || !active || item == null) return;
+    if (blocked || !active || item == null) return;
     focus.unfocus();
     setState(() {
       writing = true;
       error = null;
+      showNotificationSettings = false;
     });
     try {
-      final result = await showModalBottomSheet<({String title, int due})>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => ValueListenableBuilder(
-          valueListenable: IdentityRepository.sessionRevision,
-          builder: (_, revision, _) => revision != widget.revision
-              ? const SizedBox.shrink()
-              : TaskComposer(
-                  initialDate: item.date,
-                  initialTitle: item.title,
-                  initialTime: item.exact
-                      ? TimeOfDay.fromDateTime(item.date!)
-                      : null,
-                ),
-        ),
-      );
-      if (result == null || !active) return;
-      if (todoTitle(result.title) == null) {
-        setState(() => error = '请填写 1 至 120 个字符的待办内容。');
-        return;
+      final data = item.draft;
+      if (edit) {
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          enableDrag: false,
+          builder: (_) => ValueListenableBuilder(
+            valueListenable: IdentityRepository.sessionRevision,
+            builder: (_, revision, _) => revision != widget.revision
+                ? const SizedBox.shrink()
+                : TaskComposer(
+                    initialDate: data.date,
+                    initialTitle: data.title,
+                    initialTime: data.exact
+                        ? TimeOfDay.fromDateTime(data.date!)
+                        : null,
+                    initialReminder: requested(item),
+                    onSave: (title, timing) => commit(id, title, timing),
+                  ),
+          ),
+        );
+      } else {
+        await commit(id, data.title, (
+          due: data.date?.millisecondsSinceEpoch ?? 0,
+          remind: requested(item),
+        ));
       }
+    } finally {
+      if (mounted) {
+        setState(() => writing = false);
+        latest();
+      }
+    }
+  }
+
+  Future<void> commit(String id, String title, TaskTiming timing) async {
+    if (!active || draft == null) return;
+    if (todoTitle(title) == null) {
+      setState(() => error = '请填写 1 至 120 个字符的待办内容。');
+      return;
+    }
+    if (timing.remind && timing.due <= DateTime.now().millisecondsSinceEpoch) {
+      setState(() => error = '提醒时间已过，请先改到未来的时间。');
+      return;
+    }
+    late final TodoRow created;
+    try {
       if (!await verify(id)) return;
       final rows = await todoRows(
         id,
-        append: result.title,
-        dueMs: result.due,
+        append: title,
+        dueMs: timing.due,
+        verify: () => verify(id),
+      );
+      created = rows.first;
+    } catch (_) {
+      if (active) setState(() => error = '待办未能保存，请核对后重试。');
+      return;
+    }
+    if (!active) return;
+    // The record has committed. A notification failure must never offer to insert it again.
+    final when = timing.due == 0
+        ? '未设日期'
+        : localMinute(DateTime.fromMillisecondsSinceEpoch(timing.due));
+    setState(() {
+      draft = null;
+      saved = '${created.title} · $when';
+    });
+    widget.onSaved?.call();
+    if (!timing.remind) return;
+    try {
+      final issue = await scheduleTodoReminder(
+        id,
+        created.id,
+        timing.due,
         verify: () => verify(id),
       );
       if (!active) return;
-      final when = result.due == 0
-          ? '未设日期'
-          : localMinute(DateTime.fromMillisecondsSinceEpoch(result.due));
+      final warning = issue == null ? await todoNotificationWarning() : null;
+      if (!active) return;
       setState(() {
-        saved = '${rows.first.title} · $when';
-        draft = null;
-        error = null;
+        error = issue ?? warning;
+        showNotificationSettings =
+            warning != null || issue == todoPermissionIssue;
+        if (issue == null) saved = '${created.title} · $when\n已设置本机提醒';
       });
-      widget.onSaved?.call();
-      latest();
     } catch (_) {
-      if (active) setState(() => error = '未能保存，请检查本机存储后重试。');
-    } finally {
-      if (active) setState(() => writing = false);
+      if (active) setState(() => error = '待办已保存，未能确认本机提醒。请到「时光」检查提醒设置。');
     }
   }
 
@@ -345,6 +420,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
   Widget build(BuildContext context) {
     ref.watch(identityProvider);
     return PopScope(
+      canPop: !writing,
       onPopInvokedWithResult: (popped, _) {
         if (popped) {
           sequence++;
@@ -454,16 +530,16 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                     ),
                                     const SizedBox(height: 20),
                                     Text(
-                                      '今天想聊点什么？',
+                                      '今天想记点什么？',
                                       style: Leaf.title.copyWith(fontSize: 24),
                                       textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 10),
                                     Text(
                                       online
-                                          ? '按需引用上一条回复。请勿输入私人日记、儿童或健康资料。'
+                                          ? '试试「明早八点提醒我买牛奶」\n还可以接着说「改到九点半」'
                                           : available == false
-                                          ? '点上方「选择模型」开启在线对话。\n本机仍可记待办、改时间。'
+                                          ? '点上方「选择模型」，让 AI 帮你记待办。\n也可以直接输入「明早八点买牛奶」。'
                                           : '只聊你输入的内容，不读取日记或家庭资料。',
                                       style: Leaf.caption,
                                       textAlign: TextAlign.center,
@@ -515,6 +591,18 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                       error!,
                                       style: const TextStyle(color: Leaf.clay),
                                     ),
+                                  if (showNotificationSettings && error != null)
+                                    TextButton(
+                                      onPressed: () async {
+                                        if (!await openNotificationSettings() &&
+                                            active) {
+                                          setState(
+                                            () => error = '请到 iPhone 的「设置 → 通知 → 秧秧」检查权限。',
+                                          );
+                                        }
+                                      },
+                                      child: const Text('打开通知设置'),
+                                    ),
                                 ],
                               ),
                             ),
@@ -561,8 +649,8 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                   decoration: InputDecoration(
                                     counterText: '',
                                     hintText: draft == null
-                                        ? '说点什么…'
-                                        : '还可以调整时间…',
+                                        ? '说说待办，或问我一个问题…'
+                                        : '可以改标题或时间…',
                                     suffixIcon: Padding(
                                       padding: const EdgeInsets.all(5),
                                       child: IconButton.filled(
@@ -588,7 +676,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
                                 Text(
                                   online
                                       ? (quote == null
-                                            ? '硅基流动 · 只发送本条输入 · 可能计费'
+                                            ? '硅基流动 · 发送本条输入（含待办）· 可能计费'
                                             : '硅基流动 · 含引用，发送前可核对 · 可能计费')
                                       : '仅在本机处理 · 离开后清空对话',
                                   style: Leaf.caption.copyWith(fontSize: 12),
@@ -650,59 +738,111 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant> {
     ),
   );
 
-  Widget preview(PersonalDraft item, String id) {
+  Widget preview(AssistantTask task, String id) {
+    final item = task.draft;
     final when = item.date;
+    final remind = requested(task);
+    final ready = item.exact && when != null && when.isAfter(DateTime.now());
+    final quick = online && (ready || (when == null && !task.remind));
     final label = when == null
-        ? '未设日期，可在下一步添加'
+        ? '未设时间'
         : item.exact
         ? localMinute(when)
-        : '${localMinute(when).substring(0, 10)} · 下一步核对时间';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Surface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        : '${localMinute(when).substring(0, 10)} · 待选时间';
+    return Surface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              const Text('个人待办草稿', style: Leaf.caption),
-              const SizedBox(height: 10),
-              Text(item.title, style: Leaf.title.copyWith(fontSize: 23)),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.schedule_outlined,
-                    size: 18,
-                    color: Leaf.green,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(label)),
-                ],
-              ),
-              const Divider(),
-              const Text('还没保存。可以直接改时间，也可以在下一步编辑内容。', style: Leaf.caption),
-              const SizedBox(height: 15),
-              FilledButton(
-                onPressed: blocked ? null : () => save(id),
-                child: const Text('核对并保存'),
-              ),
-              TextButton(
+              const Mark(Icons.checklist_rounded),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('个人待办草稿', style: Leaf.caption)),
+              IconButton(
+                tooltip: '放弃草稿',
                 onPressed: blocked
                     ? null
                     : () {
-                        field.clear();
                         setState(() {
                           draft = null;
                           say('已放弃草稿，没有保存。');
                           error = null;
                         });
                       },
-                child: const Text('放弃草稿'),
+                icon: const Icon(Icons.close_rounded, color: Leaf.soft),
               ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          Text(item.title, style: Leaf.title.copyWith(fontSize: 22)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(Icons.schedule_outlined, size: 19, color: Leaf.green),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  label,
+                  style: Leaf.caption.copyWith(fontSize: 16, color: Leaf.ink),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                remind
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_none_rounded,
+                size: 19,
+                color: Leaf.green,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  task.remind && !canNotify
+                      ? '此设备暂不支持到时提醒'
+                      : remind
+                      ? ready
+                            ? '到时在这台设备提醒我'
+                            : '请先选一个未来的提醒时间'
+                      : '不提醒',
+                  style: Leaf.caption,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (quick)
+            Row(
+              children: [
+                OutlinedButton(
+                  onPressed: blocked ? null : () => save(id),
+                  child: const Text('修改'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: blocked ? null : () => save(id, edit: false),
+                    child: Text(
+                      writing
+                          ? '保存中…'
+                          : remind
+                          ? '添加并提醒'
+                          : '确认添加',
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            FilledButton(
+              onPressed: blocked ? null : () => save(id),
+              child: const Text('核对并保存'),
+            ),
+        ],
+      ),
     );
   }
 }

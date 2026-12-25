@@ -197,8 +197,8 @@ void main() {
       await wait(() => link.offline, '中断第二项');
       expect(link.sent, [2]);
       await hit(find.widgetWithText(TextButton, '时光'));
-      await hit(find.text('预览生活内容同步'));
-      await hit(find.text('确认同步'));
+      await hit(find.text('查看分享'));
+      await hit(find.text('确认分享'));
       await t.drag(find.byType(ListView).last, const Offset(0, 1000));
       await t.pumpAndSettle();
       expect(

@@ -164,8 +164,8 @@ void exercise(bool visibility, {bool sync = false}) {
     }
 
     if (sync) {
-      await hit(find.text('联网核对同步文字'));
-      await hit(find.text('关闭'));
+      await hit(find.text('分享接收设置'));
+      await hit(find.text('完成'));
       expect(
         (await repo.authenticated((a, t) => a.lifeBoard(t)))
             .scopes
@@ -173,9 +173,9 @@ void exercise(bool visibility, {bool sync = false}) {
             .enabled,
         isFalse,
       );
-      await hit(find.text('联网核对同步文字'));
-      await hit(find.text('确认本机接收'));
-      await hit(find.text('本机已开启接收，仅限之后的新分享'));
+      await hit(find.text('分享接收设置'));
+      await hit(find.text('开启接收'));
+      await hit(find.text('新收到的家人日记会显示在时光'));
     }
     if (!cold) {
       await tap('选择家庭成员');
@@ -195,6 +195,7 @@ void exercise(bool visibility, {bool sync = false}) {
         await t.pump(const Duration(milliseconds: 100));
       }
     }
+    await tap('筛选');
     await hit(
       find.widgetWithText(
         ChoiceChip,
@@ -208,7 +209,7 @@ void exercise(bool visibility, {bool sync = false}) {
     final row = (await diaryRows(owner)).first;
     if (visibility) {
       expect(row['recipients'], hasLength(1));
-      expect(find.textContaining('未发送'), findsWidgets);
+      expect(find.text('查看分享'), findsWidgets);
       expect((await diaryRows(owner)).last['recipients'], isNull);
     }
     if (sync) {
@@ -216,15 +217,19 @@ void exercise(bool visibility, {bool sync = false}) {
           (await repo.authenticated((a, t) => a.lifeBoard(t))).items
               .where((e) => e.record == row['id'])
               .length;
-      await hit(find.text('预览生活内容同步').first);
-      await hit(find.text('取消'));
+      await hit(find.text('查看分享').first);
+      await hit(find.byType(CloseButton));
       expect(await copies(), 0);
-      await hit(find.text('预览生活内容同步').first);
-      await hit(find.text('确认同步'));
-      for (var i = 0; i < 100 && find.text('已同步所选文字').evaluate().isEmpty; i++) {
+      await hit(find.text('查看分享').first);
+      await hit(find.text('确认分享'));
+      for (
+        var i = 0;
+        i < 100 && find.textContaining('已分享给').evaluate().isEmpty;
+        i++
+      ) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('已同步所选文字'), findsOneWidget);
+      expect(find.textContaining('已分享给'), findsOneWidget);
       expect(await copies(), 1);
     }
     expect(row['author'], owner);
@@ -285,28 +290,21 @@ void exercise(bool visibility, {bool sync = false}) {
         );
         await t.pumpAndSettle();
         await hit(find.text('私人日记'));
-        for (
-          var i = 0;
-          i < 50 && find.text('联网核对同步文字').evaluate().isEmpty;
-          i++
-        ) {
+        for (var i = 0; i < 50 && find.text('分享接收设置').evaluate().isEmpty; i++) {
           await t.pump(const Duration(milliseconds: 100));
         }
         expect(
-          find.text('联网核对同步文字'),
+          find.text('分享接收设置'),
           findsOneWidget,
           reason: t
               .widgetList<Text>(find.byType(Text))
               .map((e) => e.data)
               .join('|'),
         );
-        await hit(find.text('联网核对同步文字'));
-        await hit(find.text('确认本机接收'));
-        await hit(find.text('本机已开启接收，仅限之后的新分享'));
-        await hit(find.text('联网核对同步文字'));
-        await hit(find.text('暂无可查看的同步文字'));
+        await hit(find.text('分享接收设置'));
+        await hit(find.text('开启接收'));
+        await hit(find.text('新收到的家人日记会显示在时光'));
         expect(find.text(story), findsNothing);
-        await hit(find.text('关闭'));
         final fresh = '新分享 $story';
         await repo.authenticated((api, token) async {
           final scope = (await api.lifeBoard(token)).scopes.single;
@@ -323,11 +321,13 @@ void exercise(bool visibility, {bool sync = false}) {
             token,
           );
         });
-        await hit(find.text('联网核对同步文字'));
+        await t.pump(const Duration(seconds: 9));
+        await t.pumpAndSettle();
         await hit(find.text(fresh));
         expect(find.text(story), findsNothing);
-        await hit(find.text('停止本机接收'));
-        await hit(find.text('本机已停止接收'));
+        await hit(find.text('分享接收设置'));
+        await hit(find.text('暂停接收'));
+        await hit(find.text('已暂停接收'));
         await repo.signOut();
         return;
       }

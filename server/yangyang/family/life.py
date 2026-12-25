@@ -1,3 +1,4 @@
+from json import loads
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current, QuotaUpload, Usage, sample_usage
 from yangyang.identity.models import Account, Person
+from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model
 
 from .api import families, router
@@ -33,6 +35,11 @@ class LifeReader(Model):
     public_id: str
 
 
+# Zero is the original sharing round, including legacy clients. Only the
+# author sees the new generation, never recipients or other family members.
+ShareGeneration = Field(default=0, ge=0, le=2147483647, exclude_if=lambda v: v == 0)
+
+
 class LifeCheck(Model):
     author: str
     family: UUID
@@ -40,6 +47,7 @@ class LifeCheck(Model):
     record: UUID
     version: int = Field(ge=0, le=2147483647)
     readers: list[LifeReader] = Field(min_length=1, max_length=100)
+    share_generation: int = ShareGeneration
 
 
 class LifeRequest(LifeCheck):
@@ -145,9 +153,16 @@ def change_scope(body: LifeScope, current: Current, db: DB) -> LifeScope:
     raise denied
 
 
+class LifeShareState(Model):
+    record: UUID
+    stopped: bool
+    share_generation: int = ShareGeneration
+
+
 class LifeBoard(Model):
     items: list[LifeItem]
     scopes: list[LifeScope]
+    shares: list[LifeShareState] = Field(default=[], exclude_if=lambda values: not values)
 
 
 @router.get("/life", operation_id="lifeBoard")
@@ -168,7 +183,26 @@ def life_board(current: Current, db: DB) -> LifeBoard:
         )
         for row, family, incoming, peer in visible_copies(current, db, pairs, own)
     ]
-    return LifeBoard(items=items, scopes=[s for s, _ in choices])
+    sent = set(db.scalars(select(LifeCopy.record).where(LifeCopy.sender.in_(own)).distinct()))
+    generations = dict(
+        db.execute(
+            select(LifeStop.record, LifeStop.generation).where(
+                LifeStop.author == current[1].account_id
+            )
+        ).all()
+    )
+    return LifeBoard(
+        items=items,
+        scopes=[s for s, _ in choices],
+        shares=[
+            LifeShareState(
+                record=record,
+                stopped=record not in sent,
+                share_generation=generations.get(record, 0),
+            )
+            for record in sorted(sent | generations.keys())
+        ],
+    )
 
 
 def visible_copies(current, db, pairs, own):
@@ -256,7 +290,13 @@ def member_grants(current: Current, db: DB) -> MemberGrants:
 def checked_targets(body: LifeCheck, current, db):
     if not current[0].trusted:
         raise HTTPException(409, "trusted_device_required")
-    if db.get(LifeStop, lock_author(body, current, db)):
+    stop = db.get(LifeStop, lock_participants(body, current, db))
+    if body.share_generation != (stop.generation if stop else 0):
+        raise HTTPException(409, "sharing_stopped")
+    # Older local-only records have no server row. Once one exists, its deletion
+    # is authoritative even if a delayed text upload arrives from another device.
+    record = db.get(PrivateRecord, (current[1].account_id, "diary", body.record))
+    if record and (not record.payload or loads(record.payload).get("trashedAt") is not None):
         raise HTTPException(409, "sharing_stopped")
     readers = [r.public_id for r in body.readers]
     denied = HTTPException(409, "scope_changed")
@@ -324,6 +364,7 @@ def sync_life(body: LifeRequest, current: Current, db: DB) -> LifeBoard:
 
 class LifeStop(Base):
     __tablename__ = "life_stops"
+    generation: Mapped[int] = mapped_column(server_default="1")
     author: Mapped[UUID] = mapped_column(primary_key=True)
     record: Mapped[UUID] = mapped_column(primary_key=True)
 
@@ -331,19 +372,38 @@ class LifeStop(Base):
 class StopLife(Model):
     author: str
     record: UUID
+    share_generation: int = ShareGeneration
 
 
 class StopReceipt(Model):
     record: UUID
+    share_generation: int = ShareGeneration
 
 
-def lock_author(body, current, db):
+def lock_participants(body: LifeCheck | StopLife, current, db):
     actor = current[1]
-    if actor.public_id != body.author or not db.scalar(
+    if actor.public_id != body.author:
+        raise HTTPException(409, "scope_changed")
+    # Both partners may preview or send simultaneously. Lock the participants
+    # in the same order before taking the family lock. Stop still serializes
+    # with every send through the author's row.
+    participants = Account.account_id == actor.account_id
+    if isinstance(body, LifeCheck):
+        members = (
+            select(Person.account_id)
+            .join(Membership, Membership.person_id == Person.person_id)
+            .where(Membership.family_id == body.family)
+        )
+        participants |= Account.account_id.in_(members) & Account.public_id.in_(
+            [reader.public_id for reader in body.readers]
+        )
+    locked = db.scalars(
         select(Account.account_id)
-        .where(Account.account_id == actor.account_id, Account.active)
+        .where(Account.active, participants)
+        .order_by(Account.account_id)
         .with_for_update()
-    ):
+    ).all()
+    if actor.account_id not in locked:
         raise HTTPException(409, "scope_changed")
     return actor.account_id, body.record
 
@@ -352,12 +412,22 @@ def lock_author(body, current, db):
 def stop_life(body: StopLife, current: Current, db: DB) -> StopReceipt:
     if not current[0].trusted:
         raise HTTPException(409, "trusted_device_required")
-    author, record = lock_author(body, current, db)
-    db.merge(LifeStop(author=author, record=record))
+    author, record = lock_participants(body, current, db)
+    stop = db.get(LifeStop, (author, record))
+    generation = stop.generation if stop else 0
     own = select(Membership.member_ref).where(Membership.person_id == current[2].person_id)
-    db.execute(delete(LifeCopy).where(LifeCopy.record == record, LifeCopy.sender.in_(own)))
+    copies = (LifeCopy.record == record, LifeCopy.sender.in_(own))
+    if body.share_generation != generation:
+        # Retrying a lost stop receipt must not revoke a later, confirmed share.
+        if body.share_generation + 1 == generation and not db.scalar(
+            select(LifeCopy.arrival).where(*copies).limit(1)
+        ):
+            return StopReceipt(record=record, share_generation=generation)
+        raise HTTPException(409, "share_changed")
+    db.merge(LifeStop(author=author, record=record, generation=generation + 1))
+    db.execute(delete(LifeCopy).where(*copies))
     db.commit()
-    return StopReceipt(record=record)
+    return StopReceipt(record=record, share_generation=generation + 1)
 
 
 class ForegroundText(Model):
@@ -383,7 +453,7 @@ def verify_foreground(scope, current, db):
 def foreground_text(body: ForegroundText, current: Current, db: DB) -> LifeBoard:
     if body.scope.family != body.text.family:
         raise HTTPException(409, "scope_changed")
-    lock_author(body.text, current, db)
+    lock_participants(body.text, current, db)
     verify_foreground(body.scope, current, db)
     return sync_life(body.text, current, db)
 

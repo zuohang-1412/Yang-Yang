@@ -1,9 +1,10 @@
 import '../api/client.g.dart';
 
 class Audience {
-  const Audience(this.family, this.version, this.id, this.name);
+  const Audience(this.family, this.version, this.id, this.name, {this.avatar});
   final String family, id, name;
   final int version;
+  final String? avatar;
   Map<String, dynamic> get json => {
     'family': family,
     'version': version,
@@ -71,6 +72,7 @@ Future<Map<Audience, String>> recipients(
             home.rosterVersion,
             p.yangyangId,
             p.nickname,
+            avatar: m.avatar,
           )] =
           '${home.name} · ${home.familyId.substring(0, 8)}';
     }

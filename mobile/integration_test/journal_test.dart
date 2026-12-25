@@ -34,6 +34,7 @@ void main() {
           approval,
           recordId,
           edit,
+          changes,
           trash = false,
           trashDays = 30,
           includeTrash = false,
@@ -56,6 +57,7 @@ void main() {
             approval: approval,
             recordId: recordId,
             edit: edit,
+            changes: changes,
             trash: trash,
             trashDays: trashDays,
             includeTrash: includeTrash,
@@ -413,6 +415,7 @@ void main() {
       expect(find.textContaining('苗苗'), findsNothing);
       return;
     }
+    await hit(find.text('筛选'));
     await hit(find.text('只看时光日记'));
     if (find.text('虚构日常').evaluate().isEmpty) {
       await t.drag(find.byType(ListView).last, const Offset(0, -320));

@@ -128,6 +128,7 @@ void main() {
       await tap('确定');
       await saveEntry();
     }
+    await tap('筛选');
     await tap('今天');
     if (cold) {
       expect(find.text('取消后今天'), findsOneWidget);

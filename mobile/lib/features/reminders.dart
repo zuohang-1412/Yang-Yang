@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import "conditional.dart";
 import 'birthday_rule.dart';
 import 'anniversary.dart';
+import 'task_week.dart' show pickRecordTime;
 
 import 'dart:io';
 
@@ -27,6 +28,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,6 +102,136 @@ class ReminderRule {
   }
 }
 
+// Only an opaque, per-owner key and the due time cross into UserNotifications.
+String todoReminderKey(String owner, String id) =>
+    fingerprint(jsonEncode([owner, id]));
+
+// The home bell also needs delivered notifications to suppress duplicates.
+// Only pending requests can confirm that a future alert is scheduled.
+Future<Map<String, int>> todoReminders({bool pendingOnly = false}) async {
+  if (defaultTargetPlatform != TargetPlatform.iOS) return {};
+  try {
+    return await alerts.invokeMapMethod<String, int>(
+          pendingOnly ? 'pendingTodoReminders' : 'todoReminders',
+        ) ??
+        {};
+  } on PlatformException {
+    return {};
+  } on MissingPluginException {
+    return {};
+  }
+}
+
+Future<bool> _setTodo(String id, int due) async {
+  try {
+    return await alerts.invokeMethod<bool>('setTodo', {
+          'id': id,
+          'dueMs': due,
+        }) ==
+        true;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+Future<void> cancelTodoReminder(String owner, String id) async {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    await _setTodo(todoReminderKey(owner, id), 0);
+  }
+}
+
+// Keep listening while the account page (and thus the sign-out button) is
+// visible. The home page and its bell are disposed when entering that page.
+bool _watchingSession = false;
+void _watchTodoSession() {
+  if (_watchingSession || defaultTargetPlatform != TargetPlatform.iOS) return;
+  _watchingSession = true;
+  IdentityRepository.sessionRevision.addListener(() {
+    unawaited(
+      alerts.invokeMethod<void>('clearTodos').catchError((Object _) {}),
+    );
+  });
+}
+
+const todoPermissionIssue = '待办已保存。请在系统设置中允许秧秧通知，再开启提醒';
+const _expiredTodo = '待办已保存，提醒时间已过，请重新设定到期时间';
+const _missingTodo = '待办已保存，未能设置本机提醒，请重新设定到期时间';
+
+Future<String?> todoNotificationWarning() async {
+  try {
+    final settings = await alerts.invokeMapMethod<String, bool>(
+      'notificationSettings',
+    );
+    if (settings == null) return '无法读取通知设置，请检查锁屏提醒权限';
+    if (settings['authorized'] != true) return '请在系统设置中允许秧秧通知';
+    final missing = [
+      if (settings['lockScreen'] != true) '锁定屏幕',
+      if (settings['notificationCenter'] != true) '通知中心',
+    ];
+    final issues = [
+      if (missing.isNotEmpty) '请在通知设置中勾选「${missing.join('」和「')}」',
+      if (settings['scheduledDelivery'] == true) '定时摘要可能延迟提醒，建议改为立即推送',
+    ];
+    return issues.isEmpty ? null : issues.join('。');
+  } on PlatformException {
+    return '无法读取通知设置，请检查锁屏提醒权限';
+  } on MissingPluginException {
+    return '无法读取通知设置，请检查锁屏提醒权限';
+  }
+}
+
+Future<bool> openNotificationSettings() async {
+  try {
+    return await alerts.invokeMethod<bool>('openNotificationSettings') == true;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+Future<String?> scheduleTodoReminder(
+  String owner,
+  String id,
+  int due, {
+  required Future<bool> Function() verify,
+  DateTime Function() clock = DateTime.now,
+  bool requestPermission = true,
+}) async {
+  _watchTodoSession();
+  final revision = IdentityRepository.sessionRevision.value;
+  final key = todoReminderKey(owner, id);
+  bool isFuture() => due > clock().millisecondsSinceEpoch;
+  bool sameSession() => revision == IdentityRepository.sessionRevision.value;
+  Future<String> cancel(String issue) async {
+    await cancelTodoReminder(owner, id);
+    return issue;
+  }
+
+  if (!isFuture()) return cancel(_expiredTodo);
+  try {
+    if (!await verify() || !sameSession()) return _missingTodo;
+    var allowed = await alerts.invokeMethod<bool>('authorized') == true;
+    if (!allowed && requestPermission && await verify() && sameSession()) {
+      allowed = await alerts.invokeMethod<bool>('request') == true;
+    }
+    if (!sameSession()) return _missingTodo;
+    if (!allowed) return await cancel(todoPermissionIssue);
+    if (!await verify() || !sameSession()) return _missingTodo;
+    if (!isFuture()) return await cancel(_expiredTodo);
+    if (await _setTodo(key, due)) {
+      final pending = await todoReminders(pendingOnly: true);
+      if (!sameSession()) return await cancel(_missingTodo);
+      if (pending[key] == due) return null;
+    }
+    return isFuture() ? _missingTodo : _expiredTodo;
+  } catch (_) {
+    return cancel(_missingTodo);
+  }
+}
+
 String fingerprint(String input) =>
     sha256.convert(utf8.encode(input)).toString();
 
@@ -141,6 +273,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   final counts = <int, int>{};
   final seen = <String>{};
   final titles = <String>[];
+  final notifiedTodos = <String>{};
   String get key => 'reminders.v1.${widget.owner}';
   VoidCallback? changed;
   Timer? timer;
@@ -156,6 +289,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(clear);
+    _watchTodoSession();
+    watchAnniversarySession();
     letterChanges.addListener(checkLetters);
     load();
   }
@@ -308,6 +443,17 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
             if (!rule.lateDay || now - r.due >= 86400000) r.id,
         ];
       }
+      // Preserve overdue badges and explicit periodic summaries. A one-time
+      // alert already delivered by iOS must not trigger a second bell alert.
+      final notifications = await todoReminders();
+      bool scheduled(String id, int due) =>
+          notifications[todoReminderKey(widget.owner, id)] == due;
+      notifiedTodos
+        ..clear()
+        ..addAll([
+          for (final r in due)
+            if (scheduled(r.id, r.due)) '${r.id}:${r.due}',
+        ]);
       final shared = <String>[];
       try {
         final board = await widget.repo.authenticated(
@@ -319,7 +465,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
               r.recipientMs == 0 &&
               r.dueMs > 0 &&
               r.dueMs <= DateTime.now().millisecondsSinceEpoch) {
-            shared.add('${r.requestId}:${r.dueMs}');
+            final event = '${r.requestId}:${r.dueMs}';
+            shared.add(event);
+            if (!r.incoming && scheduled(r.todo, r.dueMs)) {
+              notifiedTodos.add(event);
+            }
           }
         }
       } catch (_) {
@@ -372,6 +522,9 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   Future<void> checkAnniversaries() async {
     await checkArchive(widget.repo, widget.owner);
+    if (usesAnniversaryAlerts && active) {
+      await syncAnniversaryAlerts(widget.owner, verify: verifyOwner);
+    }
     final rule = rules[1];
     bool allowed() {
       final now = DateTime.now();
@@ -586,6 +739,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
           String token(String event) =>
               fingerprint(rule.personal ? 'personal:$slot' : '$i:$event');
+          if (i == 1 && !rule.personal && notifiedTodos.isNotEmpty) {
+            final previous = seen.length;
+            seen.addAll(notifiedTodos.map(token));
+            if (previous != seen.length && !await save()) continue;
+          }
           final fresh = items
               .map(token)
               .where((e) => !seen.contains(e))
@@ -683,9 +841,10 @@ class _SettingsState extends State<_Settings> {
 
   Future<void> pick(ReminderRule rule, bool start) async {
     final m = start ? rule.start : rule.end;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: m ~/ 60, minute: m % 60),
+    final time = await pickRecordTime(
+      context,
+      TimeOfDay(hour: m ~/ 60, minute: m % 60),
+      helpText: start ? '静默开始' : '静默结束',
     );
     if (time == null || !mounted || !b.valid) return;
     final minutes = time.hour * 60 + time.minute;
@@ -717,12 +876,10 @@ class _SettingsState extends State<_Settings> {
       if (rule.personal) ...[
         TextButton(
           onPressed: () async {
-            final time = await showTimePicker(
-              context: context,
-              initialTime: TimeOfDay(
-                hour: rule.check ~/ 60,
-                minute: rule.check % 60,
-              ),
+            final time = await pickRecordTime(
+              context,
+              TimeOfDay(hour: rule.check ~/ 60, minute: rule.check % 60),
+              helpText: '检查时间',
             );
             if (time == null || !mounted || !b.valid) return;
             setState(() => rule.check = time.hour * 60 + time.minute);
@@ -833,6 +990,12 @@ class _SettingsState extends State<_Settings> {
               const Text(
                 '本机前台每分钟检查共享待办变更与成长活动、纪念日（到期）、逾期待办、照护与代管交接。静默结束后再次核对。起止相同表示不静默。',
               ),
+              if (defaultTargetPlatform == TargetPlatform.iOS)
+                Text(
+                  usesAnniversaryAlerts
+                      ? '单独设置时间的纪念日和待办由 iOS 定时通知，可在对应记录中关闭。'
+                      : '单条待办的「到时提醒我」由 iOS 单独发送，可在待办里关闭。',
+                ),
               TextButton(
                 onPressed: () async {
                   final granted = await alerts.invokeMethod<bool>('request');

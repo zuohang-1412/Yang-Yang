@@ -52,8 +52,10 @@ class SharedCalendar extends StatefulWidget {
     required this.repo,
     required this.verify,
     this.onOpen,
+    this.initiallyOpen = false,
   });
   final VoidCallback? onOpen;
+  final bool initiallyOpen;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -137,6 +139,13 @@ class _CalendarState extends State<SharedCalendar>
   @override
   void initState() {
     super.initState();
+    if (widget.initiallyOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => open = true);
+        unawaited(load());
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(closeSession);
 
@@ -862,20 +871,21 @@ class _CalendarState extends State<SharedCalendar>
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      button(open ? '收起共享日历' : '共享日历', () {
-        if (!open) widget.onOpen?.call();
-        setState(() {
-          generation++;
-          busy = reading = personal = false;
-          needsChoice = false;
-          open = !open;
-          data = null;
-          choose(null);
-          query = '';
-          search.clear();
-        });
-        if (open) load();
-      }),
+      if (!open || !widget.initiallyOpen)
+        button(open ? '收起共享日历' : '共享日历', () {
+          if (!open) widget.onOpen?.call();
+          setState(() {
+            generation++;
+            busy = reading = personal = false;
+            needsChoice = false;
+            open = !open;
+            data = null;
+            choose(null);
+            query = '';
+            search.clear();
+          });
+          if (open) load();
+        }),
       if (open) ...[
         if (needsChoice) const Text('家庭权限已变化，请重新选择范围'),
         if (error.isNotEmpty) Text(error),

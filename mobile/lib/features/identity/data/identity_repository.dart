@@ -89,20 +89,26 @@ class IdentityRepository {
     });
   }
 
-  // Capture the exact token before verifying the binding. Never resolve it
-  // again after verification, even when a different account signs in.
   Future<Profile> updateProfile(
     String owner,
     Future<Profile> Function(ApiClient, String) operation,
+  ) async {
+    final result = await authenticatedOwner(owner, operation);
+    if (result.yangyangId != owner) throw const ApiFailure('session_changed');
+    return result;
+  }
+
+  // Keep the request tied to the owner and the same token through sign-out.
+  Future<T> authenticatedOwner<T>(
+    String owner,
+    Future<T> Function(ApiClient, String) operation,
   ) async {
     final revision = sessionRevision.value;
     final token = await _store.read(key: sessionKey);
     if (token == null) throw const ApiFailure('sign_in_required');
     await _verifyOwner(owner, revision);
     final result = await operation(_api, token);
-    if (result.yangyangId != owner || revision != sessionRevision.value) {
-      throw const ApiFailure('session_changed');
-    }
+    await _verifyOwner(owner, revision);
     return result;
   }
 

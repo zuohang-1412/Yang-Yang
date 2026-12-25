@@ -342,7 +342,7 @@ void main() {
     expect(count, 1, reason: '展示品牌页期间就开始核验，避免再闪过一次加载页');
     await t.pumpAndSettle();
     expect(count, 1);
-    expect(find.text('今天还没有到期的待办'), findsOneWidget);
+    expect(find.text('今天还没有待办'), findsOneWidget);
     expect(find.textContaining('，A'), findsOneWidget);
     expect(find.text('今日待办'), findsOneWidget);
     expect(find.text('我的助手'), findsOneWidget);
@@ -420,7 +420,7 @@ void main() {
             Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
       );
       await t.pumpAndSettle();
-      expect(find.text('正在读取本机记录…'), findsWidgets);
+      expect(find.text('正在读取记录…'), findsWidgets);
       const vault = FlutterSecureStorage();
       await vault.delete(key: IdentityRepository.bindingKey);
       if (changeAccount) {
@@ -431,8 +431,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('旧账号标题'), findsNothing);
       expect(find.textContaining('今天记录'), findsNothing);
-      expect(find.text('今天还没有到期的待办'), findsNothing);
-      expect(find.text('未能读取本机记录，点此重试'), findsWidgets);
+      expect(find.text('今天还没有待办'), findsNothing);
+      expect(find.text('未能读取记录，点此重试'), findsWidgets);
     });
   }
 
@@ -636,9 +636,18 @@ void main() {
     await t.enterText(find.byType(TextFormField), '给花浇水');
     await touch(find.text('保存待办'));
     expect(find.text('给花浇水'), findsOneWidget);
-    await touch(find.byTooltip('下一周'));
+    expect(find.text('今天'), findsNothing);
+    expect(find.text('全部'), findsNothing);
+    expect(find.text('家庭日程与指派'), findsNothing);
+    final today = DateTime.now();
+    final another = today.day == 1 ? 2 : 1;
+    await touch(find.byTooltip('按日期'));
+    await touch(find.text('$another').last);
+    await touch(find.text('确定'));
     expect(find.text('给花浇水'), findsNothing);
-    await touch(find.byTooltip('上一周'));
+    await touch(find.byTooltip('按日期'));
+    await touch(find.text('${today.day}').last);
+    await touch(find.text('确定'));
     expect(find.text('给花浇水'), findsOneWidget);
     await touch(find.text('首页'));
     await touch(find.text('整理今天的 1 项待办'));
@@ -755,7 +764,9 @@ void main() {
   testWidgets('私人记录另行分享，取消与名单变化不写入，确认仅发预览的文字给同一家人', (t) async {
     const owner = 'YY0000000001';
     var version = 1;
+    var trusted = false;
     final sent = <Map>[];
+    final stopped = <Map>[];
     await start(
       t,
       onRequest: (r) async {
@@ -790,10 +801,46 @@ void main() {
             ],
           });
         }
-        if (r.url.path == '/v1/life/check') return ok(jsonDecode(r.body));
+        if (r.url.path == '/v1/devices') {
+          if (r.method == 'POST') {
+            expect(jsonDecode(r.body), {
+              'password': 'fictional-test-password',
+              'recover': true,
+              'code': 'testcode',
+            });
+            trusted = true;
+          }
+          final device = {
+            'sessionId': 'device-session',
+            'device': 'ios',
+            'code': trusted ? '' : 'testcode',
+            'trusted': trusted,
+          };
+          return ok(
+            r.method == 'POST'
+                ? device
+                : {
+                    'here': device,
+                    'others': [],
+                    'pending': [],
+                    'canRecover': !trusted,
+                  },
+          );
+        }
+        if (r.url.path == '/v1/life/check') {
+          if (!trusted) {
+            return Response('{"code":"trusted_device_required"}', 409);
+          }
+          return ok(jsonDecode(r.body));
+        }
         if (r.url.path == '/v1/life' && r.method == 'POST') {
           sent.add(jsonDecode(utf8.decode(r.bodyBytes)));
           return ok({'items': [], 'scopes': []});
+        }
+        if (r.url.path == '/v1/life/stop') {
+          final command = jsonDecode(r.body) as Map;
+          stopped.add(command);
+          return ok({'record': command['record'], 'shareGeneration': 1});
         }
         return ok({'items': [], 'history': []});
       },
@@ -812,6 +859,19 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('entryBody')), '独立保存的测试记录');
     await hit(find.text('保存到本机'));
     expect((await diaryRows(owner)).single['recipients'], isNull);
+    await hit(find.text('分享给家人'));
+    await hit(find.text('家人2'));
+    await hit(find.text('预览分享（1 人）'));
+    expect(sent, isEmpty);
+    expect((await diaryRows(owner)).single['recipients'], isNull);
+    await hit(find.text('前往验证设备'));
+    await hit(find.text('恢复本机同步'));
+    await t.enterText(find.byType(TextField).last, 'fictional-test-password');
+    await hit(find.text('验证并开通'));
+    expect(find.text('本机已获准同步'), findsOneWidget);
+    Navigator.of(t.element(find.text('我的设备'))).pop();
+    await t.pumpAndSettle();
+
     for (var i = 0; i < 3; i++) {
       await hit(find.text('分享给家人'));
       await hit(find.text('家人2'));
@@ -823,9 +883,9 @@ void main() {
             .onChanged,
         isNull,
       );
-      await hit(find.text('预览分享'));
+      await hit(find.text('预览分享（1 人）'));
       if (i == 1) version++;
-      await hit(find.text(i == 0 ? '取消' : '确认分享'));
+      await hit(i == 0 ? find.byType(CloseButton) : find.text('确认分享'));
       if (i < 2) {
         expect(sent, isEmpty);
         expect((await diaryRows(owner)).single['recipients'], isNull);
@@ -840,5 +900,142 @@ void main() {
     expect(row['author'], owner);
     expect(row['journalFamily'], isNull);
     expect(row['textPending'], isNull);
+    expect(row['textSharedVersion'], row['version'] ?? 0);
+    expect(find.text('已分享给家人2'), findsOneWidget);
+
+    for (final confirm in [false, true]) {
+      await hit(find.text('管理分享'));
+      expect(find.text('分享详情'), findsOneWidget);
+      expect(find.text('确认分享'), findsNothing);
+      await hit(find.text('停止分享'));
+      await hit(find.text(confirm ? '确认停止分享' : '取消'));
+      if (!confirm) expect(stopped, isEmpty);
+    }
+    expect(stopped.single, {
+      'author': owner,
+      'record': row['id'],
+      'shareGeneration': 0,
+    });
+    expect(sent, hasLength(1));
+    final retained = (await diaryRows(owner)).single;
+    expect(retained['body'], '独立保存的测试记录');
+    expect(retained['textSharingStopped'], isTrue);
+    expect(retained['recipients'], isNull);
+    expect(retained['textSharedVersion'], isNull);
+    expect(find.text('管理分享'), findsNothing);
+    for (final confirm in [false, true]) {
+      await hit(find.text('分享给家人'));
+      expect(
+        t
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, '家人2'),
+            )
+            .value,
+        isFalse,
+      );
+      await hit(find.text('家人3'));
+      await hit(find.text('预览分享（1 人）'));
+      expect(sent, hasLength(1));
+      await hit(confirm ? find.text('确认分享') : find.byType(CloseButton));
+      if (!confirm) {
+        expect((await diaryRows(owner)).single['recipients'], isNull);
+      }
+    }
+    expect(sent, hasLength(2));
+    expect(sent.last['shareGeneration'], 1);
+    expect(sent.last['record'], row['id']);
+    expect(sent.last['readers'], [
+      {'publicId': 'YY0000000003'},
+    ]);
+    expect(find.text('已分享给家人3'), findsOneWidget);
+    final reshared = (await diaryRows(owner)).single;
+    expect(reshared['textSharingStopped'], isNull);
+    expect(reshared['textPending'], isNull);
+    expect(reshared['textSharedVersion'], 0);
+  });
+
+  testWidgets('家人日记直接进入时间线并在暂停接收后移除', (t) async {
+    const owner = 'YY0000000001';
+    const family = 'fixture-family';
+    var enabled = false;
+    var shared = false;
+    Map<String, Object> scope() => {
+      'session': 'session-a',
+      'device': 'ios',
+      'account': owner,
+      'family': family,
+      'name': '我们的小家',
+      'member': 'member-a',
+      'revision': 1,
+      'generation': enabled ? 1 : 0,
+      'enabled': enabled,
+    };
+
+    await start(
+      t,
+      onRequest: (r) async {
+        Object response = {'items': [], 'history': []};
+        switch (r.url.path) {
+          case '/v1/me':
+            response = {'nickname': '小禾', 'yangyangId': owner};
+          case '/v1/life':
+            response = {
+              'scopes': [scope()],
+              'items': [
+                if (enabled && shared)
+                  {
+                    'family': family,
+                    'record': 'share-record',
+                    'version': 0,
+                    'content': '日记 · 2026-12-23T15:19:12.540364\n今天做了一只纸风筝',
+                    'incoming': true,
+                    'peer': '阿远 · YY0000000003 · 我们的小家 (fixture)',
+                  },
+              ],
+            };
+          case '/v1/life/scope':
+            expect(jsonDecode(r.body), {...scope(), 'enabled': !enabled});
+            enabled = !enabled;
+            response = scope();
+        }
+        return Response.bytes(utf8.encode(jsonEncode(response)), 200);
+      },
+    );
+    await t.pumpAndSettle();
+
+    Future<void> hit(Finder finder) async {
+      await t.ensureVisible(finder);
+      await t.tap(finder);
+      await t.pumpAndSettle();
+    }
+
+    await hit(find.text('时光'));
+    expect(find.textContaining('今天做了一只纸风筝'), findsNothing);
+    expect(find.text('停止本机接收'), findsNothing);
+    await hit(find.byTooltip('更多时光选项'));
+    await hit(find.text('分享接收设置'));
+    expect(enabled, isFalse);
+    await hit(find.text('开启接收'));
+    expect(enabled, isTrue);
+
+    shared = true;
+    await t.pump(const Duration(seconds: 9));
+    await t.pumpAndSettle();
+    expect(find.text('阿远分享给你'), findsOneWidget);
+    expect(find.textContaining('今天做了一只纸风筝'), findsOneWidget);
+    expect(find.textContaining('YY0000000003'), findsNothing);
+    expect(find.textContaining('540364'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    await hit(find.widgetWithText(ChoiceChip, '相册'));
+    expect(find.text('今天做了一只纸风筝'), findsNothing);
+    await hit(find.widgetWithText(ChoiceChip, '日记'));
+    expect(find.text('今天做了一只纸风筝'), findsOneWidget);
+
+    await hit(find.byTooltip('更多时光选项'));
+    await hit(find.text('分享接收设置'));
+    expect(find.text('今天做了一只纸风筝'), findsOneWidget);
+    await hit(find.text('暂停接收'));
+    expect(enabled, isFalse);
+    expect(find.text('今天做了一只纸风筝'), findsNothing);
   });
 }

@@ -124,7 +124,12 @@ class _PersonalSpace extends StatelessWidget {
         children: [
           Row(
             children: [
-              ProfileAvatar(owner: owner, size: 74),
+              ProfileAvatar(
+                owner: owner,
+                preset: profile.avatar,
+                photo: profile.avatarPhoto,
+                size: 74,
+              ),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(
@@ -154,6 +159,12 @@ class _PersonalSpace extends StatelessWidget {
           _Group(
             children: [
               const AppLockTile(compact: true),
+              if (serverRecordsEnabled)
+                _Setting(
+                  Icons.people_outline_rounded,
+                  '接收家人分享',
+                  onTap: () => editShareReception(context, repo, owner),
+                ),
               _Setting(
                 Icons.phone_iphone_rounded,
                 '我的设备',

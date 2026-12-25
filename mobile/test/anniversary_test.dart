@@ -118,6 +118,8 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    expect(find.textContaining('往事归档'), findsNothing);
+    expect(find.text('还没有归档的纪念日'), findsNothing);
     expect(find.text('相识日'), findsOneWidget);
     expect(find.text('领证日'), findsOneWidget);
     for (final name in ['搬家', '第一次旅行']) {
