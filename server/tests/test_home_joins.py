@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -342,7 +343,25 @@ def test_share_one_child_record(client, engine):
         )
 
     url = "/v1/growth/share"
-    for fact in ["体重 16 kg", "疫苗 A 第 1 剂", "疫苗 B 第 1 剂"]:
+    post(
+        client,
+        m,
+        "/v1/growth/measurements",
+        {
+            "ticket": records(client, m)["ticket"],
+            "requestId": str(uuid4()),
+            "measured": "2025-02-01T07:15+08:00",
+            "cm": "102.0",
+            "kg": "",
+            "confirmed": True,
+        },
+    )
+    for fact in [
+        "体重 16 kg",
+        "疫苗 A 第 1 剂",
+        "疫苗 B 第 1 剂",
+        "2025-02-01T07:15+08:00 · 手录 · 身高 102.0 cm · 体重 未记录",
+    ]:
 
         def toggle(user, action, expected=fact):
             row = next(e for e in records(client, m)["entries"] if e["fact"] == expected)

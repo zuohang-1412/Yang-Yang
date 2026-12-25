@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:material_ui/material_ui.dart' show TextFormField;
+
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,10 +86,14 @@ void main() {
     }
 
     await settle();
-    for (final label in ['孩子的档案', '本家成长代记', '身高 102 cm', '确认记录']) {
+    for (final label in ['孩子的档案', '本家成长代记', '登记身高体重']) {
       await tapText(t, label);
       await settle();
     }
+    await t.enterText(find.byType(TextFormField).at(2), '102');
+    await tapText(t, '核对单位');
+    await tapText(t, '确认记录');
+    await settle();
     Future<void> tap(String prefix) async {
       final f = find.textContaining(prefix).first;
       await t.ensureVisible(f);
@@ -97,13 +103,13 @@ void main() {
     }
 
     await tap('预览共享给');
-    expect(find.textContaining('身高 102 cm ·'), findsOneWidget);
+    expect(find.textContaining('身高 102 cm ·'), findsWidgets);
     await tapText(t, '取消');
     expect(await received(), isEmpty);
     await tap('预览共享给');
     await tapText(t, '确认共享');
     await settle();
-    expect((await received()).single.fact, '身高 102 cm');
+    expect((await received()).single.fact, contains('身高 102 cm · 体重 未记录'));
     await tap('停止共享给');
     await tapText(t, '确认停止');
     await settle();

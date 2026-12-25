@@ -1,9 +1,13 @@
 import hmac
+import re
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
 from yangyang.family.models import Family, Membership
@@ -16,7 +20,7 @@ from .parents import valid_manager
 
 router = APIRouter(prefix="/v1", responses={422: {"model": Problem}, 409: {"model": Problem}})
 Activity = Literal["walk", "read", "height", "weight", "vaccine"]
-HEALTH = {"height", "weight", "vaccine"}
+HEALTH = {"measurement", "height", "weight", "vaccine"}
 
 
 class GrowthTarget(Model):
@@ -33,7 +37,7 @@ class GrowthDecision(Model):
 
 class GrowthRecord(Model):
     fact: str
-    activity: Activity
+    activity: Literal["walk", "read", "height", "weight", "vaccine", "measurement"]
     created_at: str
     targets: list[GrowthTarget]
     incoming: bool
@@ -304,4 +308,66 @@ def add_growth(body: GrowthInput, request: Request, current: Current, db: DB) ->
             )
             db.commit()
             return GrowthResult(saved=True)
+    raise HTTPException(409, "growth_unavailable")
+
+
+class MeasurementInput(Model):
+    request_id: str
+    ticket: str
+    measured: str
+    cm: str
+    kg: str
+    confirmed: bool
+
+
+def reading(raw, unit, limit, places):
+    if not raw:
+        return "未记录"
+    if (
+        not re.fullmatch(rf"(?:0|[1-9][0-9]{{0,2}})(?:\.[0-9]{{1,{places}}})?", raw)
+        or not 0 < Decimal(raw) <= limit
+    ):
+        raise HTTPException(422, "invalid_measurement")
+    return f"{raw} {unit}"
+
+
+@router.post("/growth/measurements", operation_id="measureGrowth")
+def measure(body: MeasurementInput, request: Request, current: Current, db: DB) -> GrowthResult:
+    actor = current[1].account_id
+    try:
+        operation = UUID(body.request_id)
+        when = datetime.fromisoformat(body.measured)
+    except ValueError:
+        raise HTTPException(422, "invalid_measurement") from None
+    if (
+        not body.confirmed
+        or not (body.cm or body.kg)
+        or when.tzinfo is None
+        or when.isoformat(timespec="minutes") != body.measured
+        or when.year < 1900
+        or when > datetime.now(UTC)
+    ):
+        raise HTTPException(422, "invalid_measurement")
+    height = reading(body.cm, "cm", 300, 1)
+    weight = reading(body.kg, "kg", 500, 3)
+    fact = f"{body.measured} · 手录 · 身高 {height} · 体重 {weight}"
+    for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
+        if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
+            continue
+        key = uuid5(actor, f"measurement:{operation}")
+        values = {
+            "entry_id": key,
+            "author": actor,
+            "member_ref": member.member_ref,
+            "activity": "measurement",
+            "fact": fact,
+        }
+        db.execute(
+            insert(GrowthEntry).values(**values).on_conflict_do_nothing(index_elements=["entry_id"])
+        )
+        row = db.get(GrowthEntry, key)
+        if any(getattr(row, k) != v for k, v in values.items()):
+            raise HTTPException(409, "growth_unavailable")
+        db.commit()
+        return GrowthResult(saved=True)
     raise HTTPException(409, "growth_unavailable")

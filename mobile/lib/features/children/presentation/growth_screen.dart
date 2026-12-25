@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
 import '../../identity/data/identity_repository.dart';
+import 'measurement_dialog.dart';
 import 'review_screen_state.dart';
 
 class GrowthScreen extends ConsumerStatefulWidget {
@@ -22,6 +23,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
   }
 
   void changed() {
+    pending.clear();
     if (mounted) didChangeAppLifecycleState(AppLifecycleState.inactive);
   }
 
@@ -34,26 +36,53 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
   @override
   String get readError => '无法核对代管权，请联网刷新。';
   @override
-  String get submitError => '代管权可能已变化或网络中断。请刷新核对，未自动重发。';
+  String get submitError => '代管权可能已变化或网络中断。请刷新核对，未自动重发。离页后请按实测时间和数值查原记录。';
   @override
-  Future<GrowthList> readLatest() =>
-      ref.read(identityProvider).authenticated((api, t) => api.myGrowth(t));
-  static const amounts = {
-    'height': 1020,
-    'secondHeight': 1050,
-    'weight': 160,
-    'vaccine': 1,
-    'secondVaccine': 1,
-  };
+  Future<GrowthList> readLatest() async {
+    final result = await ref
+        .read(identityProvider)
+        .authenticated((api, t) => api.myGrowth(t));
+    pending.removeWhere(
+      (ticket, _) => !result.items.any((c) => c.ticket == ticket),
+    );
+    return result;
+  }
+
+  static const amounts = {'vaccine': 1, 'secondVaccine': 1};
   static const labels = {
     'walk': '散步',
     'read': '共读',
-    'height': '身高 102 cm',
-    'secondHeight': '身高 105 cm',
-    'weight': '体重 16 kg',
     'vaccine': '疫苗 A 第 1 剂',
     'secondVaccine': '疫苗 B 第 1 剂',
   };
+  final pending = <String, MeasurementInput>{};
+
+  Future<void> measure(GrowthCard card) async {
+    late MeasurementInput input;
+    if (!await confirm((_) => MeasurementDialog(card, (v) => input = v))) {
+      return;
+    }
+    pending[input.ticket] = input;
+    await send(input);
+  }
+
+  Future<void> send(MeasurementInput input) => refresh(
+    submit: () async {
+      await ref
+          .read(identityProvider)
+          .authenticated((api, t) => api.measureGrowth(input, t));
+      pending.remove(input.ticket);
+      return '已登记测量';
+    },
+  );
+
+  List<GrowthRecord> ordered(GrowthCard c) {
+    DateTime instant(GrowthRecord r) => DateTime.parse(
+      r.activity == 'measurement' ? r.fact.split(' ').first : r.createdAt,
+    );
+    return [...c.entries]..sort((a, b) => instant(b).compareTo(instant(a)));
+  }
+
   Future<void> share(
     GrowthCard card,
     GrowthRecord row,
@@ -128,7 +157,6 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                 GrowthInput(
                   ticket: card.ticket,
                   activity: switch (activity) {
-                    'secondHeight' => 'height',
                     'secondVaccine' => 'vaccine',
                     _ => activity,
                   },
@@ -177,7 +205,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
           children: [
             const Note(
               Icons.auto_stories_outlined,
-              '请选择要记录的孩子。身高、体重和疫苗使用示例数据，仅能逐条分享自己记录的内容。',
+              '请选择要记录的孩子。疫苗使用示例数据，仅能逐条分享自己记录的内容。',
               tone: Leaf.ochre,
               tint: Leaf.cream,
             ),
@@ -217,6 +245,18 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                         Wrap(
                           spacing: 8,
                           children: [
+                            if (pending[c.ticket] case final input?)
+                              OutlinedButton(
+                                onPressed: busy ? null : () => send(input),
+                                child: Text(
+                                  '重试原笔 ${input.measured} · ${input.cm.isEmpty ? "未记录" : "${input.cm} cm"} · ${input.kg.isEmpty ? "未记录" : "${input.kg} kg"}',
+                                ),
+                              )
+                            else
+                              FilledButton(
+                                onPressed: busy ? null : () => measure(c),
+                                child: const Text('登记身高体重'),
+                              ),
                             for (final e in labels.entries)
                               OutlinedButton(
                                 onPressed: () => record(c, e.key),
@@ -224,10 +264,14 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                               ),
                           ],
                         ),
-                        for (final r in c.entries) ...[
+                        if (c.entries.any((r) => r.activity == 'measurement'))
+                          const Text('测量趋势 · 按实测时间从新到旧，逐笔列出'),
+                        for (final r in ordered(c)) ...[
                           if (r.incoming) const Text('另一家共享 · 仅查看'),
                           Text(
-                            '${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
+                            r.activity == 'measurement'
+                                ? r.fact
+                                : '${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
                           ),
                           for (final target in r.targets)
                             TextButton(

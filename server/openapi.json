@@ -4743,7 +4743,8 @@
               "read",
               "height",
               "weight",
-              "vaccine"
+              "vaccine",
+              "measurement"
             ],
             "title": "Activity",
             "type": "string"
@@ -6189,6 +6190,45 @@
           "available"
         ],
         "title": "MealTimes",
+        "type": "object"
+      },
+      "MeasurementInput": {
+        "additionalProperties": false,
+        "properties": {
+          "cm": {
+            "title": "Cm",
+            "type": "string"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "kg": {
+            "title": "Kg",
+            "type": "string"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "ticket",
+          "measured",
+          "cm",
+          "kg",
+          "confirmed"
+        ],
+        "title": "MeasurementInput",
         "type": "object"
       },
       "MediaBoard": {
@@ -18304,6 +18344,59 @@
           }
         ],
         "summary": "Add Growth"
+      }
+    },
+    "/v1/growth/measurements": {
+      "post": {
+        "operationId": "measureGrowth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeasurementInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Measure"
       }
     },
     "/v1/growth/share": {

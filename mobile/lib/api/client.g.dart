@@ -4505,6 +4505,40 @@ final class MealTimes {
   };
 }
 
+final class MeasurementInput {
+  const MeasurementInput({
+    required this.requestId,
+    required this.ticket,
+    required this.measured,
+    required this.cm,
+    required this.kg,
+    required this.confirmed,
+  });
+  final String requestId;
+  final String ticket;
+  final String measured;
+  final String cm;
+  final String kg;
+  final bool confirmed;
+  factory MeasurementInput.fromJson(Map<String, dynamic> data) =>
+      MeasurementInput(
+        requestId: data['requestId'] as String,
+        ticket: data['ticket'] as String,
+        measured: data['measured'] as String,
+        cm: data['cm'] as String,
+        kg: data['kg'] as String,
+        confirmed: data['confirmed'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'ticket': ticket,
+    'measured': measured,
+    'cm': cm,
+    'kg': kg,
+    'confirmed': confirmed,
+  };
+}
+
 final class MediaBoard {
   const MediaBoard({
     required this.here,
@@ -10123,6 +10157,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GrowthResult> measureGrowth(
+    MeasurementInput body,
+    String token,
+  ) async {
+    return GrowthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth/measurements',
         body: body.toJson(),
         token: token,
       ),
