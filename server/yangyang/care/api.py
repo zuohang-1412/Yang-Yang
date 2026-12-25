@@ -112,9 +112,11 @@ def present(grant, source, actor, now):
         role=source.role,
         category=grant.category,
         access=grant.access,
-        starts_at=grant.starts_at,
-        ends_at=grant.ends_at,
+        history_ms=round(grant.history_from.timestamp() * 1000) if grant.history_from else 0,
+        starts_at=grant.starts_at.astimezone(UTC),
+        ends_at=grant.ends_at.astimezone(UTC),
         status=status,
+        taken_at=grant.taken_at.isoformat() if grant.taken_at else "",
         revoked_at=grant.revoked_at.isoformat() if grant.revoked_at else "",
     )
 
@@ -169,6 +171,9 @@ def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
     if source is None:
         raise HTTPException(404, "care_unavailable")
     now = db.scalar(select(func.clock_timestamp()))
+    history = datetime.fromtimestamp(body.history_ms / 1000, UTC) if body.history_ms else None
+    if history and not timedelta(0) <= body.starts_at - history <= timedelta(hours=25):
+        raise HTTPException(422, "care_time")
     fields = {
         "sender_id": actor,
         "recipient_id": recipient,
@@ -188,7 +193,10 @@ def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
         )
     )
     if existing:
-        if any(getattr(existing, k) != v for k, v in fields.items()):
+        expected = history or (body.starts_at if existing.history_from is not None else None)
+        if existing.history_from != expected or any(
+            getattr(existing, k) != v for k, v in fields.items()
+        ):
             raise HTTPException(409, "request_mismatch")
         return present(existing, source, actor, now)
     if source.roster_version != body.roster_version:
@@ -208,7 +216,7 @@ def invite_care(body: CareRequest, current: Current, db: DB) -> CareInvitation:
     )
     if overlapping:
         raise HTTPException(409, "care_overlap")
-    grant = CareGrant(**fields)
+    grant = CareGrant(history_from=history or body.starts_at, **fields)
     db.add(grant)
     db.flush()
     result = present(grant, source, actor, now)
@@ -244,6 +252,20 @@ def revoke_care(body: CareRevocation, current: Current, db: DB) -> CareInvitatio
     return result
 
 
+@router.post("/care-grants/take", operation_id="takeCare")
+def take_care(body: CareRevocation, current: Current, db: DB) -> CareInvitation:
+    actor = current[1].account_id
+    grant, source, now = current_grant(db, body.grant_id, actor, side="recipient")
+    verify_care_session(current, db)
+    if grant.status != "accepted" or now < grant.starts_at or grant.history_from is None:
+        raise HTTPException(409, "care_inactive")
+    if grant.taken_at is None:
+        grant.taken_at = now
+    result = present(grant, source, actor, now)
+    db.commit()
+    return result
+
+
 def use_scope(db, body, actor, *, write):
     grant, source, now = current_grant(
         db, body.grant_id, actor, side="recipient" if write else "either"
@@ -251,6 +273,9 @@ def use_scope(db, body, actor, *, write):
     if grant.category != body.category:
         raise HTTPException(404, "care_unavailable")
     if grant.status != "accepted" or now < grant.starts_at:
+        raise HTTPException(409, "care_inactive")
+    # NULL identifies legacy invitations, which have no explicit handoff step.
+    if write and grant.history_from is not None and grant.taken_at is None:
         raise HTTPException(409, "care_inactive")
     if write and grant.access != "record":
         raise HTTPException(403, "care_read_only")
@@ -386,17 +411,29 @@ def managed_children(request: Request, current: Current, db: DB) -> ManagedChild
 
 def record_scope(body, request, current, db, write, category="food"):
 
+    preview = body.target.startswith("preview:")
     if "/" not in body.target:
         try:
-            grant_id = UUID(body.target)
+            grant_id = UUID(body.target.removeprefix("preview:"))
         except ValueError:
             raise HTTPException(404, "care_unavailable") from None
-        grant, _, now = use_scope(
-            db, CareScope(grant_id=grant_id, category=category), current[1].account_id, write=write
-        )
-        if grant.recipient_id != current[1].account_id:
-            raise HTTPException(404, "care_unavailable")
-        return grant.family_id, grant.child_id, grant.starts_at, now
+        actor = current[1].account_id
+        if preview and not write:
+            grant, _, now = current_grant(db, grant_id, actor, side="sender")
+            if grant.status not in ("pending", "accepted") or category != grant.category:
+                raise HTTPException(409, "care_inactive")
+        elif not preview:
+            grant, _, now = use_scope(
+                db, CareScope(grant_id=grant_id, category=category), actor, write=write
+            )
+            if grant.recipient_id != actor:
+                raise HTTPException(404, "care_unavailable")
+        else:
+            raise HTTPException(403, "care_read_only")
+        verify_care_session(current, db)
+        if write and body.occurred < grant.starts_at:
+            raise HTTPException(409, "care_time")
+        return grant.family_id, grant.child_id, grant.history_from or grant.starts_at, now
     try:
         family, child, auth = map(UUID, body.target.split("/"))
     except ValueError:

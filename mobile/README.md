@@ -738,3 +738,13 @@ yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=
 从首页「常用记录」选择孩子。确认单次喂养或睡眠前核对范围。用药先存本机，点对应行的「同步这一条」后才共享给本家有效代管人。「核对本家同步记录」只读，前后半小时内的相近记录分别显示。断网期间未确认的用药输入只暂留本页。撤销待核对时请按原条重试。
 
 集成用例为 integration_test/care_sync_test.dart。仅在独立临时 PostgreSQL schema 和虚构测试服务中运行，用 tests.test_parent_invitations.joint 创建编号 9651 的样例，受邀方 accept_joint，两名模拟监护人分别 approve。服务只绑定回环地址 19841，Android 使用 adb reverse。固定两台模拟器，依次以 PHASE 1 至 6 交替执行，奇数 Android、偶数 iOS。从首轮使用 flutter test --no-uninstall，设置 YY_SERVER_RECORDS=true 及 YY_API_ORIGIN=http://127.0.0.1:19841。后续轮次核对本机登录标识摘要。断网与遗失响应在请求层注入，服务端实际执行权限检查。
+
+### v0.14.11 换班交接
+
+使用独立的本地 0084 测试 schema。用 server/tests/test_care_grants.py 中的 bootstrap(client, engine, 9711) 创建虚构家庭，主要代管人用 managed-children 返回的本家目标在当天开始一次睡眠，饮食留空。两端使用同一个回环服务，Android 用 adb reverse 转发所选回环端口。按 PHASE 1、2、3、4 顺序串行运行，奇数为同一 Android，偶数为同一 iOS。首次也保留安装。测试会登录虚构账号，勿在日常设备运行。
+
+```sh
+flutter test --no-uninstall --no-pub -d "$DEVICE" integration_test/handoff_test.dart --dart-define=YY_SERVER_RECORDS=true --dart-define=YY_API_ORIGIN=http://127.0.0.1:18207 --dart-define=PHASE="$PHASE"
+```
+
+家人 → 照护权限。核对空饮食后撤回，再邀请睡眠代记。接班人接受、查看、确认接手、记录醒来。断网为传输层注入，联网核验草稿后不提交。发起人冷启预览后撤销，接班人冷启重查。不要将此演练记作真机、异机或正式身份验收。

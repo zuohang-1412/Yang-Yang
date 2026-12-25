@@ -29,11 +29,28 @@ class CareForm extends StatefulWidget {
 class _CareFormState extends State<CareForm> {
   CareRecipient? _recipient;
   String _category = 'sleep', _access = 'view';
+  DateTime? _scheduled;
+  bool _today = false;
+  Future<void> _pick() async {
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
+    if (!mounted || time == null) return;
+    final n = DateTime.now();
+    final day = DateTime(n.year, n.month, n.day, time.hour, time.minute);
+    setState(
+      () => _scheduled = day.isBefore(n)
+          ? DateTime(n.year, n.month, n.day + 1, time.hour, time.minute)
+          : day,
+    );
+  }
+
   int _hours = 1;
   CareRequest? _preview;
 
   void _prepare() {
-    final now = DateTime.now().toUtc();
+    final now = (_scheduled ?? DateTime.now()).toUtc();
     final start = DateTime.utc(
       now.year,
       now.month,
@@ -41,6 +58,7 @@ class _CareFormState extends State<CareForm> {
       now.hour,
       now.minute,
     );
+    final d = start.toLocal();
     setState(
       () => _preview = CareRequest(
         familyId: widget.child.familyId,
@@ -49,6 +67,9 @@ class _CareFormState extends State<CareForm> {
         recipientRef: _recipient!.memberRef,
         access: _access,
         category: _category,
+        historyMs: _today
+            ? DateTime(d.year, d.month, d.day).millisecondsSinceEpoch
+            : start.millisecondsSinceEpoch,
         startsAt: start.toIso8601String(),
         endsAt: start.add(Duration(hours: _hours)).toIso8601String(),
         requestId: const Uuid().v4(),
@@ -100,7 +121,7 @@ class _CareFormState extends State<CareForm> {
                 ),
                 if (person != null) Text('接收人 ID · ${person.yangyangId}'),
                 const SizedBox(height: 18),
-                const Text('允许哪类记录？', style: heading),
+                const Text('允许哪类记录？每类单独邀请', style: heading),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -126,7 +147,25 @@ class _CareFormState extends State<CareForm> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                const Text('从现在起，持续多久？', style: heading),
+                const Text('操作时段', style: heading),
+                Wrap(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('现在开始'),
+                      selected: _scheduled == null,
+                      onSelected: (_) => setState(() => _scheduled = null),
+                    ),
+                    TextButton(
+                      onPressed: _pick,
+                      child: Text(
+                        _scheduled == null
+                            ? '预约开始时间'
+                            : '${careTime(_scheduled!.toIso8601String())} 开始',
+                      ),
+                    ),
+                  ],
+                ),
+                const Text('持续时间'),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -137,6 +176,12 @@ class _CareFormState extends State<CareForm> {
                         onSelected: (_) => setState(() => _hours = h),
                       ),
                   ],
+                ),
+                CheckboxListTile(
+                  value: _today,
+                  onChanged: (v) => setState(() => _today = v ?? false),
+                  title: const Text('允许回看开始当天零点以来的实记'),
+                  subtitle: const Text('默认从交班开始可读。不能补记授权前的情况。'),
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
@@ -152,7 +197,7 @@ class _CareFormState extends State<CareForm> {
                 Text('接收人 ID · ${person.yangyangId}'),
                 const SizedBox(height: 8),
                 Text(
-                  '${careTime(preview.startsAt)} 至 ${careTime(preview.endsAt)}',
+                  '可读 · ${historyLabel(preview.historyMs, preview.startsAt)} 至 ${careTime(preview.endsAt)}\n可操作 · ${careTime(preview.startsAt)} 至 ${careTime(preview.endsAt)}',
                 ),
                 const SizedBox(height: 16),
                 const Text(
@@ -183,3 +228,7 @@ class _CareFormState extends State<CareForm> {
     );
   }
 }
+
+String historyLabel(int ms, String start) => careTime(
+  ms == 0 ? start : DateTime.fromMillisecondsSinceEpoch(ms).toIso8601String(),
+);

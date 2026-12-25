@@ -37,6 +37,9 @@ void main() {
     bool Function()? suspended,
   }) async {
     await openFamily(tester, (req) async {
+      if (req.url.path == '/v1/me/records/overview') {
+        return ok({'todayTasks': 0, 'tasks': [], 'recent': []});
+      }
       if (req.url.path == '/v1/me') {
         return ok({'nickname': '知夏', 'yangyangId': 'YY0000000001'});
       }

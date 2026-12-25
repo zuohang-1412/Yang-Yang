@@ -118,9 +118,12 @@ class _CareScreenState extends ConsumerState<CareScreen>
     if (current) setState(() => _draft = null);
   }
 
+  bool _ready(CareInvitation g) => g.historyMs == 0 || g.takenAt.isNotEmpty;
+
   bool _live(CareInvitation g) {
     final now = DateTime.now();
-    return g.status == 'accepted' &&
+    return _ready(g) &&
+        g.status == 'accepted' &&
         !now.isBefore(DateTime.parse(g.startsAt)) &&
         now.isBefore(DateTime.parse(g.endsAt));
   }
@@ -411,7 +414,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     final request = await Navigator.of(context).push<CareRequest>(
       MaterialPageRoute(builder: (_) => CareForm(child: child)),
     );
-    if (mounted && request != null) {
+    if (current && request != null) {
       await _load(action: (repo) => repo.invite(request));
     }
   }
@@ -444,7 +447,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
   }
 
   String _summary(CareInvitation g) =>
-      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}\n长辈邀请尾号 ${g.invitationTail}';
+      '${g.childName} · ${categoryTitle(g.category)} · ${accessTitle(g.access)}\n可读 · ${historyLabel(g.historyMs, g.startsAt)} 至 ${careTime(g.endsAt)}\n可操作 · ${careTime(g.startsAt)} 至 ${careTime(g.endsAt)}\n长辈邀请尾号 ${g.invitationTail}';
 
   Widget _panel(List<Widget> children) => Container(
     margin: const EdgeInsets.only(bottom: 16),
@@ -466,14 +469,14 @@ class _CareScreenState extends ConsumerState<CareScreen>
       MaterialPageRoute(
         builder: (_) => FeedingPage(
           ref.read(identityProvider),
-          g.grantId,
-          '${g.familyName} · ${g.childName} · ${g.invitationTail}',
-          write: g.access == 'record',
+          g.direction == 'sent' ? 'preview:${g.grantId}' : g.grantId,
+          '${g.direction == 'sent' ? '接班人预览 · ${g.recipientName} · ' : ''}${g.familyName} · ${g.childName} · ${g.invitationTail}',
+          write: _ready(g) && g.direction == 'received' && g.access == 'record',
           endsAt: DateTime.parse(g.endsAt),
         ),
       ),
     ),
-    child: const Text('喂养记录'),
+    child: Text(g.direction == 'sent' ? '按接班人身份预览' : '喂养记录'),
   );
 
   Widget _sleep(CareInvitation g) => TextButton(
@@ -482,14 +485,14 @@ class _CareScreenState extends ConsumerState<CareScreen>
       MaterialPageRoute(
         builder: (_) => SleepPage(
           ref.read(identityProvider),
-          g.grantId,
-          '${g.familyName} · ${g.childName} · ${g.invitationTail}',
-          write: g.access == 'record',
+          g.direction == 'sent' ? 'preview:${g.grantId}' : g.grantId,
+          '${g.direction == 'sent' ? '接班人预览 · ${g.recipientName} · ' : ''}${g.familyName} · ${g.childName} · ${g.invitationTail}',
+          write: _ready(g) && g.direction == 'received' && g.access == 'record',
           endsAt: DateTime.parse(g.endsAt),
         ),
       ),
     ),
-    child: const Text('睡眠记录'),
+    child: Text(g.direction == 'sent' ? '按接班人身份预览' : '睡眠记录'),
   );
 
   Widget _card(CareInvitation g) {
@@ -508,13 +511,20 @@ class _CareScreenState extends ConsumerState<CareScreen>
       'stale' => '已失效',
       _ when elapsed => '已到期',
       'pending' => mine ? '等待对方接受' : '等待你确认',
-      'accepted' => started ? '照护中' : '已接受，尚未开始',
+      'accepted' =>
+        started && _ready(g)
+            ? (g.historyMs == 0 ? '照护中' : '已接手 · 照护中')
+            : '已接受 · 待交接',
       _ => '不可用',
     };
     final view = _visible == g.grantId ? _view : null;
     final sleep = g.category == 'sleep';
     return _panel([
-      if (!mine && active) sleep ? _sleep(g) : _feeding(g),
+      if (active ||
+          (mine &&
+              !elapsed &&
+              (g.status == 'pending' || g.status == 'accepted')))
+        sleep ? _sleep(g) : _feeding(g),
       Row(
         children: [
           Mark(sleep ? Icons.bedtime_outlined : Icons.restaurant_outlined),
@@ -554,7 +564,15 @@ class _CareScreenState extends ConsumerState<CareScreen>
           child: const Text('拒绝照护'),
         ),
       ],
-      if (active && view == null)
+      if (active && !_ready(g) && !mine) ...[
+        const Text('请先核对实记，待办请与家人另行确认。'),
+        FilledButton(
+          onPressed: _busy ? null : () => _load(action: (repo) => repo.take(g)),
+          child: const Text('确认接手'),
+        ),
+      ],
+      if (g.takenAt.isNotEmpty) Text('接手时间 · ${careTime(g.takenAt)}'),
+      if (active && _ready(g) && view == null)
         OutlinedButton(
           onPressed: _busy ? null : () => _load(inspect: g),
           child: const Text('查看照护示例'),
@@ -616,8 +634,8 @@ class _CareScreenState extends ConsumerState<CareScreen>
                 children: [
                   const Note(
                     Icons.volunteer_activism_outlined,
-                    '长辈接受后才能在约定时段内查看或代记指定项目。当前仅使用虚构示例。',
-                    title: '照护需要单独授权',
+                    '按孩子和类别分别邀请。接受后到点核对实记，确认接手后按权限代记，到期停止读写，亲属关系不变。预览显示当前可见实记。',
+                    title: '换班交接',
                     tint: Leaf.blush,
                     tone: Leaf.clay,
                   ),

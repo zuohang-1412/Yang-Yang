@@ -48,8 +48,13 @@ def request_for(client, primary, gran, access="record", category="sleep"):
     }
 
 
-def answer(client, viewer, grant, decision="accept", status=200):
-    return post(client, viewer, DECIDE, {"grantId": grant["grantId"], "decision": decision}, status)
+def answer(client, viewer, grant, decision="accept", status=200, *, take=True):
+    result = post(
+        client, viewer, DECIDE, {"grantId": grant["grantId"], "decision": decision}, status
+    )
+    if take and decision == "accept" and status == 200:
+        return post(client, viewer, GRANTS + "/take", {"grantId": grant["grantId"]})
+    return result
 
 
 def test_specific_caregiver_must_accept_and_alone_can_record(client, engine):
@@ -143,7 +148,7 @@ def test_read_only_decline_and_out_of_period(client, engine):
         request_for(client, owner, gran)
         | {"startsAt": (datetime.now(UTC) + timedelta(minutes=20)).isoformat()},
     )
-    answer(client, gran, future)
+    answer(client, gran, future, take=False)
     future_scope = {"grantId": future["grantId"], "category": "sleep"}
     post(client, gran, VIEW, future_scope, 409)
     post(client, gran, SAMPLE, future_scope | {"requestId": str(uuid4())}, 409)

@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
-from yangyang.children.models import ChildManager, ParentLink
+from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.family.elder_models import ElderInvitation, ElderLink
 from yangyang.family.models import Family, Membership
 from yangyang.identity.models import Account, Person
@@ -45,6 +45,7 @@ def eligible(sender_id: UUID):
             & (ElderLink.child_id == ElderInvitation.child_id),
         )
         .join(child, child.person_id == ElderLink.child_id)
+        .join(ChildOrigin, ChildOrigin.child_id == child.person_id)
         .join(elder, elder.person_id == ElderLink.elder_id)
         .join(Account, Account.account_id == elder.account_id)
         .join(
@@ -73,6 +74,8 @@ def eligible(sender_id: UUID):
             elder.account_id != sender_id,
             child.account_id.is_(None),
             ChildManager.role == "primary",
+            ChildManager.suspended_at.is_(None),
+            ChildOrigin.birth_date.is_(None) | (ChildOrigin.birth_date <= func.current_date()),
             ChildManager.starts_at <= now,
             (ChildManager.ends_at.is_(None) | (ChildManager.ends_at > now)),
         )
