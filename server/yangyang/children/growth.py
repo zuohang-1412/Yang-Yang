@@ -16,7 +16,7 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
-from .models import ChildManager, GrowthEntry, GrowthShare
+from .models import ChildManager, ClinicChange, GrowthEntry, GrowthShare
 from .parents import valid_manager
 
 router = APIRouter(prefix="/v1", responses={422: {"model": Problem}, 409: {"model": Problem}})
@@ -46,6 +46,8 @@ class GrowthRecord(Model):
 
 
 class GrowthCard(Model):
+    clinic_day: str = ""
+    clinic_revision: int = 0
     home: str
     family: str
     child: str
@@ -279,8 +281,11 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
             .select_from(Membership)
             .where(Membership.person_id == member.person_id)
         )
+        latest = latest_clinic(db, member.member_ref)
         items.append(
             GrowthCard(
+                clinic_day=latest.day.isoformat() if latest and latest.day else "",
+                clinic_revision=latest.revision if latest else 0,
                 home=str(home.family_id),
                 family=f"{home.name} · {str(member.member_ref)[-6:]}",
                 child=name,
@@ -474,4 +479,66 @@ def vaccinate(
             raise HTTPException(409, "growth_unavailable")
         db.commit()
         return VaccinationResult(previous="")
+    raise HTTPException(409, "growth_unavailable")
+
+
+class ClinicInput(Model):
+    ticket: str
+    request_id: str
+    revision: int
+    day: str
+
+
+def latest_clinic(db, ref):
+    return db.scalar(
+        select(ClinicChange)
+        .where(ClinicChange.member_ref == ref)
+        .order_by(ClinicChange.revision.desc())
+        .limit(1)
+    )
+
+
+@router.post("/growth/clinic", operation_id="changeClinic")
+def change_clinic(body: ClinicInput, request: Request, current: Current, db: DB) -> GrowthResult:
+    actor = current[1].account_id
+    try:
+        operation = UUID(body.request_id)
+        day = date.fromisoformat(body.day) if body.day else None
+    except ValueError:
+        raise HTTPException(422, "invalid_clinic") from None
+    if day and (day.isoformat() != body.day or day.year < 1900):
+        raise HTTPException(422, "invalid_clinic")
+    for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
+        if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
+            continue
+        ref = member.member_ref
+        latest = latest_clinic(db, ref)
+        if body.revision == (latest.revision if latest else 0) and day != (
+            latest.day if latest else None
+        ):
+            db.execute(
+                insert(ClinicChange)
+                .values(
+                    member_ref=ref,
+                    revision=body.revision + 1,
+                    author=actor,
+                    operation=operation,
+                    day=day,
+                )
+                .on_conflict_do_nothing()
+            )
+        saved = db.scalar(
+            select(ClinicChange).where(
+                ClinicChange.author == actor, ClinicChange.operation == operation
+            )
+        )
+        if (
+            saved
+            and saved.member_ref == ref
+            and saved.revision == body.revision + 1
+            and saved.day == day
+        ):
+            db.commit()
+            return GrowthResult(saved=True)
+        break
     raise HTTPException(409, "growth_unavailable")

@@ -1,6 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from uuid import uuid4
 
+import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import text
 
 from .support import bearer
@@ -113,3 +117,61 @@ def test_vaccination(client, engine):
     with engine.begin() as c:
         c.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
     post(client, user, url, second, 409)
+
+
+def test_clinic(client, engine):
+    other, user, _, kid, _ = setup_join(client, engine, 7228)
+
+    def card(who=user):
+        return client.get("/v1/growth", headers=bearer(who)).json()["items"][0]
+
+    url = "/v1/growth/clinic"
+    first = {
+        "ticket": card()["ticket"],
+        "requestId": str(uuid4()),
+        "revision": 0,
+        "day": "2025-02-04",
+    }
+    post(client, user, url, first | {"day": "2030-02-29"}, 422)
+    post(client, user, url, first)
+    post(client, user, url, first)
+    post(client, other, url, first, 409)
+    assert card(other)["clinicDay"] == ""
+    post(client, user, url, first | {"day": "2025-02-07"}, 409)
+    edits = [
+        first | {"requestId": str(uuid4()), "revision": 1, "day": d}
+        for d in ["2025-02-07", "2025-02-08"]
+    ]
+
+    def send(body):
+        return client.post(url, json=body, headers=bearer(user)).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(send, edits))
+    assert sorted(codes) == [200, 409]
+    post(client, user, url, first)
+    assert card()["clinicDay"] == edits[codes.index(200)]["day"]
+    post(client, user, url, first | {"requestId": str(uuid4()), "revision": 2, "day": ""})
+    post(client, user, url, edits[codes.index(200)])
+    assert card()["clinicRevision"] == 3 and not card()["clinicDay"] and not card()["entries"]
+
+    cfg = Config("alembic.ini")
+    with pytest.raises(RuntimeError, match="门诊"), engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0091")
+    with engine.begin() as conn:
+        assert conn.scalar(text("select version_num from alembic_version")) == "0092"
+        assert conn.execute(
+            text(
+                "select day from clinic_changes where member_ref=("
+                "select member_ref from clinic_changes where operation=:op) order by revision"
+            ),
+            {"op": first["requestId"]},
+        ).scalars().all() == [
+            date.fromisoformat(first["day"]),
+            date.fromisoformat(edits[codes.index(200)]["day"]),
+            None,
+        ]
+        conn.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
+    post(client, user, url, first, 409)
+    assert not client.get("/v1/growth", headers=bearer(user)).json()["items"]

@@ -15,6 +15,68 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'family_support.dart';
 
 void main() {
+  testWidgets('门诊改期丢回执后只刷新当前日期', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'demo',
+    });
+    final posts = <String>[];
+    final client = MockClient((req) async {
+      if (req.method == 'POST') {
+        expect(req.url.path, '/v1/growth/clinic');
+        posts.add(req.body);
+        throw ClientException('lost');
+      }
+      return Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              {
+                'home': '111111',
+                'family': '虚构家',
+                'child': '豆豆',
+                'viewers': '我',
+                'ticket': 'x',
+                'shared': true,
+                'entries': [],
+                'clinicDay': posts.isEmpty ? '2030-01-01' : '2030-01-04',
+                'clinicRevision': posts.length + 1,
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: GrowthScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await tapText(t, '改期');
+    await t.enterText(find.byType(TextFormField), '2030-02-29');
+    await tapText(t, '保存提醒');
+    expect(posts, isEmpty);
+    await t.enterText(find.byType(TextFormField), '2030-01-04');
+    await tapText(t, '保存提醒');
+    expect(find.textContaining('未自动重发'), findsOneWidget);
+    await t.tap(find.byIcon(Icons.refresh));
+    await t.pumpAndSettle();
+    expect(jsonDecode(posts.single)['revision'], 1);
+    expect(find.textContaining('2030-01-01'), findsNothing);
+    expect(find.textContaining('2030-01-04'), findsOneWidget);
+  });
+
   testWidgets('接种只重试原请求，刷新时已撤回的共享不再列出', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'demo',
@@ -101,6 +163,7 @@ void main() {
               for (final h in ['111111', '222222'])
                 {
                   'home': h,
+                  'clinicDay': '2030-01-0${h[0]}',
                   'family': '同名家 · $h',
                   'child': '小满',
                   'viewers': '我',
@@ -148,7 +211,10 @@ void main() {
     expect(find.textContaining('101 cm'), findsNothing);
     await tapText(t, '同名家 · 111111');
     expect(find.textContaining('101 cm'), findsOneWidget);
+    expect(find.textContaining('2030-01-01'), findsOneWidget);
     await tapText(t, '同名家 · 222222');
+    expect(find.textContaining('2030-01-01'), findsNothing);
+    expect(find.textContaining('2030-01-02'), findsOneWidget);
     expect(find.textContaining('101 cm'), findsNothing);
     expect(find.textContaining('201 cm'), findsOneWidget);
     expect(reads, 3);
@@ -158,6 +224,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('确认共享'), findsNothing);
     expect(find.textContaining('201 cm'), findsNothing);
+    expect(find.textContaining('2030-01-02'), findsNothing);
     expect(writes, 0);
   });
   testWidgets('两名孩子交错登记，丢回执后仅重试原笔', (t) async {
@@ -178,6 +245,7 @@ void main() {
               for (final h in ['111111', '222222'])
                 {
                   'home': h,
+                  'clinicDay': '2030-01-0${h[0]}',
                   'family': '家 · $h',
                   'child': h,
                   'viewers': '我',

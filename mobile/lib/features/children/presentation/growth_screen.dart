@@ -1,3 +1,4 @@
+import 'package:uuid/uuid.dart';
 import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../../api/transport.dart';
 import '../../identity/data/identity_repository.dart';
+import 'clinic.dart';
 import 'measurement_dialog.dart';
 import 'vaccination_dialog.dart';
 import 'growth_trend.dart';
@@ -69,6 +71,29 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
 
   final vaccinations = <String, VaccinationInput>{};
   static const labels = {'walk': '散步', 'read': '共读'};
+
+  Future<void> clinic(GrowthCard c, {bool cancel = false}) async {
+    var day = '';
+    if (!await confirm(
+      (_) => ClinicDialog(c.child, c.clinicDay, cancel, (v) => day = v),
+    )) {
+      return;
+    }
+    final input = ClinicInput(
+      ticket: c.ticket,
+      revision: c.clinicRevision,
+      day: day,
+      requestId: const Uuid().v4(),
+    );
+    await refresh(
+      submit: () async {
+        await ref
+            .read(identityProvider)
+            .authenticated((api, t) => api.changeClinic(input, t));
+        return '已更新，请按当前门诊约定核对。';
+      },
+    );
+  }
 
   Future<void> vaccinate(GrowthCard card) async {
     var input = vaccinations[card.ticket];
@@ -336,9 +361,21 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                           '${c.child} · ${c.shared ? "跨家统一代管" : "代管中"}',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
+                        if (c.clinicDay.isNotEmpty) ClinicReminder(c.clinicDay),
                         Wrap(
                           spacing: 8,
                           children: [
+                            OutlinedButton(
+                              onPressed: busy ? null : () => clinic(c),
+                              child: Text(c.clinicDay.isEmpty ? '记门诊约定' : '改期'),
+                            ),
+                            if (c.clinicDay.isNotEmpty)
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => clinic(c, cancel: true),
+                                child: const Text('取消提醒'),
+                              ),
                             if (pending[c.ticket] case final input?)
                               OutlinedButton(
                                 onPressed: busy ? null : () => send(input),

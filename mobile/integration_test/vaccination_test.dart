@@ -80,6 +80,8 @@ void main() {
         EnginePhase.sendSemanticsUpdate,
         const Duration(seconds: 8),
       );
+      await t.ensureVisible(f.last);
+      await t.pumpAndSettle();
       await t.tap(f.last);
       await t.pumpAndSettle(
         const Duration(milliseconds: 100),
@@ -183,12 +185,34 @@ void main() {
       await hit('取消');
     }
     await see('云门诊');
+    Future<void> change(String action, String day) async {
+      await hit(action);
+      await t.enterText(find.byType(TextFormField).first, day);
+      await hit('保存提醒');
+      await see(day);
+    }
+
+    if (!cold) {
+      await change('记门诊约定', '2030-01-01');
+      await change('改期', '2030-01-04');
+      expect(find.textContaining('2030-01-01'), findsNothing);
+      await change('改期', '2025-02-07');
+    }
+    await see('2025-02-07 · 待核对');
     final rows = await repo.authenticated((api, t) => api.myGrowth(t));
     expect(
       rows.items.expand((c) => c.entries).where((e) => e.activity == 'vaccine'),
       hasLength(1),
     );
+    if (cold) {
+      await hit('取消提醒');
+      await hit('确认取消提醒');
+      await see('记门诊约定');
+      expect(find.textContaining('待核对'), findsNothing);
+      await see('云门诊');
+    }
     await hit('小麦');
+    expect(find.textContaining('2025-02-07'), findsNothing);
     await see('小麦 · 代管中');
     expect(find.textContaining('云门诊'), findsNothing);
   });

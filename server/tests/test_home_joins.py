@@ -585,6 +585,24 @@ def test_vaccine_visibility(client, engine):
         post(client, m, "/v1/growth/share", {"action": action, "ticket": option["ticket"]})
 
     toggle("share")
+    facts = records(client, m)["entries"]
+    for rev, day in enumerate(["2030-01-01", "2030-01-04", ""]):
+        post(
+            client,
+            m,
+            "/v1/growth/clinic",
+            {
+                "ticket": records(client, m)["ticket"],
+                "requestId": str(uuid4()),
+                "revision": rev,
+                "day": day,
+            },
+        )
+        assert records(client, m)["entries"] == facts
+        assert records(client, m)["clinicDay"] == day
+        shared = records(receiver, a)
+        assert not shared["clinicDay"] and shared["clinicRevision"] == 0
+        assert "2030-01" not in str(shared["entries"])
     assert enter(a, 2) == "星苗 第 2 剂 · 2025-01-01 · 来源门诊"
     assert "来源门诊" not in str(records(receiver, g))
     toggle("stop")

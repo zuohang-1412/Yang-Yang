@@ -1719,6 +1719,31 @@ final class ChildSummary {
   };
 }
 
+final class ClinicInput {
+  const ClinicInput({
+    required this.ticket,
+    required this.requestId,
+    required this.revision,
+    required this.day,
+  });
+  final String ticket;
+  final String requestId;
+  final int revision;
+  final String day;
+  factory ClinicInput.fromJson(Map<String, dynamic> data) => ClinicInput(
+    ticket: data['ticket'] as String,
+    requestId: data['requestId'] as String,
+    revision: data['revision'] as int,
+    day: data['day'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'requestId': requestId,
+    'revision': revision,
+    'day': day,
+  };
+}
+
 final class CodeCheck {
   const CodeCheck({required this.nickname, required this.code});
   final String nickname;
@@ -3348,6 +3373,8 @@ final class Grant {
 
 final class GrowthCard {
   const GrowthCard({
+    this.clinicDay = '',
+    this.clinicRevision = 0,
     required this.home,
     required this.family,
     required this.child,
@@ -3356,6 +3383,8 @@ final class GrowthCard {
     required this.ticket,
     required this.entries,
   });
+  final String clinicDay;
+  final int clinicRevision;
   final String home;
   final String family;
   final String child;
@@ -3364,6 +3393,8 @@ final class GrowthCard {
   final String ticket;
   final List<GrowthRecord> entries;
   factory GrowthCard.fromJson(Map<String, dynamic> data) => GrowthCard(
+    clinicDay: (data['clinicDay'] ?? '') as String,
+    clinicRevision: (data['clinicRevision'] ?? 0) as int,
     home: data['home'] as String,
     family: data['family'] as String,
     child: data['child'] as String,
@@ -3375,6 +3406,8 @@ final class GrowthCard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'clinicDay': clinicDay,
+    'clinicRevision': clinicRevision,
     'home': home,
     'family': family,
     'child': child,
@@ -10231,6 +10264,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth/vaccinations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GrowthResult> changeClinic(ClinicInput body, String token) async {
+    return GrowthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth/clinic',
         body: body.toJson(),
         token: token,
       ),
