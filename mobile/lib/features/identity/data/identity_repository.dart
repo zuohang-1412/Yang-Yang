@@ -163,6 +163,12 @@ void _validatePeriods(List<PeriodDates> rows, {Set<PeriodDates>? existing}) {
 typedef CycleLog = ({String raw, Map<String, List<String>> days, bool predict});
 
 class IdentityRepository {
+  Future<bool> hideForecast(String owner, {bool? value}) async {
+    final key = "$_scope.hideForecast.$owner";
+    if (value != null) await _store.write(key: key, value: value.toString());
+    return await _store.read(key: key) == "true";
+  }
+
   IdentityRepository(
     this._api,
     this._store, {

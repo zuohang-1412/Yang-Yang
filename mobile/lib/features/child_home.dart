@@ -1,3 +1,4 @@
+import 'care_trends.dart';
 import 'diaper_care.dart';
 import 'medication.dart';
 import 'bowel.dart';
@@ -437,6 +438,15 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
             ),
           if (recording && child != null) ...[
             Text('正在记录 · ${child.label}'),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CareTrends(widget.repo, widget.owner, child),
+                ),
+              ),
+              child: const Text('照护趋势'),
+            ),
             OutlinedButton(
               onPressed: () => Navigator.push(
                 context,

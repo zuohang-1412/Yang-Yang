@@ -313,3 +313,28 @@ def test_two_writers_and_recheck(client, engine):
     post(client, gran, path, second, 409)
     post(client, gran, path, note(token, 25, 10), 409)
     assert post(client, owner, READ, {"target": key}) == closed
+
+
+def test_managed_trend_full_history(client, engine):
+    owner, partner, gran = bootstrap(client, engine, 8699)
+    key = target(items(client, owner, "/v1/managed-children")[0])
+    scope = {"target": key}
+    path = "/v1/sleep-trend"
+    post(client, partner, path, scope, 404)
+    grant = post(client, owner, GRANTS, request_for(client, owner, gran))
+    post(client, gran, path, {"target": grant["grantId"]}, 404)
+    for i in range(32):
+        at = datetime.now(UTC) - timedelta(hours=33 - i)
+        row = post(client, owner, WRITE, sleep(key) | {"occurred": at.isoformat()})
+        post(
+            client,
+            owner,
+            END,
+            sleep(key)
+            | {
+                "occurred": (at + timedelta(minutes=20)).isoformat(),
+                "sleepId": row["items"][0]["sleepId"],
+            },
+        )
+    assert len(post(client, owner, READ, scope)["history"]) == 30
+    assert len(post(client, owner, path, scope)["history"]) == 32
