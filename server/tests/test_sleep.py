@@ -230,11 +230,15 @@ def check_cross_midnight(client, engine):
     newer = post(client, owner, WRITE, sleep(key))
     assert newer["items"] and newer["history"] == state["history"]
     assert post(client, owner, END, wake) == newer
-    assert post(client, owner, END, wake | {"requestId": str(uuid4())}) == newer | {
-        "conflict": True
-    }
+    other = wake | {"requestId": str(uuid4())}
+    conflict = post(client, owner, END, other)
+    assert conflict["conflict"] and conflict["history"][0]["notes"][0]["disputed"]
+    assert post(client, owner, END, other) == conflict
     post(client, owner, END, wake | {"sleepId": newer["items"][0]["sleepId"]}, 409)
-    assert post(client, owner, READ, {"target": key}) == newer
+    assert post(client, owner, READ, {"target": key}) == conflict | {"conflict": False}
+    with pytest.raises(RuntimeError, match="结束冲突"), engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0086")
 
 
 def test_wake_race(client, engine):
@@ -249,8 +253,63 @@ def test_wake_race(client, engine):
         replies = list(pool.map(lambda p: post(client, p[0], END, p[1]), pairs))
     assert sorted(r["conflict"] for r in replies) == [False, True]
     win = next(i for i, r in enumerate(replies) if not r["conflict"])
-    assert replies[0]["history"] == replies[1]["history"]
+    latest = post(client, owner, READ, {"target": key})
+    assert latest == replies[1 - win] | {"conflict": False}
+    (note,) = latest["history"][0]["notes"]
+    assert note["disputed"] and note["author"] == pairs[1 - win][0]["profile"]["nickname"]
+    assert datetime.fromisoformat(note["occurred"]) == datetime.fromisoformat(
+        pairs[1 - win][1]["occurred"]
+    )
+    assert post(client, *[pairs[1 - win][0], END, pairs[1 - win][1]]) == replies[1 - win]
     assert replies[0]["history"][0]["endAuthor"] == pairs[win][0]["profile"]["nickname"]
-    assert post(client, pairs[win][0], END, pairs[win][1]) == replies[win]
+    assert post(client, pairs[win][0], END, pairs[win][1]) == latest
     stop(client, owner, grant)
     post(client, gran, END, pairs[1][1], 409)
+
+
+def test_two_writers_and_recheck(client, engine):
+    owner, partner, gran = bootstrap(client, engine, 8155)
+    key = target(items(client, owner, "/v1/managed-children")[0])
+    now = datetime.now(UTC)
+    start = now - timedelta(hours=2)
+    row = post(client, owner, WRITE, sleep(key) | {"occurred": start.isoformat()})["items"][0]
+    grant = post(
+        client,
+        owner,
+        GRANTS,
+        request_for(client, owner, gran)
+        | {
+            "startsAt": (now - timedelta(hours=1)).isoformat(),
+            "historyMs": int(start.timestamp() * 1000),
+        },
+    )
+    token = grant["grantId"]
+    answer(client, gran, grant)
+    path = "/v1/sleep-night"
+
+    def note(scope, a, b):
+        return sleep(scope) | {
+            "sleepId": row["sleepId"],
+            "occurred": (now - timedelta(minutes=a)).isoformat(),
+            "resumed": (now - timedelta(minutes=b)).isoformat(),
+        }
+
+    first = note(key, 65, 45)
+    second = note(token, 50, 30)
+    post(client, partner, path, first, 404)
+    post(client, gran, path, note(token, 61, 50), 409)
+    post(client, gran, path, note(token, 20, 25), 409)
+    post(client, owner, path, first)
+    saved = post(client, gran, path, second)
+    assert saved == post(client, owner, READ, {"target": key})
+    assert [n["author"] for n in saved["items"][0]["notes"]] == [
+        x["profile"]["nickname"] for x in (owner, gran)
+    ]
+    end = sleep(key) | {"sleepId": row["sleepId"]}
+    post(client, owner, END, end | {"occurred": second["occurred"]}, 409)
+    closed = post(client, owner, END, end)
+    assert post(client, gran, path, second) == closed
+    stop(client, owner, grant)
+    post(client, gran, path, second, 409)
+    post(client, gran, path, note(token, 25, 10), 409)
+    assert post(client, owner, READ, {"target": key}) == closed

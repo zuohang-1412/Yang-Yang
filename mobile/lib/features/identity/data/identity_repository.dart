@@ -1349,13 +1349,18 @@ class IdentityRepository {
         result = SleepDraft(
           SleepRequest.fromJson(drafts[target]),
           drafts[target]['sleepId'],
+          drafts[target]['resumed'],
         );
       }
       if (save != null) {
         if (result?.requestId != expectedId || save.request.target != target) {
           throw const ApiFailure('draft_changed');
         }
-        drafts[target] = {...save.request.toJson(), 'sleepId': save.sleepId};
+        drafts[target] = {
+          ...save.request.toJson(),
+          'sleepId': save.sleepId,
+          'resumed': save.resumed,
+        };
       } else if (remove != null && result?.requestId == remove) {
         drafts.remove(target);
       } else {
@@ -2402,7 +2407,8 @@ class PersonalQuota {
 }
 
 class SleepDraft {
-  const SleepDraft(this.request, this.sleepId);
+  const SleepDraft(this.request, this.sleepId, [this.resumed]);
+  final String? resumed;
   final SleepRequest request;
   final String? sleepId;
   String get requestId => request.requestId;

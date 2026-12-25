@@ -11,7 +11,15 @@ from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.schema import Problem
 
-from .models import BowelRecord, CareGrant, CareSample, Feeding, MedicationShare, SleepStart
+from .models import (
+    BowelRecord,
+    CareGrant,
+    CareSample,
+    Feeding,
+    MedicationShare,
+    SleepNote,
+    SleepStart,
+)
 from .schema import (
     BowelEntry,
     BowelHistory,
@@ -41,6 +49,8 @@ from .schema import (
     MedicationHistory,
     MedicationKey,
     MedicationUpload,
+    NightNote,
+    NightRequest,
     SampleReceipt,
     SampleRequest,
     SleepEntry,
@@ -563,17 +573,48 @@ def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -
     return result
 
 
+def asleep_minutes(row):
+    cursor = row.occurred
+    elapsed = timedelta()
+    for note in row.notes:
+        if not note.disputed:
+            elapsed += max(timedelta(), note.occurred - cursor)
+            cursor = max(cursor, note.resumed)
+    return (elapsed + (row.ended - cursor)) // timedelta(minutes=1)
+
+
 def sleep_state(db, family, child, start, conflict=False):
     query = select(SleepStart).filter_by(child_id=child, family_id=family)
     if start:
         query = query.where(SleepStart.occurred >= start, SleepStart.recorded >= start)
     items = []
     history = []
-    for row in db.scalars(
+    rows = db.scalars(
         query.order_by(SleepStart.occurred.desc(), SleepStart.recorded.desc()).limit(31)
-    ):
+    ).all()
+    by_sleep = {row.id: [] for row in rows}
+    if rows:
+        for note in db.scalars(
+            select(SleepNote)
+            .where(SleepNote.sleep_id.in_(list(by_sleep)))
+            .order_by(SleepNote.occurred, SleepNote.recorded, SleepNote.request_id)
+        ):
+            by_sleep[note.sleep_id].append(note)
+    for row in rows:
+        notes = by_sleep[row.id]
         entry = SleepEntry(
-            sleep_id=row.id, occurred=row.occurred.astimezone(UTC), author=row.author
+            notes=[
+                NightNote(
+                    occurred=n.occurred.astimezone(UTC),
+                    resumed=(n.resumed or n.occurred).astimezone(UTC),
+                    disputed=n.resumed is None,
+                    author=n.author,
+                )
+                for n in notes
+            ],
+            sleep_id=row.id,
+            occurred=row.occurred.astimezone(UTC),
+            author=row.author,
         )
         if row.ended is None:
             items.append(entry)
@@ -652,14 +693,57 @@ def sleep_end(body: WakeRequest, request: Request, current: Current, db: DB) -> 
         ):
             raise HTTPException(409, "request_mismatch")
         return sleep_state(db, family, child, start)
+    return finish_or_note(body, current, db, actor, family, child, start, now, None)
+
+
+@router.post("/sleep-night", operation_id="sleepNight")
+def sleep_night(body: NightRequest, request: Request, current: Current, db: DB) -> SleepState:
+    scope = sleep_write(body, request, current, db, "wake")
+    if db.scalar(select(SleepStart.id).filter_by(end_actor=scope[0], end_request=body.request_id)):
+        raise HTTPException(409, "request_mismatch")
+    return finish_or_note(body, current, db, *scope, body.resumed)
+
+
+def finish_or_note(body, current, db, actor, family, child, start, now, resumed):
+    note = db.get(SleepNote, (actor, body.request_id))
+    if note:
+        if (note.sleep_id, note.target, note.occurred, note.resumed) != (
+            body.sleep_id,
+            body.target,
+            body.occurred,
+            resumed,
+        ):
+            raise HTTPException(409, "request_mismatch")
+        return sleep_state(db, family, child, start, resumed is None)
     row = db.scalar(
         select(SleepStart).filter_by(id=body.sleep_id, child_id=child, family_id=family)
     )
     if not row or (start and min(row.occurred, row.recorded) < start):
         raise HTTPException(409, "care_unavailable")
-    if row.ended:
-        return sleep_state(db, family, child, start, True)
-    if body.occurred < row.occurred:
+    if body.occurred < row.occurred or (
+        resumed and not body.occurred < resumed <= (row.ended or now)
+    ):
+        raise HTTPException(409, "care_time")
+    if resumed or row.ended:
+        db.add(
+            SleepNote(
+                actor=actor,
+                request_id=body.request_id,
+                sleep_id=row.id,
+                author=current[2].nickname,
+                target=body.target,
+                occurred=body.occurred,
+                resumed=resumed,
+                recorded=now,
+            )
+        )
+        db.flush()
+        result = sleep_state(db, family, child, start, resumed is None)
+        db.commit()
+        return result
+    if db.scalar(
+        select(SleepNote.actor).filter_by(sleep_id=row.id).where(SleepNote.resumed > body.occurred)
+    ):
         raise HTTPException(409, "care_time")
     row.ended = body.occurred.astimezone(UTC)
     row.end_recorded = now
@@ -877,7 +961,7 @@ def checklist(body, current, db, *, sending, candidates=False):
             add(
                 f"finished:{row.sleep_id}",
                 row.occurred,
-                f"入睡 · {row.author}，睡了 {int((row.ended - row.occurred).total_seconds() // 60)} 分钟 · 醒来记录人 {row.end_author}",
+                f"入睡 · {row.author}，睡了 {asleep_minutes(row)} 分钟 · 醒来记录人 {row.end_author}",
                 ended=row.ended,
             )
     elif grant.category == "food":

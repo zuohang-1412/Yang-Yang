@@ -143,3 +143,15 @@ class MedicationShare(Base):
     occurred: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     withdrawn: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SleepNote(Base):
+    __tablename__ = "sleep_notes"
+    actor: Mapped[UUID] = mapped_column(primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(primary_key=True)
+    sleep_id: Mapped[UUID] = mapped_column(ForeignKey("sleep_starts.id"), index=True)
+    author: Mapped[str]
+    target: Mapped[str]
+    occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resumed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))

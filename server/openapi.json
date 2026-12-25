@@ -4241,6 +4241,14 @@
             "title": "Ended",
             "type": "string"
           },
+          "notes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NightNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "occurred": {
             "format": "date-time",
             "title": "Occurred",
@@ -6130,6 +6138,76 @@
           "nickname"
         ],
         "title": "Nickname",
+        "type": "object"
+      },
+      "NightNote": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "disputed": {
+            "title": "Disputed",
+            "type": "boolean"
+          },
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "resumed": {
+            "format": "date-time",
+            "title": "Resumed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurred",
+          "resumed",
+          "disputed",
+          "author"
+        ],
+        "title": "NightNote",
+        "type": "object"
+      },
+      "NightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "occurred": {
+            "format": "date-time",
+            "title": "Occurred",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "resumed": {
+            "format": "date-time",
+            "title": "Resumed",
+            "type": "string"
+          },
+          "sleepId": {
+            "format": "uuid",
+            "title": "Sleepid",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 110,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "occurred",
+          "requestId",
+          "sleepId",
+          "resumed"
+        ],
+        "title": "NightRequest",
         "type": "object"
       },
       "ParentCandidate": {
@@ -9584,6 +9662,14 @@
           "author": {
             "title": "Author",
             "type": "string"
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NightNote"
+            },
+            "title": "Notes",
+            "type": "array"
           },
           "occurred": {
             "format": "date-time",
@@ -23086,6 +23172,89 @@
           }
         ],
         "summary": "Sleep End"
+      }
+    },
+    "/v1/sleep-night": {
+      "post": {
+        "operationId": "sleepNight",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SleepState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sleep Night"
       }
     },
     "/v1/sleep-start": {

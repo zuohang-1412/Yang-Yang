@@ -167,7 +167,19 @@ class WakeRequest(SleepRequest):
     sleep_id: UUID
 
 
+class NightRequest(WakeRequest):
+    resumed: AwareDatetime
+
+
+class NightNote(Model):
+    occurred: AwareDatetime
+    resumed: AwareDatetime
+    disputed: bool
+    author: str
+
+
 class SleepEntry(Model):
+    notes: list[NightNote] = Field(default=[])
     sleep_id: UUID
     occurred: AwareDatetime
     author: str
