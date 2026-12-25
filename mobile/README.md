@@ -697,3 +697,13 @@ yangyang --here flutter test --no-pub --no-uninstall -d "$DEVICE" --dart-define=
 ## v0.14.5 记一次亲喂时长
 
 沿用 v0.14.4 双轮参数及独立服务，首轮起保留安装，按虚构账号依次提供一次建家和第二次建档模拟同意。两名孩子分别保存瓶喂和仅时长的 15 分钟亲喂，注入离线提交 18 分钟，退出重进核对草稿。隐藏弟弟入口后冷启，核对原会话，恢复入口并复查历史。第二轮从服务响应确认只有原两条，手动提交后重进，核对表单清空、18 分钟仅一条和旧记录不变。
+
+## v0.14.6 记录入睡
+
+在隔离服务为虚构账号提供首次建家和第二个孩子的一次性建档同意。使用同一模拟器、账号和回环端口运行两轮，第二轮追加 --dart-define=RESTORE=true。Android 先反向转发端口。
+
+```sh
+yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=YY_API_ORIGIN="$ORIGIN" --dart-define=PHONE="$PHONE" --dart-define=CUSTOM=true integration_test/child_home_test.dart
+```
+
+本例在传输层注入离线和回执丢失，确认原时间和会话摘要，服务端仍执行实际核权。

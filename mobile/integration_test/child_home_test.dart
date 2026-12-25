@@ -16,7 +16,7 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
-  bool offline = false;
+  bool offline = false, loseStart = false;
   List<FeedEntry> history = [];
 
   @override
@@ -34,6 +34,10 @@ class _Link extends Transport {
     if (offline) throw const ApiFailure('network');
 
     final response = await super.send(method, path, body: body, token: token);
+    if (loseStart && path.endsWith('/sleep-start')) {
+      loseStart = false;
+      throw const ApiFailure('network');
+    }
     if (path.endsWith('/feed-history')) {
       history = FeedHistory.fromJson(response).items;
     }
@@ -334,6 +338,36 @@ void main() {
       final label = t.widget<Text>(find.textContaining(' · 豆豆（').last).data!;
       await hit(label);
       await see('新建并记一次');
+      await hit('记录入睡（按授权共享）');
+      const stamp = 'sleep-check-start';
+      if (!restore) {
+        await see('当前没有可见');
+        link.offline = true;
+        await hit('确认现在入睡');
+        await see('本机草稿待核验');
+        link.offline = false;
+        await hit('重新核权');
+        await see('待核验草稿');
+        await see('当前没有可见');
+        link.loseStart = true;
+        await hit('按原时间重试');
+        await see('本机草稿待核验');
+        await hit('重新核权');
+      }
+      await see('睡眠中 · 入睡于');
+      await see('记录人 · 小禾');
+      await see('待核验草稿');
+      final start = t.widget<Text>(find.textContaining('睡眠中 · 入睡于')).data!;
+      if (restore) {
+        expect(start, await vault.read(key: stamp));
+        await hit('按原时间重试');
+        await see('已记录入睡');
+        await see(start);
+        expect(find.textContaining('待核验草稿'), findsNothing);
+      } else {
+        await vault.write(key: stamp, value: start);
+      }
+      await hit('返回');
       if (common) await feed('记录一次喂养（按授权共享）', '豆豆');
       if (!restore) {
         for (final name in ['洗澡', '散步']) {

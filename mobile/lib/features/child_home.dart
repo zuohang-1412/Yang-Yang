@@ -1,3 +1,4 @@
+import 'sleep.dart';
 import 'feeding.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -332,6 +333,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                 ),
               ),
               child: const Text('记录一次喂养（按授权共享）'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      SleepPage(widget.repo, child.target, child.label),
+                ),
+              ),
+              child: const Text('记录入睡（按授权共享）'),
             ),
             Wrap(
               spacing: 8,

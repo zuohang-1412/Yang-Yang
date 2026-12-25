@@ -74,3 +74,17 @@ class Feeding(Base):
     note: Mapped[str]
     feeder: Mapped[str]
     merged_into: Mapped[str]
+
+
+class SleepStart(Base):
+    __tablename__ = "sleep_starts"
+    __table_args__ = (UniqueConstraint("author_id", "request_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    family_id: Mapped[UUID]
+    child_id: Mapped[UUID] = mapped_column(unique=True)
+    author_id: Mapped[UUID]
+    author: Mapped[str]
+    request_id: Mapped[UUID]
+    target: Mapped[str]
+    occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))

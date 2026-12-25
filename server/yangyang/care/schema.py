@@ -152,3 +152,18 @@ class FeedEntry(FeedValues):
 class FeedHistory(Model):
     items: list[FeedEntry]
     conflict: str
+
+
+class SleepRequest(FeedScope):
+    occurred: AwareDatetime
+    request_id: UUID
+
+
+class SleepEntry(Model):
+    occurred: AwareDatetime
+    author: str
+
+
+class SleepState(Model):
+    items: list[SleepEntry]
+    conflict: bool

@@ -11,7 +11,7 @@ from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Problem
 
-from .models import CareGrant, CareSample, Feeding
+from .models import CareGrant, CareSample, Feeding, SleepStart
 from .schema import (
     CareDecision,
     CareInvitation,
@@ -31,6 +31,9 @@ from .schema import (
     ManagedChildren,
     SampleReceipt,
     SampleRequest,
+    SleepEntry,
+    SleepRequest,
+    SleepState,
 )
 from .scope import current_grant, eligible, lock_scope
 
@@ -372,7 +375,7 @@ def managed_children(request: Request, current: Current, db: DB) -> ManagedChild
     return ManagedChildren(items=items)
 
 
-def feed_scope(body, request, current, db, write):
+def record_scope(body, request, current, db, write, category="food"):
 
     if "/" not in body.target:
         try:
@@ -380,7 +383,7 @@ def feed_scope(body, request, current, db, write):
         except ValueError:
             raise HTTPException(404, "care_unavailable") from None
         grant, _, now = use_scope(
-            db, CareScope(grant_id=grant_id, category="food"), current[1].account_id, write=write
+            db, CareScope(grant_id=grant_id, category=category), current[1].account_id, write=write
         )
         if grant.recipient_id != current[1].account_id:
             raise HTTPException(404, "care_unavailable")
@@ -429,14 +432,14 @@ def feed_result(rows, conflict=""):
 
 @router.post("/feed-history", operation_id="feedHistory")
 def feed_history(body: FeedScope, request: Request, current: Current, db: DB) -> FeedHistory:
-    family, child, start, _ = feed_scope(body, request, current, db, False)
+    family, child, start, _ = record_scope(body, request, current, db, False)
     return feed_result(feed_list(db, family, child, start))
 
 
 @router.post("/feed-record", operation_id="feedRecord")
 def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -> FeedHistory:
     actor = current[1].account_id
-    family, child, start, now = feed_scope(body, request, current, db, True)
+    family, child, start, now = record_scope(body, request, current, db, True)
     if body.occurred > now or (start and body.occurred < start):
         raise HTTPException(409, "care_time")
     values = body.model_dump(exclude={"candidate", "decision"})
@@ -480,5 +483,59 @@ def feed_record(body: FeedRequest, request: Request, current: Current, db: DB) -
     )
     db.flush()
     result = feed_result(feed_list(db, family, child, start))
+    db.commit()
+    return result
+
+
+def sleep_state(row, family, start, conflict=False):
+    visible = (
+        row
+        and row.family_id == family
+        and (start is None or min(row.occurred, row.recorded) >= start)
+    )
+    return SleepState(
+        items=[SleepEntry(occurred=row.occurred, author=row.author)] if visible else [],
+        conflict=conflict,
+    )
+
+
+@router.post("/sleep-current", operation_id="sleepCurrent")
+def sleep_current(body: FeedScope, request: Request, current: Current, db: DB) -> SleepState:
+    family, child, start, _ = record_scope(body, request, current, db, False, "sleep")
+    row = db.scalar(select(SleepStart).filter_by(child_id=child))
+    return sleep_state(row, family, start)
+
+
+@router.post("/sleep-start", operation_id="sleepStart")
+def sleep_start(body: SleepRequest, request: Request, current: Current, db: DB) -> SleepState:
+    actor = current[1].account_id
+    family, child, start, now = record_scope(body, request, current, db, True, "sleep")
+    if body.occurred > now or (start and body.occurred < start):
+        raise HTTPException(409, "care_time")
+    # 同一档案可来自不同家庭，单独的家庭锁无法保护空行。
+    for key in (f"sleep:{child}", f"start:{actor}:{body.request_id}"):
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    # 等锁可能跨过授权截止时间，重查当前资格和服务时间。
+    family, child, start, now = record_scope(body, request, current, db, True, "sleep")
+    previous = db.scalar(select(SleepStart).filter_by(author_id=actor, request_id=body.request_id))
+    if previous:
+        if previous.target != body.target or previous.occurred != body.occurred:
+            raise HTTPException(409, "request_mismatch")
+        return sleep_state(previous, family, start)
+    row = db.scalar(select(SleepStart).filter_by(child_id=child))
+    if row:
+        if not sleep_state(row, family, start).items:
+            raise HTTPException(409, "care_unavailable")
+        return sleep_state(row, family, start, True)
+    row = SleepStart(
+        **body.model_dump(),
+        family_id=family,
+        child_id=child,
+        author_id=actor,
+        author=current[2].nickname,
+        recorded=now,
+    )
+    db.add(row)
+    result = sleep_state(row, family, start)
     db.commit()
     return result
