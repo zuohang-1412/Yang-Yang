@@ -193,20 +193,25 @@ void main() {
       expect(find.textContaining('虚构旧信'), findsNothing);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      await wait('2025');
+      await wait('全部年份');
     }
 
     await checkPreview(2);
-    await hit('2024');
+    await hit('全部年份');
+    await hit('2024 年');
     await wait('虚构雪夜');
     expect(find.text('虚构新年'), findsNothing);
+    await hit('2024 年');
     await hit('全部年份');
     link.inject = true;
     await refresh();
     await wait('虚构共读一');
+    await hit('全部人物');
     await hit('小禾 · 同名家 · 虚构成员二');
     await wait('虚构共读二');
     expect(find.text('虚构共读一'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('archive-person')));
+    await t.pumpAndSettle();
     await hit('全部人物');
     link.inject = false;
     link.offline = true;
@@ -215,17 +220,18 @@ void main() {
     expect(find.text('虚构共读二'), findsNothing);
     link.offline = false;
     await refresh();
-    await wait('共享内容仅供查看。下载原件需回来源核验，导出和转交须分别授权。');
+    await wait('虚构新年');
     expect(find.text('虚构共读一'), findsNothing);
     await hit('往事归档');
     await wait('虚构旧信');
+    await hit('记录详情与编辑');
     await hit('移出往事归档');
     await hit('仅本机');
     await wait('已移出往事归档');
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await wait('2023');
-    await hit('2023');
+    await hit('全部年份');
+    await hit('2023 年');
     await wait('虚构旧信');
     await hit('回收站');
     await wait('本机回收站为空');
@@ -260,7 +266,7 @@ void main() {
     await checkTrash(true);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await wait('2025');
+    await wait('全部年份');
     expect(find.text('虚构旧信'), findsNothing);
     await checkPreview(2);
     await hit('回收站');

@@ -9,10 +9,13 @@ import 'media_groups.dart';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'backup_copy.dart' show EmitBytes;
+import '../api/client.g.dart';
+import 'account_storage.dart';
+import 'identity/data/identity_repository.dart';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'offline_record.dart' show decodePhoto;
+import 'offline_record.dart' show decodePhoto, recordAcceptsEmptyBody;
 
 import 'family_space.dart';
 import 'birthday_rule.dart';
@@ -33,6 +36,9 @@ import 'backup_scope.dart' show personalEligible;
 import 'backup_manifest.dart';
 import 'archive_marks.dart';
 
+export 'account_storage.dart' show serverRecordsEnabled;
+
+part 'private_records.dart';
 part 'favorite_store.dart';
 part 'recovery_store.dart';
 part 'story_export.dart';
@@ -44,7 +50,7 @@ part 'restore_store.dart';
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
   Future<void> createUses() async {
     await customStatement(
       '''CREATE TABLE IF NOT EXISTS inventory_uses(
@@ -93,8 +99,14 @@ class _Database extends GeneratedDatabase {
       "CREATE TABLE IF NOT EXISTS derivatives(kind TEXT,id TEXT,search TEXT,preview BLOB,recommendation TEXT,copy_id TEXT)",
     );
     await customStatement(
-      'CREATE TABLE IF NOT EXISTS life_out(id TEXT PRIMARY KEY,pending INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS life_out(id TEXT PRIMARY KEY,pending INTEGER NOT NULL,generation INTEGER NOT NULL DEFAULT 0)',
     );
+    final columns = await customSelect('PRAGMA table_info(life_out)').get();
+    if (!columns.any((column) => column.read<String>('name') == 'generation')) {
+      await customStatement(
+        'ALTER TABLE life_out ADD COLUMN generation INTEGER NOT NULL DEFAULT 0',
+      );
+    }
     for (final event in ['INSERT', 'UPDATE']) {
       // A merge must admit an owned record and its reference before its bytes.
       await customStatement(
@@ -165,7 +177,9 @@ class _Database extends GeneratedDatabase {
       if (from < 7) await addPast();
       if (from < 8) await addTrash();
       await createRetention();
-      if (from < 14) await createInventory();
+      // Trial schema 14 added life_out.generation, while dev schema 14
+      // added inventory. Both sets of tables can be created idempotently.
+      if (from <= 14) await createInventory();
       if (from < 15) await createBatches();
       if (from >= 14 && from < 16) {
         // Rebuild both tables together so the batch FK follows the new parent.
@@ -265,6 +279,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
   String? approval,
   String? recordId,
   DiaryEdit? edit,
+  Map<String, dynamic>? changes,
   bool trash = false,
   int trashDays = 30,
   bool includeTrash = false,
@@ -273,10 +288,7 @@ Future<List<Map<String, dynamic>>> diaryRows(
   return _queued(owner, (db) async {
     if (edit != null) {
       final text = edit.text.trim();
-      if (append != null ||
-          !edit.active() ||
-          (!trash && text.isEmpty) ||
-          text.runes.length > 500) {
+      if (append != null || !edit.active() || text.runes.length > 500) {
         throw StateError('invalid edit');
       }
       final old = await db
@@ -295,12 +307,24 @@ Future<List<Map<String, dynamic>>> diaryRows(
           !edit.active()) {
         throw StateError('stale');
       }
+      if (!trash &&
+          text.isEmpty &&
+          !(serverRecordsEnabled &&
+              recordAcceptsEmptyBody(
+                payload['kind'] as String? ?? '日记',
+                appointment: payload['date'] == true,
+                media: payload['photo'] != null || payload['video'] != null,
+              ))) {
+        throw StateError('invalid edit');
+      }
       if ((payload['version'] ?? 0) != edit.version) {
-        if (trash) throw StateError('changed');
+        if (trash || changes != null) throw StateError('changed');
         await db.customStatement('INSERT OR REPLACE INTO drafts VALUES (?,?)', [
           edit.id,
           text,
         ]);
+      } else if (serverRecordsEnabled && trash && trashDays == 0) {
+        await _remove(db, 'diary', edit.id, 'confirmed');
       } else {
         await db.customStatement('DELETE FROM drafts WHERE id=?', [edit.id]);
         if (trash) {
@@ -317,6 +341,32 @@ Future<List<Map<String, dynamic>>> diaryRows(
           payload['backup'] = false;
         } else {
           payload['body'] = text;
+          if (changes != null) {
+            // A field edit cannot transfer ownership, change the audience,
+            // replace a granted attachment or authorize a pending share.
+            final allowed = {
+              'occurredAt',
+              if (payload['date'] == true)
+                'place'
+              else if ((payload['kind'] ?? '日记') == '日记')
+                'title',
+              if (payload['kind'] == '购物清单') 'shopping',
+              if (payload['kind'] == '账目') 'cents',
+              if (payload['kind'] == '健康') 'temperature',
+              if (payload['kind'] == '日程') 'starts',
+            };
+            if (!serverRecordsEnabled || !allowed.containsAll(changes.keys)) {
+              throw StateError('invalid field');
+            }
+            for (final field in changes.entries) {
+              if (field.value == null) {
+                payload.remove(field.key);
+              } else {
+                payload[field.key] = field.value;
+              }
+            }
+            payload.remove('approval');
+          }
         }
         payload.remove('textPending');
         payload['version'] = edit.version + 1;
@@ -334,6 +384,8 @@ Future<List<Map<String, dynamic>>> diaryRows(
       }
       final story = const Uuid().v4();
       final clip = append.remove('_clip') as ClipViewer?;
+      final staged = append.remove('_stagedClip') as StagedClip?;
+      if (staged != null && clip == null) throw StateError('probe');
       if (clip != null) {
         if (append['kind'] != '时光日记' ||
             append['recipients'] != null ||
@@ -344,11 +396,11 @@ Future<List<Map<String, dynamic>>> diaryRows(
         var size = 0, part = 0;
         var container = false;
         Stream<Uint8List> chunks() async* {
-          while (true) {
+          while (staged == null || size < staged.size) {
             if (appendActive?.call() != true) throw StateError('session');
-            final chunk = (await clipChannel.invokeMethod<Uint8List>(
-              'readVideo',
-            ))!;
+            final chunk = staged == null
+                ? (await clipChannel.invokeMethod<Uint8List>('readVideo'))!
+                : await staged._read(size, min(131072, staged.size - size));
             if (chunk.isEmpty) break;
             if (size == 0) {
               container =
@@ -456,11 +508,15 @@ Future<void> editTitle(
   TodoRow row,
   String title,
   Future<bool> Function() verify, {
+  int? dueMs,
   bool shared = false,
   bool confirmed = false,
 }) => _queued(owner, (db) async {
   if (!await verify() || todoTitle(title) != title) {
     throw StateError('identity');
+  }
+  if (dueMs != null && (row.mine != 0 || row.peer != 0)) {
+    throw StateError('completed');
   }
   final active = await db
       .customSelect(
@@ -482,18 +538,26 @@ Future<void> editTitle(
     title,
   ]);
   if (shared) return;
+  // A full-page edit updates content and deadline together. Never move a
+  // completed task or overwrite a deadline changed while the page was open.
   final count = await db.customUpdate(
-    "UPDATE todos SET title=? WHERE deleted_ms=0 AND author=? AND id=? AND title=? AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%')",
+    "UPDATE todos SET title=?${dueMs == null ? '' : ',due_ms=?'} "
+    "WHERE deleted_ms=0 AND author=? AND id=? AND title=? "
+    "AND (assignment_state IS NULL OR assignment_state LIKE 'draft:%') "
+    "AND due_ms=? AND mine=? AND peer=?",
     variables: [
       Variable.withString(title),
+      if (dueMs != null) Variable.withInt(dueMs),
       Variable.withString(owner),
       Variable.withString(row.id),
       Variable.withString(row.title),
+      Variable.withInt(row.due),
+      Variable.withInt(row.mine),
+      Variable.withInt(row.peer),
     ],
   );
-  if (count == 1) {
-    await db.customStatement('DELETE FROM drafts WHERE id=?', [key]);
-  }
+  if (count != 1) throw StateError('changed');
+  await db.customStatement('DELETE FROM drafts WHERE id=?', [key]);
 });
 
 Future<void> reopenLocal(
@@ -579,6 +643,7 @@ Future<void> trashRow(
   Future<bool> Function() verify, {
   int? remoteMs,
   int? days,
+  bool permanent = false,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('identity');
   if (days != null) {
@@ -612,6 +677,10 @@ Future<void> trashRow(
       ) !=
       1) {
     throw StateError('stale');
+  }
+  if (permanent) {
+    await _remove(db, 'todos', row.id, 'permanent');
+    if (!await verify()) throw StateError('identity');
   }
 });
 
@@ -807,8 +876,13 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
           'CREATE TEMP TRIGGER invalidate_$op AFTER $op ON diary BEGIN INSERT OR IGNORE INTO invalidated VALUES(old.id); END',
         );
       }
+      final records = await _AccountRecords.open(owner);
+      final before = await records?.prepare(db);
       await _sweep(db, owner, DateTime.now());
       final result = await action(db);
+      if (records != null && before != null) {
+        await records.save(db, before);
+      }
       await _clearArchivedDerivatives(db, owner);
       for (final row
           in await db.customSelect('SELECT id FROM invalidated').get()) {
@@ -855,6 +929,45 @@ typedef HomeSummary = ({
   List<({String id, String past, String title, int due})> todos,
   List<({String subject, bool date, String day})> recent,
 });
+
+Future<HomeSummary> serverHomeSummary(
+  IdentityRepository repo,
+  String owner,
+  DateTime date,
+) async {
+  final start = DateTime(date.year, date.month, date.day);
+  final end = DateTime(date.year, date.month, date.day + 1);
+  final result = await repo.authenticatedOwner(
+    owner,
+    (api, token) => api.privateRecordOverview(
+      RecordOverviewWindow(
+        startMs: start.millisecondsSinceEpoch,
+        endMs: end.millisecondsSinceEpoch,
+      ),
+      token,
+    ),
+  );
+  return (
+    todayRecords: 0,
+    todayTodos: result.todayTasks,
+    todos: [
+      for (final task in result.tasks)
+        (id: task.record, past: task.past, title: task.title, due: task.dueMs),
+    ],
+    recent: [
+      for (final row in result.recent)
+        if (DateTime.tryParse(row.when) case final DateTime recordedAt)
+          (
+            subject: row.subject,
+            date: row.appointment,
+            day: calendarDay(recordedAt.toLocal()),
+          ),
+    ],
+  );
+}
+
+Future<void> migrateExistingAccountRecords(String owner) =>
+    _queued(owner, (_) async {});
 
 // 首页只展示两条记录的对象和日期，正文与草稿留在日记内。
 Future<HomeSummary> homeSummary(
@@ -1180,6 +1293,18 @@ Future<int> managePreviewCache(
   return n;
 });
 
+// A delayed deletion may withdraw only the sharing round that was sent.
+Future<Map<String, int>> _pendingStops(_Database db) async => {
+  for (final row
+      in await db
+          .customSelect('SELECT id, generation FROM life_out WHERE pending=1')
+          .get())
+    row.read<String>('id'): row.read<int>('generation'),
+};
+
+Future<Map<String, int>> pendingLifeStops(String owner) =>
+    _queued(owner, _pendingStops);
+
 Future<List<String>> pendingLife(
   String owner, {
   String? complete,
@@ -1196,20 +1321,53 @@ Future<List<String>> pendingLife(
     if (data['trashedAt'] != null || data['recipients'] == null) {
       throw StateError('deleted');
     }
-    await db.customStatement('INSERT OR IGNORE INTO life_out VALUES(?,0)', [
-      begin,
-    ]);
+    await db.customStatement(
+      'INSERT INTO life_out(id, pending, generation) VALUES(?, 0, ?) '
+      'ON CONFLICT(id) DO UPDATE SET generation=excluded.generation WHERE life_out.pending=0',
+      [begin, data['shareGeneration'] ?? 0],
+    );
   }
   if (complete != null) {
     await db.customStatement('DELETE FROM life_out WHERE id=? AND pending=1', [
       complete,
     ]);
   }
-  return (await db
-          .customSelect('SELECT id FROM life_out WHERE pending=1')
-          .get())
-      .map((r) => r.read<String>('id'))
-      .toList();
+  return (await _pendingStops(db)).keys.toList();
+});
+
+void resetTextShare(Map<String, dynamic> data, int generation) {
+  data
+    ..remove('textPending')
+    ..remove('approval')
+    ..remove('textSharedVersion')
+    ..remove('recipients')
+    ..['shareGeneration'] = generation
+    ..['textSharingStopped'] = true;
+}
+
+Future<void> rememberStoppedShare(
+  String owner,
+  String id,
+  int generation,
+  bool Function() active,
+) => _queued(owner, (db) async {
+  if (!active()) return;
+  final stored = await db
+      .customSelect(
+        'SELECT payload FROM diary WHERE id=? AND author=?',
+        variables: [Variable.withString(id), Variable.withString(owner)],
+      )
+      .getSingleOrNull();
+  if (stored == null || !active()) return;
+  final data =
+      jsonDecode(stored.read<String>('payload')) as Map<String, dynamic>;
+  // Another device may already have confirmed a new share since this stop.
+  if ((data['shareGeneration'] ?? 0) >= generation) return;
+  resetTextShare(data, generation);
+  await db.customStatement(
+    'UPDATE diary SET payload=? WHERE id=? AND author=?',
+    [jsonEncode(data), id, owner],
+  );
 });
 
 // Only a local intent. life_out separately tracks possible remote copies.
@@ -1219,6 +1377,7 @@ Future<void> markTextPending(
   bool pending, {
   String? approval,
   List<Map<String, dynamic>>? selection,
+  int? restartGeneration,
   bool Function()? active,
 }) => _queued(owner, (db) async {
   final id = row['id'] as String;
@@ -1233,6 +1392,9 @@ Future<void> markTextPending(
   if (data['author'] != owner ||
       row['author'] != owner ||
       data['trashedAt'] != null ||
+      data['shareGeneration'] != row['shareGeneration'] ||
+      data['textSharingStopped'] != row['textSharingStopped'] ||
+      (data['textSharingStopped'] == true && restartGeneration == null) ||
       data['version'] != row['version'] ||
       data['body'] != row['body'] ||
       active?.call() == false ||
@@ -1242,6 +1404,21 @@ Future<void> markTextPending(
       jsonEncode(data['recipients']) != jsonEncode(row['recipients'])) {
     throw StateError('changed');
   }
+  if (selection != null &&
+      jsonEncode(data) != jsonEncode({...row}..remove('id'))) {
+    throw StateError('changed');
+  }
+  if (restartGeneration != null) {
+    if (!pending ||
+        selection == null ||
+        restartGeneration <= 0 ||
+        restartGeneration < (data['shareGeneration'] ?? 0)) {
+      throw StateError('changed');
+    }
+    // Re-select from scratch. Journal and member restrictions still apply.
+    resetTextShare(data, restartGeneration);
+    data.remove('textSharingStopped');
+  }
   if (selection != null) {
     if (!pending ||
         data['recipients'] != null ||
@@ -1249,8 +1426,7 @@ Future<void> markTextPending(
         !canShareIn(data, selection.first['family']) ||
         selection.any(
           (p) => p['family'] != selection.first['family'] || p['id'] == owner,
-        ) ||
-        jsonEncode({...data, 'id': id}) != jsonEncode(row)) {
+        )) {
       throw StateError('changed');
     }
     data['recipients'] = selection;
@@ -1265,6 +1441,7 @@ Future<void> markTextPending(
     if (data['approval'] != row['approval']) throw StateError('changed');
     data.remove('approval');
     data.remove('textPending');
+    data['textSharedVersion'] = data['version'] ?? 0;
   }
   await db.customStatement(
     'UPDATE diary SET payload=? WHERE id=? AND author=?',
@@ -1551,6 +1728,109 @@ Future<void> setJournalPeople(
 const clipChannel = MethodChannel('yangyang/reminders');
 const clipLimit = 50 * 1024 * 1024;
 typedef ClipViewer = Future<void> Function(Uri url);
+
+const journalMediaLimit = 9;
+
+sealed class JournalMedia {}
+
+final class PickedPhoto extends JournalMedia {
+  PickedPhoto(this.bytes);
+  final Uint8List bytes;
+}
+
+Future<List<JournalMedia>> pickJournalMedia({
+  int limit = journalMediaLimit,
+}) async {
+  if (limit <= 0) return [];
+  final count = min(limit, journalMediaLimit);
+  final items = await clipChannel.invokeListMethod<Object?>(
+    'pickJournalMedia',
+    count,
+  );
+  if (items == null) return [];
+  const invalid = FormatException('请重新选择照片或视频');
+  final ids = <String>{};
+  try {
+    if (items.length > count) throw invalid;
+    return items.map<JournalMedia>((item) {
+      if (item is Uint8List) return PickedPhoto(item);
+      if (item case {'id': final String id, 'size': final int size}) {
+        if (id.isEmpty || !ids.add(id) || size < 12) throw invalid;
+        if (size > clipLimit) throw PlatformException(code: 'size');
+        return StagedClip._(id, size);
+      }
+      throw invalid;
+    }).toList();
+  } catch (_) {
+    // The native picker has handed over the whole batch, even entries after
+    // a malformed one. Release each handle once if we can't accept the batch.
+    for (final item in items) {
+      if (item case {'id': final String id} when id.isNotEmpty) ids.add(id);
+    }
+    await Future.wait(
+      ids.map((id) => clipChannel.invokeMethod<void>('closeStagedVideo', id)),
+    );
+    rethrow;
+  }
+}
+
+/// A picker handle, never a database row. Explicit offsets keep a seek or
+/// failed save from consuming the next preview or save attempt.
+final class StagedClip extends JournalMedia {
+  StagedClip._(this._id, this.size);
+  final String _id;
+  final int size;
+  bool _closed = false;
+
+  Future<Uint8List> _read(int offset, int length) async {
+    if (_closed) throw StateError('closed');
+    final bytes = await clipChannel.invokeMethod<Uint8List>('readStagedVideo', {
+      'id': _id,
+      'offset': offset,
+      'length': length,
+    });
+    if (_closed || bytes == null || bytes.length != length) {
+      throw StateError('read');
+    }
+    return bytes;
+  }
+
+  Future<void> preview(ClipViewer view, bool Function() active) async {
+    if (_closed || !active()) throw StateError('closed');
+    await _serveClip(
+      null,
+      '',
+      size,
+      () => !_closed && active(),
+      view,
+      readRange: _read,
+    );
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    await clipChannel.invokeMethod<void>('closeStagedVideo', _id);
+  }
+}
+
+Future<void> serveSharedClip(
+  Uint8List bytes,
+  bool Function() active,
+  ClipViewer view,
+) async {
+  if (bytes.isEmpty || bytes.length > clipLimit) throw const FormatException();
+  await _serveClip(
+    null,
+    '',
+    bytes.length,
+    active,
+    view,
+    readRange: (start, length) async =>
+        Uint8List.sublistView(bytes, start, start + length),
+  );
+}
+
 Future<void> readClip(
   String owner,
   String story,
@@ -1583,6 +1863,7 @@ Future<void> _serveClip(
   String? owner,
   bool synced = false,
   Uint8List? remote,
+  Future<Uint8List> Function(int offset, int length)? readRange,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final path = '/${const Uuid().v4()}.mp4';
@@ -1624,6 +1905,14 @@ Future<void> _serveClip(
         return;
       }
       for (var offset = start; offset <= end && open && active();) {
+        if (readRange != null) {
+          final bytes = await readRange(offset, min(131072, end - offset + 1));
+          if (!open || !active()) return;
+          response.add(bytes);
+          await response.flush();
+          offset += bytes.length;
+          continue;
+        }
         Future<List<QueryRow>> fetch(_Database db) => db
             .customSelect(
               synced
@@ -1662,6 +1951,7 @@ Future<void> _serveClip(
     }
   });
   try {
+    if (!active()) throw StateError('session');
     await view(Uri.http('127.0.0.1:${server.port}', path));
   } finally {
     open = false;
@@ -1844,6 +2134,8 @@ Future<List<Map<String, dynamic>>> timelineRows(String owner) =>
  json_extract(payload,'\$.occurredAt') AS occurredAt,
  json_extract(payload,'\$.starts') AS starts,
  json_extract(payload,'\$.temperature') AS temperature,
+ json_extract(payload,'\$.title') AS title,
+ json_extract(payload,'\$.date') AS date,
  substr(json_extract(payload,'\$.body'),1,100) AS body,
  json_type(payload,'\$.photo') AS photo,
  json_type(payload,'\$.video') AS video

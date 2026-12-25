@@ -2,14 +2,21 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app/design.dart';
 import 'anniversary.dart';
-import 'archive_marks.dart';
 import 'archive_formats.dart';
+import 'archive_marks.dart';
+import 'clip_viewer.dart';
 import 'diary.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
+import 'moment.dart';
+import 'moment_record.dart';
 import 'offline_record.dart';
 import 'media_review.dart';
+
+part 'archive_browser.dart';
+part 'archive_entry.dart';
 
 class Moment {
   const Moment(
@@ -19,16 +26,27 @@ class Moment {
     this.kind,
     this.title, {
     this.tags = const {},
+    this.clock,
+    this.recordId,
     this.rights = '本人记录',
   });
-  final Map<String, String> tags;
   final String person, label, day, kind, title, rights;
+  final String? clock, recordId;
+  final Map<String, String> tags;
+  String get category => switch (kind) {
+    '重要事件' => '日程',
+    '时光日记' => '日记',
+    _ => kind,
+  };
 }
 
-int compareMoments(Moment a, Moment b) => b.day.compareTo(a.day);
+int compareMoments(Moment a, Moment b) {
+  final date = b.day.compareTo(a.day);
+  return date == 0 ? (b.clock ?? '').compareTo(a.clock ?? '') : date;
+}
 
 String _day(Object? raw) {
-  final value = DateTime.tryParse('$raw')?.toLocal();
+  final value = DateTime.tryParse('$raw'.split(' · ').first)?.toLocal();
   return value == null ? '' : calendarDay(value);
 }
 
@@ -48,8 +66,14 @@ Iterable<Moment> localMoments(
     final subject = row['subject'] ?? '自己';
     final key =
         row['memberKey'] ?? (subject == '自己' ? 'self' : 'note:${row['id']}');
-    final date = _day(row['starts'] ?? row['occurredAt'] ?? row['time']);
-    final type = row['video'] != null
+    final stamp = row['starts'] ?? row['occurredAt'] ?? row['time'];
+    final date = _day(stamp);
+    final time = '$stamp'.contains(':')
+        ? DateTime.tryParse('$stamp')?.toLocal()
+        : null;
+    final type = row['date'] == true || row['date'] == 1
+        ? '约会'
+        : row['video'] != null
         ? '视频'
         : row['photo'] != null
         ? '照片'
@@ -58,16 +82,20 @@ Iterable<Moment> localMoments(
         : kind == '时光日记' && row['journalFamily'] != null
         ? '家庭回忆'
         : kind;
+    final title = (row['title'] as String?)?.trim() ?? '';
+    final body = (row['body'] as String?)?.trim().split('\n').first ?? '';
     final text = [
       if (kind == '健康') details(row),
-      if ((row['body'] ?? '').isNotEmpty) row['body'],
-    ].join(' · ');
+      if (title.isNotEmpty) title else if (body.isNotEmpty) body,
+    ].where((s) => s.isNotEmpty).join(' · ');
     yield Moment(
       key,
       subject,
       date,
       type,
       text.isEmpty ? type : text,
+      recordId: row['id'],
+      clock: time?.toString().substring(11, 16),
       tags: journalPeople(row),
     );
   }
@@ -85,8 +113,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
   final revision = IdentityRepository.sessionRevision.value;
   late final Timer timer;
   List<Moment> items = [];
-  String? person, year;
-  String status = '正在核对来源…';
+  String? status;
   bool away = false, background = false, loading = false;
   int generation = 0;
   bool get valid =>
@@ -108,7 +135,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
     loading = false;
     setState(() {
       items = [];
-      status = '请重新进入档案库';
+      status = null;
     });
   }
 
@@ -138,7 +165,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
       final marks = ArchiveMarks(owner);
       await marks.load();
       final next = <Moment>[];
-      var message = '共享内容仅供查看。下载原件需回来源核验，导出和转交须分别授权。';
+      var message = '';
       try {
         await marks.sync(repo);
         if (!current()) return;
@@ -160,7 +187,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
           );
         }
         for (final event in await specialDays(owner)) {
-          next.add(Moment('self', '自己', event.date, '重要事件', event.title));
+          next.add(Moment('self', '自己', event.date, '纪念日', event.title));
         }
       } catch (_) {
         next.clear();
@@ -200,140 +227,52 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
     if (valid) await refresh();
   }
 
+  Future<Map<String, dynamic>?> _read(String id) async {
+    final owner = widget.owner;
+    if (!valid || await widget.repo.diaryOwner() != owner) return null;
+    final marks = ArchiveMarks(owner);
+    await marks.load();
+    if (!valid || marks.contains(id)) return null;
+    final rows = await diaryRows(owner, recordId: id);
+    if (rows.isEmpty || await widget.repo.diaryOwner() != owner || !valid) {
+      return null;
+    }
+    return rows.single;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final labels = {
-      for (final e in items) ...{e.person: e.label, ...e.tags},
-    };
-    final names = journalLabels(labels);
-    final years = items
-        .where((e) => e.day.length >= 4)
-        .map((e) => e.day.substring(0, 4))
-        .toSet();
-    final filtered = items
-        .where(
-          (e) =>
-              (person == null ||
-                  person == e.person ||
-                  e.tags.containsKey(person)) &&
-              (year == null || e.day.startsWith(year!)),
-        )
-        .toList();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('人生档案库'),
-        actions: [
-          TextButton(
-            onPressed: valid
-                ? () => open(ArchiveFormats(widget.owner, widget.repo))
-                : null,
-            child: const Text('导出预览'),
-          ),
-          IconButton(
-            tooltip: '重新核对',
-            onPressed: () => refresh(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(status),
-            if (valid) ...[
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () => open(
-                      const Diary(
-                        initialView: DiaryView.history,
-                        archive: true,
-                      ),
-                    ),
-                    child: const Text('往事归档'),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        open(const Diary(initialView: DiaryView.anniversaries)),
-                    child: const Text('纪念日归档'),
-                  ),
-                  TextButton(
-                    onPressed: () => open(
-                      const Diary(initialView: DiaryView.history, trash: true),
-                    ),
-                    child: const Text('回收站'),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        open(MediaReview(widget.owner, widget.repo)),
-                    child: const Text('重复与相似影像'),
-                  ),
-                  TextButton(
-                    onPressed: () => open(
-                      MediaReview(widget.owner, widget.repo, archive: true),
-                    ),
-                    child: const Text('大文件与低频资料'),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 6,
-                children: [
-                  ChoiceChip(
-                    label: const Text('全部人物'),
-                    selected: person == null,
-                    onSelected: (_) => setState(() => person = null),
-                  ),
-                  for (final e in labels.entries)
-                    ChoiceChip(
-                      label: Text(e.key == 'self' ? e.value : names[e.key]!),
-                      selected: person == e.key,
-                      onSelected: (v) =>
-                          setState(() => person = v ? e.key : null),
-                    ),
-                ],
-              ),
-              Wrap(
-                spacing: 6,
-                children: [
-                  ChoiceChip(
-                    label: const Text('全部年份'),
-                    selected: year == null,
-                    onSelected: (_) => setState(() => year = null),
-                  ),
-                  for (final y in years)
-                    ChoiceChip(
-                      label: Text(y),
-                      selected: year == y,
-                      onSelected: (v) => setState(() => year = v ? y : null),
-                    ),
-                ],
-              ),
-              if (filtered.isEmpty && !loading) const Text('当前范围没有可显示的记录'),
-              for (final (i, e) in filtered.indexed) ...[
-                if (i == 0 || filtered[i - 1].day != e.day)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 18),
-                    child: Text(
-                      e.day.isEmpty ? '日期待核对' : e.day,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.history),
-                  title: Text(e.title),
-                  subtitle: Text(
-                    '${e.person == 'self' ? e.label : names[e.person]} · ${e.kind} · ${e.rights}',
-                  ),
-                ),
-              ],
-            ],
-          ],
+    if (!valid || status == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('人生档案库')),
+        body: Center(child: Text(loading ? '正在核对来源…' : '请重新进入档案库')),
+      );
+    }
+    return ArchiveBrowser(
+      items: items,
+      status: status!,
+      onRefresh: refresh,
+      onRead: _read,
+      onOpen: (tool) => open(switch (tool) {
+        ArchiveTool.memories => const Diary(
+          initialView: DiaryView.history,
+          archive: true,
         ),
-      ),
+        ArchiveTool.anniversaries => const Diary(
+          initialView: DiaryView.anniversaries,
+        ),
+        ArchiveTool.export => ArchiveFormats(widget.owner, widget.repo),
+        ArchiveTool.duplicates => MediaReview(widget.owner, widget.repo),
+        ArchiveTool.large => MediaReview(
+          widget.owner,
+          widget.repo,
+          archive: true,
+        ),
+        ArchiveTool.trash => const Diary(
+          initialView: DiaryView.history,
+          trash: true,
+        ),
+      }),
     );
   }
 }

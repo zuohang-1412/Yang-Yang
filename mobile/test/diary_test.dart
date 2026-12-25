@@ -330,9 +330,39 @@ void main() {
     expect((await localInventory('禾', () async => true)).items, isEmpty);
     expect(await diaryRows('禾'), beforeDiary);
     expect(await todoRows('禾'), beforeTodos);
+    // Trial v14 had share generations but no inventory. Dev v14 had
+    // inventory and no generation. Both must converge without losing rows.
+    final trial = sqlite3.open(file.path);
+    trial.execute("PRAGMA key = '${values[slot]}'");
+    trial.execute('DROP TABLE inventory_uses');
+    trial.execute('DROP TABLE inventory_batches');
+    trial.execute('DROP TABLE inventory');
+    trial.execute('DROP TABLE inventory_mask');
+    trial.execute("INSERT INTO life_out VALUES('trial',1,3)");
+    trial.execute('PRAGMA user_version=14');
+    trial.close();
+    expect((await localInventory('禾', () async => true)).items, isEmpty);
+    expect(await todoRows('禾'), beforeTodos);
+    final dev = sqlite3.open(file.path);
+    dev.execute("PRAGMA key = '${values[slot]}'");
+    expect(
+      dev
+          .select("SELECT generation FROM life_out WHERE id='trial'")
+          .single['generation'],
+      3,
+    );
+    dev.execute('ALTER TABLE life_out DROP COLUMN generation');
+    dev.execute('PRAGMA user_version=17');
+    dev.close();
+    expect(await diaryRows('禾'), beforeDiary);
     final v3 = sqlite3.open(file.path);
     v3.execute("PRAGMA key = '${values[slot]}'");
-    expect(v3.select('PRAGMA user_version').single['user_version'], 17);
+    expect(v3.select('PRAGMA user_version').single['user_version'], 18);
+    final out = v3.select("SELECT * FROM life_out WHERE id='trial'").single;
+    expect(out['generation'], 0);
+    expect(out['pending'], 1);
+    v3.execute("DELETE FROM life_out WHERE id='trial'");
+    v3.execute('ALTER TABLE life_out DROP COLUMN generation');
     v3.execute('DROP TABLE durable_costs');
     v3.execute('DROP TABLE inventory_uses');
     v3.execute('DROP TABLE inventory_batches');

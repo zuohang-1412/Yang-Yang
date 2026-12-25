@@ -400,6 +400,21 @@ void main() {
       await markTextPending(owner, original, false);
       expect((await diaryRows(owner)).first["textPending"], isNull);
       await pendingLife(owner, begin: id);
+      await rememberStoppedShare(owner, id, 1, () => true);
+      final stopped = (await diaryRows(owner)).first;
+      expect(stopped['recipients'], isNull);
+      await markTextPending(
+        owner,
+        stopped,
+        true,
+        restartGeneration: 1,
+        selection: [
+          {'family': '虚构家庭', 'id': '乙'},
+        ],
+      );
+      final again = (await diaryRows(owner)).first;
+      await pendingLife(owner, begin: id);
+      await markTextPending(owner, again, false);
       final row = (await diaryRows(
         owner,
         trash: true,
@@ -418,6 +433,7 @@ void main() {
           diaryVersion: row['version'],
         );
       }
+      expect(await pendingLifeStops(owner), {id: 1});
       expect(await pendingLife('虚构乙'), isEmpty);
       expect(await pendingLife(owner), [id]);
       expect(await pendingLife(owner, complete: id), isEmpty);

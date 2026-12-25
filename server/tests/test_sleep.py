@@ -195,7 +195,7 @@ def test_cross_midnight_upgrade(client, engine):
                 "public": owner["profile"]["yangyangId"],
             },
         )
-        command.upgrade(cfg, "0076")
+        command.upgrade(cfg, "head")
     row = post(client, owner, READ, {"target": key})["items"][0]
     wake = sleep(key) | {"sleepId": row["sleepId"]}
     post(client, partner, END, wake, 404)

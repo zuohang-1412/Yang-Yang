@@ -133,11 +133,22 @@ bool photoOnly(Map<String, dynamic> row) =>
         row['photoHash'] != null) &&
     (row['body'] as String).trim().isEmpty;
 
+bool recordAcceptsEmptyBody(
+  String kind, {
+  required bool appointment,
+  required bool media,
+}) => appointment || media || const {'健康', '账目', '购物清单'}.contains(kind);
+
 String sharedText(Map<String, dynamic> row) {
   if (photoOnly(row)) throw StateError('local photo');
   if (row['kind'] == null) return row['body'] as String;
+  final title = row['kind'] == '日记' && row['date'] != true
+      ? (row['title'] as String?)?.trim()
+      : null;
   return [
-    "${row['kind']} · ${row['occurredAt'] ?? row['time']}",
+    "${row['date'] == true ? '约会' : row['kind']} · ${row['occurredAt'] ?? row['time']}${title == null || title.isEmpty ? '' : ' · $title'}",
+    if (row['date'] == true)
+      if (row['place'] case final String place) '地点 $place',
     if (details(row).isNotEmpty) details(row),
     row['body'],
   ].join('\n');

@@ -319,6 +319,7 @@ class _ForegroundUpdates with WidgetsBindingObserver {
             family: s.family,
             rosterVersion: s.revision,
             record: r['id'],
+            shareGeneration: r['shareGeneration'] ?? 0,
             version: r['version'] ?? 0,
             readers: [for (final p in people) LifeReader(publicId: p.id)],
           );
@@ -356,8 +357,9 @@ class _ForegroundUpdates with WidgetsBindingObserver {
               )) {
             item.remove('textPending');
             item.remove('approval');
+            item['textSharedVersion'] = r['version'] ?? 0;
           }
-          attached?.syncStatus[check.record] = '已同步所选文字';
+          attached?.syncStatus.remove(check.record);
           await success();
         }
         if (message.isEmpty) hasWork = false;

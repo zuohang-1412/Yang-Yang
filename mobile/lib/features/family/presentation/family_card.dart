@@ -191,16 +191,25 @@ class _MembersState extends State<_Members> {
         ),
       ),
     );
-    Widget tile(String name, String role, {String? id}) {
+    Widget tile(
+      String name,
+      String role, {
+      String? id,
+      String preset = '',
+      String photo = '',
+    }) {
+      final portrait = accountPortrait(preset, photo);
       final avatar = role == '我' && id != null
-          ? ProfileAvatar(owner: id, size: 50)
+          ? ProfileAvatar(owner: id, preset: preset, photo: photo, size: 50)
+          : id != null
+          ? AvatarImage(
+              size: 50,
+              avatar: portrait?.avatar ?? 'he',
+              photo: portrait?.photo,
+            )
           : CircleAvatar(
               radius: 25,
-              backgroundColor: role == '我'
-                  ? Leaf.cream
-                  : role == '伴侣'
-                  ? Leaf.sky
-                  : Leaf.mint,
+              backgroundColor: Leaf.mint,
               child: Text(
                 name.isEmpty ? '？' : name.characters.first,
                 style: Leaf.title,
@@ -220,7 +229,7 @@ class _MembersState extends State<_Members> {
         onTap: view,
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
-          width: 86,
+          width: 100,
           child: Column(
             children: [
               avatar,
@@ -228,6 +237,8 @@ class _MembersState extends State<_Members> {
               Text(
                 name,
                 textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: Leaf.title.copyWith(fontSize: 16),
               ),
               Text(role, style: Leaf.caption.copyWith(fontSize: 13)),
@@ -237,14 +248,19 @@ class _MembersState extends State<_Members> {
       );
     }
 
-    Widget adult(FamilyMember m) =>
-        tile(m.profile.nickname, switch (m.relation) {
-          'me' => '我',
-          'partner' => '伴侣',
-          'parent' => '家长',
-          'elder' => '长辈',
-          _ => '家人',
-        }, id: m.profile.yangyangId);
+    Widget adult(FamilyMember m) => tile(
+      m.profile.nickname,
+      switch (m.relation) {
+        'me' => '我',
+        'partner' => '伴侣',
+        'parent' => '家长',
+        'elder' => '长辈',
+        _ => '家人',
+      },
+      id: m.profile.yangyangId,
+      preset: m.avatar,
+      photo: m.avatarPhoto,
+    );
     final pair = h.members
         .where((m) => m.relation == 'me' || m.relation == 'partner')
         .toList();

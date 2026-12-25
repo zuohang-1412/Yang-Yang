@@ -15,7 +15,7 @@ from yangyang.family import (
     shared_review,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401
-from yangyang.identity import models  # noqa: F401
+from yangyang.identity import models, personal_entries, records  # noqa: F401
 
 
 def migrate(connection):

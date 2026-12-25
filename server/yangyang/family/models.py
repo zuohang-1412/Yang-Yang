@@ -147,11 +147,16 @@ class MediaGrant:
     original: Mapped[bytes] = mapped_column(deferred=True)
 
 
-class PhotoGrant(MediaGrant, Base):
+class RecordMedia(MediaGrant):
+    record: Mapped[UUID | None]
+    record_time: Mapped[str | None] = mapped_column(String(40))
+
+
+class PhotoGrant(RecordMedia, Base):
     __tablename__ = "photo_grants"
 
 
-class VideoGrant(MediaGrant, Base):
+class VideoGrant(RecordMedia, Base):
     __tablename__ = "video_grants"
 
 

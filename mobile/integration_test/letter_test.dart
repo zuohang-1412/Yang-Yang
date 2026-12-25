@@ -1,5 +1,6 @@
 import 'package:yangyang/features/reminders.dart' show vault;
 import 'package:yangyang/features/diary.dart';
+import 'package:yangyang/features/diary_store.dart' show serverRecordsEnabled;
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -57,10 +58,17 @@ void main() {
     }
 
     if (!restart) {
-      await hit('私人日记');
       await hit('时光');
-
-      await hit('留一封未来的信');
+      if (serverRecordsEnabled) {
+        await t.tap(find.byKey(const ValueKey('quick-add')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const ValueKey('create-letter')));
+        await t.pumpAndSettle();
+      } else {
+        await t.tap(find.byTooltip('更多时光选项'));
+        await t.pumpAndSettle();
+        await hit('未来的信');
+      }
       Future<void> fill(String key, String value) async {
         final f = find.byKey(Key(key));
         await Scrollable.ensureVisible(t.element(f), alignment: 0.5);
@@ -74,24 +82,29 @@ void main() {
       }
 
       await fill('letter-body', '虚构信116');
-      await fill('letter-day', '2028-02-29');
+      await hit('选择拆信日期');
+      await hit('确定');
       await hit('封存信件');
       await fill('letter-body', '虚构同日');
-      await fill('letter-day', '2028-02-29');
+      await hit('选择拆信日期');
+      await hit('确定');
       await hit('封存信件');
       await hit('改期');
-      await fill('letter-day', '2028-03-01');
-      expect(find.text('改期 · 第1封'), findsOneWidget);
-      expect(find.text('2028-03-01'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.chevron_right).last);
+      await t.pumpAndSettle();
+      await hit('1');
+      await hit('确定');
+      expect(find.text('2028年3月1日'), findsOneWidget);
       await hit('确认改期');
       await t.pumpAndSettle();
       expect(find.text('虚构信116'), findsNothing);
       expect(find.text('拆阅'), findsNothing);
-      expect(find.text('第1封 · 2028-03-01 · 封存'), findsOneWidget);
+      expect(find.text('2028年3月1日'), findsOneWidget);
+      expect(find.text('第1封 · 封存'), findsOneWidget);
       await hit('撤销信件');
       await hit('确认撤销第1封并清除正文');
       await t.pump(const Duration(milliseconds: 500));
-      expect(find.text('第2封 · 2028-02-29 · 封存'), findsOneWidget);
+      expect(find.text('第2封 · 封存'), findsOneWidget);
       if (const String.fromEnvironment('LETTER_RUN').isNotEmpty) {
         debugPrint('LETTER_SEALED');
         return;
@@ -99,6 +112,7 @@ void main() {
       now = DateTime(2028, 3, 1);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
+      await hit('首页');
     }
     for (
       var i = 0;
@@ -111,7 +125,7 @@ void main() {
     await t.tap(find.byTooltip('提醒与免打扰'));
     await t.pumpAndSettle();
     await hit('有信到期，前往个人时光');
-    await hit('留一封未来的信');
+    await hit('有一封未来的信可以拆阅');
     await hit('拆阅');
     expect(find.text('虚构同日'), findsNothing);
     await hit('确认本人拆阅');

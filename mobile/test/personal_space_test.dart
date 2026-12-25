@@ -36,14 +36,26 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await bind(owner);
     requests = [];
+    var nickname = '小明', avatar = '';
     final client = MockClient((request) async {
-      if (request.method == 'POST') requests.add(request);
+      if (request.method != 'GET') requests.add(request);
       if (request.url.path.endsWith('/closure/decision')) {
         return Response('{"submitted":true,"report":"ok"}', 200);
       }
-      final name = request.url.path.endsWith('/nickname') ? '星星' : '小明';
+      if (request.url.path.endsWith('/nickname')) {
+        nickname = jsonDecode(request.body)['nickname'] as String;
+      }
+      if (request.url.path.endsWith('/family-avatar')) {
+        avatar = jsonDecode(request.body)['avatar'] as String;
+      }
       return Response.bytes(
-        utf8.encode(jsonEncode({'yangyangId': owner, 'nickname': name})),
+        utf8.encode(
+          jsonEncode({
+            'yangyangId': owner,
+            'nickname': nickname,
+            if (avatar.isNotEmpty) 'avatar': avatar,
+          }),
+        ),
         200,
       );
     });
@@ -147,7 +159,7 @@ void main() {
     expect(find.text('当前登录密码'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
-  testWidgets('预填昵称，保存前可取消头像，只向服务端发送新昵称', (t) async {
+  testWidgets('预填昵称，保存后只发布昵称和选定的头像', (t) async {
     await open(t);
     await tap(t, find.text('编辑资料'));
     final fields = find.byType(TextField);
@@ -165,9 +177,15 @@ void main() {
     expect((await repository.localProfile(owner)).avatar, 'he');
     await tap(t, find.text('保存'));
     expect(find.text('星星'), findsOneWidget);
-    expect(jsonDecode(utf8.decode(requests.single.bodyBytes)), {
-      'nickname': '星星',
-    });
+    final changes = requests
+        .where((r) => !r.url.path.endsWith('/default'))
+        .toList();
+    expect(changes.map((r) => r.url.path), [
+      '/v1/me/nickname',
+      '/v1/me/family-avatar',
+    ]);
+    expect(jsonDecode(changes[0].body), {'nickname': '星星'});
+    expect(jsonDecode(changes[1].body), {'avatar': 'dou', 'photo': ''});
     final data = await repository.localProfile(owner);
     expect(
       [data.avatar, data.bio, data.city, data.interests],

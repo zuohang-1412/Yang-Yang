@@ -17,6 +17,8 @@ class LostReply extends Fake implements Transport {
   bool visible = true;
   String recipient = '阿远';
   int writes = 0;
+  bool allowEdits = false;
+  final revisions = <int>[];
   bool switchOnReply = false;
   int sends = 0;
   final deleted = <DeletedTodo>[];
@@ -32,6 +34,21 @@ class LostReply extends Fake implements Transport {
       deleted.add(DeletedTodo(todo: saved!.todo, deletedMs: deletedAt));
       saved = null;
       throw const ApiFailure('network');
+    }
+    if (allowEdits && (path.endsWith('/edit') || path.endsWith('/due'))) {
+      final old = saved!;
+      final revision = body!['revision'] as int;
+      revisions.add(revision);
+      if (revision != old.revision || body['requestId'] != old.requestId) {
+        throw StateError('conflict');
+      }
+      saved = AssignedTodo.fromJson({
+        ...old.toJson(),
+        'revision': revision + 1,
+        if (path.endsWith('/edit')) 'title': body['title'],
+        if (path.endsWith('/due')) 'dueMs': body['dueMs'],
+      });
+      return TodoBoard(deleted: [], people: [], items: [saved!]).toJson();
     }
     if (path.endsWith('/edit')) throw StateError('conflict');
     if (path.endsWith('/reopen') || path.endsWith('/complete')) {
@@ -106,6 +123,99 @@ class OfflineRepo extends Fake implements IdentityRepository {
 }
 
 void main() {
+  testWidgets('指派待办整页编辑，私密草稿不会随改期发出，确认改名后使用新版本改期', (t) async {
+    final dir = Directory.systemTemp.createTempSync();
+    const epoch = MethodChannel('yangyang/epoch');
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(epoch, (_) async => dir.path);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(epoch, null);
+      dir.deleteSync(recursive: true);
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    final repo = OfflineRepo();
+    final record = (await todoRows(
+      '禾',
+      append: '取件',
+      verify: () async => true,
+    )).single;
+    final due = DateTime(2028, 3, 2, 10).millisecondsSinceEpoch;
+    repo.transport
+      ..allowEdits = true
+      ..saved = AssignedTodo(
+        hasNext: false,
+        rotated: false,
+        history: const [],
+        senderOperation: '',
+        recipientOperation: '',
+        senderMs: 0,
+        recipientMs: 0,
+        requestId: 'one',
+        dueMs: due,
+        revision: 1,
+        todo: record.id,
+        title: '取件',
+        incoming: false,
+        name: '阿远',
+        accepted: false,
+      );
+    final key = GlobalKey<TodosState>();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Todos(
+          key: key,
+          clock: () => DateTime(2028, 3, 1),
+          owner: '禾',
+          repo: repo,
+          verify: () async => true,
+          detailId: record.id,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.text('修改记录'));
+    await t.enterText(find.byType(TextFormField), '还没确认');
+    await tap(find.text('保存私密草稿'));
+    expect((await todoDrafts('禾'))[record.id], '还没确认');
+    expect(repo.transport.revisions, isEmpty);
+    repo.transport.saved = AssignedTodo.fromJson({
+      ...repo.transport.saved!.toJson(),
+      'accepted': true,
+      'revision': 2,
+    });
+    await key.currentState!.refreshBoard();
+    await t.pumpAndSettle();
+    await tap(find.text('修改记录'));
+    expect(find.text('还没确认'), findsOneWidget);
+    await tap(find.byTooltip('清除日期'));
+    await tap(find.text('保存修改'));
+    expect(repo.transport.saved!.title, '取件');
+    expect(repo.transport.saved!.dueMs, 0);
+    expect(repo.transport.revisions, [2]);
+    expect((await todoDrafts('禾'))[record.id], '还没确认');
+    await tap(find.text('修改记录'));
+    await t.enterText(find.byType(TextFormField), '去驿站取件');
+    await tap(find.text('添加日期'));
+    await tap(find.text('确定'));
+    await tap(find.text('保存修改'));
+    expect(repo.transport.revisions, [2, 3, 4]);
+    expect(repo.transport.saved!.title, '去驿站取件');
+    expect(
+      repo.transport.saved!.dueMs,
+      DateTime(2028, 3, 1, 18).millisecondsSinceEpoch,
+    );
+    expect(await todoDrafts('禾'), isEmpty);
+    expect(find.text('待办详情'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('响应丢失后只能重试原申请，资格失效不恢复未指派', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -142,7 +252,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.textContaining('未到期 ·'), findsOneWidget);
+    expect(find.text('取件'), findsNothing);
     now = DateTime(2027, 1, 2);
     await t.pump(const Duration(minutes: 1));
     expect(find.textContaining('今天到期 ·'), findsOneWidget);
@@ -157,9 +267,6 @@ void main() {
     await t.pump();
     expect(find.textContaining('逾期 ·'), findsOneWidget);
     Future<void> tap(String text) async {
-      if (text == '开启本次指派同步' && find.text(text).evaluate().isEmpty) {
-        await tap('家庭日程与指派');
-      }
       if ((text == '指派负责人' ||
               text.startsWith('删除待办 · ') ||
               text.startsWith('修改内容 · ')) &&
@@ -178,23 +285,28 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('开启本次指派同步');
+    Future<void> refresh() async {
+      await t.pump(const Duration(minutes: 1));
+      await t.pumpAndSettle();
+    }
+
+    await refresh();
     await tap('指派负责人');
     repo.fail = true;
     await tap('发送申请给 阿远');
     expect((await todoRows('禾')).single.state, startsWith('retry:peer:'));
     repo.fail = false;
     repo.transport.recipient = '新名称';
-    await tap('开启本次指派同步');
+    await refresh();
     expect(find.textContaining('重试原申请'), findsNothing);
     expect(find.text('重新确认原负责人和内容'), findsOneWidget);
     expect(repo.transport.sends, 0);
     repo.transport.recipient = '阿远';
-    await tap('刷新指派');
+    await refresh();
     expect(find.text('重试原申请给 阿远'), findsOneWidget);
     await tap('重试原申请给 阿远');
     expect(repo.transport.sends, 1);
-    await tap('开启本次指派同步');
+    await refresh();
     expect(find.text('取件 · 待确认 · 阿远'), findsOneWidget);
     expect(find.textContaining('重试原申请'), findsNothing);
     expect(repo.transport.sends, 1);
@@ -207,7 +319,7 @@ void main() {
       'dueMs': due,
       'revision': 1,
     });
-    await tap('刷新指派');
+    await refresh();
     await tap('撤销完成 · 取件');
     expect(find.text('取件 · 负责人 · 阿远'), findsOneWidget);
     expect(find.byTooltip('完成 · 取件'), findsOneWidget);
@@ -229,7 +341,7 @@ void main() {
       'senderMs': 3000,
     });
     repo.fail = false;
-    await tap('开启本次指派同步');
+    await refresh();
     await tap('撤销完成 · 取件');
     expect(find.textContaining('请先核对或放弃'), findsOneWidget);
     expect(await statusQueue('禾'), queued);
@@ -240,7 +352,7 @@ void main() {
       'revision': 2,
       'senderMs': 0,
     });
-    await tap('刷新指派');
+    await refresh();
     repo.transport.switchOnReply = true;
     await tap('完成 · 取件');
     expect((await todoRows('禾')).single.mine, 0);
@@ -252,7 +364,8 @@ void main() {
     await t.pumpAndSettle();
     await t.pumpWidget(originalApp);
     await t.pumpAndSettle();
-    await tap('开启本次指派同步');
+    await refresh();
+    await tap('核对上次操作');
     expect(await statusQueue('禾'), isEmpty);
     expect(find.textContaining('撤销于'), findsOneWidget);
     expect(find.text('撤销完成 · 取件'), findsOneWidget);
@@ -266,14 +379,15 @@ void main() {
       'recipientMs': 4000,
     });
     repo.fail = false;
-    await tap('开启本次指派同步');
+    await refresh();
     expect(await statusQueue('禾'), undo);
     expect((await todoRows('禾')).single.peer, 4000);
     expect(find.textContaining('待核对 · 撤销'), findsOneWidget);
     final writes = repo.transport.writes;
     repo.transport.visible = false;
-    await tap('刷新指派');
+    await refresh();
     expect(repo.transport.writes, writes);
+    await tap('核对上次操作');
     expect(await statusQueue('禾'), isEmpty);
     expect(repo.transport.saved!.recipientMs, 4000);
     repo.transport.visible = true;
@@ -281,7 +395,7 @@ void main() {
       ...repo.transport.saved!.toJson(),
       'recipientMs': 0,
     });
-    await tap('刷新指派');
+    await refresh();
     await tap('撤销完成 · 取件');
     await tap('修改内容 · 取件');
     await t.enterText(find.byType(TextField).last, '西门约会');
@@ -289,7 +403,7 @@ void main() {
     expect((await todoDrafts('禾'))[row.id], '西门约会');
     expect(await todoDrafts('远'), isEmpty);
     expect((await todoRows('禾')).single.title, '取件');
-    await tap('开启本次指派同步');
+    await refresh();
     final app = t.widget<MaterialApp>(find.byType(MaterialApp));
     await tap('修改内容 · 取件');
     expect(find.text('西门约会'), findsOneWidget);
@@ -300,33 +414,44 @@ void main() {
     expect((await todoRows('禾')).single.title, '取件');
     await t.pumpWidget(app);
     await t.pumpAndSettle();
-    await tap('开启本次指派同步');
+    await refresh();
     await tap('删除待办 · 取件');
-    expect(find.text('移入回收站'), findsOneWidget);
+    const confirmDelete = serverRecordsEnabled ? '永久删除' : '移入回收站';
+    expect(find.text(confirmDelete), findsOneWidget);
     await t.pumpWidget(const MaterialApp(home: Scaffold()));
     await t.pumpAndSettle();
     expect(find.text('取件'), findsNothing);
     expect(find.textContaining('阿远'), findsNothing);
-    expect(find.text('移入回收站'), findsNothing);
+    expect(find.text(confirmDelete), findsNothing);
     await t.pumpWidget(app);
     await t.pumpAndSettle();
     repo.eligible = false;
-    await tap('开启本次指派同步');
-    await tap('刷新指派');
+    await refresh();
+    await refresh();
     expect(find.text('指派负责人'), findsNothing);
     expect(find.textContaining('申请暂不可见'), findsOneWidget);
     expect(find.textContaining('重试原申请'), findsNothing);
     repo.eligible = true;
-    await tap('刷新指派');
+    await refresh();
     await tap('删除待办 · 取件');
-    await tap('回收站 30 天');
-    await t.tap(find.text('回收站 7 天').hitTestable());
-    await t.pumpAndSettle();
-    await tap('移入回收站');
+    if (!serverRecordsEnabled) {
+      await tap('回收站 30 天');
+      await t.tap(find.text('回收站 7 天').hitTestable());
+      await t.pumpAndSettle();
+    } else {
+      expect(find.textContaining('回收站'), findsNothing);
+    }
+    await tap(confirmDelete);
     expect(await todoRows('禾', trash: true), isEmpty);
-    await tap('开启本次指派同步');
-    await tap('刷新指派');
+    await refresh();
+    await refresh();
     expect(await todoRows('禾'), isEmpty);
+    if (serverRecordsEnabled) {
+      expect(await todoRows('禾', trash: true), isEmpty);
+      expect((await todoDrafts('禾')).containsKey(row.id), isFalse);
+      expect(find.textContaining('回收站'), findsNothing);
+      return;
+    }
     expect((await todoRows('禾', trash: true)).single.deletedMs, deletedAt);
     expect((await todoDrafts('禾'))[row.id], '西门约会');
     expect((await todoRows('禾', trash: true)).single.trashDays, 7);
@@ -340,7 +465,7 @@ void main() {
     expect(recovered.id, isNot(row.id));
     expect(recovered.state, isNull);
     expect((await todoDrafts('禾'))[recovered.id], '西门约会');
-    await tap('刷新指派');
+    await refresh();
     expect((await todoRows('禾')).single, recovered);
 
     // A lost rotation response can be recovered without the original card.
@@ -361,14 +486,14 @@ void main() {
       name: '阿远',
       accepted: true,
     );
-    await tap('刷新指派');
+    await refresh();
     expect((await todoRows('禾')).single, recovered);
     repo.transport.saved = AssignedTodo.fromJson({
       ...repo.transport.saved!.toJson(),
       'rotated': true,
     });
-    await tap('刷新指派');
-    await tap('刷新指派');
+    await refresh();
+    await refresh();
     expect((await todoRows('禾')).where((r) => r.id == 'next'), hasLength(1));
     expect(find.byTooltip('完成 · 买菜'), findsOneWidget);
     expect(await todoRows('远'), isEmpty);

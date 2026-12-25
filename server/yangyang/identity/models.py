@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, text
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -39,6 +39,8 @@ class Person(Base):
     person_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     account_id: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.account_id"), unique=True)
     nickname: Mapped[str] = mapped_column(String(24))
+    family_avatar: Mapped[str | None] = mapped_column(String(10))
+    family_avatar_photo: Mapped[str | None] = mapped_column(Text)
 
 
 class DeviceSession(Base):

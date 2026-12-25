@@ -11,6 +11,8 @@
     <array><string>io.github.zuohang1412.yangyang.daily</string></array>
     <key>UIBackgroundModes</key>
     <array><string>fetch</string></array>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>在你点「存到相册」后，将家人分享的原图或视频添加到系统相册。</string>
     <key>NSFaceIDUsageDescription</key>
     <string>验证后查看本机私人内容</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

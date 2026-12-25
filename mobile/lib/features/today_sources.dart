@@ -25,8 +25,10 @@ class TodaySources extends StatefulWidget {
     required this.repo,
     required this.verify,
     this.onOpen,
+    this.initiallyOpen = false,
   });
   final VoidCallback? onOpen;
+  final bool initiallyOpen;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -46,6 +48,11 @@ class _TodaySourcesState extends State<TodaySources>
   @override
   void initState() {
     super.initState();
+    if (widget.initiallyOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(refresh());
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(close);
     timer = Timer.periodic(const Duration(seconds: 20), (_) {
@@ -160,7 +167,8 @@ class _TodaySourcesState extends State<TodaySources>
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      action(open ? '收起今天' : '今天', open ? close : () => refresh()),
+      if (!open || !widget.initiallyOpen)
+        action(open ? '收起今天' : '今天', open ? close : () => refresh()),
       if (open && busy) const Text('正在核对来源…'),
       if (open && !busy) ...[
         if (message.isNotEmpty) Text(message),

@@ -5,8 +5,10 @@ import FoundationModels
 #endif
 import AVFoundation
 import BackgroundTasks
+import ImageIO
 import Network
 import UniformTypeIdentifiers
+import Photos
 import PhotosUI
 import Flutter
 import UIKit
@@ -27,42 +29,107 @@ import UserNotifications
     choose = nil
   }
   private var stream: FileHandle?
-  private var video = false
+  private var pickerMethod = ""
   private var photoReply: FlutterResult?
+  // The picker removes the URL when its callback returns. Retain only the open
+  // handle and serialize seeks, reads and close, including overlapping ranges.
+  private var stagedVideos: [String: FileHandle] = [:]
+  private let videoQueue = DispatchQueue(label: "yangyang.journal.video", qos: .userInitiated)
+
+  // Photos can return an Apple-optimized PNG. Flutter's PNG codec cannot
+  // decode CgBI, so normalize only that variant and preserve other originals.
+  private static func diaryPhoto(_ bytes: Data) -> Any {
+    let limit = 4 * 1024 * 1024
+    let tooLarge = FlutterError(code: "size", message: nil, details: nil)
+    guard bytes.count <= limit else { return tooLarge }
+    guard bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+          bytes.dropFirst(12).starts(with: "CgBI".utf8) else {
+      return FlutterStandardTypedData(bytes: bytes)
+    }
+    let output = NSMutableData()
+    guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? Int,
+          let height = properties[kCGImagePropertyPixelHeight] as? Int,
+          (1...8192).contains(width), (1...8192).contains(height),
+          width * height <= 16_777_216,
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          let target = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+    else { return FlutterError(code: "read", message: nil, details: nil) }
+    CGImageDestinationAddImage(target, image, nil)
+    guard CGImageDestinationFinalize(target) else {
+      return FlutterError(code: "read", message: nil, details: nil)
+    }
+    guard output.length <= limit else { return tooLarge }
+    return FlutterStandardTypedData(bytes: output as Data)
+  }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     guard let reply = photoReply else { return }
     photoReply = nil
-    guard let provider = results.first?.itemProvider else { picker.dismiss(animated: true) { reply(nil) }; return }
-    if video {
-      provider.loadFileRepresentation(forTypeIdentifier: "public.movie") { url, _ in
-        let file = url.flatMap { try? FileHandle(forReadingFrom: $0) }
+    let method = pickerMethod
+    let mixed = method == "pickJournalMedia"
+    var selection: [Any] = []
+    // Don't publish file handles until every item in the selection is usable.
+    var pending: [String: FileHandle] = [:]
+    func finish(_ value: Any?) {
+      if value is FlutterError {
+        for file in pending.values { try? file.close() }
+      } else {
+        for (id, file) in pending { self.stagedVideos[id] = file }
+      }
+      picker.dismiss(animated: true) { reply(value) }
+    }
+    func loadNext() {
+      guard selection.count < results.count else {
+        if mixed { finish(selection) } else { finish(selection.first) }
+        return
+      }
+      let item = results[selection.count].itemProvider
+      let movie = method == "journalVideo" ||
+        (mixed && item.hasItemConformingToTypeIdentifier(UTType.movie.identifier))
+      let type = movie ? UTType.movie : UTType.image
+      // Read one provider at a time, preserving the order chosen in Photos.
+      item.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+        func fail(_ code: String) {
+          DispatchQueue.main.async { finish(FlutterError(code: code, message: nil, details: nil)) }
+        }
+        guard let url, let file = try? FileHandle(forReadingFrom: url) else { fail("read"); return }
+        if !movie {
+          defer { try? file.close() }
+          guard let data = try? file.read(upToCount: 4194305) else { fail("read"); return }
+          let result = Self.diaryPhoto(data)
+          DispatchQueue.main.async {
+            if let error = result as? FlutterError {
+              if mixed && error.code == "size" {
+                finish(FlutterError(code: "photoSize", message: nil, details: nil))
+              } else { finish(error) }
+              return
+            }
+            selection.append(result)
+            loadNext()
+          }
+          return
+        }
+        if method == "journalVideo" {
+          DispatchQueue.main.async {
+            self.stream = file
+            finish(true)
+          }
+          return
+        }
+        guard let size = try? file.seekToEnd() else { try? file.close(); fail("read"); return }
+        guard size <= 50 * 1024 * 1024 else { try? file.close(); fail("size"); return }
+        guard size >= 12 else { try? file.close(); fail("format"); return }
         DispatchQueue.main.async {
-          self.stream = file
-          picker.dismiss(animated: true) {
-            if file != nil { reply(true) }
-            else { reply(FlutterError(code: "read", message: nil, details: nil)) }
-          }
+          let id = UUID().uuidString
+          pending[id] = file
+          selection.append(["id": id, "size": Int(size)])
+          loadNext()
         }
       }
-      return
     }
-    provider.loadFileRepresentation(forTypeIdentifier: "public.image") { url, _ in
-      var response: Any = FlutterError(code: "read", message: nil, details: nil)
-      if let url, let file = try? FileHandle(forReadingFrom: url) {
-        defer { try? file.close() }
-        if let data = try? file.read(upToCount: 4194305) {
-          if data.count > 4194304 {
-            response = FlutterError(code: "size", message: nil, details: nil)
-          } else {
-            response = FlutterStandardTypedData(bytes: data)
-          }
-        }
-      }
-      DispatchQueue.main.async { [response] in
-        picker.dismiss(animated: true) { reply(response) }
-      }
-    }
+    loadNext()
   }
 
   override func application(
@@ -239,6 +306,13 @@ import UserNotifications
           try? self.stream?.close()
           self.stream = nil
           result(nil)
+        case "closeStagedVideo":
+          guard let id = call.arguments as? String,
+                let file = self.stagedVideos.removeValue(forKey: id) else { result(nil); return }
+          self.videoQueue.async {
+            try? file.close()
+            DispatchQueue.main.async { result(nil) }
+          }
         case "videoCover":
           guard let value = call.arguments as? String, let url = URL(string: value),
                 url.scheme == "http", url.host == "127.0.0.1" else {
@@ -256,13 +330,23 @@ import UserNotifications
             }
             DispatchQueue.main.async { result(FlutterStandardTypedData(bytes: bytes)) }
           }
-        case "readVideo":
-          guard let file = self.stream else { result(FlutterError(code: "read", message: nil, details: nil)); return }
-          DispatchQueue.global(qos: .userInitiated).async {
+        case "readVideo", "readStagedVideo":
+          let staged = call.method == "readStagedVideo"
+          let args = call.arguments as? [String: Any]
+          let offset = args?["offset"] as? Int
+          let length = args?["length"] as? Int ?? 131072
+          let id = args?["id"] as? String ?? ""
+          guard let file = staged ? self.stagedVideos[id] : self.stream,
+                !staged || (0..<52428800).contains(offset ?? -1),
+                (1...131072).contains(length) else {
+            result(FlutterError(code: "read", message: nil, details: nil)); return
+          }
+          self.videoQueue.async {
             do {
+              if staged, let offset { try file.seek(toOffset: UInt64(offset)) }
               var buffer = Data()
-              while buffer.count < 131072 {
-                guard let part = try file.read(upToCount: 131072 - buffer.count), !part.isEmpty else { break }
+              while buffer.count < length {
+                guard let part = try file.read(upToCount: length - buffer.count), !part.isEmpty else { break }
                 buffer.append(part)
               }
               let data = buffer
@@ -295,7 +379,7 @@ import UserNotifications
             let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             DispatchQueue.main.async { result(text) }
           }
-        case "journalPhoto", "journalVideo":
+        case "journalPhoto", "journalVideo", "pickJournalMedia":
           guard self.photoReply == nil,
                 let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                   .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
@@ -304,9 +388,15 @@ import UserNotifications
             return
           }
           var config = PHPickerConfiguration()
-          self.video = call.method == "journalVideo"
-          config.filter = self.video ? .videos : .images
-          config.selectionLimit = 1
+          self.pickerMethod = call.method
+          if call.method == "pickJournalMedia" {
+            config.filter = .any(of: [.images, .videos])
+            config.selectionLimit = min(9, max(1, call.arguments as? Int ?? 9))
+            config.selection = .ordered
+          } else {
+            config.filter = call.method == "journalVideo" ? .videos : .images
+            config.selectionLimit = 1
+          }
           config.preferredAssetRepresentationMode = .current
           let picker = PHPickerViewController(configuration: config)
           picker.delegate = self
@@ -330,6 +420,147 @@ import UserNotifications
             }
             if !failed { values = [free.int64Value, used] }
           }
+        case "allowAlbumAdd":
+          PHPhotoLibrary.requestAuthorization(for: .addOnly) { state in
+            DispatchQueue.main.async { result(state == .authorized || state == .limited) }
+          }
+        case "addGrantedOriginal":
+          guard let args = call.arguments as? [String: Any],
+                let bytes = args["bytes"] as? FlutterStandardTypedData,
+                let video = args["video"] as? Bool,
+                !bytes.data.isEmpty, bytes.data.count <= (video ? 50 : 4) * 1024 * 1024
+          else { result(false); return }
+          let permission = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+          guard permission == .authorized || permission == .limited else { result(false); return }
+          if video {
+            // PhotoKit needs a file URL for a standalone video. Stage the original
+            // only after the save request and remove it on both completion paths.
+            self.videoQueue.async {
+              let isMov = bytes.data.dropFirst(8).starts(with: "qt  ".utf8)
+              let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(isMov ? "mov" : "mp4")
+              do {
+                try bytes.data.write(to: url, options: [.atomic, .completeFileProtection])
+              } catch {
+                try? FileManager.default.removeItem(at: url)
+                DispatchQueue.main.async { result(false) }
+                return
+              }
+              PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
+              }, completionHandler: { saved, _ in
+                try? FileManager.default.removeItem(at: url)
+                DispatchQueue.main.async { result(saved) }
+              })
+            }
+          } else {
+            PHPhotoLibrary.shared().performChanges({
+              PHAssetCreationRequest.forAsset().addResource(with: .photo, data: bytes.data, options: nil)
+            }, completionHandler: { saved, _ in
+              DispatchQueue.main.async { result(saved) }
+            })
+          }
+        case "setTodo", "setAnniversary":
+          let anniversary = call.method == "setAnniversary"
+          guard let args = call.arguments as? [String: Any],
+                let key = args["id"] as? String,
+                key.count == 64, key.allSatisfy({ "0123456789abcdef".contains($0) }),
+                let due = args["dueMs"] as? NSNumber else { result(false); return }
+          let identifier = (anniversary ? "anniversary." : "todo.") + key
+          center.removePendingNotificationRequests(withIdentifiers: [identifier])
+          center.removeDeliveredNotifications(withIdentifiers: [identifier])
+          if due.int64Value == 0 { result(true); return }
+          center.getNotificationSettings { settings in
+            let delay = due.doubleValue / 1000 - Date().timeIntervalSince1970
+            guard delay > 0, settings.authorizationStatus == .authorized else {
+              DispatchQueue.main.async { result(false) }
+              return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "秧秧"
+            content.body = anniversary ? "有一条纪念日提醒，打开秧秧查看" : "有一项待办到期了，打开秧秧查看"
+            content.userInfo = ["dueMs": due]
+            content.sound = .default
+            let trigger: UNNotificationTrigger
+            if anniversary {
+              let yearly = args["yearly"] as? Bool == true
+              let date = Date(timeIntervalSince1970: due.doubleValue / 1000)
+              var calendar = Calendar(identifier: .gregorian)
+              calendar.timeZone = .current
+              var fields = calendar.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: date)
+              if yearly { fields.year = nil }
+              let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: fields, repeats: yearly)
+              guard calendarTrigger.nextTriggerDate() != nil else {
+                DispatchQueue.main.async { result(false) }
+                return
+              }
+              trigger = calendarTrigger
+            } else {
+              trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+            }
+            center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)) { error in
+              DispatchQueue.main.async { result(error == nil) }
+            }
+          }
+        case "anniversaryReminders", "pendingTodoReminders":
+          let prefix = call.method == "anniversaryReminders" ? "anniversary." : "todo."
+          center.getPendingNotificationRequests { pending in
+            var values = [String: Int64]()
+            for request in pending where request.identifier.hasPrefix(prefix) {
+              if let due = request.content.userInfo["dueMs"] as? NSNumber {
+                values[String(request.identifier.dropFirst(prefix.count))] = due.int64Value
+              }
+            }
+            DispatchQueue.main.async { [values] in result(values) }
+          }
+        case "todoReminders":
+          center.getDeliveredNotifications { delivered in
+            center.getPendingNotificationRequests { pending in
+              var reminders = [String: Int64]()
+              for request in delivered.map(\.request) + pending where request.identifier.hasPrefix("todo.") {
+                if let due = request.content.userInfo["dueMs"] as? NSNumber {
+                  reminders[String(request.identifier.dropFirst(5))] = due.int64Value
+                }
+              }
+              DispatchQueue.main.async { [reminders] in result(reminders) }
+            }
+          }
+        case "clearTodos", "clearAnniversaries":
+          let prefix = call.method == "clearTodos" ? "todo." : "anniversary."
+          center.getPendingNotificationRequests { pending in
+            let ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            center.getDeliveredNotifications { delivered in
+              let old = delivered.map { $0.request.identifier }.filter { $0.hasPrefix(prefix) }
+              center.removeDeliveredNotifications(withIdentifiers: old)
+              DispatchQueue.main.async { result(nil) }
+            }
+          }
+        case "notificationSettings":
+          center.getNotificationSettings { settings in
+            var summary = false
+            if #available(iOS 15.0, *) {
+              summary = settings.scheduledDeliverySetting == .enabled
+            }
+            let values = [
+              "authorized": settings.authorizationStatus == .authorized,
+              "lockScreen": settings.lockScreenSetting == .enabled,
+              "notificationCenter": settings.notificationCenterSetting == .enabled,
+              "scheduledDelivery": summary
+            ]
+            DispatchQueue.main.async { result(values) }
+          }
+        case "openNotificationSettings":
+          let path: String
+          if #available(iOS 16.0, *) {
+            path = UIApplication.openNotificationSettingsURLString
+          } else {
+            path = UIApplication.openSettingsURLString
+          }
+          guard let url = URL(string: path) else { result(false); return }
+          UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
         case "authorized":
           center.getNotificationSettings { settings in
             DispatchQueue.main.async { result(settings.authorizationStatus == .authorized) }

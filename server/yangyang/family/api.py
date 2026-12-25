@@ -226,6 +226,8 @@ class InvitationAction(Model):
 
 class FamilyMember(Model):
     profile: Profile
+    avatar: str = Field(default="", exclude_if=lambda value: value == "")
+    avatar_photo: str = Field(default="", exclude_if=lambda value: value == "")
     relation: Literal["me", "partner", "member", "elder", "parent"]
 
 
@@ -242,19 +244,33 @@ class FamilyList(Model):
 
 
 def overview(
-    db: Session, home: Family, me: Profile, partner: Profile | None, ended=False
+    db: Session,
+    home: Family,
+    me: tuple[Account, Person],
+    partner: tuple[Account, Person] | None,
+    ended=False,
 ) -> FamilyOverview:
+    def member(account, person, relation):
+        return FamilyMember(
+            profile=profile(account, person),
+            avatar=person.family_avatar or "",
+            avatar_photo=(person.family_avatar_photo or "")
+            if not ended or relation == "me"
+            else "",
+            relation=relation,
+        )
+
     adults = (
-        [FamilyMember(profile=partner, relation="member" if ended else "partner")]
+        [member(*partner, "member" if ended else "partner")]
         if partner
         else [
-            FamilyMember(profile=profile(a, p), relation="parent")
+            member(a, p, "parent")
             for a, p in db.execute(
                 select(Account, Person)
                 .join(Person)
                 .where(
                     Account.active,
-                    Account.public_id != me.yangyang_id,
+                    Account.public_id != me[0].public_id,
                     Person.person_id.in_(
                         select(ParentLink.parent_id).where(ParentLink.family_id == home.family_id)
                     ),
@@ -276,16 +292,13 @@ def overview(
     ).all()
     return FamilyOverview(
         roster_version=home.roster_version,
-        children=children_for(db, home, me),
+        children=children_for(db, home, profile(*me)),
         family_id=home.family_id,
         name=home.name,
         members=[
-            FamilyMember(profile=me, relation="me"),
+            member(*me, "me"),
             *adults,
-            *(
-                FamilyMember(profile=profile(acct, person), relation="elder")
-                for acct, person in relatives
-            ),
+            *(member(acct, person, "elder") for acct, person in relatives),
         ],
     )
 
@@ -313,7 +326,7 @@ def families(current: Current, db: DB) -> FamilyList:
         )
         .order_by(Family.created_at.desc())
     )
-    me = profile(actor, person)
+    me = (actor, person)
     solo = (
         select(Family)
         .join(Membership, Membership.family_id == Family.family_id)
@@ -326,8 +339,7 @@ def families(current: Current, db: DB) -> FamilyList:
     )
     return FamilyList(
         items=[
-            overview(db, home, me, profile(a, p), end is not None)
-            for home, a, p, end in db.execute(stmt)
+            overview(db, home, me, (a, p), end is not None) for home, a, p, end in db.execute(stmt)
         ]
         + [overview(db, home, me, None) for home in db.scalars(solo)]
     )
@@ -404,8 +416,8 @@ def withdraw(body: InvitationAction, current: Current, db: DB) -> PartnerInvitat
 def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     actor = current[1]
     invite, accounts, _ = lock_invitation(db, body.invitation_id, actor)
-    me = profile(*accounts[actor.account_id])
-    other = profile(*accounts[invite.sender_id])
+    me = accounts[actor.account_id]
+    other = accounts[invite.sender_id]
     first, second = sorted(p.person_id for _, p in accounts.values())
     link = db.get(Partnership, (first, second))
     if (

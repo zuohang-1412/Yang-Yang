@@ -17,6 +17,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
   final revision = IdentityRepository.sessionRevision.value;
   String get owner => profile.yangyangId;
   AvatarChoice? portrait;
+  bool changedAvatar = false;
   bool loading = true, busy = false;
   String? error;
 
@@ -39,7 +40,9 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
       bio.text = data.bio;
       city.text = data.city;
       interests.text = data.interests;
-      portrait = (avatar: data.avatar, photo: data.photo);
+      portrait =
+          accountPortrait(profile.avatar, profile.avatarPhoto) ??
+          (avatar: data.avatar, photo: data.photo);
     } catch (_) {
       error = '暂时无法读取本机资料，请解锁后重试。';
     } finally {
@@ -65,7 +68,12 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
         selected: portrait!.photo == null ? portrait!.avatar : null,
       ),
     );
-    if (mounted && choice != null) setState(() => portrait = choice);
+    if (mounted && choice != null) {
+      setState(() {
+        portrait = choice;
+        changedAvatar = true;
+      });
+    }
   }
 
   Future<void> save() async {
@@ -102,6 +110,23 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
         widget.onSaved(result);
         renamed = true;
       }
+      if (changedAvatar) {
+        final result = await repo.updateProfile(
+          owner,
+          (api, token) => api.setFamilyAvatar(
+            FamilyAvatar(
+              avatar: data.avatar,
+              photo: data.photo == null ? '' : base64Encode(data.photo!),
+            ),
+            token,
+          ),
+        );
+        if (!mounted || revision != IdentityRepository.sessionRevision.value) {
+          return;
+        }
+        profile = result;
+        widget.onSaved(result);
+      }
       await repo.saveLocalProfile(owner, data);
       if (!mounted || revision != IdentityRepository.sessionRevision.value) {
         return;
@@ -113,7 +138,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
       error = switch (e.code) {
         'session_changed' || 'sign_in_required' => '登录已失效，请重新登录。',
         'invalid_input' || 'nickname_required' => '请输入 1 至 24 个字的昵称。',
-        _ => '未能确认昵称更新，请检查网络后重试。',
+        _ => '未能确认资料更新，请检查网络后重试。',
       };
     } catch (_) {
       error = renamed ? '昵称已更新，本机资料保存失败，请重新保存。' : '本机资料保存失败，请解锁后重试。';
@@ -214,7 +239,7 @@ class _ProfileEditorState extends ConsumerState<_ProfileEditor> {
                       field('兴趣爱好', interests, 48, '例如，摄影、园艺'),
                     ]),
                     const SizedBox(height: 10),
-                    const Text('除昵称外，编辑的资料仅保存在本机。', style: Leaf.caption),
+                    const Text('简介、城市和兴趣仅保存在本机。', style: Leaf.caption),
                   ],
                 ],
               ),

@@ -1,10 +1,11 @@
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:yangyang/features/local_draft.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +20,10 @@ import 'package:yangyang/features/chat_settings.dart';
 import 'package:yangyang/features/chat_vault.dart'
     show ChatVault, UsageLedger, MonthlyBudget, BudgetStop;
 import 'package:yangyang/features/chat_usage.dart';
+import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
+import 'package:yangyang/features/reminders.dart'
+    show alerts, todoPermissionIssue;
 
 class _SlowOwner implements IdentityRepository {
   final ready = Completer<String?>();
@@ -38,7 +42,6 @@ void main() {
   late ChatConnection connection;
   late bool eligible;
   int version = 0;
-  String responseText = reply;
   bool duplicateName = false;
   bool missingScope = false;
   int rosterVersion = 1;
@@ -47,6 +50,7 @@ void main() {
   int checks = 0;
   late String currentOwner;
   late int status;
+  late String responseText;
   late List<Request> requests;
   Completer<void>? gate, authGate;
   Map body(Request request) =>
@@ -854,7 +858,7 @@ void main() {
     final reopened = ChatConnection(repo, owner, createClient);
     addTearDown(reopened.close);
     expect((await reopened.load())?.enabled, isTrue);
-    expect(await reopened.send(model, question), reply);
+    expect(await reopened.send(model, question, parseTask: true), reply);
     final first = requests.single;
     expect(
       first.url.toString(),
@@ -864,9 +868,11 @@ void main() {
     expect(first.followRedirects, isFalse);
     expect(first.headers['Authorization'], 'Bearer $fake');
     expect(body(first)['model'], model);
-    expect(body(first)['messages'], [
-      {'role': 'user', 'content': question},
-    ]);
+    final messages = body(first)['messages'] as List;
+    expect(messages, hasLength(2));
+    expect(messages.first['role'], 'system');
+    expect(messages.first['content'], contains('create_todo'));
+    expect(messages.last, {'role': 'user', 'content': question});
     for (final s in [owner, fake, 'fixture']) {
       expect(first.body, isNot(contains(s)));
     }
@@ -881,11 +887,11 @@ void main() {
       )).single,
     );
     expect(
-      body(requests.last)['messages'].single['content'],
+      body(requests.last)['messages'].last['content'],
       '引用之前的回复：\n$reply\n\n本次问题：\n$next',
     );
     await reopened.send(model, '另外写一句');
-    expect(body(requests.last)['messages'].single['content'], '另外写一句');
+    expect(body(requests.last)['messages'].last['content'], '另外写一句');
   });
   testWidgets('旧用量中的疑似密钥不在使用中心显示', (t) async {
     final ledger = UsageLedger(owner);
@@ -1024,7 +1030,7 @@ void main() {
     await connection.send(model, question);
     expect(requests.last.headers['Authorization'], 'Bearer $fake');
   });
-  test('不可切换到任意网址，同服务商可换模型，关闭后保留密钥，删除后不可复用', () async {
+  test('不可切换到任意网址，升级后尊重之前停用的设置，删除后不可复用', () async {
     await configure();
     await expectLater(
       connection.configure('https://example.org', '', adultConsent: true),
@@ -1034,7 +1040,15 @@ void main() {
     await expectLater(connection.send(model, question), fails);
     await connection.send('Other/Chat', question);
     expect(requests.single.headers['Authorization'], 'Bearer $fake');
-    await connection.disable();
+    await ChatVault.storage.write(
+      key: ChatVault.slot(owner, silicon),
+      value: jsonEncode({
+        'model': 'Other/Chat',
+        'key': fake,
+        'enabled': false,
+        'adultConsent': true,
+      }),
+    );
     expect((await connection.load())?.enabled, isFalse);
     await expectLater(connection.send('Other/Chat', question), fails);
     await connection.erase();
@@ -1567,14 +1581,21 @@ void main() {
     );
     await peer.disable();
     await connection.load();
-    for (final action in ['保存并使用', '测试连接']) {
-      final button = find.text(action);
+    expect(find.text('保存并使用'), findsNothing);
+    Future<void> tap(Finder button) async {
       await t.ensureVisible(button);
       await t.pumpAndSettle();
       await t.tap(button);
       await t.pumpAndSettle();
-      expect(find.textContaining('设置已变化'), findsOneWidget);
     }
+
+    await tap(find.text('测试连接'));
+    expect(find.textContaining('设置已变化'), findsOneWidget);
+    await tap(find.text('更换密钥'));
+    await t.enterText(find.byType(TextField).last, fake);
+    await tap(find.byType(Checkbox));
+    await tap(find.text('保存并使用'));
+    expect(find.textContaining('设置已变化'), findsOneWidget);
     expect((await peer.load())!.enabled, isFalse);
     expect(requests, isEmpty);
   });
@@ -1592,7 +1613,8 @@ void main() {
     }
 
     bool agreed() => t.widget<Checkbox>(find.byType(Checkbox)).value!;
-    expect(agreed(), isTrue);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.textContaining('每次输入'), findsOneWidget);
     await tap('自定义对话模型 · 硅基流动');
     expect(agreed(), isFalse);
     await t.ensureVisible(find.byType(Checkbox));
@@ -1731,15 +1753,134 @@ void main() {
     await tap(find.byTooltip('发送'));
     await tap(find.text('确认发送'));
     expect(requests, hasLength(3));
-    expect(body(requests.last)['messages'].single['content'], contains(reply));
+    expect(body(requests.last)['messages'].last['content'], contains(reply));
     expect(
-      body(requests.last)['messages'].single['content'],
+      body(requests.last)['messages'].last['content'],
       isNot(contains(question)),
     );
     await tap(find.text('DeepSeek-V4.1-Flash'));
+    expect(find.text('保存并使用'), findsNothing);
+    await tap(find.text('更换密钥'));
+    expect(find.text('保存并使用'), findsOneWidget);
+    await tap(find.text('取消更换'));
+    expect(find.text('保存并使用'), findsNothing);
+    await tap(find.text('自定义对话模型 · 硅基流动'));
+    expect(find.text('切换并使用此模型'), findsOneWidget);
+    await tap(find.text('DeepSeek-V4.1-Flash · 硅基流动'));
+    expect(find.text('切换并使用此模型'), findsNothing);
+    expect(find.text('停用在线对话'), findsNothing);
+    expect(find.text('改用本机模式'), findsNothing);
+    expect((await connection.load())?.enabled, isTrue);
+    expect(requests, hasLength(3));
     await tap(find.text('删除本机密钥'));
     await tap(find.text('确认删除'));
     expect(find.text('选择模型'), findsOneWidget);
     expect(await connection.load(), isNull);
   });
+
+  testWidgets('已启用的模型处理待办和改期，草稿不随追问外发，未确认可放弃', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await configure();
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(repo),
+          chatClientFactory.overrideWithValue(createClient),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+      ),
+    );
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f.last);
+      await t.pumpAndSettle();
+      await t.tap(f.last);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.text('我的助手'));
+    Future<void> ask(String input, String result) async {
+      responseText = result;
+      await t.enterText(find.byType(TextField), input);
+      await tap(find.byTooltip('发送'));
+    }
+
+    await ask(
+      '提醒我明早八点去取快递',
+      '{"action":"create_todo","title":"取快递","date":"明天","time":"08:00","remind":true}',
+    );
+    expect(requests, hasLength(1));
+    expect(find.text('取快递'), findsOneWidget);
+    expect(find.textContaining('08:00'), findsOneWidget);
+    expect(find.text('已加入个人待办'), findsNothing);
+    await ask('还是晚一个半小时吧', '{"action":"update_todo","shiftMinutes":90}');
+    expect(requests, hasLength(2));
+    expect(body(requests.last)['messages'].last['content'], '还是晚一个半小时吧');
+    expect(jsonEncode(body(requests.last)), isNot(contains('取快递')));
+    expect(find.textContaining('09:30'), findsOneWidget);
+    expect(find.text('取快递'), findsOneWidget);
+    await ask('改到晚上', '{"action":"update_todo","time":"27:30"}');
+    expect(find.textContaining('09:30'), findsOneWidget);
+    expect(find.textContaining('27:30'), findsNothing);
+    await ask('改到六点', '已为你设置好明早六点的提醒。');
+    expect(find.textContaining('已为你设置好'), findsNothing);
+    expect(find.textContaining('没有保存'), findsOneWidget);
+    expect(find.textContaining('09:30'), findsOneWidget);
+    await tap(find.byTooltip('放弃草稿'));
+    expect(find.text('已加入个人待办'), findsNothing);
+    expect(find.text('取快递'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets(
+    '个人提醒被拒绝仍保留已保存事项，防止连点和重复提交',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync();
+      final messenger = t.binding.defaultBinaryMessenger;
+      const epoch = MethodChannel('yangyang/epoch');
+      messenger.setMockMethodCallHandler(epoch, (_) async => dir.path);
+      var permissionPrompts = 0;
+      messenger.setMockMethodCallHandler(alerts, (call) async {
+        if (call.method == 'request') permissionPrompts++;
+        return false;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(epoch, null);
+        messenger.setMockMethodCallHandler(alerts, null);
+        dir.deleteSync(recursive: true);
+      });
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await configure();
+      // This test uses the local DB without an account service.
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            identityProvider.overrideWithValue(repo),
+            chatClientFactory.overrideWithValue(createClient),
+          ],
+          child: const MaterialApp(home: Scaffold(body: AssistantButton())),
+        ),
+      );
+      await t.tap(find.text('我的助手'));
+      await t.pumpAndSettle();
+      responseText = '{"action":"create_todo","title":"取包裹","afterMinutes":30,"remind":true}';
+      await t.enterText(find.byType(TextField), '过半小时提醒我取包裹');
+      await t.tap(find.byTooltip('发送'));
+      await t.pumpAndSettle();
+      expect(permissionPrompts, 0);
+      expect(await todoRows(owner), isEmpty);
+      final submit = find.text('添加并提醒');
+      await t.ensureVisible(submit);
+      await t.pumpAndSettle();
+      await t.tap(submit);
+      await t.tap(submit);
+      await t.pumpAndSettle();
+      expect(permissionPrompts, 1);
+      expect(find.text(todoPermissionIssue), findsOneWidget);
+      expect(find.text('打开通知设置'), findsOneWidget);
+      expect(find.text('个人待办草稿'), findsNothing);
+      expect((await todoRows(owner)).single.title, '取包裹');
+      expect(requests, hasLength(1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    skip: serverRecordsEnabled,
+  );
 }

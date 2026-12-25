@@ -169,3 +169,31 @@ def test_new_family_does_not_merge_existing_memberships(client, engine):
     assert families(client, recipient) == [home]
     assert all(f["familyId"] != home["familyId"] for f in families(client, relative))
     assert original_roster() == before
+
+
+def test_presets_are_visible_to_family_members_only(client):
+    a, b, other = [register(client, n) for n in (3211, 3212, 3213)]
+    endpoint = "/v1/me/family-avatar"
+    assert client.put(endpoint, json={"avatar": "he"}).status_code == 401
+    assert client.put(endpoint, headers=bearer(a), json={"avatar": "external"}).status_code == 422
+    response = client.put(endpoint, headers=bearer(a), json={"avatar": "yuan"})
+    assert response.status_code == 200
+    assert response.json() == a["profile"] | {"avatar": "yuan"}
+    assert families(client, other) == []
+    assert (
+        client.post(
+            "/v1/partner-candidates",
+            headers=bearer(other),
+            json={"yangyangId": a["profile"]["yangyangId"]},
+        ).json()
+        == a["profile"]
+    )
+
+    body = send(client, a, b)
+    assert client.post(ACCEPT, headers=bearer(b), json=body).status_code == 200
+    assert families(client, b)[0]["members"] == [
+        {"profile": b["profile"], "relation": "me"},
+        {"profile": a["profile"], "relation": "partner", "avatar": "yuan"},
+    ]
+    assert families(client, a)[0]["members"][0]["avatar"] == "yuan"
+    assert families(client, other) == []

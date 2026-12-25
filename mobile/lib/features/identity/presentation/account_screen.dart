@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../assistant.dart' show AssistantButton;
 import '../../daily_plan.dart';
 import '../../personal_tools.dart';
@@ -14,6 +16,7 @@ import '../../../api/transport.dart';
 import '../../../app/design.dart';
 import '../../../app/privacy.dart';
 import '../../diary.dart';
+import '../../diary_store.dart' show serverRecordsEnabled;
 import '../../timeline.dart';
 import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
@@ -37,7 +40,8 @@ class AccountScreen extends ConsumerStatefulWidget {
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends ConsumerState<AccountScreen> {
+class _AccountScreenState extends ConsumerState<AccountScreen>
+    with WidgetsBindingObserver {
   final _phone = TextEditingController();
   final _nickname = TextEditingController();
   final _password = TextEditingController();
@@ -55,11 +59,20 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restore();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _restoring && !_busy) {
+      _restore();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _phone.dispose();
     _password.dispose();
     _repeat.dispose();
@@ -156,6 +169,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     _error = null;
   }
 
+  Widget _space(Profile profile, IdentityRepository repo) => _PersonalSpace(
+    repo: repo,
+    profile: profile,
+    busy: _busy,
+    onSaved: (updated) {
+      if (mounted) setState(() => _profile = updated);
+    },
+    onClosed: () {
+      if (mounted) setState(_leaveAccount);
+    },
+    signOut: () => _run((repository) async {
+      await repository.signOut();
+      _leaveAccount();
+    }),
+  );
+
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(identityProvider);
@@ -173,6 +202,35 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         created: _created,
         repository: repo,
         openAccount: () => setState(() => _personal = true),
+        accountBusy: _busy,
+        personal: serverRecordsEnabled
+            ? Scaffold(
+                appBar: AppBar(
+                  automaticallyImplyLeading: false,
+                  centerTitle: false,
+                  titleSpacing: 20,
+                  title: const _Title('我的'),
+                ),
+                body: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 470),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_space(profile, repo), ..._status()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
       );
     }
     return PopScope(
@@ -309,21 +367,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         const Text('已在这台设备登录过，可以离线查看本机记录。', style: _hint),
                       ],
                     ] else if (profile != null)
-                      _PersonalSpace(
-                        repo: repo,
-                        profile: profile,
-                        busy: _busy,
-                        onSaved: (updated) {
-                          if (mounted) setState(() => _profile = updated);
-                        },
-                        onClosed: () {
-                          if (mounted) setState(_leaveAccount);
-                        },
-                        signOut: () => _run((repository) async {
-                          await repository.signOut();
-                          _leaveAccount();
-                        }),
-                      )
+                      _space(profile, repo)
                     else
                       ..._form(),
                     if (_restoring || profile != null) ..._status(),

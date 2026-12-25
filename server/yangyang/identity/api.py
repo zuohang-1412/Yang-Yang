@@ -19,6 +19,7 @@ from .passwords import hash_password, verify_password
 from .pool import PoolChange, PoolView, pool
 from .quota import personal_grants
 from .schema import (
+    FamilyAvatar,
     Model,
     Nickname,
     PasswordChange,
@@ -92,8 +93,13 @@ def login(body: PasswordLogin, request: Request, db: DB) -> SignIn:
     return issue_session(request, db, account, person, body.device, False)
 
 
-def profile(account: Account, person: Person) -> Profile:
-    return Profile(yangyang_id=account.public_id, nickname=person.nickname)
+def profile(account: Account, person: Person, *, own: bool = False) -> Profile:
+    return Profile(
+        yangyang_id=account.public_id,
+        nickname=person.nickname,
+        avatar=(person.family_avatar or "") if own else "",
+        avatar_photo=(person.family_avatar_photo or "") if own else "",
+    )
 
 
 def issue_session(request, db, account, person, device, created):
@@ -110,7 +116,7 @@ def issue_session(request, db, account, person, device, created):
             expires_at=now + timedelta(days=30),
         )
     )
-    result = SignIn(token=token, profile=profile(account, person), created=created)
+    result = SignIn(token=token, profile=profile(account, person, own=True), created=created)
     db.commit()
     return result
 
@@ -168,7 +174,7 @@ def free_quota(current: Current, db: DB) -> FreeQuota:
 
 @router.get("/me", operation_id="myProfile")
 def me(current: Current) -> Profile:
-    return profile(current[1], current[2])
+    return profile(current[1], current[2], own=True)
 
 
 @router.delete("/session", operation_id="signOut", status_code=204)
@@ -202,7 +208,28 @@ def rename_self(body: Nickname, db: DB, current: Current) -> Profile:
         raise HTTPException(422, "nickname_required")
     account, person = lock_self(db, current)
     person.nickname = body.nickname
-    result = profile(account, person)
+    result = profile(account, person, own=True)
+    db.commit()
+    return result
+
+
+@router.put("/me/family-avatar", operation_id="setFamilyAvatar")
+def set_family_avatar(body: FamilyAvatar, db: DB, current: Current) -> Profile:
+    account, person = lock_self(db, current)
+    person.family_avatar = body.avatar
+    person.family_avatar_photo = body.photo or None
+    result = profile(account, person, own=True)
+    db.commit()
+    return result
+
+
+@router.put("/me/family-avatar/default", operation_id="initializeFamilyAvatar")
+def initialize_family_avatar(body: FamilyAvatar, db: DB, current: Current) -> Profile:
+    account, person = lock_self(db, current)
+    if person.family_avatar is None:
+        person.family_avatar = body.avatar
+        person.family_avatar_photo = body.photo or None
+    result = profile(account, person, own=True)
     db.commit()
     return result
 
@@ -257,7 +284,7 @@ def finish_credential_change(request: Request, db: Session, current: Current) ->
     # An old password proof must not authorize a later account closure, even here.
     keys = [digest(request, purpose, account.public_id) for purpose in ("review", "closure")]
     db.execute(delete(Challenge).where(Challenge.phone_key.in_(keys)))
-    result = profile(account, person)
+    result = profile(account, person, own=True)
     db.commit()
     return result
 

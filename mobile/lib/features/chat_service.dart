@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import '../api/transport.dart';
 import '../api/client.g.dart' show CalendarSearch;
 import 'expenses.dart' show money, totalNet;
+import 'assistant_draft.dart' show taskInstructions;
 import 'chat_vault.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -334,19 +335,14 @@ class ChatConnection {
     } else {
       await _eligible(current);
       await _scope(current);
-      await _store(current, model, secret, true);
+      await _store(current, model, secret);
       _needsKey = false;
     }
     _check(current);
     return ChatChoice(model, true);
   }
 
-  Future<void> _store(
-    int current,
-    String model,
-    String secret,
-    bool enabled,
-  ) async {
+  Future<void> _store(int current, String model, String secret) async {
     await _verify(current);
     await _slot.serial(() async {
       _check(current);
@@ -358,7 +354,7 @@ class ChatConnection {
         value: jsonEncode({
           'model': model,
           'key': secret,
-          'enabled': enabled,
+          'enabled': true,
           'adultConsent': true,
         }),
       );
@@ -379,6 +375,7 @@ class ChatConnection {
     String model,
     String input, {
     ChatReview? review,
+    bool parseTask = false,
     bool shopping = false,
     bool voice = false,
     bool training = false,
@@ -436,6 +433,7 @@ class ChatConnection {
       shopping: shopping,
       voice: voice,
       training: training,
+      parseTask: parseTask,
       source: review?._source,
       validate: validate,
     );
@@ -461,6 +459,7 @@ class ChatConnection {
     String secret,
     String text, {
     bool test = false,
+    bool parseTask = false,
     bool automatic = false,
     bool background = false,
     bool shopping = false,
@@ -499,6 +498,8 @@ class ChatConnection {
         jsonEncode({
           'model': model,
           'messages': [
+            if (parseTask && !test && source == null)
+              const {'role': 'system', 'content': taskInstructions},
             {'role': 'user', 'content': text},
           ],
           'stream': false,

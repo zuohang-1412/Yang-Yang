@@ -7,7 +7,7 @@ from .children.growth import history, scopes
 from .family.admin import adult
 from .family.life import roster, visible_copies
 from .family.models import CoupleGrant, Family, GiftCopy, Membership, PhotoGrant, VideoGrant
-from .family.photos import PhotoScope, couple_scope
+from .family.photos import PhotoScope, active_access, couple_scope
 from .identity.api import DB, Current
 from .identity.models import Person
 from .identity.schema import Model
@@ -47,7 +47,7 @@ def incoming(db, current):
                 grant.family == scope.family,
                 grant.recipient == scope.member,
                 grant.target == current[0].scope_id,
-                grant.access.in_(("preview", "original")),
+                grant.access.in_(active_access(grant)),
             )
             if grant is CoupleGrant:
                 if not pair:

@@ -11,6 +11,12 @@ import 'chat_usage.dart';
 import 'local_draft.dart';
 import 'calendar.dart' show localMinute;
 import 'diary_store.dart';
+import 'reminders.dart'
+    show
+        scheduleTodoReminder,
+        todoNotificationWarning,
+        todoPermissionIssue,
+        openNotificationSettings;
 import 'task_week.dart';
 
 part 'assistant_daily.dart';

@@ -179,8 +179,8 @@ void main() {
     }
 
     if (phase == 0) {
-      await hit(find.text('联网核对同步文字'));
-      await hit(find.text('关闭'));
+      await hit(find.text('分享接收设置'));
+      await hit(find.text('完成'));
       expect(
         (await repo.authenticated((a, t) => a.lifeBoard(t)))
             .scopes
@@ -188,9 +188,9 @@ void main() {
             .enabled,
         isFalse,
       );
-      await hit(find.text('联网核对同步文字'));
-      await hit(find.text('确认本机接收'));
-      await hit(find.text('本机已开启接收，仅限之后的新分享'));
+      await hit(find.text('分享接收设置'));
+      await hit(find.text('开启接收'));
+      await hit(find.text('新收到的家人日记会显示在时光'));
     }
     if (phase == 0) {
       await tap('选择家庭成员');
@@ -239,14 +239,14 @@ void main() {
     expect(row['recipients'], hasLength(1));
     expect(records.last['recipients'], isNull);
     Future<void> preview() async {
-      await hit(find.text('预览生活内容同步').first);
-      expect(find.textContaining('本次发送 1 条文字给 1 人'), findsOneWidget);
+      await hit(find.text('查看分享').first);
+      expect(find.textContaining('1 位接收人'), findsOneWidget);
       expect(find.textContaining(story), findsNWidgets(2));
     }
 
     if (phase == 0) {
       await preview();
-      await hit(find.text('取消'));
+      await hit(find.byType(CloseButton));
       expect(
         (await diaryRows(owner))
             .singleWhere((r) => r['body'] == story)['textPending'],
@@ -258,30 +258,30 @@ void main() {
       );
     } else if (phase == 1) {
       await preview();
-      await hit(find.text('确认同步'));
+      await hit(find.text('确认分享'));
       for (
         var i = 0;
-        i < 120 && find.textContaining('待发送或核对').evaluate().isEmpty;
+        i < 120 && find.textContaining('待确认发送').evaluate().isEmpty;
         i++
       ) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      expect(find.textContaining('待发送或核对'), findsOneWidget);
+      expect(find.textContaining('待确认发送'), findsOneWidget);
     } else if (phase == 2) {
       expect(row['textPending'], true);
-      expect(find.textContaining('待发送或核对'), findsOneWidget);
+      expect(find.textContaining('待确认发送'), findsOneWidget);
     } else if (phase == 3) {
       expect(row['textPending'], true);
       for (var attempt = 0; attempt < 2; attempt++) {
         await preview();
-        await hit(find.text('确认同步'));
+        await hit(find.text('确认分享'));
         await t.pumpAndSettle();
         for (
           var i = 0;
           i < 100 &&
               t
                       .widget<TextButton>(
-                        find.widgetWithText(TextButton, '预览生活内容同步').first,
+                        find.widgetWithText(TextButton, '查看分享').first,
                       )
                       .onPressed ==
                   null;
@@ -291,12 +291,12 @@ void main() {
         }
         for (
           var i = 0;
-          i < 100 && find.text('已同步所选文字').evaluate().isEmpty;
+          i < 100 && find.textContaining('已分享给').evaluate().isEmpty;
           i++
         ) {
           await t.pump(const Duration(milliseconds: 100));
         }
-        expect(find.text('已同步所选文字'), findsOneWidget);
+        expect(find.textContaining('已分享给'), findsOneWidget);
         expect(
           (await diaryRows(owner))
               .singleWhere((r) => r['body'] == story)['textPending'],
@@ -305,14 +305,7 @@ void main() {
       }
     } else {
       await hit(find.widgetWithText(TextButton, '时光'));
-      await hit(find.text('联网核对同步文字'));
-      for (var i = 0; i < 100 && find.text('生活内容同步').evaluate().isEmpty; i++) {
-        await t.pump(const Duration(milliseconds: 100));
-      }
-      expect(
-        find.textContaining('虚构纸船 $run ${ios ? 'android' : 'ios'}'),
-        findsOneWidget,
-      );
+      await hit(find.text('虚构纸船 $run ${ios ? 'android' : 'ios'}'));
       final items = (await repo.authenticated((a, t) => a.lifeBoard(t))).items;
       expect(items, hasLength(2));
       expect(items.every((e) => e.content.contains('T00:00:00.000')), true);

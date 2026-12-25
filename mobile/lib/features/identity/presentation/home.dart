@@ -17,8 +17,10 @@ import '../../../app/design.dart';
 import '../../../api/client.g.dart';
 import '../../assistant.dart';
 import '../../diary.dart';
+import '../../moment.dart';
 import '../../diary_store.dart';
 import '../../archive_marks.dart';
+import '../../anniversary.dart' show migrateAccountAnniversaries;
 import '../data/identity_repository.dart';
 
 class Home extends StatefulWidget {
@@ -26,12 +28,16 @@ class Home extends StatefulWidget {
     required this.profile,
     required this.created,
     required this.openAccount,
+    this.personal,
+    this.accountBusy = false,
     required this.repository,
     super.key,
   });
   final Profile profile;
   final bool created;
   final VoidCallback openAccount;
+  final Widget? personal;
+  final bool accountBusy;
   final IdentityRepository repository;
 
   @override
@@ -48,6 +54,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   DateTime _now = DateTime.now();
   HomeSummary? _summary;
   bool _failed = false;
+  bool _checkingLegacyRecords = false;
+  bool _checkedLegacyRecords = false;
   int _request = 0;
 
   @override
@@ -64,6 +72,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _midnight?.cancel();
     IdentityRepository.sessionRevision.removeListener(_lock);
     WidgetsBinding.instance.removeObserver(this);
+    _guard.writing.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -122,7 +131,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         IdentityRepository.sessionRevision.value == _revision &&
         widget.profile.yangyangId == id;
     Future<void> publish(bool verified) async {
-      final data = await homeSummary(id, now, includeRecords: verified);
+      final data = serverRecordsEnabled
+          ? await serverHomeSummary(repo, id, now)
+          : await homeSummary(id, now, includeRecords: verified);
       if (await repo.diaryOwner() != id) {
         if (current()) _lock();
         return;
@@ -139,6 +150,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       if (await repo.diaryOwner() != id || !current()) {
         if (current()) _lock();
+        return;
+      }
+      if (serverRecordsEnabled) {
+        if (!polling && _tab == 0) unawaited(_invitations(request, id));
+        if (!_checkingLegacyRecords && !_checkedLegacyRecords) {
+          unawaited(_migrateAndRefresh(id));
+        }
+        await publish(true);
         return;
       }
       if (!polling) {
@@ -187,6 +206,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _migrateAndRefresh(String owner) async {
+    _checkingLegacyRecords = true;
+    try {
+      await Future.wait([
+        migrateExistingAccountRecords(owner),
+        migrateAccountLetters(owner),
+        migrateAccountAnniversaries(owner),
+      ]);
+      _checkedLegacyRecords = true;
+      if (mounted && _tab == 0 && widget.profile.yangyangId == owner) {
+        await _refresh(polling: true);
+      }
+    } catch (error) {
+      if (serverRecordsEnabled) {
+        debugPrint('个人记录迁移未完成 ${error.runtimeType}');
+      }
+    } finally {
+      _checkingLegacyRecords = false;
+    }
+  }
+
   int _tab = 0;
   final _guard = DiaryLeaveGuard();
   List<PartnerInvitation> _inbox = const [];
@@ -218,8 +258,46 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  bool _choosing = false;
+
+  Future<void> _openMoment(MomentKind kind, {bool create = true}) async {
+    if (_tab != 1) {
+      await _switch(1);
+      if (!mounted || _tab != 1) return;
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted &&
+        _tab == 1 &&
+        IdentityRepository.sessionRevision.value == _revision) {
+      _guard.open?.call(kind, create);
+    }
+  }
+
+  void _openTasks() {
+    if (serverRecordsEnabled) {
+      unawaited(_openMoment(MomentKind.todo, create: false));
+    } else {
+      _switch(2);
+    }
+  }
+
+  Future<void> _add() async {
+    if (_choosing || widget.accountBusy || _changing) return;
+    _choosing = true;
+    try {
+      final kind = await showMomentMenu(context);
+      if (mounted && kind != null) await _openMoment(kind);
+    } finally {
+      _choosing = false;
+    }
+  }
+
   Future<void> _switch(int next) async {
+    if (widget.accountBusy) return;
     if (next == _tab) {
+      if (serverRecordsEnabled && next == 1) {
+        _guard.open?.call(MomentKind.all, false);
+      }
       if (next == 0 && _scroll.hasClients) {
         _scroll.animateTo(
           0,
@@ -235,7 +313,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     FocusScope.of(context).unfocus();
     setState(() {
       _tab = next;
-      if (next == 3) _inbox = [];
+      if (next == (serverRecordsEnabled ? 2 : 3)) _inbox = [];
     });
     if (next == 0) {
       letterChanges.value++;
@@ -256,6 +334,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             await widget.repository.diaryOwner() == owner && _current(request),
         expectedPast: past,
       );
+      await cancelTodoReminder(owner, id);
       if (_current(request)) await _refresh();
     } catch (_) {
       if (mounted && _current(request)) {
@@ -280,13 +359,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return PopScope(
       canPop: _tab == 0,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _tab != 0) _switch(0);
+        if (popped || _tab == 0) return;
+        if (_guard.back?.call() != true) _switch(0);
       },
       child: Scaffold(
-        bottomNavigationBar: _HomeBar(
-          tab: _tab,
-          onTap: _switch,
-          pending: _inbox.isNotEmpty,
+        bottomNavigationBar: ValueListenableBuilder(
+          valueListenable: _guard.writing,
+          builder: (_, writing, _) => writing && _tab == 1
+              ? const SizedBox.shrink()
+              : _HomeBar(
+                  tab: _tab,
+                  onTap: _switch,
+                  onAdd: _add,
+                  pending: _inbox.isNotEmpty,
+                ),
         ),
         body: Stack(
           children: [
@@ -301,14 +387,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 initialView: DiaryView.history,
                 embedded: true,
               ),
-            if (_tab == 2)
+            if (_tab == 2 && !serverRecordsEnabled)
               Diary(
                 guard: _guard,
                 key: const ValueKey('todo'),
                 initialView: DiaryView.todos,
                 embedded: true,
               ),
-            if (_tab == 3) const InvitationsScreen(embedded: true),
+            if (_tab == (serverRecordsEnabled ? 2 : 3))
+              const InvitationsScreen(embedded: true),
+            if (serverRecordsEnabled && _tab == 3 && widget.personal != null)
+              widget.personal!,
           ],
         ),
       ),
@@ -427,7 +516,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ),
                             IconButton(
                               tooltip: '个人空间',
-                              onPressed: widget.openAccount,
+                              onPressed: serverRecordsEnabled
+                                  ? () => _switch(3)
+                                  : widget.openAccount,
                               icon: Container(
                                 padding: const EdgeInsets.all(2),
                                 decoration: const BoxDecoration(
@@ -436,6 +527,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 ),
                                 child: ProfileAvatar(
                                   owner: profile.yangyangId,
+                                  preset: profile.avatar,
+                                  photo: profile.avatarPhoto,
                                   size: 44,
                                 ),
                               ),
@@ -466,7 +559,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ReceiptEntry(profile.yangyangId, widget.repository),
                         PlanEntry(profile.yangyangId, widget.repository),
                         PersonalTools(profile.yangyangId, widget.repository),
-                        _Heading('今日待办', '全部待办', () => _switch(2)),
+                        _Heading('今日待办', '全部待办', _openTasks),
                         if (summary != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
@@ -493,10 +586,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     Icons.check_circle_outline_rounded,
                                     color: Leaf.green,
                                   ),
-                                  title: Text(
-                                    '今天还没有到期的待办',
-                                    style: Leaf.caption,
-                                  ),
+                                  title: Text('今天还没有待办', style: Leaf.caption),
                                 )
                               else
                                 for (final item in summary.todos)
@@ -525,15 +615,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
-                                    trailing: Text(
-                                      minuteLabel(
-                                        DateTime.fromMillisecondsSinceEpoch(
-                                          item.due,
-                                        ),
-                                      ).substring(11),
-                                      style: Leaf.caption,
-                                    ),
-                                    onTap: () => _switch(2),
+                                    trailing: item.due == 0
+                                        ? null
+                                        : Text(
+                                            minuteLabel(
+                                              DateTime.fromMillisecondsSinceEpoch(
+                                                item.due,
+                                              ),
+                                            ).substring(11),
+                                            style: Leaf.caption,
+                                          ),
+                                    onTap: _openTasks,
                                   ),
                               if ((summary?.todayTodos ?? 0) > 0)
                                 TextButton.icon(
@@ -581,9 +673,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     width: 66,
                                     excludeFromSemantics: true,
                                   ),
-                                  title: const Text('还没有日记'),
+                                  title: const Text(
+                                    serverRecordsEnabled ? '还没有记录' : '还没有日记',
+                                  ),
                                   subtitle: const Text(
-                                    '在「时光」里写下第一篇日记',
+                                    serverRecordsEnabled
+                                        ? '点底部的「＋」，记下今天的小事'
+                                        : '在「时光」里写下第一篇日记',
                                     style: Leaf.caption,
                                   ),
                                 )
@@ -603,7 +699,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       ),
                                     ),
                                     title: Text(
-                                      '${entry.date ? "约会" : "记事"} · ${entry.subject}',
+                                      '${entry.date
+                                          ? "约会"
+                                          : serverRecordsEnabled
+                                          ? "记录"
+                                          : "记事"} · ${entry.subject}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -632,8 +732,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget _status() => _failed
-      ? TextButton(onPressed: _refresh, child: const Text('未能读取本机记录，点此重试'))
-      : const Text('正在读取本机记录…', style: Leaf.caption);
+      ? TextButton(onPressed: _refresh, child: const Text('未能读取记录，点此重试'))
+      : const Text('正在读取记录…', style: Leaf.caption);
 }
 
 class _Heading extends StatelessWidget {
@@ -668,15 +768,20 @@ class _HomeBar extends StatelessWidget {
     required this.tab,
     required this.onTap,
     required this.pending,
+    required this.onAdd,
   });
   final int tab;
   final bool pending;
+  final VoidCallback onAdd;
   final ValueChanged<int> onTap;
   static const sections = [
     ('首页', Icons.home_outlined, Icons.home_rounded),
     ('时光', Icons.photo_library_outlined, Icons.photo_library_rounded),
-    ('待办', Icons.checklist_rounded, Icons.fact_check_rounded),
+    if (!serverRecordsEnabled)
+      ('待办', Icons.checklist_rounded, Icons.fact_check_rounded),
     ('家人', Icons.people_outline_rounded, Icons.people_rounded),
+    if (serverRecordsEnabled)
+      ('我的', Icons.person_outline_rounded, Icons.person_rounded),
   ];
   @override
   Widget build(BuildContext context) => Material(
@@ -685,7 +790,25 @@ class _HomeBar extends StatelessWidget {
       top: false,
       child: Row(
         children: [
-          for (final (i, item) in sections.indexed)
+          for (final (i, item) in sections.indexed) ...[
+            if (i == 2 && serverRecordsEnabled)
+              SizedBox(
+                width: 64,
+                height: 56,
+                child: Center(
+                  child: IconButton.filled(
+                    tooltip: '新建',
+                    key: const ValueKey('quick-add'),
+                    onPressed: onAdd,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Leaf.green,
+                      foregroundColor: Colors.white,
+                      fixedSize: const Size.square(48),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 29),
+                  ),
+                ),
+              ),
             Expanded(
               child: Semantics(
                 selected: i == tab,
@@ -698,7 +821,8 @@ class _HomeBar extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Badge(
-                          isLabelVisible: pending && i == 3,
+                          isLabelVisible:
+                              pending && i == (serverRecordsEnabled ? 2 : 3),
                           backgroundColor: const Color(0xffdc784c),
                           child: Icon(
                             i == tab ? item.$3 : item.$2,
@@ -723,6 +847,7 @@ class _HomeBar extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     ),

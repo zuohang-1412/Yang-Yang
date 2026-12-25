@@ -22,11 +22,20 @@ class _ChatSettingsState extends State<ChatSettings>
   );
   late bool custom = model.text != silicon.recommended;
   late bool replacing = widget.previous == null;
-  late bool agreed = widget.previous != null;
   int draft = 0;
+  late final int opened;
+  late bool agreed = widget.previous?.enabled == true;
   bool busy = false, success = false;
   String? message;
-  late final int opened;
+  bool get changedModel =>
+      widget.previous != null && model.text.trim() != widget.previous!.model;
+  String? get primaryAction {
+    if (replacing) return '保存并使用';
+    if (changedModel) return '切换并使用此模型';
+    if (widget.previous?.enabled == false) return '启用此模型';
+    return null;
+  }
+
   int get revision => widget.connection.revision;
   bool get active =>
       mounted && revision == IdentityRepository.sessionRevision.value;
@@ -89,12 +98,10 @@ class _ChatSettingsState extends State<ChatSettings>
   }
 
   void invalidate() {
-    if (message != null) {
-      setState(() {
-        message = null;
-        success = false;
-      });
-    }
+    setState(() {
+      success = false;
+      message = null;
+    });
   }
 
   Future<void> run(Future<void> Function() op) async {
@@ -134,7 +141,9 @@ class _ChatSettingsState extends State<ChatSettings>
     if (test) {
       setState(() {
         success = true;
-        message = '连接成功，点「保存并使用」后生效。';
+        message = primaryAction == null
+            ? '连接成功，当前模型可以使用。'
+            : '连接成功，点「$primaryAction」后生效。';
       });
     } else {
       Navigator.pop(context, true);
@@ -147,7 +156,7 @@ class _ChatSettingsState extends State<ChatSettings>
       builder: (c) => AlertDialog(
         title: const Text('删除本机密钥？'),
         content: const Text(
-          '本账号将改用本机模式，取消待发请求并丢弃迟到回复。已发送的请求无法撤回。本机删除不会吊销密钥，请到硅基流动另行吊销。',
+          '助手将不再调用硅基流动，取消待发请求并丢弃迟到回复。已发送的请求无法撤回。本机删除不会吊销密钥，请到硅基流动另行吊销。',
         ),
         actions: [
           TextButton(
@@ -294,27 +303,50 @@ class _ChatSettingsState extends State<ChatSettings>
                       ),
                     ],
                   ),
+                if (replacing && widget.previous != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              secret.clear();
+                              replacing = false;
+                              agreed =
+                                  !changedModel &&
+                                  widget.previous?.enabled == true;
+                              message = null;
+                            }),
+                      child: const Text('取消更换'),
+                    ),
+                  ),
                 const SizedBox(height: 9),
                 const Text(
                   '密钥只存本机，仅用于硅基流动认证。请勿粘贴到聊天框。秧秧不收 AI 使用费。保存只核对账号，不调用模型。可跳过测试，不配置也能手动使用。',
                   style: Leaf.caption,
                 ),
                 const SizedBox(height: 14),
-                CheckboxListTile(
-                  value: agreed,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() {
-                          agreed = v == true;
-                          message = null;
-                        }),
-                  title: const Text(
-                    '我已满 18 岁，同意在使用此模型时，将本次输入和逐次确认的附加内容或引用发给硅基流动。服务商可能按量收费。',
-                    style: TextStyle(fontSize: 14, height: 1.55),
+                if (primaryAction == null && agreed)
+                  const Text(
+                    '每次输入（含待办）和逐次确认的附加内容或引用会发给硅基流动，可能产生费用。待办经你确认后才会保存。',
+                    style: Leaf.caption,
+                  )
+                else
+                  CheckboxListTile(
+                    value: agreed,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            agreed = v == true;
+                            message = null;
+                          }),
+                    title: const Text(
+                      '我已满 18 岁，同意在使用此模型时，将每次输入（含待办）和逐次确认的附加内容或引用发给硅基流动。服务商可能按量收费。',
+                      style: TextStyle(fontSize: 14, height: 1.55),
+                    ),
                   ),
-                ),
                 if (busy)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
@@ -334,10 +366,17 @@ class _ChatSettingsState extends State<ChatSettings>
                     ),
                   ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: busy || !agreed ? null : () => apply(false),
-                  child: const Text('保存并使用'),
-                ),
+                if (primaryAction case final String action)
+                  FilledButton(
+                    onPressed:
+                        busy ||
+                            !agreed ||
+                            model.text.trim().isEmpty ||
+                            (replacing && secret.text.trim().isEmpty)
+                        ? null
+                        : () => apply(false),
+                    child: Text(action),
+                  ),
                 TextButton(
                   onPressed: busy || !agreed ? null : () => apply(true),
                   child: const Text('测试连接'),
@@ -364,35 +403,8 @@ class _ChatSettingsState extends State<ChatSettings>
                     }
                   }),
                 if (widget.previous != null) ...[
-                  if (replacing)
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              secret.clear();
-                              replacing = false;
-                              agreed = false;
-                              message = null;
-                            }),
-                      child: const Text('取消更换'),
-                    ),
-                  const Text(
-                    '改用本机模式会保留密钥。更换需保存后生效，旧密钥请到服务商吊销。',
-                    style: Leaf.caption,
-                  ),
+                  const Text('更换密钥需保存后生效，旧密钥请到服务商吊销。', style: Leaf.caption),
                   const Divider(),
-                  if (widget.previous!.enabled)
-                    OutlinedButton(
-                      onPressed: busy
-                          ? null
-                          : () => run(() async {
-                              await widget.connection.disable();
-                              if (context.mounted && active) {
-                                Navigator.pop(context, true);
-                              }
-                            }),
-                      child: const Text('改用本机模式'),
-                    ),
                   TextButton(
                     onPressed: busy ? null : remove,
                     child: const Text(

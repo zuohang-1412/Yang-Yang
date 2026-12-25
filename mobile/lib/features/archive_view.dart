@@ -49,7 +49,6 @@ extension _ArchiveView on _DiaryState {
       await refreshDerivatives(data.owner);
       if (!valid()) return;
       clearExport();
-      selection = null;
       day = null;
       status = id == null
           ? '已核对本人归档设置'
