@@ -29,7 +29,7 @@ class _Link extends Transport {
     String? token,
   }) async {
     if (RegExp(
-      '洗澡|散步|reading|feeding|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
+      '星云虚构片|月牙虚构片|洗澡|散步|reading|feeding|preparing|pregnant|备孕|孕期|经期|2024-02|2024-03|胎动|宫缩|movement|contraction|2023-12',
     ).hasMatch('$path $body')) {
       fail('意外外发个人选择');
     }
@@ -71,7 +71,8 @@ void main() {
     );
     final link = _Link();
     addTearDown(link.close);
-    const bowel = bool.fromEnvironment("BOWEL");
+    const medication = bool.fromEnvironment("MEDICATION");
+    const bowel = medication || bool.fromEnvironment("BOWEL");
     const restore = bool.fromEnvironment('RESTORE');
     const custom = bool.fromEnvironment('CUSTOM');
     final c = ProviderContainer(
@@ -257,6 +258,53 @@ void main() {
       await vault.write(key: marker, value: digest);
     }
     if (!common || restore) await launch();
+    if (medication) {
+      await hit('常用记录');
+      await see(' · 豆豆（');
+      final labels = t
+          .widgetList<Text>(find.textContaining(' · 豆豆（'))
+          .map((x) => x.data!)
+          .toSet()
+          .toList();
+      expect(labels, hasLength(2));
+      Future<void> review(String name, String time) async {
+        await t.enterText(find.byType(TextField).first, name);
+        await t.enterText(find.byType(TextField).last, time);
+        await hit('核对用药');
+        await see('核对已发生');
+      }
+
+      await hit('本人 · 确认用药');
+      await see('本机历史 · 0');
+      await hit('返回');
+      for (final label in labels) {
+        await hit(label);
+        await hit('确认用药');
+        final first = label == labels.first;
+        await see('本机历史 · ${restore && first ? 2 : 0}');
+        if (first) {
+          if (!restore) {
+            await review('星云虚构片', '2025-01-01 23:50:00');
+            await hit('取消');
+            await see('本机历史 · 0');
+            await review('星云虚构片', '2025-01-01 23:50:00');
+            await hit('确认已用药');
+            await see('本机历史 · 1');
+            await review('月牙虚构片', '2025-01-02 00:20:00');
+            await see('前后 30 分钟');
+            await hit('已核对，另记一次');
+            await see('本机历史 · 2');
+            await hit('撤销误记');
+            await hit('确认撤销');
+          }
+          await see('已撤销 ·');
+          await see('星云虚构片 · 2025-01-01 23:50:00 · 小禾');
+          await see('月牙虚构片 · 2025-01-02 00:20:00 · 小禾');
+        }
+        await hit('返回');
+      }
+      return;
+    }
     if (bowel) {
       await hit('常用记录');
       await see(' · 豆豆（');

@@ -49,6 +49,9 @@ def test_private_history_and_replay(client, engine):
     for category in ("sleep", "food"):
         grant = post(client, owner, GRANTS, request_for(client, owner, elder, category=category))
         answer(client, elder, grant)
+        # The local medication page checks this roster, even after a care invitation.
+        for actor in (partner, elder):
+            assert not items(client, actor, "/v1/managed-children")
         for who, k in (
             (elder, grant["grantId"]),
             (partner, key),
@@ -63,6 +66,7 @@ def test_private_history_and_replay(client, engine):
             text("update child_managers set ends_at=now() where authorization_ref=:auth"),
             {"auth": key.split("/")[-1]},
         )
+    assert not items(client, owner, "/v1/managed-children")
     post(client, owner, READ, {"target": key}, 404)
     post(client, owner, WRITE, body, 404)
     assert post(client, owner, READ, {"target": "self"}) == private
