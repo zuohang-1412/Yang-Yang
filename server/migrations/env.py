@@ -12,6 +12,7 @@ from yangyang.family import (
     elder_models,  # noqa: F401
     expenses,  # noqa: F401
     life,  # noqa: F401
+    medicine,  # noqa: F401
     shared_review,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401

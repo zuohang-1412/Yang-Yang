@@ -26,6 +26,7 @@ from .family import (
     backups,  # noqa: F401
     face,  # noqa: F401
     life,  # noqa: F401
+    medicine,  # noqa: F401
     shared_review,  # noqa: F401
 )
 from .family.admin import router as admin_router
