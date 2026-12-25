@@ -1,3 +1,5 @@
+import '../../care_trends.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -210,6 +212,11 @@ class _ChecklistState extends State<Checklist> with WidgetsBindingObserver {
         if (g.category == 'sleep') const Text('按入睡时间筛选，已结束睡眠最多显示最近 30 次。'),
         if (data.sent && !editing)
           Text(owner ? '已发送 · 仅显示仍有效的所选项' : '已收到 · 仅显示仍有效的所选项'),
+        Forecast(
+          widget.repo,
+          originals.map((r) => DateTime.parse(r.occurred).toLocal()),
+          categoryTitle(g.category),
+        ),
         if (originals.isNotEmpty)
           LocalBrief(
             key: ValueKey(originals.first.key),

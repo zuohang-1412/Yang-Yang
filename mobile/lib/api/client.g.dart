@@ -10791,6 +10791,17 @@ final class ApiClient {
     );
   }
 
+  Future<SleepState> sleepTrend(FeedScope body, String token) async {
+    return SleepState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/sleep-trend',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<SleepState> sleepStart(SleepRequest body, String token) async {
     return SleepState.fromJson(
       await transport.send(

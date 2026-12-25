@@ -587,14 +587,16 @@ def asleep_minutes(row):
     return (elapsed + (row.ended - cursor)) // timedelta(minutes=1)
 
 
-def sleep_state(db, family, child, start, conflict=False):
+def sleep_state(db, family, child, start, conflict=False, *, complete=False):
     query = select(SleepStart).filter_by(child_id=child, family_id=family)
     if start:
         query = query.where(SleepStart.occurred >= start, SleepStart.recorded >= start)
     items = []
     history = []
     rows = db.scalars(
-        query.order_by(SleepStart.occurred.desc(), SleepStart.recorded.desc()).limit(31)
+        query.order_by(SleepStart.occurred.desc(), SleepStart.recorded.desc()).limit(
+            None if complete else 31
+        )
     ).all()
     by_sleep = {row.id: [] for row in rows}
     if rows:
@@ -628,13 +630,21 @@ def sleep_state(db, family, child, start, conflict=False):
                     **entry.model_dump(), ended=row.ended.astimezone(UTC), end_author=row.end_author
                 )
             )
-    return SleepState(items=items, history=history[:30], conflict=conflict)
+    return SleepState(items=items, history=history if complete else history[:30], conflict=conflict)
 
 
 @router.post("/sleep-current", operation_id="sleepCurrent")
 def sleep_current(body: FeedScope, request: Request, current: Current, db: DB) -> SleepState:
     family, child, start, _ = record_scope(body, request, current, db, False, "sleep")
     return sleep_state(db, family, child, start)
+
+
+@router.post("/sleep-trend", operation_id="sleepTrend")
+def sleep_trend(body: FeedScope, request: Request, current: Current, db: DB) -> SleepState:
+    if "/" not in body.target:
+        raise HTTPException(404, "care_unavailable")
+    family, child, start, _ = record_scope(body, request, current, db, False, "sleep")
+    return sleep_state(db, family, child, start, complete=True)
 
 
 def sleep_write(body, request, current, db, kind):
