@@ -157,6 +157,72 @@ void main() {
     await hit(owner ? '按接班人身份预览' : '睡眠记录');
     await see('最近同步');
     expect(find.textContaining('有新实记'), findsNothing);
+    if (const bool.fromEnvironment('OVERNIGHT')) {
+      await see('再次入睡 20');
+      await see('· 家人$n');
+      if (!owner && first) {
+        await hit('补记夜醒');
+        final now = DateTime.now();
+        String ago(int seconds) => now
+            .subtract(Duration(seconds: seconds))
+            .toString()
+            .split('.')
+            .first;
+        await t.enterText(find.byType(TextField).first, ago(8));
+        await t.enterText(find.byType(TextField).at(1), ago(3));
+        link.offline = true;
+        await hit('保存夜醒与再次入睡');
+        await see('本机草稿待核验');
+      } else if (!owner) {
+        await see('待核验草稿');
+        await hit('按原时间重试');
+        await see('已补记夜醒');
+        await hit('记录醒来');
+        await see('已记录醒来');
+      }
+      if (!first) {
+        await see('醒来 20');
+        expect(find.textContaining('再次入睡 20'), findsNWidgets(2));
+        await see('共 ');
+        final lines = t
+            .widgetList<Text>(find.textContaining('再次入睡 20'))
+            .map((w) => w.data!)
+            .toList();
+        expect(lines.first, endsWith('· 家人$n'));
+        expect(lines.last, endsWith('· 家人${n + 2}'));
+        final started = t
+            .widget<Text>(find.textContaining('入睡 20').first)
+            .data!;
+        final ended = t.widget<Text>(find.textContaining('醒来 20').first).data!;
+        expect(started, endsWith('· 家人$n'));
+        expect(ended, endsWith('· 家人${n + 2}'));
+        final dates = RegExp(r'20\d\d-\d\d-\d\d');
+        final day1 = dates.firstMatch(started)![0]!;
+        final day2 = dates.firstMatch(ended)![0]!;
+        expect(day1, isNot(day2));
+        int minutes(String prefix) {
+          final text = t.widget<Text>(find.textContaining(prefix).first).data!;
+          return int.parse(RegExp(r'(\d+) 分钟').firstMatch(text)![1]!);
+        }
+
+        final a = minutes('$day1 · '),
+            b = minutes('$day2 · '),
+            total = minutes('共 ');
+        expect(a + b, total);
+        debugPrint(
+          'overnight $started $lines $ended $day1=$a $day2=$b total=$total',
+        );
+        const expected = int.fromEnvironment('EXPECTED_TOTAL');
+        if (expected > 0) {
+          expect(total, expected);
+          expect(a, const int.fromEnvironment('EXPECTED_FIRST'));
+        }
+      }
+      if (owner) expect(find.text('补记夜醒'), findsNothing);
+      debugPrint('overnight passed owner=$owner phase=$phase');
+      await t.pumpWidget(const SizedBox.shrink());
+      return;
+    }
     if (first && owner) {
       debugPrint('observer ready');
       await see('有新实记');

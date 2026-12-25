@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from time import sleep as wait
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -13,7 +14,7 @@ from .test_sleep import sleep
 from .test_stop_care import stop
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def engine():
     with isolated_database() as db:
         yield db
@@ -102,6 +103,30 @@ def test_shift_lock(client, engine):
     (row,) = sent["items"]
     assert datetime.fromisoformat(row["ended"]) == datetime.fromisoformat(wake["occurred"])
     assert datetime.fromisoformat(row["occurred"]) == datetime.fromisoformat(earlier)
+    assert "睡了 20 分钟" in row["detail"]
+    night = sleep(key) | {
+        "sleepId": wake["sleepId"],
+        "occurred": (now - timedelta(minutes=15)).isoformat(),
+        "resumed": (now - timedelta(minutes=10)).isoformat(),
+    }
+    path = "/v1/sleep-night"
+    post(client, gran, path, night | {"target": token}, 409)
+    saved = post(client, owner, path, night)
+    assert post(client, owner, path, night) == saved
+    post(client, owner, path, night | {"occurred": earlier}, 409)
+    post(
+        client,
+        owner,
+        path,
+        night
+        | {
+            "requestId": str(uuid4()),
+            "occurred": (now - timedelta(minutes=12)).isoformat(),
+            "resumed": (now - timedelta(minutes=7)).isoformat(),
+        },
+    )
+    updated = post(client, gran, checklist, {"grantId": token})
+    assert "睡了 12 分钟" in updated["items"][0]["detail"]
     assert "家人9744" in row["detail"] and "家人9746" in row["detail"]
     with ThreadPoolExecutor(2) as pool:
         with engine.begin() as conn:
