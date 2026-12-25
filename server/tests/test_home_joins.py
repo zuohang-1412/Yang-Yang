@@ -443,17 +443,18 @@ def test_two_households_independent_care(client, engine):
 
     from .test_feeding import READ, WRITE, feed, target
 
-    body = feed(target(left))
+    for unit in ("毫升", "分钟"):
+        body = feed(target(left), unit)
 
-    def submit(child):
-        return client.post(WRITE, headers=bearer(m), json=body | {"target": target(child)})
+        def submit(child, body=body):
+            return client.post(WRITE, headers=bearer(m), json=body | {"target": target(child)})
 
-    with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(submit, [left, right]))
-    assert sorted(r.status_code for r in results) == [200, 409]
-    for child, response in zip([left, right], results, strict=True):
-        rows = post(client, m, READ, {"target": target(child)})["items"]
-        assert len(rows) == int(response.status_code == 200)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(submit, [left, right]))
+        assert sorted(r.status_code for r in results) == [200, 409]
+        for child, response in zip([left, right], results, strict=True):
+            rows = post(client, m, READ, {"target": target(child)})["items"]
+            assert sum(row["unit"] == unit for row in rows) == int(response.status_code == 200)
 
     grants = []
     for i, owner in enumerate([m, a]):

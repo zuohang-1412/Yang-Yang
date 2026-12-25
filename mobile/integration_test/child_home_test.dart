@@ -17,6 +17,7 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
   bool offline = false;
+  List<FeedEntry> history = [];
 
   @override
   Future<Map<String, dynamic>> send(
@@ -32,7 +33,11 @@ class _Link extends Transport {
     }
     if (offline) throw const ApiFailure('network');
 
-    return super.send(method, path, body: body, token: token);
+    final response = await super.send(method, path, body: body, token: token);
+    if (path.endsWith('/feed-history')) {
+      history = FeedHistory.fromJson(response).items;
+    }
+    return response;
   }
 }
 
@@ -254,6 +259,30 @@ void main() {
         await hit('确认保存本次喂养');
         await see('喂养已保存');
       }
+      final input = find.byType(TextField).first;
+      if (!restore) {
+        await t.enterText(input, '120');
+        await hit('亲喂（分钟）');
+        expect(t.widget<TextField>(input).controller!.text, isEmpty);
+        await t.enterText(input, '1.5');
+        await hit('确认保存本次喂养');
+        await see('请输入 1 至 1440');
+        await t.enterText(input, '15');
+        await hit('确认保存本次喂养');
+        await see('亲喂 · 15 分钟');
+        await t.enterText(input, '18');
+        link.offline = true;
+        await hit('确认保存本次喂养');
+        await see('网络不可用');
+        link.offline = false;
+        await hit('返回');
+        await hit(button);
+      }
+      await see('待核验草稿');
+      expect(t.widget<TextField>(input).controller!.text, '18');
+      await see('亲喂 · 15 分钟');
+      await t.drag(find.byType(ListView).last, const Offset(0, -500));
+      await t.pumpAndSettle();
       await see('记录人 · 小禾');
       await see('实际喂养人 · 姥姥');
       await see('备注 · $child 早饭');
@@ -265,11 +294,33 @@ void main() {
       final lines = t
           .widgetList<Text>(find.byType(Text))
           .map((v) => v.data ?? '')
-          .where((v) => v.contains('记录人 ·') || v.contains(' 毫升 · '))
+          .where(
+            (v) =>
+                v.contains('记录人 ·') ||
+                v.contains(' 毫升 · ') ||
+                v.contains(' 分钟 · '),
+          )
           .join();
       final key = 'feed-test-$child';
       if (restore) {
         expect(await vault.read(key: key), lines);
+        expect(link.history.map((r) => r.amount), [
+          15,
+          child == '豆豆' ? 120 : 80,
+        ]);
+        await hit('确认保存本次喂养');
+        await see('喂养已保存');
+        await hit('返回');
+        await hit(button);
+        await see('亲喂 · 18 分钟');
+        expect(find.textContaining('待核验草稿'), findsNothing);
+        expect(t.widget<TextField>(input).controller!.text, isEmpty);
+        expect(link.history.map((r) => r.unit), ['分钟', '分钟', '毫升']);
+        expect(link.history.map((r) => r.amount), [
+          18,
+          15,
+          child == '豆豆' ? 120 : 80,
+        ]);
       } else {
         await vault.write(key: key, value: lines);
       }

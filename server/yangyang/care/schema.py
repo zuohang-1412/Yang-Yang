@@ -125,9 +125,15 @@ class FeedScope(Model):
 class FeedValues(Model):
     occurred: AwareDatetime
     amount: float = Field(gt=0, le=10000, strict=True)
-    unit: Literal["毫升", "克"]
+    unit: Literal["毫升", "克", "分钟"]
     note: str = Field(max_length=300)
     feeder: str = Field(max_length=40)
+
+    @model_validator(mode="after")
+    def validate_duration(self):
+        if self.unit == "分钟" and (not self.amount.is_integer() or self.amount > 1440):
+            raise ValueError("invalid_duration")
+        return self
 
 
 class FeedRequest(FeedScope, FeedValues):
