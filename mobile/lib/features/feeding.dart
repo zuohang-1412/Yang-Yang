@@ -53,23 +53,77 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
     final end = widget.endsAt;
-    if (end != null) {
-      watch = ShiftWatch(
-        widget.repo,
-        widget.target,
-        () => live,
-        close,
-        () => setState(() {
-          history = null;
-          message = '网络不可用，已隐藏记录。可暂存本机，联网后请重新核权';
-        }),
-      );
-    }
+    watch = ShiftWatch(
+      () => live && !busy && (ModalRoute.of(context)?.isCurrent ?? false),
+      (epoch) async {
+        await widget.repo.authenticated((api, token) async {
+          if (!watch!.accepts(epoch)) return;
+          final data = await api.feedHistory(
+            FeedScope(target: widget.target),
+            token,
+          );
+          if (!watch!.accepts(epoch)) return;
+          final first = watch!.last == null;
+          final saved = first
+              ? await widget.repo.feedingDraft(widget.target, revision)
+              : null;
+          if (!watch!.accepts(epoch)) return;
+          setState(() {
+            if (watch!.stale) message = draftId == null ? '' : '待核验草稿，请先核对重复记录';
+            if (first) restore(saved);
+            history = FeedHistory(items: data.items, conflict: candidate);
+            denied = false;
+            sync(notify: true);
+          });
+        });
+      },
+      close,
+      () => setState(() {
+        history = null;
+        message = '';
+      }),
+    );
     if (end != null) expiry = Timer(end.difference(DateTime.now()), close);
     run('load');
   }
 
+  bool edited = false;
+  void restore(FeedRequest? draft) {
+    if (draft != null && edited && draftId == null) {
+      message = '另有未发送草稿。当前输入已保留，返回重开可核对原草稿。';
+      return;
+    }
+    draftId = draft?.requestId;
+    if (draft != null &&
+        widget.write &&
+        amount.text.isEmpty &&
+        note.text.isEmpty &&
+        feeder.text.isEmpty) {
+      amount.text = draft.unit == '分钟'
+          ? draft.amount.toInt().toString()
+          : draft.amount.toString();
+      feeder.text = draft.feeder;
+      note.text = draft.note;
+      unit = draft.unit;
+      occurred = DateTime.parse(draft.occurred).toLocal();
+      requestId = draft.requestId;
+      message = '待核验草稿，请核对后再保存';
+    }
+  }
+
+  String candidate = '';
+  void sync({bool notify = false}) {
+    if (candidate.isNotEmpty &&
+        !history!.items.any((r) => r.id == candidate && r.mergedInto.isEmpty)) {
+      candidate = '';
+      message = '原合并记录已变化，请重新核对后保存';
+    }
+
+    watch!.sync(history!.items.map((r) => r.id), notify: notify);
+  }
+
   void close() {
+    watch?.cancel();
     if (!mounted || closed) return;
     setState(() => closed = true);
     if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
@@ -77,7 +131,10 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) close();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      close();
+    }
   }
 
   @override
@@ -97,7 +154,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     setState(() {
       requestId = const Uuid().v4();
       message = '';
-      if (history?.conflict.isNotEmpty ?? false) history = null;
+      edited = true;
+      candidate = '';
     });
   }
 
@@ -120,6 +178,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       return;
     }
     setState(() {
+      watch!.invalidate();
       busy = true;
       message = '';
     });
@@ -133,24 +192,10 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           );
           if (!live) return;
           denied = false;
+          sync();
           final draft = await widget.repo.feedingDraft(widget.target, revision);
           if (!live) return;
-          draftId = draft?.requestId;
-          if (draft != null &&
-              widget.write &&
-              amount.text.isEmpty &&
-              note.text.isEmpty &&
-              feeder.text.isEmpty) {
-            amount.text = draft.unit == '分钟'
-                ? draft.amount.toInt().toString()
-                : draft.amount.toString();
-            feeder.text = draft.feeder;
-            note.text = draft.note;
-            unit = draft.unit;
-            occurred = DateTime.parse(draft.occurred).toLocal();
-            requestId = draft.requestId;
-            message = '待核验草稿，请核对后再保存';
-          }
+          restore(draft);
           return;
         }
         final body = FeedRequest(
@@ -162,7 +207,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           note: note.text.trim(),
           requestId: requestId,
           decision: action == 'draft' ? 'check' : action,
-          candidate: history?.conflict ?? '',
+          candidate: candidate,
         );
         await widget.repo.feedingDraft(
           widget.target,
@@ -181,6 +226,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         final result = await api.feedRecord(body, token);
         if (!live) return;
         history = result;
+        candidate = result.conflict;
+        sync();
         if (result.conflict.isNotEmpty) {
           message = '可能是同一次喂养，请核对后选择';
           return;
@@ -192,6 +239,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         );
         if (!live) return;
         draftId = null;
+        edited = false;
         amount.clear();
         note.clear();
         feeder.clear();
@@ -201,6 +249,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       });
     } catch (e) {
       if (!live) return;
+      if (e is ApiFailure && e.code == 'network') watch!.disconnect();
       history = null;
       if (e is ApiFailure &&
           ![
@@ -266,7 +315,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!live) return const SizedBox.shrink();
-    final conflict = history?.conflict ?? '';
+    final conflict = candidate;
     return Scaffold(
       appBar: AppBar(
         leading: TextButton(
@@ -279,6 +328,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(16),
         children: [
           Text(widget.label),
+          watch!.status(),
           if (widget.write && !denied) ...[
             TextButton(
               onPressed: busy ? null : pick,

@@ -191,6 +191,11 @@ class _Vault implements FlutterSecureStorage {
 }
 
 class _Feeds extends Transport {
+  final writes = <String>[];
+  bool lose = false;
+  String conflict = "";
+  Completer<Map<String, dynamic>>? pendingRead;
+  List<Map<String, dynamic>> entries = [];
   int starts = 0;
   String? failure;
   @override
@@ -201,6 +206,21 @@ class _Feeds extends Transport {
     String? token,
   }) async {
     if (failure != null) throw ApiFailure(failure!);
+    if (path.endsWith('/feed-history')) {
+      if (pendingRead != null) {
+        final r = pendingRead!;
+        pendingRead = null;
+        return r.future;
+      }
+      return {'items': entries, 'conflict': ''};
+    }
+    if (path.endsWith('/feed-record') || path.endsWith('/sleep-start')) {
+      writes.add(body!['requestId'] as String);
+      if (lose) throw const ApiFailure('network');
+      if (path.endsWith('/feed-record')) {
+        return {'items': entries, 'conflict': conflict};
+      }
+    }
     if (path.endsWith('/sleep-current')) {
       return {'items': [], 'history': [], 'conflict': false};
     }
@@ -246,6 +266,150 @@ void main() {
     expect(await repo.bowelDraft('a', revision), isNull);
   });
 
+  for (final feed in [true, false]) {
+    testWidgets('首次断网恢复草稿，丢回执只手动按原编号重试 · $feed', (t) async {
+      final api = _Feeds()..failure = 'network';
+      final repo = IdentityRepository(ApiClient(api), _Vault());
+      final rev = IdentityRepository.sessionRevision.value;
+      final time = DateTime.now().toUtc().toIso8601String();
+      if (feed) {
+        await repo.feedingDraft(
+          'a',
+          rev,
+          save: FeedRequest(
+            target: 'a',
+            occurred: time,
+            amount: 120,
+            unit: '毫升',
+            feeder: '',
+            note: '原备注',
+            requestId: 'one',
+            decision: 'check',
+            candidate: '',
+          ),
+        );
+      } else {
+        await repo.sleepDraft(
+          'a',
+          rev,
+          save: SleepDraft(
+            SleepRequest(target: 'a', occurred: time, requestId: 'one'),
+            null,
+          ),
+        );
+      }
+      await t.pumpWidget(
+        MaterialApp(
+          home: feed
+              ? FeedingPage(repo, 'a', '豆豆')
+              : SleepPage(repo, 'a', '豆豆'),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('可能过期'), findsOneWidget);
+      api.failure = null;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.textContaining(feed ? '原备注' : '待核验草稿'), findsOneWidget);
+      expect(api.writes, isEmpty);
+      for (final lose in [true, false]) {
+        api.lose = lose;
+        final button = find.text(feed ? '确认保存本次喂养' : '按原时间重试');
+        await t.ensureVisible(button);
+        await t.tap(button);
+        await t.pumpAndSettle();
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpAndSettle();
+        expect(api.writes, lose ? ['one'] : ['one', 'one']);
+      }
+    });
+  }
+  testWidgets('迟到轮询不能清除新冲突，候选消失后可重新核对', (t) async {
+    final api = _Feeds();
+    final repo = IdentityRepository(ApiClient(api), _Vault());
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    await t.binding.setSurfaceSize(const Size(480, 1300));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final pending = Completer<Map<String, dynamic>>();
+    api.pendingRead = pending;
+    await t.pump(const Duration(seconds: 6));
+    final time = DateTime.now().toUtc().toIso8601String();
+    api.entries = [
+      {
+        'id': 'match',
+        'author': '同名',
+        'recorded': time,
+        'occurred': time,
+        'mergedInto': '',
+        'unit': '毫升',
+        'amount': 120.0,
+        'note': '',
+        'feeder': '',
+      },
+    ];
+    api.conflict = 'match';
+    await t.enterText(find.byType(TextField).first, '120');
+    final save = find.text('确认保存本次喂养');
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await t.pumpAndSettle();
+    expect(api.writes, hasLength(1));
+    expect(find.textContaining('可能是同一次喂养'), findsOneWidget);
+    pending.complete({'items': [], 'conflict': ''});
+    await t.pumpAndSettle();
+    expect(find.text('分别保留'), findsOneWidget);
+    api.entries = [];
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(save, findsOneWidget);
+    expect(find.textContaining('原合并记录已变化'), findsOneWidget);
+    expect(api.writes, hasLength(1));
+  });
+  testWidgets('同名不同实记分别通知，同一条断网恢复不重报，后台隐藏', (t) async {
+    final api = _Feeds();
+    final repo = IdentityRepository(ApiClient(api), _Vault());
+    final time = DateTime.now().toUtc().toIso8601String();
+    Map<String, dynamic> row(String id) => {
+      'id': id,
+      'author': '同名',
+      'recorded': time,
+      'occurred': time,
+      'mergedInto': '',
+      'unit': '毫升',
+      'amount': 120.0,
+      'note': '',
+      'feeder': '',
+    };
+    api.entries = [row('a')];
+    await t.pumpWidget(MaterialApp(home: FeedingPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    final alert = find.textContaining('有新实记');
+    expect(alert, findsNothing);
+    api.entries = [row('b'), row('a')];
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(alert, findsOneWidget);
+    api.failure = 'network';
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    api.failure = null;
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(alert, findsNothing);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
+    expect(find.text('豆豆'), findsNothing);
+  });
   testWidgets('醒来草稿只绑定原睡眠，断网和撤权后不泄露', (t) async {
     final api = _Feeds();
     final repo = IdentityRepository(ApiClient(api), _Vault());
