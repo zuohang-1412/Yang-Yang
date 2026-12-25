@@ -957,10 +957,12 @@ final class CareInvitation {
     required this.role,
     required this.category,
     required this.access,
+    this.historyMs = 0,
     required this.startsAt,
     required this.endsAt,
     required this.status,
     required this.revokedAt,
+    this.takenAt = '',
   });
   final String grantId;
   final String direction;
@@ -972,10 +974,12 @@ final class CareInvitation {
   final String role;
   final String category;
   final String access;
+  final int historyMs;
   final String startsAt;
   final String endsAt;
   final String status;
   final String revokedAt;
+  final String takenAt;
   factory CareInvitation.fromJson(Map<String, dynamic> data) => CareInvitation(
     grantId: data['grantId'] as String,
     direction: data['direction'] as String,
@@ -987,10 +991,12 @@ final class CareInvitation {
     role: data['role'] as String,
     category: data['category'] as String,
     access: data['access'] as String,
+    historyMs: (data['historyMs'] ?? 0) as int,
     startsAt: data['startsAt'] as String,
     endsAt: data['endsAt'] as String,
     status: data['status'] as String,
     revokedAt: data['revokedAt'] as String,
+    takenAt: (data['takenAt'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'grantId': grantId,
@@ -1003,10 +1009,12 @@ final class CareInvitation {
     'role': role,
     'category': category,
     'access': access,
+    'historyMs': historyMs,
     'startsAt': startsAt,
     'endsAt': endsAt,
     'status': status,
     'revokedAt': revokedAt,
+    'takenAt': takenAt,
   };
 }
 
@@ -1115,6 +1123,7 @@ final class CareRequest {
     required this.recipientRef,
     required this.category,
     required this.access,
+    this.historyMs = 0,
     required this.startsAt,
     required this.endsAt,
     required this.requestId,
@@ -1125,6 +1134,7 @@ final class CareRequest {
   final String recipientRef;
   final String category;
   final String access;
+  final int historyMs;
   final String startsAt;
   final String endsAt;
   final String requestId;
@@ -1135,6 +1145,7 @@ final class CareRequest {
     recipientRef: data['recipientRef'] as String,
     category: data['category'] as String,
     access: data['access'] as String,
+    historyMs: (data['historyMs'] ?? 0) as int,
     startsAt: data['startsAt'] as String,
     endsAt: data['endsAt'] as String,
     requestId: data['requestId'] as String,
@@ -1146,6 +1157,7 @@ final class CareRequest {
     'recipientRef': recipientRef,
     'category': category,
     'access': access,
+    'historyMs': historyMs,
     'startsAt': startsAt,
     'endsAt': endsAt,
     'requestId': requestId,
@@ -9433,6 +9445,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/care-grants/revocations',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CareInvitation> takeCare(CareRevocation body, String token) async {
+    return CareInvitation.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-grants/take',
         body: body.toJson(),
         token: token,
       ),

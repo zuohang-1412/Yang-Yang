@@ -46,6 +46,10 @@ def test_private_history_and_replay(client, engine):
     assert private != results[0]
     assert not post(client, partner, READ, {"target": "self"})["items"]
     assert post(client, owner, READ, {"target": key}) == results[0]
+    with pytest.raises(RuntimeError, match="拒绝降级"), engine.begin() as c:
+        cfg = Config("alembic.ini")
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0076")
     for category in ("sleep", "food"):
         grant = post(client, owner, GRANTS, request_for(client, owner, elder, category=category))
         answer(client, elder, grant)
@@ -70,10 +74,6 @@ def test_private_history_and_replay(client, engine):
     post(client, owner, READ, {"target": key}, 404)
     post(client, owner, WRITE, body, 404)
     assert post(client, owner, READ, {"target": "self"}) == private
-    with pytest.raises(RuntimeError, match="拒绝降级"), engine.begin() as c:
-        cfg = Config("alembic.ini")
-        cfg.attributes["connection"] = c
-        command.downgrade(cfg, "0076")
 
 
 @pytest.mark.parametrize("kind", ["self", "manager", "session"])

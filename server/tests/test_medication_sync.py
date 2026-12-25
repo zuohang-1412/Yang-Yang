@@ -49,9 +49,6 @@ def test_medication_sync(client, engine):
     post(client, owner, write, body | {"name": "甲\x00"}, 409)
     post(client, partner, read, scope, 404)
     post(client, partner, write, body, 404)
-    grant = post(client, owner, GRANTS, request_for(client, owner, gran, category="food"))
-    answer(client, gran, grant)
-    post(client, gran, read, {"target": grant["grantId"]}, 404)
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(lambda _: post(client, owner, write, body), range(2))
     assert a == b and len(a["items"]) == 1
@@ -65,6 +62,9 @@ def test_medication_sync(client, engine):
     post(client, owner, write, body | early, 409)
     assert post(client, owner, read, scope) == withdrawn
     refuse_downgrade(engine)
+    grant = post(client, owner, GRANTS, request_for(client, owner, gran, category="food"))
+    answer(client, gran, grant)
+    post(client, gran, read, {"target": grant["grantId"]}, 404)
 
 
 @pytest.mark.parametrize("kind", ["manager", "session"])

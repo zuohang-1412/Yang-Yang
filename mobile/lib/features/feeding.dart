@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
 import '../api/transport.dart';
+import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
 
 class FeedingPage extends StatefulWidget {
@@ -32,6 +33,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   bool denied = false;
   String? draftId;
   Timer? expiry;
+  ShiftWatch? watch;
   DateTime occurred = DateTime.now();
   FeedHistory? history;
   bool busy = true, closed = false;
@@ -51,6 +53,18 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
     final end = widget.endsAt;
+    if (end != null) {
+      watch = ShiftWatch(
+        widget.repo,
+        widget.target,
+        () => live,
+        close,
+        () => setState(() {
+          history = null;
+          message = '网络不可用，已隐藏记录。可暂存本机，联网后请重新核权';
+        }),
+      );
+    }
     if (end != null) expiry = Timer(end.difference(DateTime.now()), close);
     run('load');
   }
@@ -68,6 +82,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    watch?.cancel();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(close);
@@ -121,7 +136,11 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           final draft = await widget.repo.feedingDraft(widget.target, revision);
           if (!live) return;
           draftId = draft?.requestId;
-          if (draft != null && widget.write) {
+          if (draft != null &&
+              widget.write &&
+              amount.text.isEmpty &&
+              note.text.isEmpty &&
+              feeder.text.isEmpty) {
             amount.text = draft.unit == '分钟'
                 ? draft.amount.toInt().toString()
                 : draft.amount.toString();
@@ -324,6 +343,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           Text(message),
           if (!busy && history == null)
             TextButton(onPressed: () => run('load'), child: const Text('重新核权')),
+          if (history?.items.isEmpty == true) const Text('暂无记录'),
           for (final r in history?.items ?? <FeedEntry>[]) ...[
             ListTile(
               title: Text(

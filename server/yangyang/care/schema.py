@@ -39,6 +39,7 @@ class CareRequest(Model):
     recipient_ref: UUID
     category: Category
     access: Access
+    history_ms: int = Field(default=0, ge=0, le=253402300799999)
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     request_id: UUID
@@ -61,10 +62,12 @@ class CareInvitation(Model):
     role: str
     category: Category
     access: Access
+    history_ms: int = Field(default=0, ge=0, le=253402300799999)
     starts_at: datetime
     ends_at: datetime
     status: Literal["pending", "accepted", "declined", "stale", "expired", "revoked"]
     revoked_at: str
+    taken_at: str = ""
 
 
 class CareRevocation(Model):

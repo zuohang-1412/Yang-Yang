@@ -1318,6 +1318,13 @@
             "title": "Grantid",
             "type": "string"
           },
+          "historyMs": {
+            "default": 0,
+            "maximum": 253402300799999.0,
+            "minimum": 0.0,
+            "title": "Historyms",
+            "type": "integer"
+          },
           "invitationTail": {
             "title": "Invitationtail",
             "type": "string"
@@ -1353,6 +1360,11 @@
               "revoked"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "takenAt": {
+            "default": "",
+            "title": "Takenat",
             "type": "string"
           }
         },
@@ -1526,6 +1538,13 @@
             "format": "uuid",
             "title": "Familyid",
             "type": "string"
+          },
+          "historyMs": {
+            "default": 0,
+            "maximum": 253402300799999.0,
+            "minimum": 0.0,
+            "title": "Historyms",
+            "type": "integer"
           },
           "recipientRef": {
             "format": "uuid",
@@ -13413,6 +13432,89 @@
           }
         ],
         "summary": "Revoke Care"
+      }
+    },
+    "/v1/care-grants/take": {
+      "post": {
+        "operationId": "takeCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareRevocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Take Care"
       }
     },
     "/v1/care-options": {

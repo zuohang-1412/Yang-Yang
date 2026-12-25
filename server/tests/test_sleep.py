@@ -165,7 +165,16 @@ def test_same_names_and_manager_expiry(client, engine):
 END = "/v1/sleep-end"
 
 
-def test_cross_midnight_upgrade(client, engine):
+def test_cross_midnight_upgrade():
+    from fastapi.testclient import TestClient
+
+    from yangyang.main import create_app
+
+    with isolated_database() as engine, TestClient(create_app(engine=engine)) as client:
+        check_cross_midnight(client, engine)
+
+
+def check_cross_midnight(client, engine):
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import text

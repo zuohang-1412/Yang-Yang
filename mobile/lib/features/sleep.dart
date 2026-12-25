@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
 import '../api/transport.dart';
+import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
 
 class SleepPage extends StatefulWidget {
@@ -29,9 +30,11 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
   List<FinishedSleep> history = [];
   final wakeTime = TextEditingController();
   SleepEntry? current;
+  String? pausedSleep;
   String message = '';
   bool verified = false, offline = false;
   Timer? expiry;
+  ShiftWatch? watch;
   int generation = 0;
   bool busy = false, closed = false;
   final revision = IdentityRepository.sessionRevision.value;
@@ -50,6 +53,22 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
     final end = widget.endsAt;
+    if (end != null) {
+      watch = ShiftWatch(
+        widget.repo,
+        widget.target,
+        () => live,
+        close,
+        () => setState(() {
+          if (current != null) pausedSleep = current!.sleepId;
+          current = null;
+          history = [];
+          verified = false;
+          offline = true;
+          message = '网络不可用，已隐藏记录。联网后请重新核权';
+        }),
+      );
+    }
     if (end != null) expiry = Timer(end.difference(DateTime.now()), close);
     run('load');
   }
@@ -68,6 +87,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     wakeTime.dispose();
+    watch?.cancel();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(close);
@@ -95,7 +115,10 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           if (!live) return;
           current = state.items.firstOrNull;
           history = state.history;
-          wakeTime.clear();
+          if (pausedSleep == null || pausedSleep != current?.sleepId) {
+            wakeTime.clear();
+          }
+          pausedSleep = null;
           draft = saved;
           verified = true;
           offline = false;
@@ -180,7 +203,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
       if (!live) return;
       current = null;
       history = [];
-      wakeTime.clear();
+      if (pausedSleep == null) wakeTime.clear();
       verified = false;
       offline = e is ApiFailure && e.code == 'network';
       message = offline
@@ -223,7 +246,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
                 Text('睡眠中 · 入睡于 ${local(current!.occurred)}'),
                 Text('记录人 · ${current!.author}'),
               ] else
-                const Text('当前没有可见的入睡记录'),
+                Text(history.isEmpty ? '暂无记录' : '当前没有可见的入睡记录'),
               if (draft != null)
                 Text(
                   '待核验草稿 · ${draft!.sleepId == null ? '入睡' : '醒来'} · ${local(draft!.occurred)}',
