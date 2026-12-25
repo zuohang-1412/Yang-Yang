@@ -444,6 +444,15 @@ def test_two_households_independent_care(client, engine):
     from .test_feeding import READ, WRITE, feed, target
     from .test_sleep import sleep
 
+    bowel = sleep(target(left)) | {"note": "左家备注"}
+    post(client, m, "/v1/bowel-record", bowel)
+    assert not post(client, m, "/v1/bowel-history", {"target": target(right)})["items"]
+    post(client, m, "/v1/bowel-record", bowel | {"target": target(right)}, 409)
+    assert (
+        post(client, m, "/v1/bowel-history", {"target": target(left)})["items"][0]["note"]
+        == "左家备注"
+    )
+
     def start(child):
         return client.post("/v1/sleep-start", headers=bearer(m), json=sleep(target(child)))
 

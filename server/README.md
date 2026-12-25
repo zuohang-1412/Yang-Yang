@@ -273,3 +273,7 @@ v0.8.0 仅用于隔离模拟环境。0039 添加生活文字副本，0040 添加
 ## v0.14.7 记录醒来
 
 迁移 0076 保留 0075 的进行中记录。有结束历史时主动拒绝降级。POST /v1/sleep-end 在入睡参数以外要求 sleepId，occurred 为带时区的醒来时刻。三个睡眠接口统一返回 items、history 和 conflict。历史保留原始起点与两次署名。独立测试库运行 pytest -q tests/test_sleep.py tests/test_home_joins.py tests/test_feeding.py。
+
+## v0.14.8 记录排便
+
+隔离库升级到 0077。POST /v1/bowel-history 和 /v1/bowel-record 均须登录。目标只接受 self 或有效代管组合引用。写入传 occurred、requestId、note，空备注传空串。服务取登录昵称，拒绝未来时间与替签。用 tests/test_bowel.py 验证锁等待、失权、防重和降级保护，用 tests/test_home_joins.py 核对同一档案跨家不可互读。

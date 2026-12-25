@@ -102,3 +102,18 @@ class SleepStart(Base):
     end_actor: Mapped[UUID | None]
     end_request: Mapped[UUID | None]
     end_target: Mapped[str | None]
+
+
+class BowelRecord(Base):
+    __tablename__ = "bowel_records"
+    __table_args__ = (UniqueConstraint("author_id", "request_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    family_id: Mapped[UUID | None]
+    child_id: Mapped[UUID]
+    author_id: Mapped[UUID]
+    author: Mapped[str]
+    request_id: Mapped[UUID]
+    target: Mapped[str]
+    occurred: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str]

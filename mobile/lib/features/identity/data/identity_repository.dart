@@ -1152,6 +1152,44 @@ class IdentityRepository {
     return result;
   }
 
+  Future<BowelRequest?> bowelDraft(
+    String target,
+    int revision, {
+    BowelRequest? save,
+    String? expectedId,
+    String? remove,
+  }) async {
+    BowelRequest? result;
+    await _change(() async {
+      final owner = await diaryOwner() ?? '';
+      await _verifyOwner(owner, revision);
+      final key = _letterKey(owner, 'bowel-drafts');
+      final drafts = jsonDecode(
+        await _store.read(key: key) ?? '{}',
+      ) as Map<String, dynamic>;
+      if (drafts[target] != null) {
+        result = BowelRequest.fromJson(drafts[target]);
+      }
+      if (save != null) {
+        if (result?.requestId != expectedId || save.target != target) {
+          throw const ApiFailure('draft_changed');
+        }
+        drafts[target] = save.toJson();
+      } else if (remove != null && result?.requestId == remove) {
+        drafts.remove(target);
+      } else {
+        return;
+      }
+      await _verifyOwner(owner, revision);
+      if (drafts.isEmpty) {
+        await _store.delete(key: key);
+      } else {
+        await _store.write(key: key, value: jsonEncode(drafts));
+      }
+    });
+    return result;
+  }
+
   Future<SleepDraft?> sleepDraft(
     String target,
     int revision, {
@@ -2067,6 +2105,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
+        await _store.delete(key: _letterKey(owner, 'bowel-drafts'));
         await _store.delete(key: _letterKey(owner, 'sleep-drafts'));
         await _store.delete(key: _letterKey(owner, 'personal-links'));
         await _store.delete(key: _letterKey(owner, 'home-choices'));

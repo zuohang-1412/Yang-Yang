@@ -535,6 +535,65 @@ final class BindingVote {
   };
 }
 
+final class BowelEntry {
+  const BowelEntry({
+    required this.occurred,
+    required this.author,
+    required this.note,
+  });
+  final String occurred;
+  final String author;
+  final String note;
+  factory BowelEntry.fromJson(Map<String, dynamic> data) => BowelEntry(
+    occurred: data['occurred'] as String,
+    author: data['author'] as String,
+    note: data['note'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'occurred': occurred,
+    'author': author,
+    'note': note,
+  };
+}
+
+final class BowelHistory {
+  const BowelHistory({required this.items});
+  final List<BowelEntry> items;
+  factory BowelHistory.fromJson(Map<String, dynamic> data) => BowelHistory(
+    items: (data['items'] as List)
+        .map((item) => BowelEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class BowelRequest {
+  const BowelRequest({
+    required this.target,
+    required this.occurred,
+    required this.requestId,
+    required this.note,
+  });
+  final String target;
+  final String occurred;
+  final String requestId;
+  final String note;
+  factory BowelRequest.fromJson(Map<String, dynamic> data) => BowelRequest(
+    target: data['target'] as String,
+    occurred: data['occurred'] as String,
+    requestId: data['requestId'] as String,
+    note: data['note'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'target': target,
+    'occurred': occurred,
+    'requestId': requestId,
+    'note': note,
+  };
+}
+
 final class BudgetAction {
   const BudgetAction({
     required this.author,
@@ -8545,6 +8604,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/sleep-end',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BowelHistory> bowelHistory(FeedScope body, String token) async {
+    return BowelHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bowel-history',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BowelHistory> bowelRecord(BowelRequest body, String token) async {
+    return BowelHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bowel-record',
         body: body.toJson(),
         token: token,
       ),
