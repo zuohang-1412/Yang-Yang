@@ -90,7 +90,7 @@ void main() {
       );
     }
 
-    final base = Platform.isAndroid ? '1390022141' : '1390022143';
+    final base = Platform.isAndroid ? '1390022151' : '1390022153';
     final a = '${base}1', b = '${base}2';
     const cold = bool.fromEnvironment('READ_BACK');
     if (!cold && !const bool.fromEnvironment("REUSE")) {
@@ -124,6 +124,12 @@ void main() {
     );
     await hit('家人');
     await hit('家庭药箱');
+    final now = DateTime.now();
+    String day(int offset) => DateTime.utc(
+      now.year,
+      now.month,
+      now.day + offset,
+    ).toIso8601String().split('T').first;
     if (cold) {
       await see("撤销本会话药箱权限");
       await see('虚构样本');
@@ -131,8 +137,27 @@ void main() {
       await see('批号 A · 上层 · 12片\n有效期至 2028-02-29');
       expect(
         find.textContaining('虚构样本', skipOffstage: false),
-        findsNWidgets(2),
+        findsNWidgets(4),
       );
+      for (final entry in {
+        'B': '日期待核对',
+        'C': '临期',
+        'D': '已过期',
+        'A': expiryStatus('2028-02-29', now),
+      }.entries) {
+        final tile = find.ancestor(
+          of: find.textContaining('批号 ${entry.key} ·', skipOffstage: false),
+          matching: find.byType(ListTile, skipOffstage: false),
+        );
+        expect(
+          find.descendant(
+            of: tile,
+            matching: find.textContaining(entry.value, skipOffstage: false),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+      }
       link.offline = true;
       await hit('撤销本会话药箱权限');
       await see('请联网');
@@ -160,6 +185,22 @@ void main() {
       await see(clear ? '有效期至 2028-02-29' : '有效期至 待核对');
       await hit('确认入库');
       await see('已入库');
+    }
+    for (final lot in ['C', 'D']) {
+      final values = [
+        '虚构样本',
+        '10片',
+        lot,
+        '下层',
+        '12',
+        day(lot == 'C' ? 10 : -1),
+      ];
+      for (var i = 0; i < values.length; i++) {
+        await t.enterText(find.byType(TextField).at(i), values[i]);
+      }
+      await hit('核对入库信息');
+      await hit('确认入库');
+      await see('批号 $lot · 下层');
     }
   });
 }
