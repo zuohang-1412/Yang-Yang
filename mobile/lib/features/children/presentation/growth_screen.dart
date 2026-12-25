@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../../identity/data/identity_repository.dart';
 import 'measurement_dialog.dart';
+import 'growth_trend.dart';
 import 'review_screen_state.dart';
 
 class GrowthScreen extends ConsumerStatefulWidget {
@@ -14,7 +15,8 @@ class GrowthScreen extends ConsumerStatefulWidget {
 }
 
 class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
-  String? home;
+  String? home, childTicket;
+  bool trend = false;
   final revision = IdentityRepository.sessionRevision.value;
   @override
   void initState() {
@@ -42,10 +44,21 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
     final result = await ref
         .read(identityProvider)
         .authenticated((api, t) => api.myGrowth(t));
+    return result;
+  }
+
+  @override
+  void onLatest(GrowthList result) {
+    final homes = result.items.map((c) => c.home).toSet();
+    if (home == null && homes.length == 1) home = homes.single;
+    final cards = result.items.where((c) => c.home == home);
+    if (childTicket == null && cards.length == 1) {
+      childTicket = cards.single.ticket;
+    }
+    if (!cards.any((c) => c.ticket == childTicket)) trend = false;
     pending.removeWhere(
       (ticket, _) => !result.items.any((c) => c.ticket == ticket),
     );
-    return result;
   }
 
   static const amounts = {'vaccine': 1, 'secondVaccine': 1};
@@ -188,7 +201,9 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
       for (final c in data?.items ?? <GrowthCard>[])
         c.home: c.family.split(' · ').first,
     };
-    final selected = homes.length == 1 ? homes.keys.single : home;
+    final selected = home;
+    final cards =
+        data?.items.where((c) => c.home == selected).toList() ?? <GrowthCard>[];
     return Scaffold(
       appBar: AppBar(
         title: const Text('本家成长代记'),
@@ -213,7 +228,8 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
             if (message != null) Text(message!),
             if (data != null) ...[
               if (data.items.isEmpty) const Text('暂无可代记的孩子'),
-              if (homes.length > 1) ...[
+              if (homes.length > 1 ||
+                  !homes.containsKey(home) && homes.isNotEmpty) ...[
                 const Text('选择要查看的家庭'),
                 Wrap(
                   children: [
@@ -222,7 +238,11 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                         onPressed: busy
                             ? null
                             : () async {
-                                setState(() => home = h.key);
+                                setState(() {
+                                  home = h.key;
+                                  childTicket = null;
+                                  trend = false;
+                                });
                                 await refresh();
                               },
                         child: Text('${h.value} · ${h.key.substring(0, 6)}'),
@@ -230,7 +250,28 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                   ],
                 ),
               ],
-              for (final c in data.items.where((c) => c.home == selected))
+              if (cards.length > 1 ||
+                  cards.isNotEmpty && cards.single.ticket != childTicket)
+                Wrap(
+                  children: [
+                    for (final c in cards)
+                      TextButton(
+                        onPressed: () async {
+                          setState(() {
+                            childTicket = c.ticket;
+                            trend = false;
+                          });
+                          await refresh();
+                        },
+                        child: Text(
+                          cards.where((x) => x.child == c.child).length > 1
+                              ? '${c.child} · ${c.family.split(" · ").last}'
+                              : c.child,
+                        ),
+                      ),
+                  ],
+                ),
+              for (final c in cards.where((c) => c.ticket == childTicket))
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -264,14 +305,41 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                               ),
                           ],
                         ),
-                        if (c.entries.any((r) => r.activity == 'measurement'))
-                          const Text('测量趋势 · 按实测时间从新到旧，逐笔列出'),
+                        TextButton(
+                          onPressed: () async {
+                            setState(() => trend = !trend);
+                            if (trend) await refresh();
+                          },
+                          child: Text(trend ? '收起测量变化' : '回看测量变化'),
+                        ),
+                        if (trend)
+                          GrowthTrend(
+                            c.entries,
+                            (r) => confirm(
+                              (context) => AlertDialog(
+                                title: Text('${c.child} · 实测原记录'),
+                                content: SingleChildScrollView(
+                                  child: Text(
+                                    '${r.fact}\n记录人：${r.incoming || r.recorder.isEmpty ? "不可见" : r.recorder}\n登记时间：${r.createdAt}',
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, false),
+                                    child: const Text('关闭'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const Text('历史记录'),
                         for (final r in ordered(c)) ...[
                           if (r.incoming) const Text('另一家共享 · 仅查看'),
                           Text(
                             r.activity == 'measurement'
                                 ? r.fact
-                                : '${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
+                                : '登记时间：${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
                           ),
                           for (final target in r.targets)
                             TextButton(

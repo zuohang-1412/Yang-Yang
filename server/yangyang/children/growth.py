@@ -41,6 +41,7 @@ class GrowthRecord(Model):
     created_at: str
     targets: list[GrowthTarget]
     incoming: bool
+    recorder: str = ""
 
 
 class GrowthCard(Model):
@@ -68,7 +69,7 @@ class GrowthResult(Model):
     saved: bool
 
 
-def scopes(db, actor, key):
+def scopes(db, actor, key, *, with_names=False):
     adult = aliased(Membership)
     who = aliased(Person)
     rows = db.execute(
@@ -125,7 +126,11 @@ def scopes(db, actor, key):
             audience,
         )
         ticket = hmac.digest(key, repr(data).encode(), "sha256").hex()
-        yield member, home, name, ticket, audience
+        row = member, home, name, ticket, audience
+        if with_names:
+            yield *row, {uid: "我" if uid == actor else nick for nick, _, uid in viewers}
+        else:
+            yield row
 
 
 def destinations(db, entry, key):
@@ -182,7 +187,7 @@ def destinations(db, entry, key):
             )
 
 
-def history(db, member, actor, key):
+def history(db, member, actor, key, names=None):
     incoming = select(GrowthShare.entry_id).where(
         GrowthShare.reader == actor, GrowthShare.target == member.member_ref, GrowthShare.active
     )
@@ -208,6 +213,11 @@ def history(db, member, actor, key):
             created_at=entry.created_at.isoformat(),
             targets=targets,
             incoming=external,
+            recorder=(
+                names.get(entry.author, "")
+                if names and not external and entry.activity == "measurement"
+                else ""
+            ),
         )
 
 
@@ -260,8 +270,8 @@ def decide(body: GrowthDecision, request: Request, current: Current, db: DB) -> 
 @router.get("/growth", operation_id="myGrowth")
 def growth(request: Request, current: Current, db: DB) -> GrowthList:
     items = []
-    for member, home, name, ticket, audience in scopes(
-        db, current[1].account_id, request.app.state.key
+    for member, home, name, ticket, audience, names in scopes(
+        db, current[1].account_id, request.app.state.key, with_names=True
     ):
         count = db.scalar(
             select(func.count())
@@ -276,7 +286,9 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
                 viewers=audience,
                 shared=count > 1,
                 ticket=ticket,
-                entries=list(history(db, member, current[1].account_id, request.app.state.key)),
+                entries=list(
+                    history(db, member, current[1].account_id, request.app.state.key, names)
+                ),
             )
         )
     return GrowthList(items=items)

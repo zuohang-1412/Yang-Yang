@@ -375,6 +375,7 @@ def test_share_one_child_record(client, engine):
             ]
 
         toggle(a, "share")
+        assert records(receiver, a)["entries"][0]["recorder"] == ""
         assert timeline_titles() == [fact]
         assert not records(receiver, g)["entries"]
         toggle(g, "share")
