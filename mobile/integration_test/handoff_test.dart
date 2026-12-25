@@ -110,6 +110,7 @@ void main() {
       await hit('准备交班');
     } else {
       await hit('家人');
+      await hit('照护与共享');
       await hit('照护权限');
     }
     Future<void> inspect() async {

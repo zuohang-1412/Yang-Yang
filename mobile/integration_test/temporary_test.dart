@@ -100,6 +100,7 @@ void main() {
       );
       await see('家人');
       await hit('家人');
+      await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
       await hit('照护权限');
       await see('临时照护');
     }
