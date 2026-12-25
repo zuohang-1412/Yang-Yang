@@ -1,22 +1,19 @@
 import 'dart:convert';
 
-import 'accounts.dart';
-
-import 'package:yangyang/features/diary_store.dart';
-
-import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
-
-import 'package:yangyang/api/client.g.dart';
-import 'package:yangyang/api/transport.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
+import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+import 'accounts.dart';
 
 class _Link extends Transport {
   bool offline = false;
@@ -120,6 +117,7 @@ void main() {
       );
       await see('按人选择首页');
       await hit('家人');
+      await hit('照护与共享');
       await hit('照护权限');
     }
 
@@ -220,18 +218,18 @@ void main() {
     final pair = await home();
     expect(pair.members.length, 2);
     final family = pair.familyId;
-    // Only one registration consent is injected by the isolated DB operator.
-    debugPrint('等待一次建档同意 ${mother.yangyangId}');
-    await Future<void>.delayed(const Duration(seconds: 3));
     await mount(motherRepo);
     await hit('家人');
+    await hit('家庭管理');
     await hit('添加孩子');
-    await hit('核验建档同意');
     await t.enterText(find.byType(TextField).last, '豆豆');
     await hit('妈妈');
-    await hit('预览档案');
-    await see('不开通登录账号');
-    await hit('确认建档');
+    await hit('下一步');
+    await see('建档不会开通登录账号');
+    await hit('我已获得监护人同意，为孩子建立档案');
+    await hit('确认添加');
+    await t.tap(find.byType(BackButton).last);
+    await t.pumpAndSettle();
     await see('3 位成员 · 2 个账号');
     final trio = await home();
     expect(trio.members.length, 2);
@@ -300,6 +298,8 @@ void main() {
     await see(title);
     await mount(motherRepo);
     await hit('家人');
+    await hit('家庭管理');
+    await hit('豆豆');
     await hit('邀请长辈');
     await hit('姥姥');
     await t.enterText(find.byType(TextField).last, elder.yangyangId);
@@ -310,9 +310,12 @@ void main() {
     await see('豆豆的姥姥');
     await hit('查看长辈邀请');
     await hit('确认加入');
+    await see('我是豆豆的姥姥');
     await mount(motherRepo);
     await hit('家人');
     await see('4 位成员 · 3 个账号');
+    await hit('家庭管理');
+    await hit('豆豆');
     await see('云姨 · 姥姥');
     await mount(repo);
     await hit('时光');

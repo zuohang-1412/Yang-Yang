@@ -769,11 +769,11 @@ yangyang --here flutter test --no-uninstall --no-pub -d "$DEVICE" --dart-define=
 flutter test --no-uninstall --no-pub -d "$DEVICE" integration_test/handoff_test.dart --dart-define=YY_SERVER_RECORDS=true --dart-define=YY_API_ORIGIN=http://127.0.0.1:18207 --dart-define=PHASE="$PHASE"
 ```
 
-家人 → 照护权限。核对空饮食后撤回，再邀请睡眠代记。接班人接受、查看、确认接手、记录醒来。断网为传输层注入，联网核验草稿后不提交。发起人冷启预览后撤销，接班人冷启重查。不要将此演练记作真机、异机或正式身份验收。
+家人 → 照护与共享 → 照护权限。核对空饮食后撤回，再邀请睡眠代记。接班人接受、查看、确认接手、记录醒来。断网为传输层注入，联网核验草稿后不提交。发起人冷启预览后撤销，接班人冷启重查。不要将此演练记作真机、异机或正式身份验收。
 
 ### v0.14.12 筛选接班人可见内容
 
-沿用 v0.14.11 的虚构家庭、启动参数和四轮顺序，改用空库 0085 单头及独立 schema，端口替换为本次回环端口。睡眠须在交班开始前且在开始当天。首轮起均使用 --no-uninstall。首次走家人 → 照护权限，冷启后走全部待办 → 准备交班。Android 交班人选发睡眠和核对醒来，iOS 姥姥查收后接手、记醒来。两端各自注入断网并重查。Android 核对旧条目消失，重新选发完成记录再撤销，iOS 冷启核对失效。每次重置服务须从第一轮重新开始。
+沿用 v0.14.11 的虚构家庭、启动参数和四轮顺序，改用空库 0085 单头及独立 schema，端口替换为本次回环端口。睡眠须在交班开始前且在开始当天。首轮起均使用 --no-uninstall。首次走家人 → 照护与共享 → 照护权限，冷启后走全部待办 → 准备交班。Android 交班人选发睡眠和核对醒来，iOS 姥姥查收后接手、记醒来。两端各自注入断网并重查。Android 核对旧条目消失，重新选发完成记录再撤销，iOS 冷启核对失效。每次重置服务须从第一轮重新开始。
 
 ### v0.14.13 AI 家庭交接
 
@@ -815,34 +815,7 @@ yangyang --here flutter test --no-pub --no-uninstall -r expanded integration_tes
 
 仅在空白的本地临时 PostgreSQL 实例和独立服务副本运行。副本保留 server 与 mobile/integration_test/backup_sample.dart 的相对位置，生成独立开发密钥，只在副本将 Settings.local 的端口改为 55217。核实数据库地址后升至 0087，在 127.0.0.1:18217 启动开发服务。禁止对日常库、试用库或真实服务运行。默认记录模式，使用专用模拟器。Android 先转发 tcp:18217 到同名本机端口，结束撤掉转发。
 
-每端先在临时 server 目录用其虚拟环境载入开发变量，运行下列一次性夹具，再启动首轮。它只为启动后新建的虚构禾准备一次建档同意，不创建家庭、孩子或权限。
-
-```python
-import time
-from sqlalchemy import create_engine, select
-from tests.seed_registration_consent import Account, Membership, Person, Settings, seed
-
-url = Settings.local().database
-if (url.host, url.port) != ("127.0.0.1", 55217):
-    raise RuntimeError("请核对临时实例")
-engine = create_engine(url)
-query = (select(Account.public_id).join(Person, Person.account_id == Account.account_id)
-         .join(Membership, Membership.person_id == Person.person_id)
-         .where(Person.nickname == "虚构禾", Membership.manages_roster))
-def owners():
-    with engine.connect() as db:
-        return set(db.scalars(query))
-before = owners()
-for _ in range(600):
-    fresh = owners() - before
-    if fresh:
-        actor, = fresh
-        seed(engine, actor)
-        break
-    time.sleep(0.5)
-else:
-    raise TimeoutError("未发现新家庭")
-```
+在启动该服务的进程中启用 `YY_ENV=development` 和 `YY_TEST_CHILD_CONSENT=1`。进入家人 → 家庭管理 → 添加孩子，在确认页勾选监护人同意。由本地服务模拟创建并消费本次同意，不再启动外部同意夹具。详见[应用内确认](../server/README.md#应用内确认)。请勿在正式环境开启。
 
 在 mobile 目录将 DEVICE 指向同一台模拟器。首轮结束时该家庭 sleep_starts 应为零。第二轮在半小时内运行，不卸载、不清存储。两轮通过摘要比对会话。
 
@@ -862,3 +835,5 @@ SELECT g.family_id, g.status, g.ends_at <= now() AS elapsed,
 FROM care_grants g LEFT JOIN sleep_starts s ON s.target = g.grant_id::text
 GROUP BY g.grant_id ORDER BY g.created_at;
 ```
+
+204.3 合入后，handoff_test、foreground_care_test、temporary_test 的入口先展开「照护与共享」。没有已加入家庭的临时照护人展开「更多服务」。identity_test 的 YY_INVITE_CARE、YY_STOP_CARE、YY_LINK_ELDER 从家人页或家庭管理返回后进入，第二份档案的待处理长辈邀请在家人页核对。这些历史脚本本次仅适配路径，未重跑各自的完整多轮场景。
