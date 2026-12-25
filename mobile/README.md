@@ -772,3 +772,15 @@ done
 ```
 
 第一轮从家人入口设置范围、领码并代记。第二轮复用安装和照护人会话，记录醒来，用发起人会话直接调用撤销接口，检查已打开页面与授权列表。
+
+### v0.14.15 前台换班与通知
+
+只在独立测试 schema 与两个专用模拟器运行。用 server/tests/test_temporary.py 的 arrange 准备四个连续编号的虚构账号。首号是发起人，首号加二是临时照护人。沿用用例的 INVITE、CLAIM 和 answer（默认含 take）完成真实本地授权。睡眠使用原请求，喂养另用一组编号并把 category 改为 food。调试服务只监听回环，Android 转发同一端口。
+
+```sh
+yangyang --here flutter test --no-pub --no-uninstall -r expanded integration_test/foreground_care_test.dart -d "$DEVICE" \
+  --dart-define=YY_API_ORIGIN="$ORIGIN" --dart-define=FIXTURE="$FIRST" \
+  --dart-define=OWNER="$OWNER" --dart-define=PHASE="$PHASE"
+```
+
+每次先等观察端完成构建并打开页面，再启动另一端。PHASE=1 先 Android（OWNER=true），见 observer ready 再 iOS（false）。PHASE=2 保持原账号和设备，先 iOS，见 waiting revoke 再 Android。PHASE=3 换第二组家庭，先 iOS，见 food ready 再 Android。若重做首轮或第三轮请另建虚构样本。授权已由服务夹具完成，登录由测试代码调用。页面进入、实记、合并和撤销由测试点击，断网用传输替身注入。

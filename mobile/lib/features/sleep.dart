@@ -53,27 +53,62 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
     final end = widget.endsAt;
-    if (end != null) {
-      watch = ShiftWatch(
-        widget.repo,
-        widget.target,
-        () => live,
-        close,
-        () => setState(() {
-          if (current != null) pausedSleep = current!.sleepId;
-          current = null;
-          history = [];
-          verified = false;
-          offline = true;
-          message = '网络不可用，已隐藏记录。联网后请重新核权';
-        }),
-      );
-    }
+    watch = ShiftWatch(
+      () => live && !busy && (ModalRoute.of(context)?.isCurrent ?? false),
+      (epoch) async {
+        await widget.repo.authenticated((api, token) async {
+          if (!watch!.accepts(epoch)) return;
+          final data = await api.sleepCurrent(
+            FeedScope(target: widget.target),
+            token,
+          );
+          if (!watch!.accepts(epoch)) return;
+          final first = watch!.last == null;
+          final saved = first
+              ? await widget.repo.sleepDraft(widget.target, revision)
+              : null;
+          if (!watch!.accepts(epoch)) return;
+          setState(() {
+            if (first) draft = saved;
+            if (watch!.stale) message = draft == null ? '' : '请先核对草稿和历史，不会自动补交';
+            final next = data.items.firstOrNull;
+            if ((current?.sleepId ?? pausedSleep) != next?.sleepId) {
+              generation++;
+              wakeTime.clear();
+            }
+            current = next;
+            pausedSleep = null;
+            history = data.history;
+            verified = true;
+            offline = false;
+            sync(notify: true);
+          });
+        });
+      },
+      close,
+      () => setState(() {
+        pausedSleep ??= current?.sleepId;
+        current = null;
+        history = [];
+        verified = false;
+        offline = true;
+        message = '';
+      }),
+    );
     if (end != null) expiry = Timer(end.difference(DateTime.now()), close);
     run('load');
   }
 
+  void sync({bool notify = false}) => watch!.sync([
+    if (current != null) 'start:${current!.sleepId}',
+    for (final row in history) ...[
+      'start:${row.sleepId}',
+      'end:${row.sleepId}',
+    ],
+  ], notify: notify);
+
   void close() {
+    watch?.cancel();
     if (!mounted || closed) return;
     setState(() => closed = true);
     if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
@@ -81,7 +116,10 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) close();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      close();
+    }
   }
 
   @override
@@ -99,6 +137,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
     if (!live || busy || (origin != null && origin != generation)) return;
     setState(() {
       generation++;
+      watch!.invalidate();
       busy = true;
       message = '';
     });
@@ -115,6 +154,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
           if (!live) return;
           current = state.items.firstOrNull;
           history = state.history;
+          sync();
           if (pausedSleep == null || pausedSleep != current?.sleepId) {
             wakeTime.clear();
           }
@@ -186,6 +226,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
         if (!live) return;
         current = result.items.firstOrNull;
         history = result.history;
+        sync();
         wakeTime.clear();
         if (result.conflict) {
           message = id != null ? '这次睡眠已结束，请核对草稿和历史' : '已有入睡记录，保留原起点。请核对草稿';
@@ -201,6 +242,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
       });
     } catch (e) {
       if (!live) return;
+      if (e is ApiFailure && e.code == 'network') watch!.disconnect();
       current = null;
       history = [];
       if (pausedSleep == null) wakeTime.clear();
@@ -233,6 +275,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(16),
         children: [
           Text(widget.label),
+          watch!.status(),
           const Text(
             '确认入睡、记录醒来或重试只同步本次时间及署名。本家该孩子的代管人及时段内获准查看睡眠的照护人可见。离线仅暂存本机。',
           ),
