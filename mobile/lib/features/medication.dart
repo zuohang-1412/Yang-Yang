@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
+import '../api/client.g.dart';
+import '../api/transport.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
@@ -22,6 +28,9 @@ class _MedicationState extends State<MedicationPage>
   bool busy = false, closed = false, ready = false;
   String message = '';
   List<Map<String, dynamic>> rows = [];
+  List<MedicationFact> shared = [];
+  Timer? refresh;
+  bool watching = false;
   DateTime? pending;
   int? undo;
   bool get live =>
@@ -54,6 +63,7 @@ class _MedicationState extends State<MedicationPage>
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(close);
     IdentityRepository.receiptScope.removeListener(close);
+    refresh?.cancel();
     name.dispose();
     time.dispose();
     super.dispose();
@@ -70,8 +80,14 @@ class _MedicationState extends State<MedicationPage>
     bool commit = false,
     bool review = false,
     int? revoke,
+    int? share,
+    bool sync = false,
   }) async {
     if (!live || busy) return;
+    refresh?.cancel();
+    watching = sync || share != null || (review && widget.target != 'self');
+    final previous = shared;
+    shared = [];
     generation++;
     setState(() {
       busy = true;
@@ -89,12 +105,42 @@ class _MedicationState extends State<MedicationPage>
         message = '请填写药名并核对实际日期和时间，不能晚于现在';
         return;
       }
+      if (commit && pending != null && widget.target != 'self') {
+        String snapshot(List<MedicationFact> facts) => jsonEncode([
+          for (final f in facts)
+            if (f.withdrawn.isEmpty &&
+                nearbyMedication(pending!, DateTime.parse(f.occurred)))
+              f.toJson(),
+        ]);
+        await widget.repo.medication(
+          widget.target,
+          widget.label,
+          revision,
+          () => live,
+          receive: (items) {
+            if (live) shared = items;
+          },
+        );
+        if (!live) return;
+        if (snapshot(previous) != snapshot(shared)) {
+          watching = true;
+          message = '相近记录有变化，请重新核对';
+          return;
+        }
+        shared = [];
+      }
       final result = await widget.repo.medication(
         widget.target,
         widget.label,
         revision,
         () => live,
-        expected: commit ? rows : null,
+        expected: commit || share != null ? rows : null,
+        share: share,
+        receive: watching
+            ? (items) {
+                if (live) shared = items;
+              }
+            : null,
         name: commit ? drug : null,
         at: pending,
         undo: undo,
@@ -108,23 +154,43 @@ class _MedicationState extends State<MedicationPage>
         throw StateError('changed');
       }
       rows = result;
+      if (watching && !review) {
+        if (share != null) message = '已同步本条，请核对相近记录';
+      }
       if (review) {
         name.text = drug;
         time.text = raw;
         pending = at;
-      } else {
+      } else if (!watching) {
         clear();
         undo = revoke;
         if (commit) message = indexWasNew ? '已在本机记录' : '已撤销误记';
       }
-    } catch (_) {
+    } catch (error) {
       if (!live) return;
-      clear();
+      pending = null;
+      undo = null;
       rows = [];
+      shared = [];
+      watching = false;
       ready = false;
-      message = '未能核实权限或本机记录，请联网刷新后核对历史';
+      final draft =
+          error is ApiFailure &&
+          error.code == 'network' &&
+          name.text.isNotEmpty;
+      if (!draft) clear();
+      message = draft
+          ? '断网，输入仅暂留本页。刷新核权后请重新核对，离开即丢弃。'
+          : '未能核实权限或本机记录，请联网刷新后核对历史';
     } finally {
-      if (live) setState(() => busy = false);
+      if (live) {
+        setState(() => busy = false);
+        if (watching && ready) {
+          refresh = Timer(const Duration(seconds: 5), () {
+            if (live && !busy) run(sync: true);
+          });
+        }
+      }
     }
   }
 
@@ -145,7 +211,30 @@ class _MedicationState extends State<MedicationPage>
       child: Text(text),
     );
     final at = pending, index = undo;
-    final matches = rows
+    final combined =
+        [
+          for (final r in rows)
+            if (r['undone'] == null &&
+                r['withdrawing'] != true &&
+                !shared.any((f) => f.mine && f.id == r['syncId']))
+              r,
+          for (final f in shared)
+            if (f.withdrawn.isEmpty &&
+                !(f.mine &&
+                    rows.any(
+                      (row) =>
+                          row['syncId'] == f.id && row['withdrawing'] == true,
+                    )))
+              <String, dynamic>{
+                'at': f.occurred,
+                'name': f.name,
+                'author': f.author,
+                'confirmed': f.confirmed,
+              },
+        ]..sort(
+          (a, b) => DateTime.parse(b['at']).compareTo(DateTime.parse(a['at'])),
+        );
+    final matches = combined
         .where(
           (r) =>
               at != null &&
@@ -165,12 +254,12 @@ class _MedicationState extends State<MedicationPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.label),
-            const Text('仅本机 · 提醒、待办和出库不代表实际用药'),
+            const Text('默认仅本机 · 提醒、待办和出库不代表实际用药'),
             if (message.isNotEmpty) Text(message),
             if (busy)
               const Text('核对中…')
             else if (!ready)
-              button('刷新核权', () => run())
+              button('刷新核权', () => run(sync: widget.target != 'self'))
             else if (at != null || index != null) ...[
               if (at != null) ...[
                 Text('核对已发生的用药 · ${name.text.trim()} · ${time.text.trim()}'),
@@ -212,9 +301,35 @@ class _MedicationState extends State<MedicationPage>
               ),
               button('核对用药', () => run(review: true)),
               button('取消', close),
+              if (widget.target != 'self') ...[
+                const Text(
+                  '默认仅本机。逐条同步药名、实际时间、确认时间和署名，仅本家该孩子的有效代管人可见。撤销同步保留痕迹。',
+                ),
+                button('核对本家同步记录', () => run(sync: true)),
+                if (watching) ...[
+                  const Text('本机与本家实记 · 前后 30 分钟内请逐笔复核，不自动合并'),
+                  for (final r in combined)
+                    Text(
+                      '${entry(r)} · 确认 ${stamp(r["confirmed"])}${combined.any((other) => !identical(other, r) && nearbyMedication(DateTime.parse(other["at"]), DateTime.parse(r["at"]))) ? " · 相近待复核" : ""}',
+                    ),
+                  for (final f in shared.where((f) => f.withdrawn.isNotEmpty))
+                    Text(
+                      '已撤销 · ${f.name} · ${f.author} · ${stamp(f.withdrawn)}',
+                    ),
+                ],
+              ],
               Text('本机历史 · ${rows.length} 条（含撤销）'),
               for (var i = rows.length - 1; i >= 0; i--) ...[
                 Text(entry(rows[i])),
+                if (rows[i]['withdrawing'] == true)
+                  const Text('撤销待核对 · 请重试撤销，暂不计为有效记录'),
+                if (widget.target != 'self' &&
+                    rows[i]['undone'] == null &&
+                    rows[i]['withdrawing'] != true)
+                  button(
+                    rows[i]['syncId'] == null ? '同步这一条' : '核对并重试同步这一条',
+                    () => run(share: i),
+                  ),
                 if (rows[i]['undone'] != null)
                   Text("已撤销 · ${stamp(rows[i]['undone'])}")
                 else

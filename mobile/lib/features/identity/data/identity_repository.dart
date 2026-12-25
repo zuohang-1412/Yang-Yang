@@ -1162,6 +1162,8 @@ class IdentityRepository {
     String? name,
     DateTime? at,
     int? undo,
+    int? share,
+    void Function(List<MedicationFact>)? receive,
   }) async {
     final owner = await diaryOwner() ?? '';
     late List<Map<String, dynamic>> rows;
@@ -1185,13 +1187,86 @@ class IdentityRepository {
       rows = List<Map<String, dynamic>>.from(book[target] ?? []);
       await _verifyOwner(owner, revision);
       if (!live()) throw const ApiFailure('session_changed');
-      if (expected == null) return;
+      Future<MedicationHistory> remote(int? index, bool withdraw) async {
+        if (child == null || !live()) throw const ApiFailure('session_changed');
+        return authenticatedOwner(owner, (api, token) async {
+          if (!live()) throw const ApiFailure('session_changed');
+          final current = await api.medicationHistory(
+            FeedScope(target: target),
+            token,
+          );
+          await _verifyOwner(owner, revision);
+          if (!live()) throw const ApiFailure('session_changed');
+          if (index == null) return current;
+          final row = rows[index];
+          final String id = row['syncId'];
+          if (withdraw) {
+            return api.medicationWithdraw(
+              MedicationKey(target: target, id: id),
+              token,
+            );
+          }
+          if (row['undone'] != null) throw const ApiFailure('changed');
+          return api.medicationShare(
+            MedicationUpload(
+              target: target,
+              id: id,
+              name: row['name'],
+              occurred: row['at'],
+              confirmed: row['confirmed'],
+            ),
+            token,
+          );
+        });
+      }
+
+      var before = raw;
+      Future<void> persist(String? before) async {
+        book[target] = rows;
+        await _saveChildBook(
+          key,
+          before,
+          jsonEncode(book),
+          owner,
+          revision,
+          child,
+          () async {
+            final current = await authenticated((api, t) => api.myProfile(t));
+            await _verifyOwner(owner, revision);
+            if (!live() || current.yangyangId != owner) {
+              throw const ApiFailure('session_changed');
+            }
+          },
+        );
+      }
+
+      if (expected == null) {
+        if (receive != null) receive((await remote(null, false)).items);
+        return;
+      }
       if (jsonEncode(expected) != jsonEncode(rows)) {
         throw const ApiFailure('changed');
       }
       final now = DateTime.now().toUtc();
-      if (undo != null) {
+      if (share != null) {
+        if (child == null ||
+            rows[share]['undone'] != null ||
+            rows[share]['withdrawing'] == true) {
+          throw const ApiFailure('changed');
+        }
+        rows[share]['syncId'] ??= const Uuid().v4();
+      } else if (undo != null) {
         if (rows[undo]['undone'] != null) throw const ApiFailure('changed');
+        if (rows[undo]['syncId'] != null) {
+          if (rows[undo]['withdrawing'] != true) {
+            rows[undo]['withdrawing'] = true;
+            await persist(before);
+            before = jsonEncode(book);
+          }
+          await remote(undo, true);
+          rows[undo].remove('withdrawing');
+          if (!live()) throw const ApiFailure('session_changed');
+        }
         rows[undo]['undone'] = now.toIso8601String();
       } else {
         if (name == null ||
@@ -1207,22 +1282,12 @@ class IdentityRepository {
           'confirmed': now.toIso8601String(),
         });
       }
-      book[target] = rows;
-      await _saveChildBook(
-        key,
-        raw,
-        jsonEncode(book),
-        owner,
-        revision,
-        child,
-        () async {
-          final current = await authenticated((api, t) => api.myProfile(t));
-          await _verifyOwner(owner, revision);
-          if (!live() || current.yangyangId != owner) {
-            throw const ApiFailure('session_changed');
-          }
-        },
-      );
+      await persist(before);
+      if (share != null) {
+        final result = await remote(share, false);
+        if (!live()) throw const ApiFailure('session_changed');
+        receive?.call(result.items);
+      }
     });
     return rows;
   }

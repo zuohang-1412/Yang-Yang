@@ -157,6 +157,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           message = '仅存本机，待联网核验';
           return;
         }
+        await api.feedHistory(FeedScope(target: widget.target), token);
+        if (!live) return;
         final result = await api.feedRecord(body, token);
         if (!live) return;
         history = result;
@@ -307,7 +309,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
               decoration: const InputDecoration(labelText: '备注（可选）'),
             ),
             const Text(
-              '保存后以登录账号署名。本家该孩子的代管人和时段内获准查看饮食的照护人可见本条及备注。暂存仅留本机，不自动提交。',
+              '确认保存即选择同步本次喂养，以登录账号署名。本家该孩子的代管人和时段内获准查看饮食的照护人可见本条及备注。暂存仅留本机，不自动提交。',
             ),
             if (conflict.isEmpty)
               FilledButton(
