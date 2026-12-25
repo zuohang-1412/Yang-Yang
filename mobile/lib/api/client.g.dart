@@ -3373,6 +3373,8 @@ final class Grant {
 
 final class GrowthCard {
   const GrowthCard({
+    required this.teeth,
+    required this.toothRevision,
     this.clinicDay = '',
     this.clinicRevision = 0,
     required this.home,
@@ -3383,6 +3385,8 @@ final class GrowthCard {
     required this.ticket,
     required this.entries,
   });
+  final List<Tooth> teeth;
+  final int toothRevision;
   final String clinicDay;
   final int clinicRevision;
   final String home;
@@ -3393,6 +3397,10 @@ final class GrowthCard {
   final String ticket;
   final List<GrowthRecord> entries;
   factory GrowthCard.fromJson(Map<String, dynamic> data) => GrowthCard(
+    teeth: (data['teeth'] as List)
+        .map((item) => Tooth.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    toothRevision: data['toothRevision'] as int,
     clinicDay: (data['clinicDay'] ?? '') as String,
     clinicRevision: (data['clinicRevision'] ?? 0) as int,
     home: data['home'] as String,
@@ -3406,6 +3414,8 @@ final class GrowthCard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'teeth': teeth.map((item) => item.toJson()).toList(),
+    'toothRevision': toothRevision,
     'clinicDay': clinicDay,
     'clinicRevision': clinicRevision,
     'home': home,
@@ -8071,6 +8081,48 @@ final class TodoBoard {
   };
 }
 
+final class Tooth {
+  const Tooth({required this.position, required this.day});
+  final String position;
+  final String day;
+  factory Tooth.fromJson(Map<String, dynamic> data) =>
+      Tooth(position: data['position'] as String, day: data['day'] as String);
+  Map<String, dynamic> toJson() => {'position': position, 'day': day};
+}
+
+final class ToothInput {
+  const ToothInput({
+    required this.ticket,
+    required this.requestId,
+    required this.revision,
+    required this.day,
+    required this.source,
+    required this.position,
+  });
+  final String ticket;
+  final String requestId;
+  final int revision;
+  final String day;
+  final String source;
+  final String position;
+  factory ToothInput.fromJson(Map<String, dynamic> data) => ToothInput(
+    ticket: data['ticket'] as String,
+    requestId: data['requestId'] as String,
+    revision: data['revision'] as int,
+    day: data['day'] as String,
+    source: data['source'] as String,
+    position: data['position'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'requestId': requestId,
+    'revision': revision,
+    'day': day,
+    'source': source,
+    'position': position,
+  };
+}
+
 final class TransferAction {
   const TransferAction({
     required this.action,
@@ -10275,6 +10327,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth/clinic',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GrowthResult> saveTooth(ToothInput body, String token) async {
+    return GrowthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth/tooth',
         body: body.toJson(),
         token: token,
       ),

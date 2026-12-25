@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from sqlalchemy import text
 
 from .support import bearer, credentials
@@ -80,6 +82,24 @@ def test_binding(client, engine, monkeypatch):
     post(client, family[-1], URL + "/review", vote, 409)
     post(client, parent, URL + "/review", vote | {"target": "YY0000000000"}, 409)
     assert post(client, parent, URL + "/review", vote)["status"] == "waiting"
+
+    def growth():
+        return client.get("/v1/growth", headers=bearer(parent)).json()["items"][0]
+
+    post(
+        client,
+        parent,
+        "/v1/growth/tooth",
+        {
+            "ticket": growth()["ticket"],
+            "requestId": str(uuid4()),
+            "revision": 0,
+            "position": "LL4",
+            "source": "",
+            "day": "2025-01-01",
+        },
+    )
+    teeth = [{"position": "LL4", "day": "2025-01-01"}]
     login = credentials(7399) | {"password": body["password"]}
     assert client.post("/v1/sessions", json=login).status_code == 401
     with engine.begin() as c:
@@ -112,6 +132,7 @@ def test_binding(client, engine, monkeypatch):
             == 1
         )
     post(client, parent, URL + "/review", vote, 409)
+    assert growth()["teeth"] == teeth
     child = client.post("/v1/sessions", json=login).json()
     assert child["profile"]["yangyangId"] == vote["target"]
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
@@ -160,6 +181,23 @@ def test_binding(client, engine, monkeypatch):
     for n, user in [(7399, child), (7311, parent)]:
         result = client.post("/v1/sessions", json=login if n == 7399 else credentials(n)).json()
         assert not result["created"] and result["profile"] == user["profile"]
+
+    assert growth()["teeth"] == teeth
+    new_phone = credentials(7398)["phone"]
+    assert (
+        post(
+            client,
+            client.post("/v1/sessions", json=login).json(),
+            "/v1/me/phone",
+            {"phone": new_phone, "password": body["password"]},
+        )
+        == child["profile"]
+    )
+    assert (
+        client.post("/v1/sessions", json=login | {"phone": new_phone}).json()["profile"]
+        == child["profile"]
+    )
+    assert growth()["teeth"] == teeth
 
 
 def test_phone_paths_and_stale_authority(client, engine):

@@ -4676,9 +4676,20 @@
             "title": "Shared",
             "type": "boolean"
           },
+          "teeth": {
+            "items": {
+              "$ref": "#/components/schemas/Tooth"
+            },
+            "title": "Teeth",
+            "type": "array"
+          },
           "ticket": {
             "title": "Ticket",
             "type": "string"
+          },
+          "toothRevision": {
+            "title": "Toothrevision",
+            "type": "integer"
           },
           "viewers": {
             "title": "Viewers",
@@ -4686,6 +4697,8 @@
           }
         },
         "required": [
+          "teeth",
+          "toothRevision",
           "home",
           "family",
           "child",
@@ -11058,6 +11071,64 @@
           "items"
         ],
         "title": "TodoBoard",
+        "type": "object"
+      },
+      "Tooth": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "day"
+        ],
+        "title": "Tooth",
+        "type": "object"
+      },
+      "ToothInput": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "requestId",
+          "revision",
+          "day",
+          "source",
+          "position"
+        ],
+        "title": "ToothInput",
         "type": "object"
       },
       "TransferAction": {
@@ -18600,6 +18671,59 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/growth/tooth": {
+      "post": {
+        "operationId": "saveTooth",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToothInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Tooth"
       }
     },
     "/v1/growth/vaccinations": {

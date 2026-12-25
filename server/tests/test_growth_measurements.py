@@ -7,9 +7,17 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
+from .conftest import isolated_database
 from .support import bearer
 from .test_home_joins import setup_join
 from .test_parent_invitations import post
+
+
+@pytest.fixture
+def engine():
+    # 降级保护逐表验证，不能被其他用例已写入的后续版本流水提前拦截。
+    with isolated_database() as db:
+        yield db
 
 
 def test_measurements(client, engine):
@@ -160,7 +168,7 @@ def test_clinic(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0091")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0092"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0093"
         assert conn.execute(
             text(
                 "select day from clinic_changes where member_ref=("
@@ -174,4 +182,77 @@ def test_clinic(client, engine):
         ]
         conn.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
     post(client, user, url, first, 409)
+    assert not client.get("/v1/growth", headers=bearer(user)).json()["items"]
+
+
+def test_teeth(client, engine):
+    other, user, _, kid, _ = setup_join(client, engine, 7239)
+
+    def card(who=user):
+        return client.get("/v1/growth", headers=bearer(who)).json()["items"][0]
+
+    url = "/v1/growth/tooth"
+    first = {
+        "ticket": card()["ticket"],
+        "requestId": str(uuid4()),
+        "revision": 0,
+        "source": "",
+        "position": "UL1",
+        "day": "2025-02-04",
+    }
+    for bad in [{"position": "UR6"}, {"day": "2099-02-01"}, {"day": "2025-02-29"}]:
+        post(client, user, url, first | bad, 422)
+    post(client, user, url, first)
+    post(client, user, url, first)
+    post(client, other, url, first, 409)
+    assert not card(other)["teeth"]
+    edits = [
+        first | {"requestId": str(uuid4()), "revision": 1, "source": "UL1", "position": p}
+        for p in ["LR2", "LL3"]
+    ]
+
+    def send(body):
+        return client.post(url, json=body, headers=bearer(user)).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(send, edits))
+    assert sorted(codes) == [200, 409]
+    moved = edits[codes.index(200)]
+    post(client, user, url, first)
+    assert card()["teeth"] == [{"position": moved["position"], "day": first["day"]}]
+    post(client, user, url, first | {"requestId": str(uuid4()), "revision": 2})
+    post(client, user, url, moved | {"requestId": str(uuid4()), "revision": 3}, 409)
+    assert len(card()["teeth"]) == 2
+    cfg = Config("alembic.ini")
+    with pytest.raises(RuntimeError, match="乳牙"), engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0092")
+    assert card()["toothRevision"] == 3
+    assert card()["teeth"] == [
+        {"position": p, "day": first["day"]} for p in [moved["position"], "UL1"]
+    ]
+    with engine.begin() as conn:
+        assert conn.scalar(text("select version_num from alembic_version")) == "0093"
+        rows = conn.execute(
+            text(
+                "select revision,source,position,day from tooth_changes where member_ref="
+                "(select member_ref from tooth_changes where operation=:op) order by revision"
+            ),
+            {"op": first["requestId"]},
+        ).all()
+        day = date.fromisoformat(first["day"])
+        assert rows == [
+            (1, "", "UL1", day),
+            (2, "UL1", moved["position"], day),
+            (3, "", "UL1", day),
+        ]
+        conn.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
+    post(client, user, url, first, 409)
+    post(
+        client,
+        user,
+        url,
+        first | {"requestId": str(uuid4()), "revision": 3, "position": "UR4"},
+        409,
+    )
     assert not client.get("/v1/growth", headers=bearer(user)).json()["items"]

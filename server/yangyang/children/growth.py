@@ -16,7 +16,7 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
-from .models import ChildManager, ClinicChange, GrowthEntry, GrowthShare
+from .models import ChildManager, ClinicChange, GrowthEntry, GrowthShare, ToothChange
 from .parents import valid_manager
 
 router = APIRouter(prefix="/v1", responses={422: {"model": Problem}, 409: {"model": Problem}})
@@ -45,7 +45,14 @@ class GrowthRecord(Model):
     recorder: str = ""
 
 
+class Tooth(Model):
+    position: str
+    day: str
+
+
 class GrowthCard(Model):
+    teeth: list[Tooth]
+    tooth_revision: int
     clinic_day: str = ""
     clinic_revision: int = 0
     home: str
@@ -282,8 +289,11 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
             .where(Membership.person_id == member.person_id)
         )
         latest = latest_clinic(db, member.member_ref)
+        chart, revision = tooth_chart(db, member.member_ref)
         items.append(
             GrowthCard(
+                teeth=list(chart.values()),
+                tooth_revision=revision,
                 clinic_day=latest.day.isoformat() if latest and latest.day else "",
                 clinic_revision=latest.revision if latest else 0,
                 home=str(home.family_id),
@@ -536,6 +546,82 @@ def change_clinic(body: ClinicInput, request: Request, current: Current, db: DB)
             saved
             and saved.member_ref == ref
             and saved.revision == body.revision + 1
+            and saved.day == day
+        ):
+            db.commit()
+            return GrowthResult(saved=True)
+        break
+    raise HTTPException(409, "growth_unavailable")
+
+
+class ToothInput(ClinicInput):
+    source: str
+    position: str
+
+
+def tooth_chart(db, ref):
+    chart = {}
+    revision = 0
+    for row in db.scalars(
+        select(ToothChange).where(ToothChange.member_ref == ref).order_by(ToothChange.revision)
+    ):
+        if row.source:
+            del chart[row.source]
+        chart[row.position] = Tooth(position=row.position, day=row.day.isoformat())
+        revision = row.revision
+    return chart, revision
+
+
+@router.post("/growth/tooth", operation_id="saveTooth")
+def save_tooth(body: ToothInput, request: Request, current: Current, db: DB) -> GrowthResult:
+    actor = current[1].account_id
+    try:
+        operation = UUID(body.request_id)
+        day = date.fromisoformat(body.day)
+    except ValueError:
+        raise HTTPException(422, "invalid_tooth") from None
+    if (
+        day.isoformat() != body.day
+        or day.year < 1900
+        or day > datetime.now(ZoneInfo("Asia/Shanghai")).date()
+        or not re.fullmatch("[UL][LR][1-5]", body.position)
+    ):
+        raise HTTPException(422, "invalid_tooth")
+    for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
+        if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
+            continue
+        ref = member.member_ref
+        chart, revision = tooth_chart(db, ref)
+        # 同一张图每版只追加一次。旧回执只核对原操作，不回写当前位置。
+        if (
+            revision == body.revision
+            and (not body.source or body.source in chart)
+            and (body.position not in chart or body.position == body.source)
+        ):
+            db.execute(
+                insert(ToothChange)
+                .values(
+                    member_ref=ref,
+                    revision=revision + 1,
+                    author=actor,
+                    operation=operation,
+                    source=body.source,
+                    position=body.position,
+                    day=day,
+                )
+                .on_conflict_do_nothing()
+            )
+        saved = db.scalar(
+            select(ToothChange).where(
+                ToothChange.author == actor, ToothChange.operation == operation
+            )
+        )
+        if (
+            saved
+            and saved.member_ref == ref
+            and saved.revision == body.revision + 1
+            and saved.source == body.source
+            and saved.position == body.position
             and saved.day == day
         ):
             db.commit()
