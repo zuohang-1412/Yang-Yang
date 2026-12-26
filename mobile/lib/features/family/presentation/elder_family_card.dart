@@ -1,3 +1,5 @@
+import '../../care/presentation/sibling_care.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
@@ -49,6 +51,14 @@ class ElderFamilyCard extends StatelessWidget {
             style: const TextStyle(color: Color(0xFF526754), fontSize: 16),
           ),
         ],
+        if (home.ties.length > 1)
+          FilledButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SiblingCare(home)),
+            ),
+            child: const Text('切换孩子 · 午睡照护'),
+          ),
         const SizedBox(height: 18),
         const Row(
           crossAxisAlignment: CrossAxisAlignment.start,

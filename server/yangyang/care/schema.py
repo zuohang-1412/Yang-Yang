@@ -52,6 +52,7 @@ class CareRequest(Model):
 
 
 class CareInvitation(Model):
+    relation_id: str = ""
     grant_id: UUID
     direction: Literal["sent", "received"]
     family_name: str

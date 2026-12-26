@@ -28,6 +28,7 @@ class SleepPage extends StatefulWidget {
 }
 
 class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
+  late final String originalTarget;
   SleepDraft? draft;
   List<FinishedSleep> history = [];
   final nightStart = TextEditingController();
@@ -58,6 +59,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
   bool get live =>
       mounted &&
       !closed &&
+      widget.target == originalTarget &&
       revision == IdentityRepository.sessionRevision.value &&
       scope == IdentityRepository.receiptScope.value &&
       !(widget.endsAt?.isBefore(DateTime.now()) ?? false);
@@ -65,6 +67,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    originalTarget = widget.target;
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
@@ -242,6 +245,9 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
                   : null,
               resumed?.toUtc().toIso8601String(),
             );
+        if (body.request.target != originalTarget) {
+          throw const ApiFailure('draft_changed');
+        }
         if (draft == null) {
           await widget.repo.sleepDraft(widget.target, revision, save: body);
           if (!live) return;
@@ -253,11 +259,15 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
         }
         await api.sleepCurrent(FeedScope(target: widget.target), token);
         if (!live) return;
+        final pending = await widget.repo.sleepDraft(originalTarget, revision);
+        if (!live || pending?.requestId != body.requestId) {
+          throw const ApiFailure('draft_changed');
+        }
         final id = body.sleepId;
         final result = body.resumed != null
             ? await api.sleepNight(
                 NightRequest(
-                  target: widget.target,
+                  target: body.request.target,
                   occurred: body.occurred,
                   requestId: body.requestId,
                   sleepId: id!,
@@ -269,7 +279,7 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
             ? await api.sleepStart(body.request, token)
             : await api.sleepEnd(
                 WakeRequest(
-                  target: widget.target,
+                  target: body.request.target,
                   occurred: body.occurred,
                   requestId: body.requestId,
                   sleepId: id,
@@ -307,6 +317,8 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
       offline = e is ApiFailure && e.code == 'network';
       message = offline
           ? (draft == null ? '未联网，仅可暂存' : '本机草稿待核验')
+          : e is ApiFailure && e.code == 'care_time' && draft != null
+          ? '记录时间不在允许范围，草稿已保留。请核对设备时钟和授权时段，稍后重新核权'
           : '未能确认，请重新核权并核对记录时间';
     } finally {
       if (live) setState(() => busy = false);

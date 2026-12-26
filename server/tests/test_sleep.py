@@ -338,3 +338,54 @@ def test_managed_trend_full_history(client, engine):
         )
     assert len(post(client, owner, READ, scope)["history"]) == 30
     assert len(post(client, owner, path, scope)["history"]) == 32
+
+
+def test_sibling_sleep_never_retargets_after_regrant(client, engine):
+    from sqlalchemy import text
+
+    from .test_care_grants import OPTIONS
+    from .test_child_registration import CREATE, form
+    from .test_elder_families import joined
+    from .test_elder_invitations import draft, respond, send_elder
+    from .test_parent_invitations import home
+
+    parent, _, elder = bootstrap(client, engine, 9261)
+    post(
+        client,
+        parent,
+        CREATE,
+        form(client, engine, parent, home(client, parent)) | {"nickname": "弟弟"},
+    )
+    invite = send_elder(client, parent, draft(client, parent, elder, index=1))
+    assert len(joined(client, elder)[0]["ties"]) == 1
+    respond(client, elder, invite)
+    ties = joined(client, elder)[0]["ties"]
+    first, second = items(client, parent, OPTIONS)
+    assert first["childName"] == "豆豆" and second["childName"] == "弟弟"
+
+    def allow(option):
+        req = request_for(client, parent, elder) | {"childRef": option["childRef"]}
+        grant = post(client, parent, GRANTS, req)
+        answer(client, elder, grant)
+        return grant
+
+    a = allow(first)
+    b = allow(second)
+    assert [a["relationId"], b["relationId"]] == [t["relationId"] for t in ties]
+    body = sleep(a["grantId"])
+    post(client, parent, WRITE, body, 404)
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(lambda _: post(client, elder, WRITE, body), range(2)))
+    assert replies[0] == replies[1]
+    post(client, elder, WRITE, body | {"target": b["grantId"]}, 409)
+    assert not post(client, elder, READ, {"target": b["grantId"]})["items"]
+    stop(client, parent, a)
+    renewed = allow(first)
+    assert renewed["relationId"] == a["relationId"] and renewed["grantId"] != a["grantId"]
+    post(client, elder, WRITE, body, 409)
+    post(client, elder, WRITE, body | {"target": renewed["grantId"]}, 409)
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE care_grants SET ends_at=now() WHERE grant_id=:id"), {"id": b["grantId"]}
+        )
+    post(client, elder, WRITE, sleep(b["grantId"]), 409)
