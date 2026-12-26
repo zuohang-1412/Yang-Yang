@@ -57,6 +57,26 @@ final identityProvider = Provider.autoDispose<IdentityRepository>((ref) {
 });
 
 typedef BabyLetter = ({String body, String date, String? target});
+
+class FirstMoment {
+  const FirstMoment(this.day, this.title, this.marked);
+  final String day, title;
+  final bool marked;
+  FirstMoment get toggle => FirstMoment(day, title, !marked);
+  void validate() {
+    final date = DateTime.tryParse(day);
+    if (date == null ||
+        date.year < 1 ||
+        date.isAfter(DateTime.now()) ||
+        date.toIso8601String().split('T').first != day ||
+        title.trim().isEmpty ||
+        title.trim() != title ||
+        title.characters.length > 80) {
+      throw const FormatException('请填写 1 至 80 字和有效日期，最晚为今天');
+    }
+  }
+}
+
 typedef LetterChild = ({
   String storyRef,
   String target,
@@ -1808,6 +1828,61 @@ class IdentityRepository {
     return result;
   }
 
+  Future<List<FirstMoment>> firstMoments(
+    String owner,
+    int revision,
+    LetterChild? child, {
+    required bool Function() active,
+    FirstMoment? change,
+  }) async {
+    final scope = receiptScope.value;
+    change?.validate();
+    Future<void> verify() async {
+      await _verifyOwner(owner, revision);
+      if (!active() || scope != receiptScope.value) {
+        throw const ApiFailure('session_changed');
+      }
+    }
+
+    late List<FirstMoment> rows;
+    await _change(() async {
+      await verify();
+      final key = _letterKey(owner, 'first-moments');
+      final raw = await _store.read(key: key);
+      final book = raw == null
+          ? <String, dynamic>{}
+          : jsonDecode(raw) as Map<String, dynamic>;
+      final slot = child?.storySlot ?? 'self';
+      final entries = Map<String, bool>.from(book[slot] as Map? ?? {});
+      if (child != null) await _checkStoryAccess(owner, revision, child);
+      await verify();
+      if (change != null) {
+        final id = jsonEncode([change.day, change.title]);
+        if (!change.marked && !entries.containsKey(id)) {
+          throw StateError('记录已变化');
+        }
+        if (entries[id] != change.marked) {
+          entries[id] = change.marked;
+          book[slot] = entries;
+          await _saveChildBook(
+            key,
+            raw,
+            jsonEncode(book),
+            owner,
+            revision,
+            child,
+            verify,
+          );
+        }
+      }
+      rows = entries.entries.map((e) {
+        final fields = List<String>.from(jsonDecode(e.key));
+        return FirstMoment(fields.first, fields.last, e.value);
+      }).toList()..sort((a, b) => b.day.compareTo(a.day));
+    });
+    return List.unmodifiable(rows);
+  }
+
   Future<List<String>> birthStories(
     String owner,
     int revision,
@@ -2474,6 +2549,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'sleep-drafts'));
         await _store.delete(key: _letterKey(owner, 'personal-links'));
         await _store.delete(key: _letterKey(owner, 'home-choices'));
+        await _store.delete(key: _letterKey(owner, 'first-moments'));
         await _store.delete(key: _letterKey(owner, 'birth-stories'));
         await _store.delete(key: _letterKey(owner, 'checks'));
         await _store.delete(key: _letterKey(owner, 'preparation'));
