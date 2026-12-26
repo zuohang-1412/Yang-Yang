@@ -1,3 +1,5 @@
+import 'photo_copies.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
@@ -4132,6 +4134,66 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (historyPage &&
+                      modern &&
+                      album &&
+                      serverRecordsEnabled &&
+                      owner != null)
+                    TextButton.icon(
+                      icon: const Icon(Icons.crop),
+                      label: const Text('原片与编辑副本'),
+                      onPressed: locked
+                          ? null
+                          : () async {
+                              final account = owner!;
+                              try {
+                                final homes = await _homes();
+                                if (!this.active ||
+                                    !context.mounted ||
+                                    owner != account) {
+                                  return;
+                                }
+                                if (homes.isEmpty) throw StateError('family');
+                                final home = homes.length == 1
+                                    ? homes.single
+                                    : await showDialog<LocalFamily>(
+                                        context: context,
+                                        builder: (ctx) => SimpleDialog(
+                                          title: const Text('选择小家'),
+                                          children: [
+                                            for (final h in homes)
+                                              SimpleDialogOption(
+                                                onPressed: () =>
+                                                    Navigator.pop(ctx, h),
+                                                child: Text(h.name),
+                                              ),
+                                          ],
+                                        ),
+                                      );
+                                if (home == null ||
+                                    !this.active ||
+                                    !context.mounted ||
+                                    owner != account) {
+                                  return;
+                                }
+                                final repo = ref.read(identityProvider);
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => PhotoCopies(
+                                      owner: account,
+                                      home: home,
+                                      repo: repo,
+                                      rows: entries,
+                                    ),
+                                  ),
+                                );
+                              } catch (_) {
+                                if (this.active) {
+                                  setState(() => status = '暂时无法核对小家，请重试。');
+                                }
+                              }
+                            },
+                    ),
                   if (historyPage &&
                       modern &&
                       album &&

@@ -387,6 +387,18 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
     assert all(r["allowed"] for r in state["subjects"])
     locked = frame | {"revision": state["revision"]}
     post(client, a, "movie", locked)
+    edit = post(client, a, "edit", frame)
+    assert not any(r["allowed"] for r in edit["subjects"])
+    post(client, b, "edit", frame, 403)
+    post(client, a, "edit", locked, 409)
+    for person in edit["subjects"]:
+        choice = frame | {"subject": person["key"], "revision": edit["revision"], "allow": True}
+        edit = post(client, a, "edit", choice)
+    check_edit = frame | {"revision": edit["revision"]}
+    post(client, a, "edit", check_edit)
+    post(client, a, "edit", choice | {"revision": edit["revision"], "allow": False})
+    post(client, a, "edit", check_edit, 409)
+    post(client, a, "movie", locked)
     post(client, a, "movie", vote | {"revision": state["revision"], "allow": False})
     post(client, a, "movie", locked, 409)
     view = post(client, a, "review-record", req)
