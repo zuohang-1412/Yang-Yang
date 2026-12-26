@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import DateTime, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -190,4 +190,135 @@ def health(body: HealthRequest, current: Current, db: DB) -> HealthResult:
             for n in notes
         ]
     db.commit()
+    return result
+
+
+class HealthSelection(Model):
+    owner: str = Field(max_length=16)
+    target: str = Field(max_length=64)
+
+
+class HealthMoment(Model):
+    category: str
+    value: str
+    author: str
+    recorded: str
+    occurred: str
+    appointment: bool
+
+
+class HealthHistory(Model):
+    items: list[HealthMoment]
+    until: str
+    local_target: str
+
+
+def growth_moments(db, member, actor, key, names):
+    from .children.growth import history, latest_clinic, timeline_recorder, tooth_chart
+
+    for e in history(db, member, actor, key, names, timeline=True):
+        if (
+            e.activity not in {"height", "weight", "measurement", "milestone", "vaccine"}
+            or not e.fact
+        ):
+            continue
+        parts = e.fact.split(" · ")
+        when = ""
+        if e.activity == "vaccine" and len(parts) >= 3:
+            when = parts[1]
+        elif e.activity in {"measurement", "milestone"}:
+            when = parts[0]
+        yield HealthMoment(
+            category="疫苗" if e.activity == "vaccine" else "成长",
+            value=e.fact,
+            author=e.recorder,
+            recorded=e.created_at,
+            occurred=when,
+            appointment=False,
+        )
+    clinic = latest_clinic(db, member.member_ref)
+    if clinic and clinic.day:
+        yield HealthMoment(
+            category="儿保",
+            value=f"儿保预约 · 第 {clinic.revision} 版",
+            author=timeline_recorder(key, member, clinic.author, names),
+            recorded="",
+            occurred=clinic.day.isoformat(),
+            appointment=True,
+        )
+    chart, revision = tooth_chart(db, member.member_ref, include_source=True)
+    for tooth in chart.values():
+        yield HealthMoment(
+            category="成长",
+            value=f"乳牙 {tooth.position} · 牙图第 {revision} 版",
+            author=timeline_recorder(key, member, tooth.author, names),
+            recorded="",
+            occurred=tooth.day.isoformat(),
+            appointment=False,
+        )
+
+
+@router.post("/v1/health/timeline", operation_id="healthTimeline")
+def timeline(body: HealthSelection, request: Request, current: Current, db: DB) -> HealthHistory:
+    from .care.api import managed_children
+    from .children.growth import scopes
+    from .family.models import Membership
+
+    actor = current[1].account_id
+    key = request.app.state.key
+    denied = HTTPException(403, "health_denied")
+    result = HealthHistory(items=[], until="", local_target="")
+    if body.target:
+        if body.owner != current[1].public_id:
+            raise denied
+        for member, _, _, ticket, _, names in scopes(db, actor, key, with_names=True):
+            if ticket != body.target:
+                continue
+            result.items.extend(growth_moments(db, member, actor, key, names))
+            for c in managed_children(request, current, db).items:
+                if c.child_ref == member.member_ref:
+                    result.local_target = f"{c.family_id}/{c.child_ref}/{c.authorization_ref}"
+            return result
+        raise denied
+
+    owner = db.scalar(
+        select(Account.account_id)
+        .where(Account.public_id == body.owner, Account.active)
+        .with_for_update()
+    )
+    if not owner:
+        raise denied
+    notes = select(HealthNote).where(HealthNote.owner == owner)
+    if actor == owner:
+        result.local_target = "self"
+        for member in db.scalars(
+            select(Membership)
+            .where(Membership.person_id == current[2].person_id)
+            .order_by(Membership.member_ref)
+        ):
+            result.items.extend(growth_moments(db, member, actor, key, None))
+    else:
+        grants = db.scalars(
+            select(HealthGrant).where(
+                HealthGrant.owner == owner,
+                HealthGrant.recipient == actor,
+                HealthGrant.right == "查看",
+                HealthGrant.until_at > func.clock_timestamp(),
+            )
+        ).all()
+        if not grants:
+            raise denied
+        result.until = min(g.until_at for g in grants).isoformat()
+        notes = notes.where(HealthNote.category.in_([g.category for g in grants]))
+    for n in db.scalars(notes.order_by(HealthNote.recorded.desc(), HealthNote.id)):
+        result.items.append(
+            HealthMoment(
+                category=n.category,
+                value=f"{n.value} {n.unit}".strip(),
+                author=n.author,
+                recorded=n.recorded.isoformat(),
+                occurred="",
+                appointment=False,
+            )
+        )
     return result

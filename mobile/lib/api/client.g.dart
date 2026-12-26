@@ -3679,6 +3679,62 @@ final class HealthEntry {
   };
 }
 
+final class HealthHistory {
+  const HealthHistory({
+    required this.items,
+    required this.until,
+    required this.localTarget,
+  });
+  final List<HealthMoment> items;
+  final String until;
+  final String localTarget;
+  factory HealthHistory.fromJson(Map<String, dynamic> data) => HealthHistory(
+    items: (data['items'] as List)
+        .map((item) => HealthMoment.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    until: data['until'] as String,
+    localTarget: data['localTarget'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'until': until,
+    'localTarget': localTarget,
+  };
+}
+
+final class HealthMoment {
+  const HealthMoment({
+    required this.category,
+    required this.value,
+    required this.author,
+    required this.recorded,
+    required this.occurred,
+    required this.appointment,
+  });
+  final String category;
+  final String value;
+  final String author;
+  final String recorded;
+  final String occurred;
+  final bool appointment;
+  factory HealthMoment.fromJson(Map<String, dynamic> data) => HealthMoment(
+    category: data['category'] as String,
+    value: data['value'] as String,
+    author: data['author'] as String,
+    recorded: data['recorded'] as String,
+    occurred: data['occurred'] as String,
+    appointment: data['appointment'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'category': category,
+    'value': value,
+    'author': author,
+    'recorded': recorded,
+    'occurred': occurred,
+    'appointment': appointment,
+  };
+}
+
 final class HealthPermission {
   const HealthPermission({
     required this.recipient,
@@ -3769,6 +3825,18 @@ final class HealthResult {
     'grants': grants.map((item) => item.toJson()).toList(),
     'until': until,
   };
+}
+
+final class HealthSelection {
+  const HealthSelection({required this.owner, required this.target});
+  final String owner;
+  final String target;
+  factory HealthSelection.fromJson(Map<String, dynamic> data) =>
+      HealthSelection(
+        owner: data['owner'] as String,
+        target: data['target'] as String,
+      );
+  Map<String, dynamic> toJson() => {'owner': owner, 'target': target};
 }
 
 final class HouseholdSelection {
@@ -11126,6 +11194,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/health',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<HealthHistory> healthTimeline(
+    HealthSelection body,
+    String token,
+  ) async {
+    return HealthHistory.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/health/timeline',
         body: body.toJson(),
         token: token,
       ),
