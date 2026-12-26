@@ -16,6 +16,7 @@ def test_independent_stories(client, engine):
         return client.get(URL, headers=bearer(user)).json()
 
     (target,) = board(parent)["targets"]
+    assert target["person"].startswith("member:")
     event = str(uuid4())
 
     def act(user, action, status=200, **kw):
