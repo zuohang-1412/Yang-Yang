@@ -1095,3 +1095,88 @@ def stop_media(body: SentMedia, current: Current, db: DB):
     row.version += 1
     row.preview = row.original = b""
     db.commit()
+
+
+class MovieFrame(PhotoScope):
+    record: UUID
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+    revision: str = Field(default="", max_length=64)
+    subject: str = Field(default="", max_length=100)
+    allow: bool = False
+
+    @property
+    def video(self):
+        return False
+
+    @property
+    def access(self):
+        return "original"
+
+
+@router.post("/movie", operation_id="movieFrame")
+def movie_frame(body: MovieFrame, current: Current, db: DB) -> PhotoPermissions:
+    account, _ = lock_self(db, current)
+    check(body, current, db)
+    checked_attachment(db, account, body)
+    policy = protection(db, account.account_id, body.digest)
+    row = db.get(PrivateRecord, (account.account_id, "diary", body.record))
+    data = loads(row.payload)
+    tags = set(data.get("journalPeople") or {})
+    if data.get("memberKey") is not None:
+        tags.add(data["memberKey"])
+    if (
+        any(k in data for k in ("permissions", "exportAllowed", "revoked", "expiresAt"))
+        or data.get("viewOnly")
+        or data.get("photoHash") not in (None, sha256(data["photo"].encode()).hexdigest())
+    ):
+        raise HTTPException(403, "photo_protected")
+    # A received preview cannot become an original by changing the family or
+    # copying its bytes into a new diary entry. Only inspect this person's grants.
+    from .models import Membership
+
+    own_memberships = select(Membership.member_ref).where(
+        Membership.person_id == current[2].person_id
+    )
+    for grant in (PhotoGrant, CoupleGrant):
+        if db.scalar(
+            select(grant.asset)
+            .where(grant.recipient.in_(own_memberships), grant.digest == body.digest)
+            .limit(1)
+        ):
+            raise HTTPException(403, "photo_protected")
+    if not policy:
+        if tags or body.subject:
+            raise HTTPException(403, "photo_protected")
+        stamp = sha256(
+            f"{body.family}:{body.member}:{body.record}:{row.version}:{body.digest}".encode()
+        ).hexdigest()
+        if body.revision and body.revision != stamp:
+            raise HTTPException(409, "record_changed")
+        if body.revision and not body.allow:
+            raise HTTPException(403, "photo_protected")
+        return PhotoPermissions(revision=stamp, subjects=[])
+    # Refuse additional people without a verified decision path.
+    if not tags <= set(policy.subjects) | {f"member:{body.family}:{body.member}"}:
+        raise HTTPException(403, "photo_protected")
+    purpose = f"movie:{body.record}"
+    args = (db, policy, body.family, body.member, purpose, body.digest)
+    state, versions, people = permission_state(*args)
+    if (body.subject or body.revision) and body.revision != state.revision:
+        raise HTTPException(409, "record_changed")
+    if not body.subject:
+        if body.revision and not all(r.allowed for r in state.subjects):
+            raise HTTPException(403, "photo_protected")
+        return state
+    key = body.subject
+    if not any(r.key == key and (r.eligible or not body.allow) for r in state.subjects):
+        raise HTTPException(403, "photo_protected")
+    scope = f"{body.member}:{purpose}"
+    grants = dict(policy.approvals.get(scope, {}))
+    grants[key] = {
+        "version": versions.get(people[key]) if body.allow else None,
+        "nonce": str(uuid4()),
+    }
+    policy.approvals = {**policy.approvals, scope: grants}
+    result = permission_state(*args)[0]
+    db.commit()
+    return result

@@ -186,9 +186,16 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: RuntimeException) { finishVoice() }
     }
 
+    private companion object {
+        val firstEngine = java.util.concurrent.atomic.AtomicBoolean(true)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        if (firstEngine.getAndSet(false)) {
+            for (name in listOf("growth-render", "growth-preview")) File(cacheDir, name).deleteRecursively()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/system-health").setMethodCallHandler { call, result ->
             val available = Build.VERSION.SDK_INT >= 34 &&
                 getSystemService(android.health.connect.HealthConnectManager::class.java) != null
@@ -231,6 +238,16 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "growthMovie" -> {
+                        val images = requireNotNull(call.argument<List<ByteArray>>("images"))
+                        val music = requireNotNull(call.argument<ByteArray>("music"))
+                        Thread {
+                            val movie = runCatching { growthMovie(images, music, cacheDir) }
+                            runOnUiThread {
+                                movie.fold({ result.success(it) }, { result.error("render", null, null) })
+                            }
+                        }.start()
+                    }
                     "pickStories" -> {
                         choose = result
                         startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -245,7 +262,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val append = call.argument<Boolean>("append") == true
                         if (!append) {
                             storyStream?.close()
-                            val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, "application/octet-stream", name))
+                            val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, if (name == "Growth.mp4") "video/mp4" else "application/octet-stream", name))
                             storyStream = requireNotNull(contentResolver.openOutputStream(file))
                         }
                         requireNotNull(storyStream).write(requireNotNull(call.argument<ByteArray>("bytes")))

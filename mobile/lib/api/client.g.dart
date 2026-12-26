@@ -5371,6 +5371,43 @@ final class MilkRequest {
   };
 }
 
+final class MovieFrame {
+  const MovieFrame({
+    required this.family,
+    required this.member,
+    required this.record,
+    required this.digest,
+    this.revision = '',
+    this.subject = '',
+    this.allow = false,
+  });
+  final String family;
+  final String member;
+  final String record;
+  final String digest;
+  final String revision;
+  final String subject;
+  final bool allow;
+  factory MovieFrame.fromJson(Map<String, dynamic> data) => MovieFrame(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    record: data['record'] as String,
+    digest: data['digest'] as String,
+    revision: (data['revision'] ?? '') as String,
+    subject: (data['subject'] ?? '') as String,
+    allow: (data['allow'] ?? false) as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'record': record,
+    'digest': digest,
+    'revision': revision,
+    'subject': subject,
+    'allow': allow,
+  };
+}
+
 final class Nickname {
   const Nickname({required this.nickname});
   final String nickname;
@@ -10737,6 +10774,17 @@ final class ApiClient {
       '/v1/photos/stop',
       body: body.toJson(),
       token: token,
+    );
+  }
+
+  Future<PhotoPermissions> movieFrame(MovieFrame body, String token) async {
+    return PhotoPermissions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/movie',
+        body: body.toJson(),
+        token: token,
+      ),
     );
   }
 

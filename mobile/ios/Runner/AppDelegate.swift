@@ -157,6 +157,11 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    let files = FileManager.default
+    try? files.removeItem(at: files.temporaryDirectory.appendingPathComponent("growth-render"))
+    if let cache = files.urls(for: .cachesDirectory, in: .userDomainMask).first {
+      try? files.removeItem(at: cache.appendingPathComponent("growth-preview"))
+    }
     monitor.pathUpdateHandler = { [weak self] path in
       if path.status == .satisfied { self?.dailyUI?.invokeMethod("check", arguments: nil) }
     }
@@ -282,6 +287,19 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
+        case "growthMovie":
+          guard let args = call.arguments as? [String: Any],
+                let images = args["images"] as? [FlutterStandardTypedData],
+                let music = args["music"] as? FlutterStandardTypedData else {
+            result(FlutterError(code: "input", message: nil, details: nil)); return
+          }
+          DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = try? renderGrowth(images, music.data)
+            DispatchQueue.main.async {
+              if let bytes { result(FlutterStandardTypedData(bytes: bytes)) }
+              else { result(FlutterError(code: "render", message: nil, details: nil)) }
+            }
+          }
         case "pickStories", "visitText":
           guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
@@ -793,4 +811,85 @@ extension AppDelegate {
       }
     })
   }
+}
+
+private func renderGrowth(_ images: [FlutterStandardTypedData], _ music: Data) throws -> Data {
+  let invalid = CocoaError(.fileReadCorruptFile)
+  guard images.count == 3 else { throw invalid }
+  let fm = FileManager.default
+  let dir = fm.temporaryDirectory.appendingPathComponent("growth-render").appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? fm.removeItem(at: dir) }
+  let sound = dir.appendingPathComponent("sound.m4a")
+  let silent = dir.appendingPathComponent("video.mp4")
+  let output = dir.appendingPathComponent("preview.mp4")
+  try music.write(to: sound)
+  let audio = AVURLAsset(url: sound)
+  let duration = CMTime(seconds: 9, preferredTimescale: 600)
+  guard audio.tracks.count == 1, let track = audio.tracks(withMediaType: .audio).first,
+        track.timeRange.duration >= duration, !audio.hasProtectedContent else { throw invalid }
+  let writer = try AVAssetWriter(outputURL: silent, fileType: .mp4)
+  let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+    AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 640
+  ])
+  let pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+    sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 640])
+  writer.add(input)
+  guard writer.startWriting() else { throw invalid }
+  writer.startSession(atSourceTime: .zero)
+  let end = Date().addingTimeInterval(45)
+  for (index, item) in images.enumerated() {
+    guard let image = UIImage(data: item.data), let pool = pixels.pixelBufferPool else { throw invalid }
+    var buffer: CVPixelBuffer?
+    guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+          let frame = buffer else { throw invalid }
+    CVPixelBufferLockBaseAddress(frame, [])
+    do {
+      defer { CVPixelBufferUnlockBaseAddress(frame, []) }
+      guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(frame), width: 640, height: 640,
+        bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(frame),
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        else { throw invalid }
+      let bounds = CGRect(x: 0, y: 0, width: 640, height: 640)
+      ctx.setFillColor(UIColor.black.cgColor)
+      ctx.fill(bounds)
+      ctx.translateBy(x: 0, y: 640)
+      ctx.scaleBy(x: 1, y: -1)
+      UIGraphicsPushContext(ctx)
+      image.draw(in: AVMakeRect(aspectRatio: image.size, insideRect: bounds))
+      UIGraphicsPopContext()
+    }
+    for j in 0..<30 {
+      while !input.isReadyForMoreMediaData {
+        guard writer.status == .writing, Date() < end else { writer.cancelWriting(); throw invalid }
+        Thread.sleep(forTimeInterval: 0.005)
+      }
+      guard pixels.append(frame, withPresentationTime: CMTime(value: Int64(index*30+j), timescale: 10))
+        else { throw invalid }
+    }
+  }
+  input.markAsFinished()
+  writer.endSession(atSourceTime: duration)
+  let done = DispatchSemaphore(value: 0)
+  writer.finishWriting { done.signal() }
+  guard done.wait(timeout: .now() + 5) == .success else { writer.cancelWriting(); throw invalid }
+  let video = AVURLAsset(url: silent)
+  let mix = AVMutableComposition()
+  guard writer.status == .completed, let frames = video.tracks(withMediaType: .video).first,
+        let v = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+        let a = mix.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { throw invalid }
+  try v.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: frames, at: .zero)
+  try a.insertTimeRange(CMTimeRange(start: track.timeRange.start, duration: duration), of: track, at: .zero)
+  guard let export = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetHighestQuality)
+    else { throw invalid }
+  export.outputFileType = .mp4
+  export.outputURL = output
+  export.metadata = []
+  export.exportAsynchronously { done.signal() }
+  guard done.wait(timeout: .now() + 8) == .success else { export.cancelExport(); throw invalid }
+  guard export.status == .completed else { throw invalid }
+  return try Data(contentsOf: output)
 }
