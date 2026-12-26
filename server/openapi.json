@@ -1642,6 +1642,58 @@
         "title": "CapacityState",
         "type": "object"
       },
+      "CardCharge": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "before": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "create": {
+            "title": "Create",
+            "type": "boolean"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "payment": {
+            "format": "uuid",
+            "title": "Payment",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card",
+          "operation",
+          "relation",
+          "payment",
+          "before",
+          "amount",
+          "create"
+        ],
+        "title": "CardCharge",
+        "type": "object"
+      },
       "CardFrame": {
         "additionalProperties": false,
         "properties": {
@@ -1769,6 +1821,63 @@
         "title": "CardOpening",
         "type": "object"
       },
+      "CardReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "before": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "create": {
+            "title": "Create",
+            "type": "boolean"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "payment": {
+            "format": "uuid",
+            "title": "Payment",
+            "type": "string"
+          },
+          "refunded": {
+            "title": "Refunded",
+            "type": "boolean"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card",
+          "operation",
+          "relation",
+          "payment",
+          "before",
+          "amount",
+          "create",
+          "refunded"
+        ],
+        "title": "CardReceipt",
+        "type": "object"
+      },
       "CardReference": {
         "additionalProperties": false,
         "properties": {
@@ -1787,6 +1896,13 @@
       "CardShelf": {
         "additionalProperties": false,
         "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CardReceipt"
+            },
+            "title": "History",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/CardOpening"
@@ -1796,7 +1912,8 @@
           }
         },
         "required": [
-          "items"
+          "items",
+          "history"
         ],
         "title": "CardShelf",
         "type": "object"
@@ -22406,6 +22523,42 @@
           }
         ],
         "summary": "Clear"
+      }
+    },
+    "/v1/me/cards/recharge": {
+      "post": {
+        "operationId": "rechargeCard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardCharge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recharge"
       }
     },
     "/v1/me/chat-eligibility": {

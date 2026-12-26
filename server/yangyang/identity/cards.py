@@ -1,17 +1,27 @@
-"""Private opening snapshots. No ledger or household references."""
+"""Private opening snapshots. Private payment links."""
 
 from base64 import b64decode
+from collections import Counter
 from io import BytesIO
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from fastapi import APIRouter, HTTPException
 from PIL import Image
 from pydantic import Field, field_validator
-from sqlalchemy import JSON, ForeignKey, select
+from sqlalchemy import JSON, ForeignKey, ForeignKeyConstraint, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
+from yangyang.family.expenses import (
+    Expense,
+    ExpenseInput,
+    ExpenseUse,
+    Refund,
+    Review,
+    add_entry,
+    lock_relation,
+)
 
 from .api import DB, Current, lock_self
 from .schema import Model, Problem
@@ -61,21 +71,140 @@ class CardOpening(Model):
         return value
 
 
+class Recharge(Base):
+    __tablename__ = "card_recharges"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner", "card"], ["card_openings.owner", "card_openings.card"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("owner", "payment"),
+    )
+    owner: Mapped[UUID] = mapped_column(primary_key=True)
+    operation: Mapped[UUID] = mapped_column(primary_key=True)
+    card: Mapped[UUID]
+    payment: Mapped[UUID]
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class CardCharge(Model):
+    card: UUID
+    operation: UUID
+    relation: UUID
+    payment: UUID
+    before: int = Field(strict=True, ge=0, le=2147483647)
+    amount: int = Field(strict=True, gt=0, le=2147483647)
+    create: bool = Field(strict=True)
+
+
+class CardReceipt(CardCharge):
+    refunded: bool
+
+
 class CardShelf(Model):
     items: list[CardOpening]
+    history: list[CardReceipt]
+
+
+def history(db, owner, me):
+    refunded = (
+        select(Refund)
+        .where(Refund.original_author == me, Refund.original_operation == Recharge.payment)
+        .exists()
+    )
+    return [
+        CardReceipt(**payload, refunded=flag)
+        for payload, flag in db.execute(
+            select(Recharge.payload, refunded).where(Recharge.owner == owner)
+        )
+    ]
 
 
 @router.get("", operation_id="myCards")
 def cards(current: Current, db: DB) -> CardShelf:
+    owner = current[1].account_id
+    items = list(
+        db.scalars(select(Opening.snapshot).where(Opening.owner == owner).order_by(Opening.card))
+    )
+    receipts = history(db, owner, current[2].person_id)
+    totals = Counter()
+    for r in receipts:
+        totals[str(r.card)] += r.amount
     return CardShelf(
-        items=list(
-            db.scalars(
-                select(Opening.snapshot)
-                .where(Opening.owner == current[1].account_id)
-                .order_by(Opening.card)
+        items=[s | {"amount": s["amount"] + totals[s["card"]]} for s in items],
+        history=sorted(receipts, key=lambda r: r.before, reverse=True),
+    )
+
+
+@router.post("/recharge", operation_id="rechargeCard", status_code=204)
+def recharge(body: CardCharge, current: Current, db: DB):
+    account, person = lock_self(db, current)
+    owner = account.account_id
+    me = person.person_id
+    conflict = HTTPException(409, "charge_conflict")
+    payload = body.model_dump(mode="json")
+    old = db.get(Recharge, (owner, body.operation))
+    if old:
+        if old.payload != payload:
+            raise conflict
+        return
+    card = db.get(Opening, (owner, body.card))
+    if not card or card.snapshot["unit"] != "cent":
+        raise conflict
+    rows = history(db, owner, me)
+    balance = card.snapshot["amount"] + sum(r.amount for r in rows if r.card == body.card)
+    if (
+        balance != body.before
+        or balance + body.amount > 2147483647
+        or any(r.payment == body.payment for r in rows)
+    ):
+        raise conflict
+    entry = ExpenseInput(
+        author=uuid5(body.relation, str(me)),
+        relation=body.relation,
+        operation=body.payment,
+        own_paid=body.amount,
+        peer_paid=0,
+        cents=body.amount,
+        label="储值充值",
+        beneficiary="self",
+        uses=[ExpenseUse(label="储值充值", cents=body.amount)],
+    )
+    _, p = lock_relation(entry, current, db)
+    if not p or p.ended_at or p.first_stopped or p.second_stopped:
+        raise conflict
+    original = db.get(Expense, (me, body.payment))
+    if body.create:
+        if original:
+            raise conflict
+        add_entry(db, me, p, entry, entry.model_dump(mode="json", by_alias=True))
+    else:
+        if not original or original.relation != body.relation:
+            raise conflict
+        paid = ExpenseInput.model_validate(original.payload)
+        if (
+            paid.cents != body.amount
+            or paid.own_paid != paid.cents
+            or db.scalar(
+                select(Refund).where(
+                    Refund.original_author == me, Refund.original_operation == body.payment
+                )
             )
+            or any(
+                d.payload["same"] and (me, body.payment) in set(d.keys())
+                for d in db.scalars(select(Review).where(Review.relation == body.relation))
+            )
+        ):
+            raise conflict
+    db.add(
+        Recharge(
+            owner=owner,
+            operation=body.operation,
+            card=body.card,
+            payment=body.payment,
+            payload=payload,
         )
     )
+    db.commit()
 
 
 @router.post("", operation_id="openCard", status_code=204)

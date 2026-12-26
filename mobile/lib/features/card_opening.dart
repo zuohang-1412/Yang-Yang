@@ -60,6 +60,116 @@ class _ShelfState extends State<_Shelf> {
   String query = '', merchant = '', form = '实体', face = '', notice = '';
   bool money = true, busy = false;
   List<CardOpening> cards = [];
+  final topUp = TextEditingController();
+  List<CardReceipt> history = [];
+  List<ExpenseBook> books = [];
+  String? selected;
+  CardCharge? charge;
+  String message = '';
+
+  Future<void> choose(CardOpening c) async {
+    if (!current || busy || charge != null) return;
+    setState(() {
+      busy = true;
+      selected = c.card;
+      books = [];
+      message = '正在核对账本';
+      topUp.clear();
+    });
+    try {
+      final data = await widget.repo.authenticatedOwner(
+        widget.owner,
+        (api, t) => api.expenseBooks(t),
+      );
+      if (!current) return;
+      books = data.books.where((b) => b.active).toList();
+      message = books.isEmpty ? '暂无可用的共同账本' : '选本人全额付款，或录入尚未记账的新实付。不会发起支付。';
+    } catch (_) {
+      message = '请联网后重新打开充值';
+    } finally {
+      if (current) setState(() => busy = false);
+    }
+  }
+
+  void submit(CardOpening c, ExpenseBook book, [ExpenseInput? entry]) {
+    if (!current || busy || charge != null) return;
+    final amount = entry?.cents ?? openingAmount(topUp.text, true);
+    if (amount == null || amount <= 0 || amount + c.amount > 2147483647) {
+      setState(() => message = '请输入正金额，最多两位小数，余额上限 21474836.47 元');
+      return;
+    }
+    charge = CardCharge(
+      card: c.card,
+      operation: const Uuid().v4(),
+      relation: book.relation,
+      payment: entry?.operation ?? const Uuid().v4(),
+      before: c.amount,
+      amount: amount,
+      create: entry == null,
+    );
+    sync(sendCharge: true);
+  }
+
+  bool eligible(ExpenseBook b, ExpenseInput e) =>
+      e.author == b.owner &&
+      e.ownPaid == e.cents &&
+      !history.any((r) => r.payment == e.operation) &&
+      !b.refunds.any(
+        (r) =>
+            r.originalAuthor == b.owner && r.originalOperation == e.operation,
+      ) &&
+      !b.reviews.any(
+        (r) => r.same && (r.author == b.owner ? r.mine : r.peer) == e.operation,
+      );
+
+  Iterable<Widget> controls(CardOpening c) sync* {
+    for (final r in history.where((r) => r.card == c.card)) {
+      yield Text(
+        '${r.create ? "新实付" : "关联付款"} +${yuan(r.amount)} · 余 ${yuan(r.before + r.amount)}\n付款尾号 ${r.payment.substring(30)}${r.refunded ? " · 已有退款，请核对商家余额" : ""}',
+      );
+    }
+    if (charge != null) {
+      if (charge!.card == c.card) {
+        yield TextButton(
+          onPressed: busy ? null : () => sync(sendCharge: true),
+          child: const Text('核对并重试本次充值'),
+        );
+      }
+      return;
+    }
+    yield TextButton(
+      onPressed: busy || pending != null ? null : () => choose(c),
+      child: const Text('记录储值充值'),
+    );
+    if (selected != c.card) return;
+    yield Text(message);
+    if (books.isEmpty) return;
+    yield const Text('已有付款 · 不再记账');
+    for (final b in books) {
+      for (final e in b.entries.where((e) => eligible(b, e))) {
+        yield OutlinedButton(
+          onPressed: busy ? null : () => submit(c, b, e),
+          child: Text(
+            '关联 ${e.label} · ${yuan(e.cents)} · 尾号 ${e.operation.substring(30)}',
+          ),
+        );
+      }
+    }
+    yield const Text('新实付会在共同账本记一笔「储值充值」，不附卡片资料');
+    yield TextField(
+      controller: topUp,
+      readOnly: busy,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: const InputDecoration(labelText: '新实付金额（元）'),
+    );
+    for (final b in books) {
+      yield FilledButton(
+        onPressed: busy ? null : () => submit(c, b),
+        child: Text('确认新增实付 · 与${b.peer}的账本'),
+      );
+    }
+  }
+
   CardOpening? pending;
   @override
   void initState() {
@@ -72,6 +182,11 @@ class _ShelfState extends State<_Shelf> {
     if (mounted) {
       setState(() {
         cards = [];
+        history = [];
+        books = [];
+        selected = null;
+        charge = null;
+        topUp.clear();
         query = merchant = '';
         for (final field in [name, shop, balance, code]) {
           field.clear();
@@ -88,10 +203,15 @@ class _ShelfState extends State<_Shelf> {
     for (final c in [name, shop, code, balance]) {
       c.dispose();
     }
+    topUp.dispose();
     super.dispose();
   }
 
-  Future<void> sync({bool save = false, String? clear}) async {
+  Future<void> sync({
+    bool sendCharge = false,
+    bool save = false,
+    String? clear,
+  }) async {
     if (busy || !current) return;
     if (save && pending == null) {
       final value = openingAmount(balance.text, money);
@@ -117,6 +237,12 @@ class _ShelfState extends State<_Shelf> {
       notice = '正在核对卡包';
     });
     try {
+      if (sendCharge) {
+        await widget.repo.authenticatedOwner(
+          widget.owner,
+          (api, t) => api.rechargeCard(charge!, t),
+        );
+      }
       if (save) {
         await widget.repo.authenticatedOwner(
           widget.owner,
@@ -136,6 +262,14 @@ class _ShelfState extends State<_Shelf> {
       );
       if (!current) return;
       cards = result.items;
+      history = result.history;
+      selected = null;
+      books = [];
+      topUp.clear();
+      if (charge != null &&
+          history.any((r) => r.operation == charge!.operation)) {
+        charge = null;
+      }
       notice = '';
       if (pending != null && cards.any((c) => c.card == pending!.card)) {
         pending = null;
@@ -147,7 +281,16 @@ class _ShelfState extends State<_Shelf> {
       }
     } catch (e) {
       if (!current) return;
-      if (e is ApiFailure && e.code == 'invalid_input') {
+      if (sendCharge) {
+        if (e is ApiFailure && e.code == 'charge_conflict') {
+          charge = null;
+          books = [];
+          message = '余额或付款已变化，请刷新卡包并重新核对';
+          notice = message;
+        } else {
+          notice = '充值结果待核对，请联网重试';
+        }
+      } else if (e is ApiFailure && e.code == 'invalid_input') {
         pending = null;
         notice = '请检查文字或卡面格式';
       } else {
@@ -314,6 +457,7 @@ class _ShelfState extends State<_Shelf> {
                             ],
                           ),
                           const Text('最近使用：未知'),
+                          if (c.unit == 'cent') ...controls(c),
                           if (c.face.isNotEmpty) _PrivateFace(c.face),
                           if (c.barcode.isNotEmpty) ...[
                             Text('手填条码 ${c.barcode}'),
