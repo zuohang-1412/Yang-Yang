@@ -9365,6 +9365,10 @@
             "title": "Place",
             "type": "string"
           },
+          "proposed": {
+            "title": "Proposed",
+            "type": "string"
+          },
           "requestId": {
             "format": "uuid",
             "title": "Requestid",
@@ -9396,6 +9400,7 @@
           "child",
           "at",
           "place",
+          "proposed",
           "confirmedAt",
           "confirmedBy",
           "status",

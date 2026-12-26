@@ -104,7 +104,12 @@ void main() {
     const location = '虚构云朵园';
     if (const bool.fromEnvironment('READ_BACK')) {
       expect(await repo.restore(), isNotNull);
+      link.offline = true;
       await open();
+      await see('仅供回看');
+      await see('时间重叠');
+      expect(find.text(location), findsNothing);
+      link.offline = false;
       await see(location);
       await see('不作入园凭证');
       await repo.saveSession(await login(n + 2));
@@ -112,6 +117,7 @@ void main() {
       expect(find.text(location), findsNothing);
       await open();
       await see('暂无接送安排');
+      expect(find.textContaining('时间重叠'), findsNothing);
       return;
     }
     final parent = await login(n);
@@ -149,13 +155,97 @@ void main() {
     await hit('接受安排');
     await see(location);
     await open(await login(n));
+    await see('当前接送人');
+    final ownerSession = await login(n);
+    await open(ownerSession);
+    await see('当前接送人');
+    final home = (await api.readCalendar(
+      const CalendarSearch(query: ''),
+      ownerSession.token,
+    )).items.single;
+    final pickup = (await api.pickups(ownerSession.token)).items.single;
+    final at = DateTime.parse(pickup.at).millisecondsSinceEpoch;
+    await api.saveCalendar(
+      CalendarEdit(
+        owner: home.selfRef,
+        revision: home.revision,
+        books: '本人',
+        windows: [],
+        events: [
+          Appointment(
+            key: 'private',
+            book: '本人',
+            title: '虚构私人会议',
+            place: '私人地点',
+            start: at - 60000,
+            end: at + 7200000,
+            day: false,
+            first: 0,
+            second: 0,
+            guests: [],
+          ),
+        ],
+      ),
+      ownerSession.token,
+    );
+    expect(
+      t.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+    await hit('手动对照日历');
+    await see('当天本人安排 1 项');
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await hit('接送冲突提醒');
+    await hit('时间重叠');
+    await see('含开始、不含结束');
+    await hit('延后一小时');
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await hit('恢复提醒');
+    await hit('静音');
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await hit('恢复提醒');
+    await hit('接送冲突提醒');
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await hit('接送冲突提醒');
+    await see('时间重叠');
+    link.offline = true;
+    await see('无法核对');
+    await see('仅供回看');
+    expect(find.text(location), findsNothing);
+    link.offline = false;
+    await see(location);
+    await hit('预览推迟半小时');
+    await hit('确认提议');
+    await see('拟改至');
+    await hit('撤回改期');
+    await hit('预览推迟半小时');
+    await hit('确认提议');
+    await see('拟改至');
+    await open(await login(n + 2));
+    await hit('同意改期');
+    await see(location);
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await open(await login(n));
     await hit('邀请 家人${n + 3}');
+    await see('私人安排不发送');
+    await hit('确认发送本次邀请');
+    await see('等待 家人${n + 3}');
+    await see('当前接送人');
+    await open(await login(n + 3));
+    await hit('拒绝');
+    await see('暂无接送安排');
+    await open(await login(n));
+    await see('当前接送人');
+    await hit('邀请 家人${n + 3}');
+    await hit('确认发送本次邀请');
     await see('等待 家人${n + 3}');
     final second = await login(n + 3);
     await open(second);
     await see('接受安排');
     expect(find.text(location), findsNothing);
     final row = (await api.pickups(second.token)).items.single;
+    expect(row.toJson().toString(), isNot(contains('私人会议')));
+    expect(find.textContaining('时间重叠'), findsNothing);
     await open(await login(n + 2));
     await see(location);
     link.offline = true;
@@ -239,5 +329,19 @@ void main() {
     expect(find.text('已接到'), findsNWidgets(2));
     await open(replacement);
     await see('不作入园凭证');
+    await open(await login(n));
+    await hit('豆豆');
+    await t.enterText(find.byType(TextField), '虚构第三园');
+    await hit('家人${n + 3}');
+    await hit('发出本次邀请');
+    await see('时间重叠');
+    await hit('撤销本次安排');
+    await see('待重新安排');
+    await t.pumpAndSettle();
+    expect(find.textContaining('时间重叠'), findsNothing);
+    await hit('邀请 家人${n + 3}');
+    await hit('确认发送本次邀请');
+    await see('时间重叠');
+    await t.pump(const Duration(seconds: 1));
   });
 }

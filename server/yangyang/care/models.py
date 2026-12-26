@@ -180,6 +180,7 @@ class MilkEvent(Base):
 
 
 class Pickup(Base):
+    proposed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = "pickups"
     original: Mapped[str] = mapped_column(Text)
     id: Mapped[UUID] = mapped_column(primary_key=True)

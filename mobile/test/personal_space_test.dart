@@ -108,16 +108,21 @@ void main() {
   });
   test('收到注销成功回执后清理当前账号资料，不影响他人', () async {
     await bind(other);
+    await repository.pickupRule(other, save: 'other');
     await repository.saveLocalProfile(other, const LocalProfile(city: '另一个城市'));
     await bind(owner);
     await repository.saveLocalProfile(owner, const LocalProfile(city: '原城市'));
+    expect(await repository.pickupRule(owner), isNull);
+    await repository.pickupRule(owner, save: 'owner');
     await repository.decideClosure(
       const Decision(ticket: 'fixture', confirmed: true),
     );
     expect(await repository.diaryOwner(), isNull);
     await bind(owner);
+    expect(await repository.pickupRule(owner), isNull);
     expect((await repository.localProfile(owner)).city, isEmpty);
     await bind(other);
+    expect(await repository.pickupRule(other), 'other');
     expect((await repository.localProfile(other)).city, '另一个城市');
   });
   test('头像拒绝伪造和超过大小限制的文件', () async {
