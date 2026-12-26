@@ -1241,6 +1241,43 @@ final class CapacityState {
   };
 }
 
+final class CardCharge {
+  const CardCharge({
+    required this.card,
+    required this.operation,
+    required this.relation,
+    required this.payment,
+    required this.before,
+    required this.amount,
+    required this.create,
+  });
+  final String card;
+  final String operation;
+  final String relation;
+  final String payment;
+  final int before;
+  final int amount;
+  final bool create;
+  factory CardCharge.fromJson(Map<String, dynamic> data) => CardCharge(
+    card: data['card'] as String,
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    payment: data['payment'] as String,
+    before: data['before'] as int,
+    amount: data['amount'] as int,
+    create: data['create'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'card': card,
+    'operation': operation,
+    'relation': relation,
+    'payment': payment,
+    'before': before,
+    'amount': amount,
+    'create': create,
+  };
+}
+
 final class CardFrame {
   const CardFrame({
     required this.family,
@@ -1327,6 +1364,47 @@ final class CardOpening {
   };
 }
 
+final class CardReceipt {
+  const CardReceipt({
+    required this.card,
+    required this.operation,
+    required this.relation,
+    required this.payment,
+    required this.before,
+    required this.amount,
+    required this.create,
+    required this.refunded,
+  });
+  final String card;
+  final String operation;
+  final String relation;
+  final String payment;
+  final int before;
+  final int amount;
+  final bool create;
+  final bool refunded;
+  factory CardReceipt.fromJson(Map<String, dynamic> data) => CardReceipt(
+    card: data['card'] as String,
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    payment: data['payment'] as String,
+    before: data['before'] as int,
+    amount: data['amount'] as int,
+    create: data['create'] as bool,
+    refunded: data['refunded'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'card': card,
+    'operation': operation,
+    'relation': relation,
+    'payment': payment,
+    'before': before,
+    'amount': amount,
+    'create': create,
+    'refunded': refunded,
+  };
+}
+
 final class CardReference {
   const CardReference({required this.card});
   final String card;
@@ -1336,15 +1414,20 @@ final class CardReference {
 }
 
 final class CardShelf {
-  const CardShelf({required this.items});
+  const CardShelf({required this.items, required this.history});
   final List<CardOpening> items;
+  final List<CardReceipt> history;
   factory CardShelf.fromJson(Map<String, dynamic> data) => CardShelf(
     items: (data['items'] as List)
         .map((item) => CardOpening.fromJson(item as Map<String, dynamic>))
         .toList(),
+    history: (data['history'] as List)
+        .map((item) => CardReceipt.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+    'history': history.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -10277,6 +10360,15 @@ final class ApiClient {
     await transport.send(
       'POST',
       '/v1/me/cards',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> rechargeCard(CardCharge body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/recharge',
       body: body.toJson(),
       token: token,
     );

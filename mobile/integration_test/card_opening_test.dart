@@ -22,7 +22,7 @@ class _Network extends Transport {
     return super.send(method, path, body: body, token: token).then((
       result,
     ) async {
-      if (lose && path == '/v1/me/cards' && method == 'POST') {
+      if (lose && path.startsWith('/v1/me/cards') && method == 'POST') {
         lose = false;
         throw const ApiFailure('network');
       }
@@ -110,6 +110,9 @@ void main() {
       link.offline = false;
       await hit('刷新卡包');
       await see('星云');
+      await see('281.25 元');
+      await see('关联付款 +200.00');
+      await see('新实付 +1.25');
       await see('00123');
       await see('5 次');
       await see('虚构蓝卡');
@@ -154,6 +157,50 @@ void main() {
     await see('80.00 元');
     expect(link.writes, 3);
     expect(find.textContaining('80.00 元'), findsOneWidget);
+    final id = (await repo.diaryOwner())!;
+    Future<ExpenseBook> book() async => (await repo.authenticatedOwner(
+      id,
+      (api, t) => api.expenseBooks(t),
+    )).books.single;
+    final b = await book();
+    await repo.authenticatedOwner(
+      id,
+      (api, t) => api.recordExpense(
+        ExpenseInput(
+          label: '虚构付款',
+          cents: 20000,
+          relation: b.relation,
+          operation: '6d715dcf-04d0-4959-9257-5c42bc16d196',
+          author: b.owner,
+          ownPaid: 20000,
+          peerPaid: 0,
+          beneficiary: 'self',
+          uses: const [ExpenseUse(label: '测试', cents: 20000)],
+        ),
+        t,
+      ),
+    );
+    await hit('记录储值充值');
+    await hit('关联 虚构付款');
+    await see('280.00 元');
+    expect((await book()).entries.length, 1);
+    await hit('记录储值充值');
+    await see('确认新增实付');
+    await type('新实付金额（元）', '1.251');
+    await hit('确认新增实付');
+    await see('最多两位小数');
+    await type('新实付金额（元）', '1.25');
+    link.lose = true;
+    await hit('确认新增实付');
+    await see('核对并重试本次充值');
+    link.offline = true;
+    await hit('核对并重试本次充值');
+    link.offline = false;
+    await hit('核对并重试本次充值');
+    await see('281.25 元');
+    final entries = (await book()).entries;
+    expect(entries.length, 2);
+    expect(entries.singleWhere((e) => e.label == '储值充值').cents, 125);
     await hit('次卡');
     await type('卡名', '云朵');
     await type('商家或银行', '虚构课堂');
