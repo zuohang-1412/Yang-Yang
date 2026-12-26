@@ -197,7 +197,15 @@ def destinations(db, entry, key):
             )
 
 
-def history(db, member, actor, key, names=None):
+def timeline_recorder(key, member, author, names):
+    if names and author in names:
+        return names[author]
+    # 限于同一档案的署名，避免暴露原记录人的账号。
+    alias = hmac.digest(key, f"health:{member.member_ref}:{author}".encode(), "sha256")
+    return "记录人 " + alias.hex()[:10]
+
+
+def history(db, member, actor, key, names=None, *, timeline=False):
     incoming = select(GrowthShare.entry_id).where(
         GrowthShare.reader == actor, GrowthShare.target == member.member_ref, GrowthShare.active
     )
@@ -217,6 +225,12 @@ def history(db, member, actor, key, names=None):
                 continue
         elif entry.author == actor:
             targets = [option for _, _, _, option in destinations(db, entry, key)]
+        recorder = ""
+        if not external:
+            if timeline:
+                recorder = timeline_recorder(key, member, entry.author, names)
+            elif names and entry.activity == "measurement":
+                recorder = names.get(entry.author, "")
         yield GrowthRecord(
             # 旧客户端只凭 cm 匹配身高，不能让它将头围或观察里的数字画成身高。
             activity="milestone"
@@ -226,11 +240,7 @@ def history(db, member, actor, key, names=None):
             created_at=entry.created_at.isoformat(),
             targets=targets,
             incoming=external,
-            recorder=(
-                names.get(entry.author, "")
-                if names and not external and entry.activity == "measurement"
-                else ""
-            ),
+            recorder=recorder,
         )
 
 
@@ -582,7 +592,7 @@ class ToothInput(ClinicInput):
     position: str
 
 
-def tooth_chart(db, ref):
+def tooth_chart(db, ref, *, include_source=False):
     chart = {}
     revision = 0
     for row in db.scalars(
@@ -590,7 +600,9 @@ def tooth_chart(db, ref):
     ):
         if row.source:
             del chart[row.source]
-        chart[row.position] = Tooth(position=row.position, day=row.day.isoformat())
+        chart[row.position] = (
+            row if include_source else Tooth(position=row.position, day=row.day.isoformat())
+        )
         revision = row.revision
     return chart, revision
 

@@ -1,3 +1,5 @@
+import 'health_timeline.dart';
+
 import 'package:uuid/uuid.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -291,6 +293,17 @@ class _HealthProfilesState extends State<HealthProfiles>
                 children: [
                   Text('本人 · ${widget.me}'),
                   field(target, '他人完整秧秧 ID，留空为本人', reset: true),
+                  button('查看家庭健康时间轴', () {
+                    final who = owner;
+                    setState(clear);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            HealthTimeline(widget.repo, widget.me, who),
+                      ),
+                    );
+                  }),
                   Wrap(
                     spacing: 8,
                     children: [

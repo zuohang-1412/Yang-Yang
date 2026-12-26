@@ -5044,6 +5044,72 @@
         "title": "HealthEntry",
         "type": "object"
       },
+      "HealthHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HealthMoment"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "localTarget": {
+            "title": "Localtarget",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "until",
+          "localTarget"
+        ],
+        "title": "HealthHistory",
+        "type": "object"
+      },
+      "HealthMoment": {
+        "additionalProperties": false,
+        "properties": {
+          "appointment": {
+            "title": "Appointment",
+            "type": "boolean"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "occurred": {
+            "title": "Occurred",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "value",
+          "author",
+          "recorded",
+          "occurred",
+          "appointment"
+        ],
+        "title": "HealthMoment",
+        "type": "object"
+      },
       "HealthPermission": {
         "additionalProperties": false,
         "properties": {
@@ -5157,6 +5223,27 @@
           "until"
         ],
         "title": "HealthResult",
+        "type": "object"
+      },
+      "HealthSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "maxLength": 16,
+            "title": "Owner",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 64,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "target"
+        ],
+        "title": "HealthSelection",
         "type": "object"
       },
       "HouseholdSelection": {
@@ -19251,6 +19338,79 @@
           }
         ],
         "summary": "Health"
+      }
+    },
+    "/v1/health/timeline": {
+      "post": {
+        "operationId": "healthTimeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Timeline"
       }
     },
     "/v1/home-joins": {
