@@ -5280,6 +5280,31 @@
         "title": "ImportLetters",
         "type": "object"
       },
+      "IndexReport": {
+        "additionalProperties": false,
+        "properties": {
+          "edition": {
+            "const": "US-20261226-1",
+            "title": "Edition",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "链接失效",
+              "范围有误",
+              "公告已变更"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "reason"
+        ],
+        "title": "IndexReport",
+        "type": "object"
+      },
       "InvitationAction": {
         "additionalProperties": false,
         "properties": {
@@ -5534,6 +5559,29 @@
           "status"
         ],
         "title": "JoinResult",
+        "type": "object"
+      },
+      "KnowledgeIndex": {
+        "properties": {
+          "edition": {
+            "title": "Edition",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "source",
+          "status"
+        ],
+        "title": "KnowledgeIndex",
         "type": "object"
       },
       "LabelChange": {
@@ -19618,6 +19666,65 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/knowledge": {
+      "get": {
+        "operationId": "knowledgeIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Knowledge Index"
+      }
+    },
+    "/v1/knowledge/report": {
+      "post": {
+        "operationId": "reportIndex",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Report Index"
       }
     },
     "/v1/life": {

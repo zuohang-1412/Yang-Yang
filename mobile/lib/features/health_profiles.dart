@@ -1,3 +1,4 @@
+import "knowledge.dart";
 import 'health_trends.dart';
 import 'system_health.dart';
 import 'health_timeline.dart';
@@ -315,6 +316,13 @@ class _HealthProfilesState extends State<HealthProfiles>
                         ),
                       );
                     }),
+                  button("核对知识来源并纠错", () {
+                    setState(clear);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const KnowledgePage()),
+                    );
+                  }),
                   button('查看家庭健康时间轴', () {
                     final who = owner;
                     setState(clear);
