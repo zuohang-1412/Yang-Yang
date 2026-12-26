@@ -8191,6 +8191,34 @@
         "title": "PhotoChange",
         "type": "object"
       },
+      "PhotoDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/RecordMediaShare"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "subject",
+          "revision",
+          "allow"
+        ],
+        "title": "PhotoDecision",
+        "type": "object"
+      },
       "PhotoFile": {
         "additionalProperties": false,
         "properties": {
@@ -8268,6 +8296,28 @@
         "title": "PhotoInfo",
         "type": "object"
       },
+      "PhotoPermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoSubject"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "subjects"
+        ],
+        "title": "PhotoPermissions",
+        "type": "object"
+      },
       "PhotoRead": {
         "additionalProperties": false,
         "properties": {
@@ -8309,6 +8359,30 @@
         "title": "PhotoRead",
         "type": "object"
       },
+      "PhotoReview": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "proof": {
+            "title": "Proof",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proof",
+          "image",
+          "count"
+        ],
+        "title": "PhotoReview",
+        "type": "object"
+      },
       "PhotoScope": {
         "additionalProperties": false,
         "properties": {
@@ -8328,6 +8402,35 @@
           "member"
         ],
         "title": "PhotoScope",
+        "type": "object"
+      },
+      "PhotoSubject": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "eligible",
+          "allowed"
+        ],
+        "title": "PhotoSubject",
         "type": "object"
       },
       "PhotoTarget": {
@@ -9135,6 +9238,12 @@
           "member": {
             "format": "uuid",
             "title": "Member",
+            "type": "string"
+          },
+          "proof": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Proof",
             "type": "string"
           },
           "recipient": {
@@ -24768,6 +24877,79 @@
         "summary": "Couple Read"
       }
     },
+    "/v1/photos/decision": {
+      "post": {
+        "operationId": "decidePhoto",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoPermissions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Photo Decision"
+      }
+    },
     "/v1/photos/list": {
       "post": {
         "operationId": "photoBoard",
@@ -24914,6 +25096,79 @@
         "summary": "Media Board For Diary"
       }
     },
+    "/v1/photos/permissions": {
+      "post": {
+        "operationId": "photoPermissions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordMediaShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoPermissions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Photo Permissions"
+      }
+    },
     "/v1/photos/read": {
       "post": {
         "operationId": "readPhotoFile",
@@ -24985,6 +25240,79 @@
           }
         ],
         "summary": "Read"
+      }
+    },
+    "/v1/photos/review-record": {
+      "post": {
+        "operationId": "reviewRecordPhoto",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordMediaShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Record"
       }
     },
     "/v1/photos/sent-preview": {

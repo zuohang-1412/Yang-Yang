@@ -699,6 +699,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     }
   }
 
+  String? albumPerson;
   String? tagging;
   final roster = <String, String>{};
   void closeTags() {
@@ -714,7 +715,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
       for (final h in homes.items)
         if (canTagInFamily(row, h.familyId))
           for (final p in h.people)
-            memberKey(h.familyId, p.ref): '${p.name} · ${h.name}',
+            if (!serverRecordsEnabled || p.child)
+              memberKey(h.familyId, p.ref): '${p.name} · ${h.name}',
     });
   }
 
@@ -808,6 +810,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
 
   void chooseCategory(MomentKind next) {
     setState(() {
+      if (next != MomentKind.album) albumPerson = null;
       category = next;
       expandedStory = null;
       closeTags();
@@ -1048,6 +1051,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
 
   ModalRoute<LocalFamily>? familyDialog;
   void lock() {
+    albumPerson = null;
     syncOptions = false;
     search = '';
     category = MomentKind.all;
@@ -1223,6 +1227,21 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     if (!active || busy || account == null) return;
     final here = captureVisit();
     final snapshot = history ? activePhotos() : null;
+    // Legacy offline sharing re-encodes a preview before upload. It cannot
+    // provide the account service with the original's permission history.
+    if (!video &&
+        [?row, ...?snapshot].any(
+          (r) =>
+              r['photo'] != null &&
+              entries.any(
+                (e) =>
+                    e['photo'] == r['photo'] &&
+                    (e['journalFamily'] != null || e['memberKey'] != null),
+              ),
+        )) {
+      setState(() => status = '已标记的照片请在账号版相册逐人核对后分享。');
+      return;
+    }
     if (history &&
         (snapshot!.isEmpty || snapshot.length != selectedPhotos.length)) {
       return;
@@ -3159,6 +3178,44 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     ),
   );
 
+  List<Widget> personTags(Map<String, dynamic> row, bool locked) => [
+    Wrap(
+      children: [
+        for (final tag in journalPeople(row).entries)
+          InputChip(
+            label: Text('标记 · ${tag.value}'),
+            deleteButtonTooltipMessage: '取消标记',
+            onDeleted: locked ? null : () => tags(row, tag.key),
+          ),
+        TextButton(
+          onPressed: locked
+              ? null
+              : () => tagging == row['id'] ? setState(closeTags) : tags(row),
+          child: Text(tagging == row['id'] ? '完成标记' : '标记人物'),
+        ),
+      ],
+    ),
+    if (tagging == row['id']) ...[
+      Text(
+        roster.isEmpty
+            ? '暂无可标记成员'
+            : serverRecordsEnabled
+            ? '请标记照片中的所有孩子。标记不会分享照片，取消标记也不会解除原件保护。'
+            : '标记只用于整理，原件仍归你，不会自动分享。首次标记后，只能在这个家庭内选择对象。',
+      ),
+      Wrap(
+        children: [
+          for (final e in roster.entries)
+            FilterChip(
+              label: Text(e.value),
+              selected: journalPeople(row).containsKey(e.key),
+              onSelected: locked ? null : (_) => tags(row, e.key),
+            ),
+        ],
+      ),
+    ],
+  ];
+
   Widget _ownRecord(
     Map<String, dynamic> row,
     bool locked,
@@ -3265,6 +3322,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
             )
           else if (media)
             storyImage(row, stillHere),
+          if (media && !video && row['kind'] == '时光日记')
+            ...personTags(row, locked),
         ],
       ),
     );
@@ -3406,42 +3465,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           }
                         }),
                 ),
-              if (!serverRecordsEnabled)
-                Wrap(
-                  children: [
-                    for (final tag in journalPeople(row).entries)
-                      InputChip(
-                        label: Text('标记 · ${tag.value}'),
-                        deleteButtonTooltipMessage: '取消标记',
-                        onDeleted: locked ? null : () => tags(row, tag.key),
-                      ),
-                    TextButton(
-                      onPressed: locked
-                          ? null
-                          : () => tagging == row['id']
-                                ? setState(closeTags)
-                                : tags(row),
-                      child: Text(tagging == row['id'] ? '完成标记' : '标记人物'),
-                    ),
-                  ],
-                ),
-              if (tagging == row['id']) ...[
-                Text(
-                  roster.isEmpty
-                      ? '暂无可标记成员'
-                      : '标记只用于整理，原件仍归你，不会自动分享。首次标记后，只能在这个家庭内选择对象。',
-                ),
-                Wrap(
-                  children: [
-                    for (final e in roster.entries)
-                      FilterChip(
-                        label: Text(e.value),
-                        selected: journalPeople(row).containsKey(e.key),
-                        onSelected: locked ? null : (_) => tags(row, e.key),
-                      ),
-                  ],
-                ),
-              ],
+              if (!serverRecordsEnabled) ...personTags(row, locked),
             ],
             if (!modern) ...[
               if (row['shopping'] case final Map items)
@@ -3699,6 +3723,12 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         for (final item in familyMedia)
           if (item.outgoing && item.record.isNotEmpty) item.record,
     };
+    final labels = <String, String>{
+      if (modern && album)
+        for (final r in active)
+          if (r['photo'] != null) ...journalPeople(r),
+    };
+    final selectedPerson = labels.containsKey(albumPerson) ? albumPerson : null;
     final visible = onDay(month == null ? active : inMonth(active, month), day)
         .where(
           (row) =>
@@ -3706,12 +3736,17 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                   sentOnly &&
                       row['author'] == owner &&
                       (shareSent(row) || sentMediaIds.contains(row['id']))) &&
+              (selectedPerson == null ||
+                  journalPeople(row).containsKey(selectedPerson)) &&
               matchesMoment(row, category, search),
         )
         .toList();
     // A linked grant is represented by its original record, even with multiple
     // recipients. Independent uploads have no record date and use All dates.
-    final sharedMedia = modern && (album || category == MomentKind.all)
+    final sharedMedia =
+        selectedPerson == null &&
+            modern &&
+            (album || category == MomentKind.all)
         ? familyMedia
               .where(
                 (i) =>
@@ -4096,6 +4131,31 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (historyPage && modern && album)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        if (labels.isNotEmpty)
+                          ChoiceChip(
+                            label: const Text('全部人物'),
+                            selected: selectedPerson == null,
+                            onSelected: locked
+                                ? null
+                                : (_) => setState(() => albumPerson = null),
+                          ),
+                        for (final e in labels.entries)
+                          ChoiceChip(
+                            key: ValueKey('person-${e.key}'),
+                            label: Text(e.value),
+                            selected: selectedPerson == e.key,
+                            onSelected: locked
+                                ? null
+                                : (v) => setState(
+                                    () => albumPerson = v ? e.key : null,
+                                  ),
+                          ),
+                      ],
+                    ),
                   if (!serverRecordsEnabled &&
                       widget.trash &&
                       owner != null &&

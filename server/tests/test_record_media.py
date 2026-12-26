@@ -298,3 +298,201 @@ def test_video_playback_never_grants_original_and_reshare_requires_new_access(cl
     photo_record = str(uuid4())
     create(client, a, photo_record)
     post(client, a, "share-record", share(client, a, photo_record) | {"access": "playback"}, 422)
+
+
+def test_group_photo_requires_every_subject_even_after_untag(client, engine):
+    from .test_child_registration import CREATE, families, form
+
+    a, b, _ = pair(client, 9480)
+    for name in ("豆豆", "弟弟"):
+        data = form(client, engine, a, families(client, a)[0]) | {"nickname": name}
+        assert client.post(CREATE, json=data, headers=bearer(a)).is_success
+    record = str(uuid4())
+    data = create(client, a, record)
+    req = share(client, a, record) | {"access": "preview"}
+    family = req["family"]
+    with engine.begin() as conn:
+        refs = list(
+            conn.scalars(
+                text(
+                    "select member_ref from memberships where family_id=:f and member_ref not in (:member,:recipient)"
+                ),
+                req | {"f": family},
+            )
+        )
+    assert len(refs) == 2
+    tags = {f"member:{family}:{ref}": "同名" for ref in refs}
+    data.update(journalFamily=family, journalPeople=tags)
+    write(client, a, record, json.dumps(data), 1)
+    tags.popitem()
+    write(client, a, record, json.dumps(data), 2)
+    post(client, a, "share-record", req, 403)
+    copy = str(uuid4())
+    create(client, a, copy)
+    post(client, a, "share-record", req | {"record": copy}, 403)
+    src = scope(client, a)
+    legacy = {k: v for k, v in req.items() if k not in ("record", "video")} | {
+        "version": 0,
+        "data": data["photo"],
+    }
+    post(client, a, "change", legacy, 403)
+    relation = post(client, a, "couple/list", src)["relation"]
+    post(client, a, "couple/change", legacy | {"relation": relation}, 403)
+
+    from .test_child_roles import actor_id, verify
+
+    state = post(client, a, "permissions", req)
+    assert len(state["subjects"]) == 2
+
+    def decide(i, allow):
+        state = post(client, a, "permissions", req)
+        return {
+            "item": req,
+            "subject": state["subjects"][i]["key"],
+            "revision": state["revision"],
+            "allow": allow,
+        }
+
+    post(client, a, "decision", decide(0, True), 403)
+    with engine.begin() as conn:
+        for kid in conn.scalars(
+            text("select person_id from memberships where member_ref in (:a,:b)"),
+            {"a": refs[0], "b": refs[1]},
+        ):
+            verify(conn, kid, actor_id(conn, a))
+    first = decide(0, True)
+    post(client, b, "decision", first, 403)
+    post(client, a, "decision", first)
+    post(client, a, "decision", first, 409)
+    post(client, a, "review-record", req, 403)
+    post(client, a, "decision", decide(1, True))
+    post(client, a, "review-record", req | {"access": "original"}, 403)
+    view = post(client, a, "review-record", req)
+    assert view["count"] == 2
+    assert b"private-location" not in base64.b64decode(view["image"])
+    thumb = legacy | {
+        "data": view["image"],
+        "digest": sha256(base64.b64decode(view["image"])).hexdigest(),
+    }
+    post(client, a, "change", thumb, 403)
+    post(client, a, "couple/change", thumb | {"relation": relation}, 403)
+    confirm = req | {"proof": view["proof"]}
+    post(client, a, "share-record", confirm | {"record": copy}, 403)
+    post(client, a, "decision", decide(1, False))
+    post(client, a, "share-record", confirm, 403)
+    post(client, a, "decision", decide(1, True))
+    post(client, a, "share-record", confirm, 403)
+    confirm["proof"] = post(client, a, "review-record", req)["proof"]
+    item = post(client, a, "share-record", confirm)
+    assert post(client, a, "share-record", confirm) == item
+    read = scope(client, b) | {"asset": req["asset"], "kind": "preview", "version": 1}
+    assert post(client, b, "read", read)["data"] == view["image"]
+    post(client, b, "read", read | {"kind": "original"}, 403)
+    post(client, a, "decision", decide(0, False))
+    post(client, b, "read", read, 403)
+    assert post(client, b, "media", scope(client, b))["items"] == []
+    post(client, a, "share-record", confirm, 403)
+    post(client, a, "stop", src | {"kind": "photo", "asset": req["asset"], "version": 1}, 204)
+
+
+def test_adult_labels_mixed_photo_and_existing_grant(client, engine):
+    from .test_child_registration import CREATE, families, form
+    from .test_child_roles import actor_id, verify
+
+    a, b, _ = pair(client, 9484)
+    record = str(uuid4())
+    data = create(client, a, record)
+    req = share(client, a, record) | {"access": "preview"}
+    family = req["family"]
+    tags = {f"member:{family}:{req[k]}": "成人" for k in ("member", "recipient")}
+    data.update(journalFamily=family, journalPeople=tags)
+    write(client, a, record, json.dumps(data), 1)
+    assert not post(client, a, "permissions", req)["subjects"]
+    post(client, a, "share-record", req)
+    read = scope(client, b) | {"asset": req["asset"], "kind": "preview", "version": 1}
+    assert post(client, b, "read", read)["data"]
+    child = form(client, engine, a, families(client, a)[0])
+    assert client.post(CREATE, json=child, headers=bearer(a)).is_success
+    with engine.begin() as conn:
+        ref, kid = conn.execute(
+            text(
+                "select member_ref,person_id from memberships where family_id=:family and member_ref not in (:member,:recipient)"
+            ),
+            req,
+        ).one()
+        verify(conn, kid, actor_id(conn, a))
+    key = f"member:{family}:{ref}"
+    data["memberKey"] = key
+    write(client, a, record, json.dumps(data), 2)
+    post(client, b, "read", read, 403)
+    post(client, a, "share-record", req, 403)
+    post(
+        client,
+        a,
+        "stop",
+        scope(client, a) | {"kind": "photo", "asset": req["asset"], "version": 1},
+        204,
+    )
+    req["asset"] = str(uuid4())
+    state = post(client, a, "permissions", req)
+    assert [r["key"] for r in state["subjects"]] == [key]
+    post(
+        client,
+        a,
+        "decision",
+        {"item": req, "revision": state["revision"], "subject": key, "allow": True},
+    )
+    proof = post(client, a, "review-record", req)["proof"]
+    post(client, a, "share-record", req | {"proof": proof})
+    read["asset"] = req["asset"]
+    assert post(client, b, "read", read)["data"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("update guardian_verifications set version=version+1 where child_id=:kid"),
+            {"kid": kid},
+        )
+    post(client, b, "read", read, 403)
+    post(client, a, "share-record", req | {"proof": proof}, 403)
+
+
+def test_migration_keeps_historical_children_across_records():
+    from alembic import command
+    from alembic.config import Config
+
+    from .conftest import TestClient, create_app, isolated_database
+    from .test_child_registration import CREATE, families, form
+
+    with isolated_database() as db, TestClient(create_app(engine=db)) as c:
+        a, _, home = pair(c, 9488)
+        for name in ("甲", "乙"):
+            body = form(c, db, a, families(c, a)[0]) | {"nickname": name}
+            assert c.post(CREATE, json=body, headers=bearer(a)).is_success
+        family = home["familyId"]
+        with db.begin() as conn:
+            cfg = Config("alembic.ini")
+            cfg.attributes["connection"] = conn
+            command.downgrade(cfg, "0096")
+            keys = conn.execute(
+                text("""select 'member:' || family_id || ':' || member_ref,account_id
+                from memberships join people using(person_id) where family_id=:f"""),
+                {"f": family},
+            ).all()
+            adults = {k: "成人" for k, account in keys if account}
+            kids = {k for k, account in keys if not account}
+            assert len(kids) == 2
+            first, second = sorted(kids)
+            for labels in ({"memberKey": first}, {"journalPeople": adults | {second: "乙"}}):
+                payload = json.dumps({"photo": base64.b64encode(photo()).decode(), **labels})
+                conn.execute(
+                    text("""insert into private_records(owner,kind,record,version,payload,video)
+                    select account_id,'diary',:id,1,:payload,'' from accounts where public_id=:a"""),
+                    {"id": uuid4(), "payload": payload, "a": a["profile"]["yangyangId"]},
+                )
+            command.upgrade(cfg, "head")
+            assert conn.execute(text("select subjects,approvals from photo_protection")).one() == (
+                sorted(kids),
+                {},
+            )
+        with pytest.raises(RuntimeError, match="保护名单"), db.begin() as conn:
+            cfg.attributes["connection"] = conn
+            command.downgrade(cfg, "0096")

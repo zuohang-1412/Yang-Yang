@@ -6,7 +6,7 @@ from datetime import datetime
 from hashlib import sha256
 from json import loads
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import av
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -16,9 +16,11 @@ from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import defer
 
+from yangyang.children.api import verified_guardians
+from yangyang.children.models import GuardianVerification
 from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import DeviceSession, Person
-from yangyang.identity.records import PrivateRecord, PrivateVideoBlock
+from yangyang.identity.records import PhotoProtection, PrivateRecord, PrivateVideoBlock
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
@@ -150,7 +152,10 @@ def media_board(body, current, db, grant):
             for r in rows
             if r.sender in people
             and r.recipient in people
-            and (r.sender == body.member or r.target == current[0].scope_id)
+            and (
+                r.sender == body.member
+                or (r.target == current[0].scope_id and readable(db, r, people))
+            )
         ],
     )
 
@@ -271,9 +276,32 @@ def video_preview(raw):
         raise HTTPException(422, "invalid_video") from None
 
 
-def media_change(body, request, current, db, grant, payload=None, *, record=None, record_time=None):
+def media_change(
+    body,
+    request,
+    current,
+    db,
+    grant,
+    payload=None,
+    *,
+    record=None,
+    record_time=None,
+    source_digest=None,
+    approval_stamp=None,
+):
+    if grant is not VideoGrant and record is None and body.access != "revoked":
+        account, _ = lock_self(db, current)
+        if protection(db, account.account_id, body.digest):
+            raise HTTPException(403, "photo_protected")
     people = check(body, current, db)
     row = db.get(grant, body.asset, with_for_update=True)
+    if (
+        row
+        and grant is PhotoGrant
+        and body.access != "revoked"
+        and (row.source_digest, row.approval_stamp) != (source_digest, approval_stamp)
+    ):
+        raise HTTPException(403, "photo_protected")
     if row and record and row.record != record:
         raise HTTPException(409, "stale_photo")
     if row and row.target != body.target:
@@ -366,6 +394,10 @@ def media_change(body, request, current, db, grant, payload=None, *, record=None
             row.record = record
             row.record_time = record_time
 
+        if grant is PhotoGrant:
+            row.source_digest = source_digest
+            row.approval_stamp = approval_stamp
+
         def seal(kind, data):
             nonce = os.urandom(12)
             return nonce + cipher(request).encrypt(nonce, data, aad(row, kind))
@@ -374,6 +406,8 @@ def media_change(body, request, current, db, grant, payload=None, *, record=None
             "preview",
             video_preview(raw)
             if grant is VideoGrant and body.access in ("original", "playback")
+            else raw
+            if approval_stamp
             else preview(raw),
         )
         if body.access in ("original", "playback"):
@@ -406,6 +440,26 @@ def video_read(body: VideoRead, request: Request, current: Current, db: DB) -> P
     return media_read(body, request, current, db, VideoGrant)
 
 
+def readable(db, row, people):
+    if isinstance(row, VideoGrant):
+        return True
+    owner = db.get(Person, people[row.sender]).account_id
+    source = getattr(row, "source_digest", None) or row.digest
+    policy = protection(db, owner, source)
+    if not policy:
+        return not getattr(row, "approval_stamp", None)
+    if not getattr(row, "approval_stamp", None):
+        return False
+    try:
+        return row.approval_stamp == approval(
+            db, policy, row.family, row.sender, row.recipient, source
+        )
+    except HTTPException as error:
+        if error.detail != "photo_protected":
+            raise
+        return False
+
+
 def media_read(body, request, current, db, grant):
     people = check(body, current, db)
     # The original may be fetched lazily in another statement. Keep the grant
@@ -421,6 +475,8 @@ def media_read(body, request, current, db, grant):
         or (body.kind != "preview" and row.access != body.kind)
     ):
         raise HTTPException(403, "unavailable")
+    if not readable(db, row, people):
+        raise HTTPException(403, "photo_protected")
     if row.version != body.version:
         raise HTTPException(409, "stale_photo")
     kind = body.kind
@@ -562,7 +618,12 @@ def couple_board(body: PhotoScope, current: Current, db: DB) -> CoupleBoard:
                 ),
             )
         )
-        items = [info(r) for r in rows if directions.get(r.sender) == r.recipient]
+        items = [
+            info(r)
+            for r in rows
+            if directions.get(r.sender) == r.recipient
+            and (r.sender == body.member or readable(db, r, people))
+        ]
     ended = bool(former_peers(db, body.family, people[body.member]))
     return CoupleBoard(
         ended=ended,
@@ -576,6 +637,7 @@ def couple_board(body: PhotoScope, current: Current, db: DB) -> CoupleBoard:
 
 @router.post("/couple/change", operation_id="changeCouple")
 def couple_change(body: CoupleChange, request: Request, current: Current, db: DB) -> PhotoInfo:
+    lock_self(db, current)
     _, pair, directions = couple_scope(body, current, db)
     retry = db.get(CoupleRetry, body.asset)
     if retry:
@@ -666,6 +728,8 @@ def media_board_for_diary(body: PhotoScope, current: Current, db: DB) -> MediaBo
                 or directions.get(row.sender) != row.recipient
             ):
                 continue
+            if not sent and not readable(db, row, people):
+                continue
             # A receiving device never learns the ID of a private record.
             source = getattr(row, "record", None)
             items.append(
@@ -688,6 +752,7 @@ class _RecordChange(PhotoChange):
 
 
 class RecordMediaShare(PhotoScope):
+    proof: str = Field(default="", max_length=64)
     asset: UUID
     recipient: UUID
     target: UUID
@@ -755,14 +820,94 @@ def checked_attachment(db, account, body):
     return raw, date
 
 
-@router.post("/share-record", operation_id="shareRecordMedia")
-def share_record_media(
-    body: RecordMediaShare, request: Request, current: Current, db: DB
-) -> PhotoInfo:
-    if body.access == "playback" and not body.video:
-        raise HTTPException(422, "invalid_access")
-    # Serialize issuance with record deletion. Compare the selected attachment
-    # before using its bytes, never identify a story by the hash of a file.
+def protection(db, owner, digest):
+    return db.scalar(
+        select(PhotoProtection)
+        .where(
+            PhotoProtection.owner == owner,
+            (PhotoProtection.digest == digest) | (PhotoProtection.thumbnail == digest),
+        )
+        .order_by((PhotoProtection.thumbnail == digest).desc())
+        .with_for_update(read=True)
+    )
+
+
+class PhotoSubject(Model):
+    key: str
+    name: str
+    eligible: bool
+    allowed: bool
+
+
+class PhotoPermissions(Model):
+    revision: str
+    subjects: list[PhotoSubject]
+
+
+class PhotoDecision(Model):
+    item: RecordMediaShare
+    subject: str
+    revision: str
+    allow: bool
+
+
+def permission_state(db, policy, family, sender, recipient, digest):
+    people = {f"member:{family}:{m.member_ref}": m.person_id for m in members(db, family)}
+    if policy.digest != digest or not policy.subjects or not set(policy.subjects) <= people.keys():
+        raise HTTPException(403, "photo_protected")
+    versions = {
+        r.child_id: r.version
+        for r in db.execute(
+            verified_guardians()
+            .where(
+                # A family role or a record author alone cannot stand in for a child.
+                GuardianVerification.account_id == policy.owner,
+                GuardianVerification.child_id.in_(people.values()),
+            )
+            .with_for_update(read=True, of=GuardianVerification)
+        )
+    }
+    grants = policy.approvals.get(f"{sender}:{recipient}", {})
+    rows = []
+    for k in policy.subjects:
+        person = db.get(Person, people[k])
+        version = versions.get(person.person_id)
+        active = version is not None and person.account_id is None
+        rows.append(
+            PhotoSubject(
+                key=k,
+                name=person.nickname,
+                eligible=active,
+                allowed=active and grants.get(k, {}).get("version") == version,
+            )
+        )
+    revision = sha256(
+        repr(
+            (
+                digest,
+                sender,
+                recipient,
+                [(r.key, versions.get(people[r.key]), grants.get(r.key)) for r in rows],
+            )
+        ).encode()
+    ).hexdigest()
+    return PhotoPermissions(revision=revision, subjects=rows), versions, people
+
+
+def approval(db, policy, family, sender, recipient, digest):
+    state, _, _ = permission_state(db, policy, family, sender, recipient, digest)
+    if not all(r.allowed for r in state.subjects):
+        raise HTTPException(403, "photo_protected")
+    return state.revision
+
+
+class PhotoReview(Model):
+    proof: str
+    image: str
+    count: int
+
+
+def checked_destination(body, current, db):
     account, _ = lock_self(db, current)
     people = check(body, current, db)
     pairs = roster(db, current)
@@ -775,6 +920,85 @@ def share_record_media(
         )
     ):
         raise HTTPException(403, "unavailable")
+    return account
+
+
+@router.post("/permissions", operation_id="photoPermissions")
+def photo_permissions(body: RecordMediaShare, current: Current, db: DB) -> PhotoPermissions:
+    return decide_photo(body, current, db, None)
+
+
+@router.post("/decision", operation_id="decidePhoto")
+def photo_decision(body: PhotoDecision, current: Current, db: DB) -> PhotoPermissions:
+    return decide_photo(body.item, current, db, body)
+
+
+def decide_photo(body, current, db, decision):
+    if body.video or body.access != "preview":
+        raise HTTPException(422, "invalid_access")
+    account = checked_destination(body, current, db)
+    checked_attachment(db, account, body)
+    policy = protection(db, account.account_id, body.digest)
+    if not policy and not decision:
+        return PhotoPermissions(revision="", subjects=[])
+    if not policy:
+        raise HTTPException(403, "photo_protected")
+    args = (db, policy, body.family, body.member, body.recipient, body.digest)
+    state, versions, people = permission_state(*args)
+    if not decision:
+        return state
+    key = decision.subject
+    if state.revision != decision.revision:
+        raise HTTPException(409, "record_changed")
+    if not any(r.key == key and (r.eligible or not decision.allow) for r in state.subjects):
+        raise HTTPException(403, "photo_protected")
+    scope = f"{body.member}:{body.recipient}"
+    grants = dict(policy.approvals.get(scope, {}))
+    grants[key] = {
+        "version": versions.get(people[key]) if decision.allow else None,
+        "nonce": str(uuid4()),
+    }
+    policy.approvals = {**policy.approvals, scope: grants}
+    result = permission_state(*args)[0]
+    db.commit()
+    return result
+
+
+def review_photo(body, request, current, db, account, raw):
+    policy = protection(db, account.account_id, body.digest)
+    if not policy:
+        return PhotoReview(proof="", image="", count=0), None
+    stamp = approval(db, policy, body.family, body.member, body.recipient, body.digest)
+    if body.access != "preview":
+        raise HTTPException(403, "photo_protected")
+    version = db.get(PrivateRecord, (account.account_id, "diary", body.record)).version
+    material = (body.model_dump_json(exclude={"proof"}), str(current[0].scope_id), version, stamp)
+    proof = hmac.digest(request.app.state.key, repr(material).encode(), "sha256").hex()
+    return PhotoReview(
+        proof=proof, image=base64.b64encode(raw).decode(), count=len(policy.subjects)
+    ), stamp
+
+
+@router.post("/review-record", operation_id="reviewRecordPhoto")
+def review_record(
+    body: RecordMediaShare, request: Request, current: Current, db: DB
+) -> PhotoReview:
+    if body.video:
+        raise HTTPException(422, "invalid_access")
+    account = checked_destination(body, current, db)
+    raw, _ = checked_attachment(db, account, body)
+    return review_photo(body, request, current, db, account, raw)[0]
+
+
+@router.post("/share-record", operation_id="shareRecordMedia")
+def share_record_media(
+    body: RecordMediaShare, request: Request, current: Current, db: DB
+) -> PhotoInfo:
+    if body.access == "playback" and not body.video:
+        raise HTTPException(422, "invalid_access")
+    # Serialize issuance with record deletion. Compare the selected attachment
+    # before using its bytes, never identify a story by the hash of a file.
+    account = checked_destination(body, current, db)
     grant = VideoGrant if body.video else PhotoGrant
     duplicate = db.scalar(
         select(grant.asset).where(
@@ -787,6 +1011,13 @@ def share_record_media(
     if duplicate and duplicate != body.asset:
         raise HTTPException(409, "already_shared")
     raw, time = checked_attachment(db, account, body)
+    stamp = None
+    if not body.video:
+        result, stamp = review_photo(body, request, current, db, account, raw)
+        if (body.proof or "") != result.proof:
+            raise HTTPException(403, "photo_protected")
+        if stamp:
+            time = None
     change = _RecordChange(
         family=body.family,
         member=body.member,
@@ -799,7 +1030,16 @@ def share_record_media(
         digest=sha256(raw).hexdigest(),
     )
     return media_change(
-        change, request, current, db, grant, raw, record=body.record, record_time=time
+        change,
+        request,
+        current,
+        db,
+        grant,
+        raw,
+        record=body.record,
+        record_time=time,
+        source_digest=None if body.video else body.digest,
+        approval_stamp=stamp,
     )
 
 
@@ -841,7 +1081,16 @@ def sent_preview(body: SentMedia, request: Request, current: Current, db: DB) ->
 
 @router.post("/stop", operation_id="stopMedia", status_code=204)
 def stop_media(body: SentMedia, current: Current, db: DB):
+    account, _ = lock_self(db, current)
     row, _ = sent_grant(body, current, db)
+    if isinstance(row, PhotoGrant) and row.approval_stamp:
+        policy = db.get(
+            PhotoProtection, (account.account_id, row.source_digest), with_for_update=True
+        )
+        if policy:
+            policy.approvals = {
+                k: v for k, v in policy.approvals.items() if k != f"{row.sender}:{row.recipient}"
+            }
     row.access = "revoked"
     row.version += 1
     row.preview = row.original = b""

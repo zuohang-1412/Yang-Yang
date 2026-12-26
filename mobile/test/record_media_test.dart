@@ -45,6 +45,8 @@ class _Media extends Transport {
   final reads = <String>[];
   Map<String, dynamic>? stopped;
   Map<String, dynamic>? shared;
+  Map<String, dynamic>? checked;
+  bool group = false;
 
   Map<String, dynamic> grant(String asset, {bool sent = false}) => {
     'asset': asset,
@@ -133,6 +135,21 @@ class _Media extends Transport {
         stopped = body;
         items.removeWhere((item) => item['asset'] == body!['asset']);
         return {};
+      case '/v1/photos/permissions':
+        checked = body;
+        return {
+          'revision': 'revision',
+          'subjects': [
+            if (group)
+              for (final name in ['豆豆', '弟弟'])
+                {
+                  'name': name,
+                  'key': 'member:family:00000000$name',
+                  'eligible': true,
+                  'allowed': name == '豆豆',
+                },
+          ],
+        };
       case '/v1/photos/share-record':
         shared = body;
         final result = {
@@ -388,8 +405,8 @@ void main() {
     }, skip: !serverRecordsEnabled);
   }
 
-  testWidgets('原记录选择家人后只发送媒体授权，不带正文或原图', (t) async {
-    final service = _Media();
+  Future<_Media> chooseRecipient(WidgetTester t, {bool group = false}) async {
+    final service = _Media()..group = group;
     await _start(t, service, seed: true);
     await t.ensureVisible(find.text('虚构的春游'));
     await t.pumpAndSettle();
@@ -403,6 +420,29 @@ void main() {
     expect(service.shared, isNull);
     await t.tap(find.text('分享给小林'));
     await t.pumpAndSettle();
+    expect(service.checked?['recipient'], 'peer');
+    expect(service.checked?['target'], 'other-device');
+    expect(service.checked?.containsKey('data'), isFalse);
+    expect(service.checked?.containsKey('body'), isFalse);
+    return service;
+  }
+
+  testWidgets('旧记录未显示标记仍按服务端完整名单核对，单方允许不能分享', (t) async {
+    final service = await chooseRecipient(t, group: true);
+    expect(find.text('豆豆'), findsOneWidget);
+    expect(find.text('弟弟'), findsOneWidget);
+    expect(
+      t
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '预览分享内容'))
+          .onPressed,
+      isNull,
+    );
+    expect(service.shared, isNull);
+  }, skip: !serverRecordsEnabled);
+
+  testWidgets('原记录选择家人后只发送媒体授权，不带正文或原图', (t) async {
+    final service = await chooseRecipient(t);
+    expect(service.checked, service.shared);
     expect(service.shared?['access'], 'preview');
     expect(service.shared?['record'], isNotEmpty);
     expect(service.shared?['recipient'], 'peer');

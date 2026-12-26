@@ -5968,6 +5968,31 @@ final class PhotoChange {
   };
 }
 
+final class PhotoDecision {
+  const PhotoDecision({
+    required this.item,
+    required this.subject,
+    required this.revision,
+    required this.allow,
+  });
+  final RecordMediaShare item;
+  final String subject;
+  final String revision;
+  final bool allow;
+  factory PhotoDecision.fromJson(Map<String, dynamic> data) => PhotoDecision(
+    item: RecordMediaShare.fromJson(data['item'] as Map<String, dynamic>),
+    subject: data['subject'] as String,
+    revision: data['revision'] as String,
+    allow: data['allow'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'item': item.toJson(),
+    'subject': subject,
+    'revision': revision,
+    'allow': allow,
+  };
+}
+
 final class PhotoFile {
   const PhotoFile({
     required this.data,
@@ -6030,6 +6055,23 @@ final class PhotoInfo {
   };
 }
 
+final class PhotoPermissions {
+  const PhotoPermissions({required this.revision, required this.subjects});
+  final String revision;
+  final List<PhotoSubject> subjects;
+  factory PhotoPermissions.fromJson(Map<String, dynamic> data) =>
+      PhotoPermissions(
+        revision: data['revision'] as String,
+        subjects: (data['subjects'] as List)
+            .map((item) => PhotoSubject.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'subjects': subjects.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class PhotoRead {
   const PhotoRead({
     required this.family,
@@ -6059,6 +6101,27 @@ final class PhotoRead {
   };
 }
 
+final class PhotoReview {
+  const PhotoReview({
+    required this.proof,
+    required this.image,
+    required this.count,
+  });
+  final String proof;
+  final String image;
+  final int count;
+  factory PhotoReview.fromJson(Map<String, dynamic> data) => PhotoReview(
+    proof: data['proof'] as String,
+    image: data['image'] as String,
+    count: data['count'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'proof': proof,
+    'image': image,
+    'count': count,
+  };
+}
+
 final class PhotoScope {
   const PhotoScope({required this.family, required this.member});
   final String family;
@@ -6068,6 +6131,31 @@ final class PhotoScope {
     member: data['member'] as String,
   );
   Map<String, dynamic> toJson() => {'family': family, 'member': member};
+}
+
+final class PhotoSubject {
+  const PhotoSubject({
+    required this.key,
+    required this.name,
+    required this.eligible,
+    required this.allowed,
+  });
+  final String key;
+  final String name;
+  final bool eligible;
+  final bool allowed;
+  factory PhotoSubject.fromJson(Map<String, dynamic> data) => PhotoSubject(
+    key: data['key'] as String,
+    name: data['name'] as String,
+    eligible: data['eligible'] as bool,
+    allowed: data['allowed'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'name': name,
+    'eligible': eligible,
+    'allowed': allowed,
+  };
 }
 
 final class PhotoTarget {
@@ -6632,6 +6720,7 @@ final class RecordMediaShare {
   const RecordMediaShare({
     required this.family,
     required this.member,
+    this.proof = '',
     required this.asset,
     required this.recipient,
     required this.target,
@@ -6642,6 +6731,7 @@ final class RecordMediaShare {
   });
   final String family;
   final String member;
+  final String proof;
   final String asset;
   final String recipient;
   final String target;
@@ -6653,6 +6743,7 @@ final class RecordMediaShare {
       RecordMediaShare(
         family: data['family'] as String,
         member: data['member'] as String,
+        proof: (data['proof'] ?? '') as String,
         asset: data['asset'] as String,
         recipient: data['recipient'] as String,
         target: data['target'] as String,
@@ -6664,6 +6755,7 @@ final class RecordMediaShare {
   Map<String, dynamic> toJson() => {
     'family': family,
     'member': member,
+    'proof': proof,
     'asset': asset,
     'recipient': recipient,
     'target': target,
@@ -10544,6 +10636,45 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/media',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoPermissions> photoPermissions(
+    RecordMediaShare body,
+    String token,
+  ) async {
+    return PhotoPermissions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/permissions',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoPermissions> decidePhoto(PhotoDecision body, String token) async {
+    return PhotoPermissions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/decision',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoReview> reviewRecordPhoto(
+    RecordMediaShare body,
+    String token,
+  ) async {
+    return PhotoReview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/review-record',
         body: body.toJson(),
         token: token,
       ),
