@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from yangyang.children.growth import router as growth_router
 
 from .care.api import router as care_router
+from .care.pickups import router as pickup_router
 from .children.api import router as child_router
 from .children.authorizations import router as authorizations_router
 from .children.binding import router as binding_router
@@ -90,6 +91,7 @@ def create_app(*, engine=None):
     app.include_router(reviews_router)
     app.include_router(solo_router)
     app.include_router(care_router)
+    app.include_router(pickup_router)
     app.include_router(health_router)
     app.include_router(stories_router)
 

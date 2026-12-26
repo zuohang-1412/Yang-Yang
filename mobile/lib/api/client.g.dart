@@ -6448,6 +6448,125 @@ final class PhotoTarget {
   };
 }
 
+final class PickupList {
+  const PickupList({required this.items});
+  final List<PickupView> items;
+  factory PickupList.fromJson(Map<String, dynamic> data) => PickupList(
+    items: (data['items'] as List)
+        .map((item) => PickupView.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PickupRequest {
+  const PickupRequest({
+    required this.requestId,
+    this.action = '',
+    this.revision = 0,
+    this.familyId = '',
+    this.childRef = '',
+    this.recipientRef = '',
+    this.place = '',
+    this.at = '',
+  });
+  final String requestId;
+  final String action;
+  final int revision;
+  final String familyId;
+  final String childRef;
+  final String recipientRef;
+  final String place;
+  final String at;
+  factory PickupRequest.fromJson(Map<String, dynamic> data) => PickupRequest(
+    requestId: data['requestId'] as String,
+    action: (data['action'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
+    familyId: (data['familyId'] ?? '') as String,
+    childRef: (data['childRef'] ?? '') as String,
+    recipientRef: (data['recipientRef'] ?? '') as String,
+    place: (data['place'] ?? '') as String,
+    at: (data['at'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'action': action,
+    'revision': revision,
+    'familyId': familyId,
+    'childRef': childRef,
+    'recipientRef': recipientRef,
+    'place': place,
+    'at': at,
+  };
+}
+
+final class PickupView {
+  const PickupView({
+    required this.requestId,
+    required this.revision,
+    required this.familyId,
+    required this.childRef,
+    required this.child,
+    required this.at,
+    required this.place,
+    required this.status,
+    required this.side,
+    required this.activeRef,
+    required this.pendingRef,
+    required this.closed,
+    required this.active,
+    required this.pending,
+  });
+  final String requestId;
+  final int revision;
+  final String familyId;
+  final String childRef;
+  final String child;
+  final String at;
+  final String place;
+  final String status;
+  final String side;
+  final String activeRef;
+  final String pendingRef;
+  final bool closed;
+  final String active;
+  final String pending;
+  factory PickupView.fromJson(Map<String, dynamic> data) => PickupView(
+    requestId: data['requestId'] as String,
+    revision: data['revision'] as int,
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    child: data['child'] as String,
+    at: data['at'] as String,
+    place: data['place'] as String,
+    status: data['status'] as String,
+    side: data['side'] as String,
+    activeRef: data['activeRef'] as String,
+    pendingRef: data['pendingRef'] as String,
+    closed: data['closed'] as bool,
+    active: data['active'] as String,
+    pending: data['pending'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'revision': revision,
+    'familyId': familyId,
+    'childRef': childRef,
+    'child': child,
+    'at': at,
+    'place': place,
+    'status': status,
+    'side': side,
+    'activeRef': activeRef,
+    'pendingRef': pendingRef,
+    'closed': closed,
+    'active': active,
+    'pending': pending,
+  };
+}
+
 final class PoolChange {
   const PoolChange({
     required this.owner,
@@ -11853,6 +11972,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/milk-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PickupList> pickups(String token) async {
+    return PickupList.fromJson(
+      await transport.send('GET', '/v1/pickups', token: token),
+    );
+  }
+
+  Future<PickupList> changePickup(PickupRequest body, String token) async {
+    return PickupList.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/pickups',
         body: body.toJson(),
         token: token,
       ),

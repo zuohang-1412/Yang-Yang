@@ -177,3 +177,17 @@ class MilkEvent(Base):
     right_ml: Mapped[int]
     batch: Mapped[str]
     used: Mapped[int]
+
+
+class Pickup(Base):
+    __tablename__ = "pickups"
+    original: Mapped[str] = mapped_column(Text)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    owner: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id", ondelete="CASCADE"))
+    family: Mapped[UUID]
+    child: Mapped[UUID]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    place: Mapped[str] = mapped_column(Text)
+    active: Mapped[UUID | None]
+    pending: Mapped[UUID | None]
+    revision: Mapped[int]
