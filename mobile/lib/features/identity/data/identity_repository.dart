@@ -1201,6 +1201,9 @@ class IdentityRepository {
     DateTime? at,
     int? undo,
     int? share,
+    void Function(String)? readPlan,
+    String? expectedPlan,
+    String? nextPlan,
     int? stockIndex,
     Future<void> Function(String owner, String record)? stockOperation,
     void Function(List<MedicationFact>)? receive,
@@ -1280,6 +1283,18 @@ class IdentityRepository {
         );
       }
 
+      final planKey = 'plan:$target';
+      final plan = jsonEncode(book[planKey] ?? {});
+      readPlan?.call(plan);
+      if (nextPlan != null) {
+        if (expectedPlan != plan || jsonEncode(expected) != jsonEncode(rows)) {
+          throw const ApiFailure('changed');
+        }
+        book[planKey] = jsonDecode(nextPlan);
+        await persist(before);
+        readPlan?.call(nextPlan);
+        return;
+      }
       if (expected == null) {
         if (receive != null) receive((await remote(null, false)).items);
         return;

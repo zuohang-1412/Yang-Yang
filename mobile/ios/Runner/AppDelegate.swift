@@ -590,17 +590,21 @@ import UserNotifications
           center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async { result(allowed) }
           }
+        case "clearLocal":
+          center.removePendingNotificationRequests(withIdentifiers: ["local"])
+          center.removeDeliveredNotifications(withIdentifiers: ["local"])
+          result(nil)
         case "clear", "clearDate":
-          let ids = call.method == "clear" ? ["reminder", "date"] : ["date"]
+          let ids = call.method == "clear" ? ["reminder", "date", "local"] : ["date"]
           center.removePendingNotificationRequests(withIdentifiers: ids)
           center.removeDeliveredNotifications(withIdentifiers: ids)
           result(nil)
-        case "show", "showDate":
+        case "show", "showDate", "showLocal":
           let content = UNMutableNotificationContent()
           content.title = "秧秧"
           content.body = "有新提醒，请打开应用查看"
           content.sound = .default
-          center.add(UNNotificationRequest(identifier: call.method == "showDate" ? "date" : "reminder", content: content, trigger: nil)) { error in
+          center.add(UNNotificationRequest(identifier: call.method == "showLocal" ? "local" : (call.method == "showDate" ? "date" : "reminder"), content: content, trigger: nil)) { error in
             DispatchQueue.main.async { result(error == nil) }
           }
         default: result(FlutterMethodNotImplemented)

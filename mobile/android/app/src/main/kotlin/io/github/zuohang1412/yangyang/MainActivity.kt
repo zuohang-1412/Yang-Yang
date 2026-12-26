@@ -321,14 +321,22 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                         result.success(manager.areNotificationsEnabled())
                     }
-                    "clear" -> { manager.cancel(715); manager.cancel(716); result.success(null) }
+                    "clear" -> { manager.cancel(715); manager.cancel(716); manager.cancel(717); result.success(null) }
                     "clearDate" -> { manager.cancel(716); result.success(null) }
-                    "show", "showDate" -> {
+                    "clearLocal" -> { manager.cancel(717); result.success(null) }
+                    "show", "showDate", "showLocal" -> {
                         val allowed = manager.areNotificationsEnabled()
                         if (allowed) {
                             val builder = if (Build.VERSION.SDK_INT >= 26)
                                 Notification.Builder(this, channel) else Notification.Builder(this)
-                            manager.notify(if (call.method == "showDate") 716 else 715, builder.setSmallIcon(applicationInfo.icon)
+                            if (call.method == "showLocal") {
+                                val open = android.content.Intent(this, MainActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                builder.setAutoCancel(true).setContentIntent(
+                                    android.app.PendingIntent.getActivity(this, 717, open, android.app.PendingIntent.FLAG_IMMUTABLE)
+                                )
+                            }
+                            manager.notify(if (call.method == "showLocal") 717 else if (call.method == "showDate") 716 else 715, builder.setSmallIcon(applicationInfo.icon)
                                 .setContentTitle("秧秧").setContentText("有新提醒，请打开应用查看")
                                 .setVisibility(Notification.VISIBILITY_SECRET).build())
                         }

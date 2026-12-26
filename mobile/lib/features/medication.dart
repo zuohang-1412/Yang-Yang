@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'identity/data/identity_repository.dart';
 import 'medicine_link.dart';
+import 'medication_plan.dart';
+import 'medication_alert.dart';
 
 bool nearbyMedication(DateTime a, DateTime b) =>
     a.difference(b).abs() <= const Duration(minutes: 30);
@@ -31,6 +33,21 @@ class _MedicationState extends State<MedicationPage>
   List<Map<String, dynamic>> rows = [];
   List<MedicationFact> shared = [];
   Timer? refresh;
+  final planName = TextEditingController(), clocks = TextEditingController();
+  String snapshotPlan = '{}';
+  MedicationPlan plan = MedicationPlan({});
+  bool planning = false;
+  DateTime? selectedDay;
+  void changePlan(void Function() edit) {
+    try {
+      edit();
+      MedicationAlert.clear();
+      run(nextPlan: jsonEncode(plan.data));
+    } on FormatException {
+      setState(() => message = '请核对药名与每日时间，使用 HH:mm，避免重复时点');
+    }
+  }
+
   bool watching = false;
   DateTime? pending;
   int? undo, stock;
@@ -42,6 +59,9 @@ class _MedicationState extends State<MedicationPage>
   @override
   void initState() {
     super.initState();
+    if (MedicationAlert.current?.target != widget.target) {
+      MedicationAlert.current?.stop();
+    }
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(close);
     IdentityRepository.receiptScope.addListener(close);
@@ -65,6 +85,8 @@ class _MedicationState extends State<MedicationPage>
     IdentityRepository.sessionRevision.removeListener(close);
     IdentityRepository.receiptScope.removeListener(close);
     refresh?.cancel();
+    planName.dispose();
+    clocks.dispose();
     name.dispose();
     time.dispose();
     super.dispose();
@@ -83,6 +105,8 @@ class _MedicationState extends State<MedicationPage>
     int? revoke,
     int? share,
     bool sync = false,
+    String? nextPlan,
+    bool poll = false,
   }) async {
     if (!live || busy) return;
     refresh?.cancel();
@@ -92,7 +116,7 @@ class _MedicationState extends State<MedicationPage>
     generation++;
     setState(() {
       busy = true;
-      message = '';
+      if (!poll) message = '';
     });
     try {
       final indexWasNew = undo == null;
@@ -135,7 +159,13 @@ class _MedicationState extends State<MedicationPage>
         widget.label,
         revision,
         () => live,
-        expected: commit || share != null ? rows : null,
+        expected: commit || share != null || nextPlan != null ? rows : null,
+        readPlan: (value) {
+          snapshotPlan = value;
+          plan = MedicationPlan(jsonDecode(value));
+        },
+        expectedPlan: snapshotPlan,
+        nextPlan: nextPlan,
         share: share,
         receive: watching
             ? (items) {
@@ -155,6 +185,11 @@ class _MedicationState extends State<MedicationPage>
         throw StateError('changed');
       }
       rows = result;
+      if (nextPlan != null) {
+        planName.clear();
+        clocks.clear();
+        message = '已更新本机提醒';
+      }
       if (watching && !review) {
         if (share != null) message = '已同步本条，请核对相近记录';
       }
@@ -169,8 +204,13 @@ class _MedicationState extends State<MedicationPage>
       }
     } catch (error) {
       if (!live) return;
+      MedicationAlert.current?.handleFailure(error);
       pending = null;
       undo = null;
+      planName.clear();
+      clocks.clear();
+      plan = MedicationPlan({});
+      snapshotPlan = "{}";
       rows = [];
       shared = [];
       watching = false;
@@ -182,11 +222,15 @@ class _MedicationState extends State<MedicationPage>
       if (!draft) clear();
       message = draft
           ? '断网，输入仅暂留本页。刷新核权后请重新核对，离开即丢弃。'
-          : '未能核实权限或本机记录，请联网刷新后核对历史';
+          : '未能核实权限或本机记录，请联网刷新后核对历史。${MedicationAlert.current == null ? "前台通知未开启，请核权后重新开启。" : "本分钟不提示，后续时点重新核权。"}';
     } finally {
       if (live) {
         setState(() => busy = false);
-        if (watching && ready) {
+        if (planning && ready) {
+          refresh = Timer(const Duration(seconds: 5), () {
+            if (live && !busy) run(poll: true);
+          });
+        } else if (watching && ready) {
           refresh = Timer(const Duration(seconds: 5), () {
             if (live && !busy) run(sync: true);
           });
@@ -202,15 +246,26 @@ class _MedicationState extends State<MedicationPage>
   @override
   Widget build(BuildContext context) {
     if (!live) return const SizedBox.shrink();
+    final rendered = DateTime.now();
     final epoch = generation;
     Widget button(String text, VoidCallback action) => OutlinedButton(
       onPressed: busy
           ? null
           : () {
-              if (live && !busy && epoch == generation) action();
+              if (live && !busy && epoch == generation) {
+                if (planning &&
+                    medicationDay(rendered) != medicationDay(DateTime.now())) {
+                  selectedDay = null;
+                  run();
+                  return;
+                }
+                action();
+              }
             },
       child: Text(text),
     );
+    final today = DateTime.now();
+    final day = selectedDay ?? today;
     final at = pending, index = undo;
     final combined =
         [
@@ -257,11 +312,131 @@ class _MedicationState extends State<MedicationPage>
             Text(widget.label),
             const Text('默认仅本机 · 提醒、待办和出库不代表实际用药'),
             if (message.isNotEmpty) Text(message),
-            if (busy)
+            if (busy && !planning)
               const Text('核对中…')
             else if (!ready)
-              button('刷新核权', () => run(sync: widget.target != 'self'))
-            else if (stock != null)
+              button(
+                '刷新核权',
+                () => run(sync: !planning && widget.target != 'self'),
+              )
+            else if (planning) ...[
+              const Text(
+                '用药提醒与复核 · 可为当前对象开启通用通知。离开此页后仅本机应用前台、联网且到点当分钟核权通过时尝试，不补发。换人、切家、重启或失权后请重新开启。未授权也可手记。',
+              ),
+              const Text('只照家人已核对的安排填写。购买、出库、到点或跳过都不会生成实记。'),
+              if (MedicationAlert.current?.target == widget.target)
+                button('关闭前台通知', () {
+                  MedicationAlert.current?.stop();
+                  setState(() {});
+                })
+              else
+                button('开启前台通知', () async {
+                  refresh?.cancel();
+                  setState(() => busy = true);
+                  bool allowed = false;
+                  try {
+                    allowed =
+                        await MedicationAlert.channel.invokeMethod<bool>(
+                          'request',
+                        ) ==
+                        true;
+                  } catch (_) {}
+                  if (!live) return;
+                  if (allowed) {
+                    MedicationAlert(
+                      widget.repo,
+                      widget.target,
+                      widget.label,
+                    ).start();
+                  }
+                  setState(() {
+                    busy = false;
+                    message = allowed ? '已开启前台通用通知' : '通知未授权，仍可手记';
+                  });
+                  run(poll: true);
+                }),
+              button('返回手记', () {
+                planning = false;
+                selectedDay = null;
+                planName.clear();
+                clocks.clear();
+                run();
+              }),
+              TextField(
+                controller: planName,
+                enableSuggestions: false,
+                autocorrect: false,
+                maxLength: 80,
+                decoration: const InputDecoration(labelText: '安排中的药名'),
+              ),
+              TextField(
+                controller: clocks,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: '每日本地时间 · HH:mm，多点用空格分隔',
+                ),
+              ),
+              button(
+                '已核对安排，从今天开始',
+                () => changePlan(
+                  () => plan.add(planName.text, clocks.text, DateTime.now()),
+                ),
+              ),
+              Text('核对日期 · ${medicationDay(day)}'),
+              Wrap(
+                children: [
+                  button(
+                    '前一天',
+                    () => setState(
+                      () => selectedDay = DateTime(
+                        day.year,
+                        day.month,
+                        day.day - 1,
+                      ),
+                    ),
+                  ),
+                  button('今天', () => setState(() => selectedDay = null)),
+                  if (medicationDay(day).compareTo(medicationDay(today)) < 0)
+                    button(
+                      '后一天',
+                      () => setState(
+                        () => selectedDay = DateTime(
+                          day.year,
+                          day.month,
+                          day.day + 1,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (plan.slots(day).isEmpty) const Text('当天没有安排'),
+              for (final slot in plan.slots(day)) ...[
+                const Divider(),
+                Text('${slot.time} · ${slot.name} · ${slot.status(rows)}'),
+                for (final line in slot.log.entries)
+                  Text('提醒${line.key} · ${stamp(line.value)}'),
+                if (slot.evidence(rows) case final row?)
+                  Text('依据 · ${entry(row)}'),
+                if (slot.status(rows) == '待确认') ...[
+                  if (!slot.due.isAfter(today))
+                    const Text('时间已到，请核对实际记录', semanticsLabel: '有安排待核对'),
+                  button('跳过这一次', () => changePlan(slot.skip)),
+                  const Text('已发生请先手记，再核对本人或代管对象、药名和实际时间。仅关联本机实记。'),
+                  for (final row in rows)
+                    if (slot.accepts(row) && !plan.linked(row))
+                      button(
+                        '确认关联 · ${widget.label} · ${entry(row)}',
+                        () => changePlan(() => plan.link(slot, row)),
+                      ),
+                ] else if (slot.days[slot.day] != null)
+                  button('撤回本次标记', () => changePlan(slot.reset)),
+                if (selectedDay == null && slot.rule['end'] == null)
+                  button(
+                    '取消每日 ${slot.time} 提醒',
+                    () => changePlan(() => slot.cancel(DateTime.now())),
+                  ),
+              ],
+            ] else if (stock != null)
               MedicineLinkPanel(
                 repo: widget.repo,
                 target: widget.target,
@@ -318,6 +493,10 @@ class _MedicationState extends State<MedicationPage>
                 ),
               ),
               button('核对用药', () => run(review: true)),
+              button('用药提醒与复核', () {
+                planning = true;
+                run();
+              }),
               button('取消', close),
               if (widget.target != 'self') ...[
                 const Text(
