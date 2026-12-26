@@ -153,6 +153,8 @@ class RecordMedia(MediaGrant):
 
 
 class PhotoGrant(RecordMedia, Base):
+    source_digest: Mapped[str | None] = mapped_column(String(64))
+    approval_stamp: Mapped[str | None] = mapped_column(String(64))
     __tablename__ = "photo_grants"
 
 

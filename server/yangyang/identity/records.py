@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import ForeignKey, String, Text, delete, select, update
+from sqlalchemy import JSON, ForeignKey, String, Text, delete, select, update
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -33,6 +33,71 @@ class PrivateRecord(Base):
     version: Mapped[int]
     payload: Mapped[str] = mapped_column(Text)
     video: Mapped[str] = mapped_column(String(64))
+
+
+class PhotoProtection(Base):
+    __tablename__ = "photo_protection"
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
+    )
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    thumbnail: Mapped[str] = mapped_column(String(64))
+    subjects: Mapped[list] = mapped_column(JSON)
+    # Decisions are bound to sender, recipient and verified guardian version.
+    approvals: Mapped[dict] = mapped_column(JSON)
+
+
+def protected_tags(db, tags):
+    # Only known adult memberships are ordinary labels. Unknown historic
+    # references stay protected even after a departure or an account binding.
+    from yangyang.family.admin import adult
+    from yangyang.family.models import Membership
+
+    refs = []
+    for key in tags:
+        try:
+            refs.append(UUID(key.split(":")[-1]))
+        except ValueError:
+            continue
+    adults = {
+        f"member:{m.family_id}:{m.member_ref}"
+        for m in db.scalars(select(Membership).where(Membership.member_ref.in_(refs)))
+        if adult(db, m)
+    }
+    return set(tags) - adults
+
+
+def protect_photo(db, owner, data):
+    tags = data.get("journalPeople") or {}
+    subject = data.get("memberKey")
+    if not data.get("photo") or (not tags and subject is None):
+        return
+    if not isinstance(tags, dict) or any(len(k) > 100 for k in tags):
+        raise HTTPException(422, "invalid_record")
+    if subject is not None:
+        if not isinstance(subject, str) or len(subject) > 100:
+            raise HTTPException(422, "invalid_record")
+        tags = {**tags, subject: True}
+    tags = protected_tags(db, tags)
+    if not tags:
+        return
+    try:
+        digest = sha256(b64decode(data["photo"], validate=True)).hexdigest()
+    except (TypeError, ValueError):
+        raise HTTPException(422, "invalid_record") from None
+    policy = db.get(PhotoProtection, (owner, digest), with_for_update=True)
+    if not policy:
+        from yangyang.family.photos import preview
+
+        thumbnail = sha256(preview(b64decode(data["photo"]))).hexdigest()
+        policy = PhotoProtection(
+            thumbnail=thumbnail, owner=owner, digest=digest, subjects=[], approvals={}
+        )
+        db.add(policy)
+    if set(tags).difference(policy.subjects):
+        policy.subjects = sorted(set(policy.subjects).union(tags))
+        policy.approvals = {}
+        db.flush()
 
 
 class PrivateVideoBlock(Base):
@@ -229,6 +294,8 @@ def write_records(body: RecordChanges, current: Current, db: DB) -> RecordIndex:
         row.payload = item.payload
         row.video = video
         if item.kind == "diary":
+            if item.payload:
+                protect_photo(db, owner, loads(item.payload))
             if not item.payload or loads(item.payload).get("trashedAt") is not None:
                 withdrawn.add(item.record)
             db.execute(

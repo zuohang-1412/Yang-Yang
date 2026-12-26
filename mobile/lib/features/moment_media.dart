@@ -134,7 +134,8 @@ extension _DirectMedia on _DiaryState {
       return;
     }
     final repo = ref.read(identityProvider);
-    bool here() => active && owner == account;
+    final visit = captureVisit();
+    bool here() => visit() && active && owner == account;
     final video = detached?.video ?? (row?['video'] is String);
     final kind = video ? '视频' : '照片';
     busy = true;
@@ -171,6 +172,7 @@ extension _DirectMedia on _DiaryState {
       ];
       _Destination? selection;
       _FamilyMedia? removing;
+      final tagged = row != null && !video && row['journalFamily'] != null;
       var allowDownload = false;
       final action = await showModalBottomSheet<String>(
         context: context,
@@ -184,6 +186,8 @@ extension _DirectMedia on _DiaryState {
               title: row == null ? '管理分享' : '分享$kind',
               subtitle: row == null
                   ? '停止分享后，对方已经保存到手机相册的副本会保留。'
+                  : tagged
+                  ? '只分享去除位置和拍摄时间的预览图。下一步逐人核对。'
                   : '只分享这份$kind和记录时间，不含日记正文。删除记录后会停止分享。',
               action: options.isEmpty
                   ? OutlinedButton(
@@ -197,6 +201,8 @@ extension _DirectMedia on _DiaryState {
                       child: Text(
                         selection == null
                             ? '确认分享'
+                            : tagged
+                            ? '核对分享范围'
                             : '分享给${selection!.device.name}',
                       ),
                     ),
@@ -266,19 +272,20 @@ extension _DirectMedia on _DiaryState {
                       selected: target == selection,
                       onTap: () => update(() => selection = target),
                     ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: allowDownload,
-                    onChanged: (value) => update(() => allowDownload = value),
-                    title: Text(video ? '允许下载' : '允许查看原图'),
-                    subtitle: Text(
-                      allowDownload
-                          ? '对方可将${video ? '视频' : '原图'}存到系统相册。原件可能包含位置信息，已保存的副本无法收回。'
-                          : video
-                          ? '对方可以在秧秧里播放视频（含声音），不能存到系统相册。'
-                          : '只分享去除位置信息的预览图。',
+                  if (!tagged)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: allowDownload,
+                      onChanged: (value) => update(() => allowDownload = value),
+                      title: Text(video ? '允许下载' : '允许查看原图'),
+                      subtitle: Text(
+                        allowDownload
+                            ? '对方可将${video ? '视频' : '原图'}存到系统相册。原件可能包含位置信息，已保存的副本无法收回。'
+                            : video
+                            ? '对方可以在秧秧里播放视频（含声音），不能存到系统相册。'
+                            : '只分享去除位置信息的预览图。',
+                      ),
                     ),
-                  ),
                 ],
               ],
             ),
@@ -296,7 +303,9 @@ extension _DirectMedia on _DiaryState {
             syncDialog = ModalRoute.of<bool>(c);
             return AlertDialog(
               title: Text('停止向${item.name}分享这${item.video ? '段视频' : '张照片'}？'),
-              content: const Text('对方将无法在秧秧中查看。已经保存到手机相册的副本会保留。'),
+              content: const Text(
+                '对方将无法在秧秧中查看。受保护照片会同时撤回对此人的逐人允许。已经保存到手机相册的副本会保留。',
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(c),
@@ -331,7 +340,7 @@ extension _DirectMedia on _DiaryState {
                 row['photoHash']) {
           throw const FormatException('照片无法核对');
         }
-        final request = RecordMediaShare(
+        var request = RecordMediaShare(
           family: target.family,
           member: target.member,
           recipient: device.member,
@@ -348,6 +357,117 @@ extension _DirectMedia on _DiaryState {
               ? row['video']
               : photoDigest(base64Decode(row['photo'])),
         );
+        if (!video && !allowDownload) {
+          var state = await repo.authenticatedOwner(
+            account,
+            (api, t) => api.photoPermissions(request, t),
+          );
+          if (!here() || !mounted) return;
+          if (state.subjects.isNotEmpty) {
+            while (here()) {
+              if (!mounted) return;
+              final choice = await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (c) {
+                  shareDetailsDialog = ModalRoute.of<String>(c);
+                  return _ShareSheet(
+                    icon: Icons.shield_outlined,
+                    title: '逐人核对',
+                    subtitle:
+                        '${_destinationLabel(options, target)} · 仅允许${device.name}在秧秧中查看这张照片的预览图。每项单独保存，全部允许后才能预览。',
+                    action: FilledButton(
+                      onPressed: state.subjects.every((s) => s.allowed)
+                          ? () => Navigator.pop(c, 'preview')
+                          : null,
+                      child: const Text('预览分享内容'),
+                    ),
+                    children: [
+                      for (final s in state.subjects)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(s.name),
+                          subtitle: Text(
+                            s.eligible
+                                ? '成员尾号 ${s.key.substring(s.key.length - 8)}'
+                                : '缺少有效监护资格，暂不能分享',
+                          ),
+                          trailing: TextButton(
+                            key: ValueKey('permission-${s.key}'),
+                            onPressed: s.eligible
+                                ? () => Navigator.pop(c, s.key)
+                                : null,
+                            child: Text(s.allowed ? '撤回允许' : '允许查看'),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              );
+              shareDetailsDialog = null;
+              if (!here() || choice == null) return;
+              if (choice == 'preview') break;
+              final person = state.subjects.singleWhere((s) => s.key == choice);
+              final decision = PhotoDecision(
+                item: request,
+                subject: choice,
+                revision: state.revision,
+                allow: !person.allowed,
+              );
+              state = await repo.authenticatedOwner(
+                account,
+                (api, t) => api.decidePhoto(decision, t),
+              );
+            }
+            if (!here()) return;
+            final reviewed = await repo.authenticatedOwner(
+              account,
+              (api, t) => api.reviewRecordPhoto(request, t),
+            );
+            if (!here() ||
+                !mounted ||
+                reviewed.count != state.subjects.length ||
+                reviewed.proof.isEmpty) {
+              return;
+            }
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (c) {
+                syncDialog = ModalRoute.of<bool>(c);
+                return AlertDialog(
+                  scrollable: true,
+                  title: Text('分享给${device.name}？'),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Image.memory(base64Decode(reviewed.image), height: 180),
+                      Text(
+                        '${reviewed.count} 人已核对。请确认画面中没有校名或住址。仅发送上图，不含原件、位置、文件名或链接。',
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('确认分享预览图'),
+                    ),
+                  ],
+                );
+              },
+            );
+            syncDialog = null;
+            if (!here() || ok != true) return;
+            request = RecordMediaShare.fromJson({
+              ...request.toJson(),
+              'proof': reviewed.proof,
+            });
+          }
+        }
         final result = await repo.authenticatedOwner(
           account,
           (api, t) => api.shareRecordMedia(request, t),
@@ -371,7 +491,13 @@ extension _DirectMedia on _DiaryState {
     } catch (error) {
       if (here() && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(syncFailure(error, '无法核对分享状态，请联网重试。'))),
+          SnackBar(
+            content: Text(
+              error is ApiFailure && error.code == 'photo_protected'
+                  ? '授权不完整或已变化，未分享。请重新核对每位孩子。'
+                  : syncFailure(error, '无法核对分享状态，请联网重试。'),
+            ),
+          ),
         );
       }
     } finally {
