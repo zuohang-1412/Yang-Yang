@@ -33,7 +33,37 @@ List<YearPage> yearPages(
   return sorted.where((p) => seen.add(p.source)).toList();
 }
 
+int _byDate(YearPage a, YearPage b) {
+  final day = a.day.compareTo(b.day);
+  if (day != 0) return day;
+  final source = a.source.compareTo(b.source);
+  return source != 0 ? source : (a.photo ?? -1).compareTo(b.photo ?? -1);
+}
+
+List<YearPage> bookRange(
+  Iterable<YearPage> pages,
+  String person,
+  String start,
+  String end,
+) {
+  final seen = <String>{};
+  final sorted =
+      pages
+          .where(
+            (p) =>
+                p.person == person &&
+                p.day.compareTo(start) >= 0 &&
+                p.day.compareTo(end) <= 0,
+          )
+          .toList()
+        ..sort(_byDate);
+  return sorted.where((p) => seen.add(p.source)).toList();
+}
+
 class _Book {
+  String? start, end;
+  bool get timed => mode == '按时间整理';
+
   final pages = <YearPage>[], chosen = <YearPage>[];
   final names = <String, String>{};
   String? person;
@@ -41,6 +71,7 @@ class _Book {
   String mode = '照片书';
   void clear() {
     mode = '照片书';
+    start = end = null;
     pages.clear();
     chosen.clear();
     names.clear();
@@ -85,6 +116,32 @@ extension _Yearbook on _Copies {
   Future<void> readBook([int? index, PhotoSubject? subject]) async {
     final token = ++epoch;
     final revision = permissions[index]?.revision;
+    if (book.timed && index != null && subject != null) {
+      change(() {
+        busy = true;
+      });
+      try {
+        final next = await request(
+          index,
+          base64Decode(rows[index]['photo']),
+          stamp: revision!,
+          subject: subject.key,
+          allow: !subject.allowed,
+        );
+        if (!active || epoch != token) return;
+        permissions[index] = next;
+        await verifyBook(token);
+        if (active && epoch == token) {
+          change(() {
+            busy = false;
+            notice = '已更新年册授权';
+          });
+        }
+      } catch (_) {
+        if (active && epoch == token) stop();
+      }
+      return;
+    }
     change(() {
       busy = true;
       notice = '';
@@ -175,6 +232,9 @@ extension _Yearbook on _Copies {
     guard();
     final items = await stories();
     guard();
+    final removed = <YearPage>[];
+    // 整轮通过后再更新版本，避免旧轮询迟到覆盖新选择。
+    final changed = <int, PhotoPermissions>{};
     for (final page in book.chosen.toList()) {
       final i = page.photo;
       if (i == null) {
@@ -186,22 +246,43 @@ extension _Yearbook on _Copies {
               by(s) == page.credit &&
               s.mine == page.quote,
         )) {
-          throw StateError('story');
+          removed.add(page);
         }
       } else {
         final p = await request(
           i,
           sources[i]!,
-          stamp: permissions[i]!.revision,
+          stamp: book.timed ? '' : permissions[i]!.revision,
         );
         guard();
-        if (!p.subjects.any((s) => s.key == page.person) ||
+        if (permissions[i]!.revision != p.revision ||
+            !p.subjects.any((s) => s.key == page.person) ||
             !p.subjects.every((s) => s.allowed && s.eligible)) {
-          throw StateError('photo');
+          changed[i] = p;
+          removed.add(page);
         }
       }
     }
     guard();
+    if (removed.isNotEmpty) {
+      if (book.timed) {
+        change(() {
+          epoch++;
+          busy = false;
+          permissions.addAll(changed);
+          for (final p in removed) {
+            book.chosen.remove(p);
+            if (p.photo == null) {
+              book.pages.remove(p);
+            } else {
+              forgetPhoto(p.photo);
+            }
+          }
+          notice = '已中断，移除 ${removed.length} 项失效素材，请核对封面后再导出';
+        });
+      }
+      throw StateError('changed');
+    }
   }
 
   Future<void> checkBook() async {
@@ -217,8 +298,13 @@ extension _Yearbook on _Copies {
     }
   }
 
-  String get bookTitle =>
-      '${book.names[book.person]} · ${book.year} · ${book.mode} · ${book.chosen.length} 件回忆';
+  String get bookTitle {
+    final scope = book.timed
+        ? '${book.start} 至 ${book.end}'
+        : '${book.year} · ${book.mode}';
+    return '${book.names[book.person]} · $scope · ${book.chosen.length} 件回忆';
+  }
+
   Future<void> printBook() async {
     final token = ++epoch;
     change(() {
@@ -287,32 +373,38 @@ extension _Yearbook on _Copies {
   }
 
   // 候选列表可能已过时。显示首图或调整封面前重查全部选材。
-  Future<void> selectPage(YearPage page, bool add) async {
+  Future<void> selectPage(YearPage page, bool add) => editBook(() {
+    final chosen = book.chosen;
+    if (add) {
+      chosen.add(page);
+      final i = page.photo;
+      if (i != null) {
+        final bytes = base64Decode(rows[i]['photo']);
+        if ('photo:${sha256.convert(bytes)}' != page.source) {
+          throw StateError('changed');
+        }
+        sources[i] = bytes;
+      }
+      if (book.timed) {
+        chosen.sort(_byDate);
+      } else if (book.mode != '照片书') {
+        chosen.sort((a, b) => a.day.compareTo(b.day));
+      }
+    } else {
+      chosen.remove(page);
+      forgetPhoto(page.photo);
+    }
+  });
+
+  Future<void> editBook(VoidCallback edit) async {
     final token = ++epoch;
     change(() {
       busy = true;
       notice = '';
     });
     try {
-      final chosen = book.chosen;
-      if (add) {
-        chosen.add(page);
-        final i = page.photo;
-        if (i != null) {
-          final bytes = base64Decode(rows[i]['photo']);
-          if ('photo:${sha256.convert(bytes)}' != page.source) {
-            throw StateError('changed');
-          }
-          sources[i] = bytes;
-        }
-        if (book.mode != '照片书') {
-          chosen.sort((a, b) => a.day.compareTo(b.day));
-        }
-      } else {
-        chosen.remove(page);
-        forgetPhoto(page.photo);
-      }
-      if (chosen.isNotEmpty) {
+      edit();
+      if (book.chosen.isNotEmpty) {
         await verifyBook(token);
       }
       if (active && token == epoch) {
@@ -328,12 +420,26 @@ extension _Yearbook on _Copies {
   }
 
   Widget yearbookPage() {
-    final candidates = yearPages(
-      book.pages,
-      book.person ?? '',
-      book.year ?? 0,
-      book.mode == '往年对比',
-    );
+    final days =
+        book.pages
+            .where((p) => p.person == book.person)
+            .map((p) => p.day)
+            .toSet()
+            .toList()
+          ..sort();
+    final candidates = book.timed
+        ? bookRange(
+            book.pages,
+            book.person ?? '',
+            book.start ?? '~',
+            book.end ?? '',
+          )
+        : yearPages(
+            book.pages,
+            book.person ?? '',
+            book.year ?? 0,
+            book.mode == '往年对比',
+          );
     final chosen = book.chosen;
     final ready =
         chosen.isNotEmpty &&
@@ -365,30 +471,32 @@ extension _Yearbook on _Copies {
                         resetBook();
                         book.person = e.key;
                         book.year = null;
+                        book.start = book.end = null;
                       }),
                     ),
                 ],
               ),
+              if (!book.timed)
+                Wrap(
+                  children: [
+                    for (final y
+                        in book.pages
+                            .where((p) => p.person == book.person)
+                            .map((p) => p.year)
+                            .toSet())
+                      ChoiceChip(
+                        label: Text('$y 年'),
+                        selected: book.year == y,
+                        onSelected: (_) => change(() {
+                          resetBook();
+                          book.year = y;
+                        }),
+                      ),
+                  ],
+                ),
               Wrap(
                 children: [
-                  for (final y
-                      in book.pages
-                          .where((p) => p.person == book.person)
-                          .map((p) => p.year)
-                          .toSet())
-                    ChoiceChip(
-                      label: Text('$y 年'),
-                      selected: book.year == y,
-                      onSelected: (_) => change(() {
-                        resetBook();
-                        book.year = y;
-                      }),
-                    ),
-                ],
-              ),
-              Wrap(
-                children: [
-                  for (final mode in ['照片书', '月度片段', '往年对比'])
+                  for (final mode in ['照片书', '月度片段', '往年对比', '按时间整理'])
                     ChoiceChip(
                       label: Text(mode),
                       selected: book.mode == mode,
@@ -399,6 +507,31 @@ extension _Yearbook on _Copies {
                     ),
                 ],
               ),
+              if (book.timed && days.isNotEmpty) ...[
+                const Text('按素材日期选起止日，含首尾。带时区的照片按北京时间。勾选故事和照片后自动排序，选齐后可上移调整。'),
+                for (final first in [true, false])
+                  Wrap(
+                    children: [
+                      for (final day in days)
+                        ChoiceChip(
+                          label: Text('${first ? "从" : "至"} $day'),
+                          selected: (first ? book.start : book.end) == day,
+                          onSelected: (_) => change(() {
+                            resetBook();
+                            if (first) {
+                              book.start = day;
+                            } else {
+                              book.end = day;
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                if (book.start != null &&
+                    book.end != null &&
+                    book.start!.compareTo(book.end!) > 0)
+                  const Text('结束日应晚于或等于开始日'),
+              ],
               for (final p in candidates) ...[
                 CheckboxListTile(
                   title: Text('${p.day} · ${p.credit}'),
@@ -421,6 +554,14 @@ extension _Yearbook on _Copies {
                       ),
                     ),
               ],
+              if (book.timed && sources.isNotEmpty)
+                TextButton(
+                  onPressed: () => editBook(() {
+                    chosen.removeWhere((p) => p.photo != null);
+                    clearPhotos();
+                  }),
+                  child: const Text('只留文字'),
+                ),
               Text('已选 ${chosen.length} 件回忆'),
               if (book.mode == '往年对比' && !ready) const Text('本年和上一年各选至少一项'),
               for (final (i, p) in chosen.indexed) ...[
@@ -431,8 +572,7 @@ extension _Yearbook on _Copies {
                 Text('${yearbookCredit(p)} ${p.quote}'),
                 if (i > 0 && section(chosen[i - 1]) == section(p))
                   TextButton(
-                    onPressed: () => change(() {
-                      epoch++;
+                    onPressed: () => editBook(() {
                       chosen.insert(i - 1, chosen.removeAt(i));
                     }),
                     child: const Text('上移'),

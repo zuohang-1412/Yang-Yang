@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,6 +20,26 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+class _Network extends Transport {
+  bool offline = false;
+  Completer<void>? hold;
+  bool waiting = false;
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (path == '/v1/stories' && hold != null) {
+      waiting = true;
+      await hold!.future;
+    }
+    if (offline) throw const ApiFailure('offline');
+    return super.send(method, path, body: body, token: token);
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -32,7 +53,7 @@ void main() {
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
-    final link = Transport();
+    final link = _Network();
     addTearDown(link.close);
     final c = ProviderContainer(
       overrides: [
@@ -124,12 +145,36 @@ void main() {
         .items
         .single;
     final rows = (data['rows'] as List).cast<Map<String, dynamic>>();
+    if (const bool.fromEnvironment('TIME_RANGE')) {
+      rows.add({
+        ...rows.first,
+        'id': 'report',
+        'title': '同日检查报告',
+        'viewOnly': true,
+      });
+    }
     final owner = rows.first['author'] as String;
     final original = sha256.convert(base64Decode(rows.first['photo']));
     final folder = await (await getTemporaryDirectory()).createTemp('card-');
     addTearDown(() => folder.delete(recursive: true));
     final output = File('${folder.path}/Copy.pdf');
     bool cancel = true, revoke = false;
+    final decisions = <(PhotoPermissions, PhotoPermissions)>[];
+    void verifyDecision(int count) {
+      expect(decisions, hasLength(count));
+      final (state, after) = decisions.last;
+      expect(state.subjects.map((s) => s.key).toSet(), hasLength(2));
+      expect(state.subjects.every((s) => s.allowed), isTrue);
+      expect(
+        after.subjects.where((s) => s.allowed).single.key,
+        state.subjects.first.key,
+      );
+      expect(
+        after.subjects.where((s) => !s.allowed).single.key,
+        state.subjects.last.key,
+      );
+    }
+
     Future<void> withdraw() async {
       final body = CardFrame(
         family: home.familyId,
@@ -139,18 +184,19 @@ void main() {
         mode: 'yearbook',
       );
       final state = await repo.authenticated((a, t) => a.cardFrame(body, t));
-      await repo.authenticated(
+      final after = await repo.authenticated(
         (a, t) => a.cardFrame(
           CardFrame.fromJson(
             body.toJson()..addAll({
               'revision': state.revision,
-              'subject': state.subjects.single.key,
+              'subject': state.subjects.last.key,
               'allow': false,
             }),
           ),
           t,
         ),
       );
+      decisions.add((state, after));
     }
 
     await t.pumpWidget(
@@ -201,6 +247,112 @@ void main() {
       expect(find.textContaining('原片 '), findsOneWidget);
     }
 
+    if (const bool.fromEnvironment('TIME_RANGE')) {
+      Future<void> range() async {
+        await tap(find.textContaining('豆豆 · '), '孩子');
+        await hit('按时间整理');
+        await hit('从 2024-12-31');
+        await hit('至 2025-01-01');
+        expect(find.text('爸爸的鞋'), findsNothing);
+        expect(find.textContaining('原片 '), findsNWidgets(2));
+        await hit('至 2025-03-02');
+        expect(find.text('姥姥的秘密'), findsNothing);
+        expect(find.text('自己的小帽子'), findsOneWidget);
+        expect(find.text('已选 0 件回忆'), findsOneWidget);
+      }
+
+      await range();
+      if (restore) {
+        await hit('爸爸的鞋');
+        final other = data['other'] as Map;
+        await repo.login(other['phone'], other['password']);
+        await t.pump();
+        expect(find.text('封面'), findsNothing);
+        expect(find.text('爸爸的鞋'), findsNothing);
+        return;
+      }
+      for (var i = 0; i < 3; i++) {
+        await tap(find.textContaining('允许年册及打印'), '逐人同意');
+        await see('已更新');
+      }
+      await hit('自己的小帽子');
+      await hit('爸爸的鞋');
+      await hit('原片 2');
+      await hit('原片 1');
+      await see('已选 4 件回忆');
+      expect(find.byType(Image), findsNWidgets(2));
+      final revokedImage = t.widget<Image>(find.byType(Image).first).image;
+      await withdraw();
+      verifyDecision(1);
+      await see('移除 1 项');
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('已选 3 件回忆'), findsOneWidget);
+      expect(
+        (await revokedImage.obtainCacheStatus(
+          configuration: ImageConfiguration.empty,
+        ))?.untracked,
+        isTrue,
+      );
+      await tap(find.textContaining('允许年册及打印'), '再次允许');
+      await hit('原片 1');
+      // 把合影放在第二位，阻塞一次轮询，撤权后立即尝试上移。
+      await tap(find.text('上移').first, '先换封面');
+      final gate = Completer<void>();
+      link.hold = gate;
+      for (var i = 0; i < 80 && !link.waiting; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(link.waiting, isTrue);
+      link.hold = null;
+      await withdraw();
+      verifyDecision(2);
+      await tap(find.text('上移').first, '重核封面');
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.textContaining('移除 1 项'), findsOneWidget);
+      gate.complete();
+      await t.pumpAndSettle();
+      await tap(find.textContaining('允许年册及打印'), '重选合影');
+      await hit('原片 1');
+      expect(find.text('已选 4 件回忆'), findsOneWidget);
+      cancel = false;
+      revoke = true;
+      await hit('单独导出打印稿');
+      verifyDecision(3);
+      expect(find.textContaining('移除 1 项'), findsOneWidget);
+      expect(await output.exists(), isFalse);
+      expect(find.byType(Image), findsOneWidget);
+      revoke = false;
+      Future<void> save(int n) async {
+        await hit('单独导出打印稿');
+        await see('已另存');
+        await link.send(
+          'POST',
+          '/print/p${phone.substring(7)}$n',
+          body: {'pdf': base64Encode(await output.readAsBytes())},
+        );
+      }
+
+      expect(sha256.convert(base64Decode(rows.first['photo'])), original);
+      await save(0);
+      await hit('上移');
+      await hit('只留文字');
+      expect(find.byType(Image), findsNothing);
+      await see('已选 2 件回忆');
+      await save(1);
+      link.offline = true;
+      await see('已中断');
+      expect(find.text('封面'), findsNothing);
+      link.offline = false;
+      await hit('核对本人素材');
+      await see('已核对本人素材');
+      await range();
+      await hit('爸爸的鞋');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      expect(find.text('封面'), findsNothing);
+      return;
+    }
     await tap(find.textContaining('暖暖 · '), '另一位孩子');
     await hit('2025 年');
     expect(find.text('原片 4'), findsOneWidget);
