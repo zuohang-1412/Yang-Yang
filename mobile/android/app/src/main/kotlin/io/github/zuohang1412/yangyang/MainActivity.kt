@@ -281,16 +281,17 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }.start()
                     }
-                    "journalPhoto", "journalVideo" -> {
+                    "journalPhoto", "journalVideo", "visitText" -> {
                         if (photoReply != null) result.error("busy", null, null)
                         else {
                             video = call.method == "journalVideo"
                             photoReply = result
                             try {
-                                val action = if (Build.VERSION.SDK_INT >= 33)
+                                val text = call.method == "visitText"
+                                val action = if (!text && Build.VERSION.SDK_INT >= 33)
                                     android.provider.MediaStore.ACTION_PICK_IMAGES
                                 else android.content.Intent.ACTION_OPEN_DOCUMENT
-                                startActivityForResult(android.content.Intent(action).setType(if (video) "video/*" else "image/*"), 108)
+                                startActivityForResult(android.content.Intent(action).setType(if (text) "text/plain" else if (video) "video/*" else "image/*"), 108)
                             } catch (_: Exception) {
                                 photoReply = null
                                 result.error("read", null, null)

@@ -16,14 +16,34 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+  private var visitReply: FlutterResult?
   private var choose: FlutterResult?
   private var destination: URL?
   private var folder: URL?
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    if let reply = visitReply { visitReply = nil; reply(nil); return }
     choose?(false)
     choose = nil
   }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    if let reply = visitReply {
+      visitReply = nil
+      guard let url = urls.first, url.startAccessingSecurityScopedResource() else {
+        reply(FlutterError(code: "scope", message: nil, details: nil)); return
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        defer { url.stopAccessingSecurityScopedResource() }
+        do {
+          let handle = try FileHandle(forReadingFrom: url)
+          defer { try? handle.close() }
+          let bytes = try handle.read(upToCount: 65537) ?? Data()
+          DispatchQueue.main.async { reply(FlutterStandardTypedData(bytes: bytes)) }
+        } catch {
+          DispatchQueue.main.async { reply(FlutterError(code: "read", message: nil, details: nil)) }
+        }
+      }
+      return
+    }
     destination = urls.first
     choose?(destination != nil)
     choose = nil
@@ -259,12 +279,13 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
-        case "pickStories":
+        case "pickStories", "visitText":
           guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
             root.presentedViewController == nil else { result(false); return }
-          let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-          self.choose = result
+          let text = call.method == "visitText"
+          let picker = UIDocumentPickerViewController(forOpeningContentTypes: text ? [.plainText] : [.folder])
+          if text { self.visitReply = result } else { self.choose = result }
           picker.delegate = self
           root.present(picker, animated: true)
         case "writeStory":

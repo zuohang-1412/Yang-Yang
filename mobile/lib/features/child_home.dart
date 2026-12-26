@@ -1,3 +1,4 @@
+import 'visit_timeline.dart';
 import 'care_trends.dart';
 import 'diaper_care.dart';
 import 'medication.dart';
@@ -410,6 +411,17 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
+                  builder: (_) =>
+                      VisitTimeline(widget.repo, widget.owner, null),
+                ),
+              ),
+              child: const Text('本人 · 症状与就诊'),
+            ),
+          if (recording)
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
                   builder: (_) => BowelPage(widget.repo, 'self', '本人'),
                 ),
               ),
@@ -438,6 +450,16 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
             ),
           if (recording && child != null) ...[
             Text('正在记录 · ${child.label}'),
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      VisitTimeline(widget.repo, widget.owner, child),
+                ),
+              ),
+              child: const Text('症状与就诊时间线'),
+            ),
             OutlinedButton(
               onPressed: () => Navigator.push(
                 context,
