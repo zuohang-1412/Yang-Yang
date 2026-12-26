@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSHealthShareUsageDescription</key>
+    <string>按你选择的类别读取身高、体重、步数或步行跑步距离，供本人在本机逐条核对保存。</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>本人点语音记小事时，使用麦克风在本机转写普通话。</string>
     <key>NSSpeechRecognitionUsageDescription</key>

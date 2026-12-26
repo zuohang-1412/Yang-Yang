@@ -13,6 +13,55 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    private var healthReply: MethodChannel.Result? = null
+
+    @android.annotation.TargetApi(34)
+    private fun health(method: String, category: String, reply: MethodChannel.Result) {
+        val suffix = when(category) {
+            "身高" -> "HEIGHT"
+            "体重" -> "WEIGHT"
+            "步数" -> "STEPS"
+            "运动距离" -> "DISTANCE"
+            else -> return reply.notImplemented()
+        }
+        val permission = "android.permission.health.READ_$suffix"
+        if (method == "authorize") {
+            if (healthReply != null) return reply.error("busy", null, null)
+            healthReply = reply
+            requestPermissions(arrayOf(permission), 736)
+            return
+        }
+        if (method != "read") return reply.notImplemented()
+        if (checkSelfPermission(permission) != 0) return reply.error("permission", null, null)
+        val manager = getSystemService(android.health.connect.HealthConnectManager::class.java)
+        val end = java.time.Instant.now()
+        fun <T : android.health.connect.datatypes.Record> read(type: Class<T>, extract: (T) -> Pair<java.time.Instant, Double>) {
+            val request = android.health.connect.ReadRecordsRequestUsingFilters.Builder(type)
+                .setTimeRangeFilter(android.health.connect.TimeInstantRangeFilter.Builder()
+                    .setStartTime(end.minusSeconds(604800)).setEndTime(end).build())
+                .setAscending(false).setPageSize(50).build()
+            manager.readRecords(request, mainExecutor, object : android.os.OutcomeReceiver<android.health.connect.ReadRecordsResponse<T>, android.health.connect.HealthConnectException> {
+                override fun onError(error: android.health.connect.HealthConnectException) = reply.error("health", null, null)
+                override fun onResult(result: android.health.connect.ReadRecordsResponse<T>) {
+                    if (checkSelfPermission(permission) != 0) return reply.error("permission", null, null)
+                    reply.success(result.records.map {
+                        val (time, value) = extract(it)
+                        val meta = it.metadata
+                        mapOf("source" to "Health Connect · ${meta.dataOrigin.packageName}",
+                            "category" to category, "id" to meta.id, "time" to time.toEpochMilli(),
+                            "value" to value, "version" to meta.lastModifiedTime.toEpochMilli())
+                    })
+                }
+            })
+        }
+        when(category) {
+            "身高" -> read(android.health.connect.datatypes.HeightRecord::class.java) { it.time to it.height.inMeters * 100 }
+            "体重" -> read(android.health.connect.datatypes.WeightRecord::class.java) { it.time to it.weight.inGrams / 1000 }
+            "步数" -> read(android.health.connect.datatypes.StepsRecord::class.java) { it.startTime to it.count.toDouble() }
+            "运动距离" -> read(android.health.connect.datatypes.DistanceRecord::class.java) { it.startTime to it.distance.inMeters }
+        }
+    }
+
     @Volatile private var stream: java.io.InputStream? = null
     private var video = false
     private var photoReply: MethodChannel.Result? = null
@@ -76,6 +125,10 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
+        if (code == 736) {
+            healthReply?.success(grants.singleOrNull() == 0)
+            healthReply = null
+        }
         if (code == 715) {
             permissionReply?.success(getSystemService(NotificationManager::class.java).areNotificationsEnabled())
             permissionReply = null
@@ -136,6 +189,20 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/system-health").setMethodCallHandler { call, result ->
+            val available = Build.VERSION.SDK_INT >= 34 &&
+                getSystemService(android.health.connect.HealthConnectManager::class.java) != null
+            if (call.method == "canRelease") {
+                result.success(available && healthReply == null &&
+                    listOf("HEIGHT", "WEIGHT", "STEPS", "DISTANCE").none {
+                        checkSelfPermission("android.permission.health.READ_$it") == 0
+                    })
+            } else if (call.method == "available") result.success(available)
+            else if (available && Build.VERSION.SDK_INT >= 34) {
+                try { health(call.method, call.arguments as String, result) }
+                catch (_: Exception) { healthReply = null; result.error("health", null, null) }
+            } else result.error("unavailable", null, null)
+        }
         // flutter_secure_storage 10.3.4 uses apply() on the default preferences.
         // Wait for pending writes off the UI thread before acknowledging a plan.
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -374,5 +441,15 @@ class MainActivity : FlutterFragmentActivity() {
                     result.error("storage", null, null)
                 }
             }
+    }
+}
+
+class HealthPrivacyActivity : android.app.Activity() {
+    override fun onCreate(state: android.os.Bundle?) {
+        super.onCreate(state)
+        setContentView(android.widget.TextView(this).apply {
+            setPadding(48, 120, 48, 48)
+            text = "秧秧 · 系统健康隐私说明\n按本人选择读取身高、体重、步数或运动距离，供逐条核对。只在本机保存确认的记录，不上传、不共享、不用于广告或模型。可在健康连接撤销权限，已保存记录仍在本机。"
+        })
     }
 }
