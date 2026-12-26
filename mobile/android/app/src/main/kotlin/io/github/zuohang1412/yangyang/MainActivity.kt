@@ -65,6 +65,42 @@ class MainActivity : FlutterFragmentActivity() {
     @Volatile private var stream: java.io.InputStream? = null
     private var video = false
     private var journalBatch = false
+    private var drawingReply: MethodChannel.Result? = null
+    private val drawingFile get() = File(cacheDir, "drawing/camera.jpg")
+
+    private fun finishDrawing(ok: Boolean, failed: Boolean = false) {
+        val reply = drawingReply
+        drawingReply = null
+        val file = drawingFile
+        try {
+            if (failed) return
+            if (!ok) reply?.success(null)
+            else if (file.length() in 1L..4194304L) reply?.success(file.readBytes())
+            else reply?.error("size", null, null)
+        } catch (_: Exception) {
+            reply?.error("read", null, null)
+        } finally {
+            file.delete()
+            if (failed) reply?.error("camera", null, null)
+        }
+    }
+
+    private fun launchDrawingCamera() {
+        try {
+            val file = drawingFile
+            file.parentFile?.mkdirs()
+            file.delete()
+            check(file.createNewFile())
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.drawing", file)
+            val intent = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                .addFlags(android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            startActivityForResult(intent, 754)
+        } catch (_: Exception) {
+            finishDrawing(false, true)
+        }
+    }
+
     private var photoReply: MethodChannel.Result? = null
 
     private var storyStream: java.io.OutputStream? = null
@@ -73,6 +109,10 @@ class MainActivity : FlutterFragmentActivity() {
     private var choose: MethodChannel.Result? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode == 754) {
+            finishDrawing(resultCode == RESULT_OK)
+            return
+        }
         if (requestCode == 109) {
             destination = data?.data?.takeIf { resultCode == RESULT_OK && it.authority == "com.android.externalstorage.documents" }
             choose?.success(destination != null)
@@ -127,6 +167,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
+        if (code == 754) {
+            if (grants.singleOrNull() == 0) launchDrawingCamera() else finishDrawing(false, true)
+        }
         if (code == 736) {
             healthReply?.success(grants.singleOrNull() == 0)
             healthReply = null
@@ -240,6 +283,15 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "artworkCamera" -> {
+                        if (drawingReply != null) result.error("busy", null, null)
+                        else {
+                            drawingReply = result
+                            val camera = android.Manifest.permission.CAMERA
+                            if (checkSelfPermission(camera) == 0) launchDrawingCamera()
+                            else requestPermissions(arrayOf(camera), 754)
+                        }
+                    }
                     "growthMovie" -> {
                         val images = requireNotNull(call.argument<List<ByteArray>>("images"))
                         val music = requireNotNull(call.argument<ByteArray>("music"))

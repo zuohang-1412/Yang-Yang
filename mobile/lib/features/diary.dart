@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'artwork.dart';
 import 'media_redaction.dart';
 import 'short_clips.dart';
 import 'photo_copies.dart';
@@ -4045,6 +4046,19 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             if (scroll.hasClients) scroll.jumpTo(0);
                           case 'life':
                             showLife();
+                          case 'artwork':
+                            final account = owner;
+                            if (account != null) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ArtworkPage(
+                                    ref.read(identityProvider),
+                                    account,
+                                  ),
+                                ),
+                              );
+                            }
                           case 'journal':
                             selectHistoryMode();
                             setState(() => journalOnly = true);
@@ -4064,6 +4078,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             const PopupMenuItem(
                               value: 'archive',
                               child: Text('往事归档'),
+                            ),
+                          if (serverRecordsEnabled && owner != null)
+                            const PopupMenuItem(
+                              value: 'artwork',
+                              child: Text('作品集'),
                             ),
                           const PopupMenuItem(
                             value: 'journal',
@@ -4145,6 +4164,18 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (historyPage &&
+                      modern &&
+                      album &&
+                      serverRecordsEnabled &&
+                      unrestricted &&
+                      !locked &&
+                      owner != null)
+                    ArtworkLink(
+                      ref.read(identityProvider),
+                      owner!,
+                      fromAlbum: true,
+                    ),
                   if (historyPage &&
                       modern &&
                       album &&

@@ -16,7 +16,29 @@ import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private var drawingReply: FlutterResult?
+
+  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+    let reply = drawingReply
+    drawingReply = nil
+    picker.dismiss(animated: true) { reply?(nil) }
+  }
+
+  func imagePickerController(_ picker: UIImagePickerController,
+                             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+    let reply = drawingReply
+    drawingReply = nil
+    let photo = info[.originalImage] as? UIImage
+    picker.dismiss(animated: true) {
+      guard let data = photo?.jpegData(compressionQuality: 0.88) else {
+        reply?(FlutterError(code: "camera", message: nil, details: nil))
+        return
+      }
+      reply?(FlutterStandardTypedData(bytes: data))
+    }
+  }
+
   private var visitReply: FlutterResult?
   private var choose: FlutterResult?
   private var destination: URL?
@@ -288,6 +310,19 @@ import UserNotifications
     FlutterMethodChannel(name: "yangyang/reminders", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         switch call.method {
+        case "artworkCamera":
+          guard self.drawingReply == nil, UIImagePickerController.isSourceTypeAvailable(.camera),
+                let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
+                root.presentedViewController == nil else {
+            result(FlutterError(code: "camera", message: nil, details: nil))
+            return
+          }
+          let camera = UIImagePickerController()
+          camera.sourceType = .camera
+          camera.delegate = self
+          self.drawingReply = result
+          root.present(camera, animated: true)
         case "growthMovie":
           guard let args = call.arguments as? [String: Any],
                 let images = args["images"] as? [FlutterStandardTypedData],

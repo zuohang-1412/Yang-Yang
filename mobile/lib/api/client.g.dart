@@ -282,6 +282,110 @@ final class ArchiveText {
   };
 }
 
+final class ArtworkItem {
+  const ArtworkItem({
+    required this.requestId,
+    required this.familyId,
+    required this.childRef,
+    required this.authorizationRef,
+    required this.created,
+    required this.words,
+    required this.original,
+    required this.artist,
+    required this.recorder,
+  });
+  final String requestId;
+  final String familyId;
+  final String childRef;
+  final String authorizationRef;
+  final String created;
+  final String words;
+  final String original;
+  final String artist;
+  final String recorder;
+  factory ArtworkItem.fromJson(Map<String, dynamic> data) => ArtworkItem(
+    requestId: data['requestId'] as String,
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    authorizationRef: data['authorizationRef'] as String,
+    created: data['created'] as String,
+    words: data['words'] as String,
+    original: data['original'] as String,
+    artist: data['artist'] as String,
+    recorder: data['recorder'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'familyId': familyId,
+    'childRef': childRef,
+    'authorizationRef': authorizationRef,
+    'created': created,
+    'words': words,
+    'original': original,
+    'artist': artist,
+    'recorder': recorder,
+  };
+}
+
+final class ArtworkList {
+  const ArtworkList({required this.children, required this.items});
+  final List<EnrollmentChild> children;
+  final List<ArtworkItem> items;
+  factory ArtworkList.fromJson(Map<String, dynamic> data) => ArtworkList(
+    children: (data['children'] as List)
+        .map((item) => EnrollmentChild.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => ArtworkItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'children': children.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ArtworkRequest {
+  const ArtworkRequest({
+    required this.requestId,
+    required this.familyId,
+    required this.childRef,
+    required this.authorizationRef,
+    required this.created,
+    required this.words,
+    required this.original,
+    required this.remove,
+  });
+  final String requestId;
+  final String familyId;
+  final String childRef;
+  final String authorizationRef;
+  final String created;
+  final String words;
+  final String original;
+  final bool remove;
+  factory ArtworkRequest.fromJson(Map<String, dynamic> data) => ArtworkRequest(
+    requestId: data['requestId'] as String,
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    authorizationRef: data['authorizationRef'] as String,
+    created: data['created'] as String,
+    words: data['words'] as String,
+    original: data['original'] as String,
+    remove: data['remove'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'familyId': familyId,
+    'childRef': childRef,
+    'authorizationRef': authorizationRef,
+    'created': created,
+    'words': words,
+    'original': original,
+    'remove': remove,
+  };
+}
+
 final class AssignedTodo {
   const AssignedTodo({
     this.senderCount = 0,
@@ -12164,6 +12268,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/enrollment',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ArtworkList> artwork(String token) async {
+    return ArtworkList.fromJson(
+      await transport.send('GET', '/v1/artwork', token: token),
+    );
+  }
+
+  Future<ArtworkList> changeArtwork(ArtworkRequest body, String token) async {
+    return ArtworkList.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/artwork',
         body: body.toJson(),
         token: token,
       ),

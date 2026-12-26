@@ -385,6 +385,144 @@
         "title": "ArchiveText",
         "type": "object"
       },
+      "ArtworkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "original": {
+            "title": "Original",
+            "type": "string"
+          },
+          "recorder": {
+            "title": "Recorder",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "familyId",
+          "childRef",
+          "authorizationRef",
+          "created",
+          "words",
+          "original",
+          "artist",
+          "recorder"
+        ],
+        "title": "ArtworkItem",
+        "type": "object"
+      },
+      "ArtworkList": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentChild"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArtworkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "children",
+          "items"
+        ],
+        "title": "ArtworkList",
+        "type": "object"
+      },
+      "ArtworkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "original": {
+            "maxLength": 5592408,
+            "title": "Original",
+            "type": "string"
+          },
+          "remove": {
+            "title": "Remove",
+            "type": "boolean"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "words": {
+            "maxLength": 500,
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "familyId",
+          "childRef",
+          "authorizationRef",
+          "created",
+          "words",
+          "original",
+          "remove"
+        ],
+        "title": "ArtworkRequest",
+        "type": "object"
+      },
       "AssignedTodo": {
         "additionalProperties": false,
         "properties": {
@@ -13430,6 +13568,140 @@
           }
         ],
         "summary": "Archive Texts"
+      }
+    },
+    "/v1/artwork": {
+      "get": {
+        "operationId": "artwork",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Artwork"
+      },
+      "post": {
+        "operationId": "changeArtwork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     },
     "/v1/assignments": {
