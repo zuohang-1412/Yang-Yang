@@ -1,3 +1,9 @@
+import 'package:flutter/foundation.dart' show mapEquals;
+
+import 'semester.dart';
+import 'growth_movie.dart' show saveMovie;
+import 'diary_store.dart' show clipChannel;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -65,6 +71,169 @@ class ArtworkPage extends StatefulWidget {
 }
 
 class _State extends State<ArtworkPage> with WidgetsBindingObserver {
+  bool semester = false, preview = false, exporting = false, picking = false;
+  String period = '', notice = '';
+  final selected = <String>{};
+  List<ArtworkItem> get candidates => rows
+      .where((r) => r.authorizationRef == child && term(r.created) == period)
+      .toList();
+  List<ArtworkItem> get chosen =>
+      candidates.where((r) => selected.contains(r.requestId)).toList();
+  void cancel() {
+    selected.clear();
+    preview = false;
+    notice = '';
+  }
+
+  void guard(int id) {
+    if (!mounted || ended || !visible || epoch != id || !semester) {
+      throw StateError('已失效');
+    }
+  }
+
+  Future<void> review(bool save) async {
+    if (exporting || writing && busy || chosen.isEmpty) return;
+    final id = ++epoch;
+    busy = false;
+    final snapshot = chosen;
+    setState(() {
+      exporting = true;
+      notice = '正在核对…';
+    });
+    Future<void> verify() async {
+      guard(id);
+      final data = await widget.repo
+          .authenticatedOwner(widget.owner, (api, t) => api.artwork(t))
+          .timeout(const Duration(seconds: 12));
+      guard(id);
+      if (await widget.repo.diaryOwner() != widget.owner) {
+        throw StateError('换号');
+      }
+      guard(id);
+      for (final r in snapshot) {
+        if (!data.items.any(
+          (a) =>
+              a.requestId == r.requestId && mapEquals(a.toJson(), r.toJson()),
+        )) {
+          throw StateError('范围变化');
+        }
+      }
+    }
+
+    try {
+      if (!save) {
+        await verify();
+        guard(id);
+        setState(() {
+          preview = true;
+          notice = '';
+        });
+        return;
+      }
+      final saved = await saveMovie(
+        choose: () async {
+          guard(id);
+          picking = true;
+          try {
+            final ok =
+                await clipChannel.invokeMethod<bool>('pickStories') == true;
+            // Android 可先返回文件夹结果，再通知应用恢复前台。
+            for (int i = 0; mounted && !visible && !ended && i < 50; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            return ok;
+          } finally {
+            picking = false;
+          }
+        },
+        check: verify,
+        write: () async {
+          final bytes = await portfolio(snapshot);
+          await verify();
+          guard(id);
+          await clipChannel.invokeMethod<void>('writeStory', {
+            'name': 'Copy.html',
+            'bytes': bytes,
+            'append': false,
+          });
+        },
+        finish: (keep) => clipChannel.invokeMethod<void>('finishStories', keep),
+      );
+      guard(id);
+      setState(() {
+        cancel();
+        notice = saved ? '已导出 Copy.html，未发送' : '已取消导出';
+      });
+    } catch (_) {
+      if (mounted && epoch == id) {
+        clear();
+        message = '未完成，请联网核对权限和保存位置，或分批导出';
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          exporting = false;
+        });
+      }
+    }
+  }
+
+  List<Widget> selection() => [
+    if (notice.isNotEmpty) Text(notice),
+    if (!preview) ...[
+      const Text('按创作日期 · 春季 2–8 月，秋季 9 月至次年 1 月'),
+      for (final c in children)
+        ChoiceChip(
+          label: Text('${c.childName} · ${c.familyName} · 孩子 ${c.childNumber}'),
+          selected: child == c.authorizationRef,
+          onSelected: (_) => setState(() {
+            cancel();
+            child = c.authorizationRef;
+            period = '';
+          }),
+        ),
+      Wrap(
+        children: [
+          for (final p
+              in rows
+                  .where((r) => r.authorizationRef == child)
+                  .map((r) => term(r.created))
+                  .toSet())
+            ChoiceChip(
+              label: Text(p),
+              selected: p == period,
+              onSelected: (_) => setState(() {
+                cancel();
+                period = p;
+              }),
+            ),
+        ],
+      ),
+      const Text('只勾选孩子同意导出的画。不同意或不确定就保留原件。'),
+      FilledButton(
+        onPressed: chosen.isEmpty ? null : () => review(false),
+        child: Text('预览已选 · ${chosen.length} 幅'),
+      ),
+    ] else ...[
+      Text('导出预览 · ${chosen.length} 幅'),
+      const Text('包含下列画面、署名、日期与原话。请检查画面中的隐私。保存后无法撤回。'),
+      FilledButton(
+        onPressed: () => review(true),
+        child: const Text('选择文件夹并导出'),
+      ),
+    ],
+    TextButton(
+      onPressed: () => setState(() {
+        if (!preview) {
+          semester = false;
+          reset();
+        }
+        cancel();
+      }),
+      child: Text(preview ? '取消预览' : '返回作品集'),
+    ),
+  ];
+
   List<ArtworkItem> rows = [];
 
   List<EnrollmentChild> children = [];
@@ -87,7 +256,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.addListener(end);
     sync();
     timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!busy && visible && !ended && message.isEmpty) sync();
+      if (!exporting && !busy && visible && !ended && message.isEmpty) sync();
     });
   }
 
@@ -100,6 +269,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
   }
 
   void clear() {
+    cancel();
     epoch++;
     setState(() {
       confirm = null;
@@ -114,6 +284,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     visible = state == AppLifecycleState.resumed;
+    if (picking) return;
     clear();
     if (visible && !ended) sync();
   }
@@ -155,7 +326,15 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
           .timeout(const Duration(seconds: 12));
       if (!valid()) return;
       setState(() {
+        final prior = chosen;
         rows = result.items;
+        if (semester &&
+            (chosen.length != selected.length ||
+                prior.any(
+                  (a) => !chosen.any((b) => mapEquals(a.toJson(), b.toJson())),
+                ))) {
+          cancel();
+        }
         children = result.children;
         if (!children.any((c) => c.authorizationRef == child) ||
             rows.any((r) => r.requestId == request)) {
@@ -167,6 +346,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted && id == epoch) {
         setState(() {
+          cancel();
           rows = [];
           children = [];
           confirm = null;
@@ -244,77 +424,94 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('保存一幅画')),
+    appBar: AppBar(title: Text(semester ? '回看一学期' : '保存一幅画')),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (message.isNotEmpty) ...[
+        if (exporting)
+          const Text("正在核对…")
+        else if (message.isNotEmpty) ...[
           Text(message),
           if (!ended) TextButton(onPressed: sync, child: const Text('重新核对')),
         ] else ...[
-          Row(
-            children: [
-              for (final mode in [false, true])
-                Expanded(
-                  child: ChoiceChip(
-                    label: Text(mode ? '照片相册' : '作品集'),
-                    selected: album == mode,
-                    onSelected: (_) => setState(() {
-                      album = mode;
-                      confirm = null;
-                    }),
-                  ),
-                ),
-            ],
-          ),
-          if (!album && children.isNotEmpty) ...[
-            const Text('谁画的？拍好后选择照片，记录人使用当前账号。仅自己可见，接送人无权查看。原件可能包含拍摄位置。'),
-            for (final c in children) ...[
-              ListTile(
-                title: Text(
-                  '${c.childName} · ${c.familyName} · 孩子 ${c.childNumber}',
-                ),
-                selected: child == c.authorizationRef,
-                onTap: () => setState(() {
-                  if (child != c.authorizationRef) {
-                    reset();
-                    child = c.authorizationRef;
-                  }
+          if (semester)
+            ...selection()
+          else ...[
+            if (!album && children.isNotEmpty)
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  reset();
+                  confirm = null;
+                  semester = true;
+                  period = '';
                 }),
+                child: const Text('回看一学期'),
               ),
-              if (child == c.authorizationRef) ...[
-                OutlinedButton(
-                  onPressed: () => choose(camera: true),
-                  child: const Text('拍照'),
-                ),
-                OutlinedButton(
-                  onPressed: () => choose(),
-                  child: Text(
-                    image == null
-                        ? '选择照片 · JPEG 或 PNG，最多 4 MiB'
-                        : '已选照片 · 重新选择',
+            Row(
+              children: [
+                for (final mode in [false, true])
+                  Expanded(
+                    child: ChoiceChip(
+                      label: Text(mode ? '照片相册' : '作品集'),
+                      selected: album == mode,
+                      onSelected: (_) => setState(() {
+                        album = mode;
+                        confirm = null;
+                      }),
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: date,
-                  decoration: const InputDecoration(
-                    labelText: '创作日期 YYYY-MM-DD',
+              ],
+            ),
+            if (!album && children.isNotEmpty) ...[
+              const Text('谁画的？拍好后选择照片，记录人使用当前账号。仅自己可见，接送人无权查看。原件可能包含拍摄位置。'),
+              for (final c in children) ...[
+                ListTile(
+                  title: Text(
+                    '${c.childName} · ${c.familyName} · 孩子 ${c.childNumber}',
                   ),
+                  selected: child == c.authorizationRef,
+                  onTap: () => setState(() {
+                    if (child != c.authorizationRef) {
+                      reset();
+                      child = c.authorizationRef;
+                    }
+                  }),
                 ),
-                TextField(
-                  controller: draft,
-                  maxLength: 500,
-                  decoration: const InputDecoration(labelText: '孩子原话（可选）'),
-                ),
-                FilledButton(
-                  onPressed: image == null ? null : () => save(c),
-                  child: const Text('保存这幅画'),
-                ),
+                if (child == c.authorizationRef) ...[
+                  OutlinedButton(
+                    onPressed: () => choose(camera: true),
+                    child: const Text('拍照'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => choose(),
+                    child: Text(
+                      image == null
+                          ? '选择照片 · JPEG 或 PNG，最多 4 MiB'
+                          : '已选照片 · 重新选择',
+                    ),
+                  ),
+                  TextField(
+                    controller: date,
+                    decoration: const InputDecoration(
+                      labelText: '创作日期 YYYY-MM-DD',
+                    ),
+                  ),
+                  TextField(
+                    controller: draft,
+                    maxLength: 500,
+                    decoration: const InputDecoration(labelText: '孩子原话（可选）'),
+                  ),
+                  FilledButton(
+                    onPressed: image == null ? null : () => save(c),
+                    child: const Text('保存这幅画'),
+                  ),
+                ],
               ],
             ],
           ],
-          if (rows.isEmpty) const Center(child: Text('暂无作品')),
-          for (final row in rows)
+          if ((semester ? candidates : rows).isEmpty)
+            const Center(child: Text('暂无作品')),
+          for (final row in semester ? (preview ? chosen : candidates) : rows)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -325,7 +522,21 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                     Text('创作日期 ${row.created}'),
                     if (!album && row.words.isNotEmpty) Text('「${row.words}」'),
                     if (album) Text('原件编号 ${row.requestId}'),
-                    if (confirm == row.requestId) ...[
+                    if (semester) ...[
+                      if (!preview)
+                        CheckboxListTile(
+                          title: const Text('孩子同意导出这幅'),
+                          value: selected.contains(row.requestId),
+                          onChanged: (v) => setState(() {
+                            notice = '';
+                            if (v == true) {
+                              selected.add(row.requestId);
+                            } else {
+                              selected.remove(row.requestId);
+                            }
+                          }),
+                        ),
+                    ] else if (confirm == row.requestId) ...[
                       const Text('作品集与照片相册会同时移除这份原件和原话，无法恢复。'),
                       TextButton(
                         onPressed: () => setState(() => confirm = null),
