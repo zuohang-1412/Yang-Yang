@@ -8746,18 +8746,21 @@ final class StoryResult {
 
 final class StoryTarget {
   const StoryTarget({
+    required this.person,
     required this.ticket,
     required this.family,
     required this.child,
     required this.parent,
     required this.elder,
   });
+  final String person;
   final String ticket;
   final String family;
   final String child;
   final String parent;
   final String elder;
   factory StoryTarget.fromJson(Map<String, dynamic> data) => StoryTarget(
+    person: data['person'] as String,
     ticket: data['ticket'] as String,
     family: data['family'] as String,
     child: data['child'] as String,
@@ -8765,6 +8768,7 @@ final class StoryTarget {
     elder: data['elder'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'person': person,
     'ticket': ticket,
     'family': family,
     'child': child,

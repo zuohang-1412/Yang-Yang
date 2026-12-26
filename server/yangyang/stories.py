@@ -37,6 +37,7 @@ class Story(Base):
 
 
 class StoryTarget(Model):
+    person: str
     ticket: str
     family: str
     child: str
@@ -98,6 +99,7 @@ def target(request, row):
     }[row.role]
     parent = "爸爸" if row.parent_role == "father" else "妈妈"
     return StoryTarget(
+        person=f"member:{row.family_id}:{row.child_ref}",
         ticket=digest(request, "story", str(scope)).hex(),
         family=row.family_name,
         child=f"{row.child_name} · {str(row.child_ref)[-6:]}",

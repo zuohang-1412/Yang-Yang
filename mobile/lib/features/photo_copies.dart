@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:pdf/widgets.dart' as pw;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
@@ -13,6 +15,7 @@ import 'diary_store.dart' show clipChannel;
 import 'reminders.dart' show vault;
 
 part 'growth_cards.dart';
+part 'growth_yearbook.dart';
 
 bool candidate(
   Map<String, dynamic> row,
@@ -130,10 +133,11 @@ class PhotoCopies extends StatefulWidget {
     required this.repo,
     required this.rows,
     this.cards = false,
+    this.yearbook = false,
     this.destination,
   });
   final Future<Object?> Function(String, Object?)? destination;
-  final bool cards;
+  final bool cards, yearbook;
   final String owner;
   final LocalFamily home;
   final IdentityRepository repo;
@@ -144,6 +148,7 @@ class PhotoCopies extends StatefulWidget {
 
 class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
   void change(VoidCallback update) => setState(update);
+  final book = _Book();
   final draft = _CardDraft();
   final session = IdentityRepository.sessionRevision.value;
   final selected = <int>{};
@@ -165,12 +170,18 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(stop);
-    timer = Timer.periodic(const Duration(seconds: 3), (_) => poll());
+    if (widget.yearbook) IdentityRepository.receiptScope.addListener(stop);
+    timer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => widget.yearbook ? checkBook() : poll(),
+    );
   }
 
   void stop() {
     epoch++;
     draft.clear();
+    if (widget.yearbook) clearPhotos();
+    book.clear();
     if (mounted) {
       setState(() {
         pairs.clear();
@@ -190,6 +201,8 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (widget.yearbook) IdentityRepository.receiptScope.removeListener(stop);
+    if (widget.yearbook) clearPhotos();
     draft.dispose();
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -213,7 +226,7 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
     return widget.repo
         .authenticatedOwner(
           widget.owner,
-          (api, t) => widget.cards
+          (api, t) => widget.cards || widget.yearbook
               ? api.cardFrame(
                   CardFrame(
                     family: widget.home.familyId,
@@ -223,7 +236,7 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
                     subject: subject,
                     allow: allow,
                     revision: stamp,
-                    mode: purpose ?? draft.mode,
+                    mode: widget.yearbook ? "yearbook" : purpose ?? draft.mode,
                     recipient: (purpose ?? draft.mode) == 'export'
                         ? draft.target
                         : '',
@@ -415,7 +428,9 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => widget.cards
+  Widget build(BuildContext context) => widget.yearbook
+      ? yearbookPage()
+      : widget.cards
       ? cardPage()
       : Scaffold(
           appBar: AppBar(title: const Text('原片与编辑副本')),

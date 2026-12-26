@@ -4150,7 +4150,13 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       album &&
                       serverRecordsEnabled &&
                       owner != null)
-                    for (final tool in ["clip", "mask", "cards", "copies"])
+                    for (final tool in [
+                      "yearbook",
+                      "clip",
+                      "mask",
+                      "cards",
+                      "copies",
+                    ])
                       TextButton.icon(
                         icon: Icon(
                           tool == "clip"
@@ -4162,7 +4168,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                               : Icons.crop,
                         ),
                         label: Text(
-                          tool == "clip"
+                          tool == "yearbook"
+                              ? "成长年册"
+                              : tool == "clip"
                               ? "短片与动图"
                               : tool == "mask"
                               ? '照片与视频遮挡'
@@ -4223,6 +4231,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                             )
                                           : PhotoCopies(
                                               cards: tool == "cards",
+                                              yearbook: tool == "yearbook",
                                               owner: account,
                                               home: home,
                                               repo: repo,

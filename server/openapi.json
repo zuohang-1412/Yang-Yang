@@ -1434,7 +1434,7 @@
             "type": "string"
           },
           "mode": {
-            "pattern": "^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
+            "pattern": "^(yearbook|compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
             "title": "Mode",
             "type": "string"
           },
@@ -6678,7 +6678,7 @@
             "type": "string"
           },
           "mode": {
-            "pattern": "^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
+            "pattern": "^(yearbook|compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
             "title": "Mode",
             "type": "string"
           },
@@ -11999,12 +11999,17 @@
             "title": "Parent",
             "type": "string"
           },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
           "ticket": {
             "title": "Ticket",
             "type": "string"
           }
         },
         "required": [
+          "person",
           "ticket",
           "family",
           "child",

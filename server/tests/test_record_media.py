@@ -396,7 +396,7 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
         edit = post(client, a, "edit", choice)
     check_edit = frame | {"revision": edit["revision"]}
     post(client, a, "edit", check_edit)
-    for mode in ("compose", "carousel", "export", "mask"):
+    for mode in ("compose", "carousel", "export", "mask", "yearbook"):
         card = frame | {"mode": mode, "recipient": "a" * 64 if mode in ("export", "mask") else ""}
         post(client, a, "card", card | {"revision": edit["revision"]}, 409)
         state_card = post(client, a, "card", card)

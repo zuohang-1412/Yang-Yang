@@ -1134,7 +1134,7 @@ class CardFrame(MovieFrame):
     def video(self):
         return self.mode in ("maskVideo", "clipVideo")
 
-    mode: str = Field(pattern="^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$")
+    mode: str = Field(pattern="^(yearbook|compose|carousel|export|mask|maskVideo|clip|clipVideo)$")
     recipient: str = Field(default="", pattern="^([a-f0-9]{64})?$")
 
 
@@ -1206,7 +1206,7 @@ def creation_permissions(
     row = db.get(PrivateRecord, (account.account_id, "diary", body.record))
     data = loads(row.payload)
     tags = set(data.get("journalPeople") or {})
-    if isinstance(body, CardFrame) and body.mode in ("mask", "clip"):
+    if isinstance(body, CardFrame) and body.mode in ("mask", "clip", "yearbook"):
         tags.update(
             db.scalars(
                 select(MaskSubject.subject).where(
