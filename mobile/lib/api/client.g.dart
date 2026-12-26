@@ -3860,6 +3860,17 @@ final class ImportLetters {
   };
 }
 
+final class IndexReport {
+  const IndexReport({required this.edition, required this.reason});
+  final String edition;
+  final String reason;
+  factory IndexReport.fromJson(Map<String, dynamic> data) => IndexReport(
+    edition: data['edition'] as String,
+    reason: data['reason'] as String,
+  );
+  Map<String, dynamic> toJson() => {'edition': edition, 'reason': reason};
+}
+
 final class InvitationAction {
   const InvitationAction({required this.invitationId});
   final String invitationId;
@@ -4037,6 +4048,27 @@ final class JoinResult {
   factory JoinResult.fromJson(Map<String, dynamic> data) =>
       JoinResult(status: data['status'] as String);
   Map<String, dynamic> toJson() => {'status': status};
+}
+
+final class KnowledgeIndex {
+  const KnowledgeIndex({
+    required this.edition,
+    required this.source,
+    required this.status,
+  });
+  final String edition;
+  final String source;
+  final String status;
+  factory KnowledgeIndex.fromJson(Map<String, dynamic> data) => KnowledgeIndex(
+    edition: data['edition'] as String,
+    source: data['source'] as String,
+    status: data['status'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'edition': edition,
+    'source': source,
+    'status': status,
+  };
 }
 
 final class LabelChange {
@@ -9205,6 +9237,16 @@ final class ApiClient {
     return ArchiveBoard.fromJson(
       await transport.send('GET', '/v1/archive/texts', token: token),
     );
+  }
+
+  Future<KnowledgeIndex> knowledgeIndex() async {
+    return KnowledgeIndex.fromJson(
+      await transport.send('GET', '/v1/knowledge'),
+    );
+  }
+
+  Future<void> reportIndex(IndexReport body) async {
+    await transport.send('POST', '/v1/knowledge/report', body: body.toJson());
   }
 
   Future<Preview> closurePreview(PasswordProof body, String token) async {

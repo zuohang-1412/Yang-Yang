@@ -43,6 +43,7 @@ from .identity.api import router
 from .identity.closure import router as closure_router
 from .identity.personal_entries import router as private_entries_router
 from .identity.records import router as private_records_router
+from .knowledge import router as knowledge_router
 from .timeline import router as timeline_router
 
 
@@ -61,6 +62,7 @@ def create_app(*, engine=None):
     app.state.key = settings.key
     app.include_router(router)
     app.include_router(timeline_router)
+    app.include_router(knowledge_router)
     app.include_router(closure_router)
     app.include_router(private_records_router)
     app.include_router(private_entries_router)
