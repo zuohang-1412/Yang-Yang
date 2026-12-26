@@ -194,3 +194,16 @@ class Pickup(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmer: Mapped[UUID | None]
     confirmed_by: Mapped[str | None] = mapped_column(Text)
+
+
+class Enrollment(Base):
+    __tablename__ = "enrollment"
+    owner: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    family: Mapped[UUID]
+    child: Mapped[UUID]
+    authorization: Mapped[UUID]
+    kind: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int]
+    invitation: Mapped[UUID | None]

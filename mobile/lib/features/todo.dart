@@ -1,4 +1,5 @@
 import "pickups.dart";
+import "enrollment.dart";
 import 'calendar.dart' show TodaySources, SharedCalendar;
 import 'hospital_bag.dart';
 import 'purchase_receipt.dart';
@@ -1970,6 +1971,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             const SizedBox(height: 12),
             const Text('待完成', style: Leaf.title),
             if (serverRecordsEnabled) PickupLink(widget.repo, widget.owner),
+            if (serverRecordsEnabled) EnrollmentLink(widget.repo, widget.owner),
             if (message.isNotEmpty) Text(message),
             if (message == todoPermissionIssue ||
                 (notificationWarning != null && items.any(hasReminder))) ...[

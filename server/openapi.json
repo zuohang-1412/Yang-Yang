@@ -3814,6 +3814,192 @@
         "title": "ElderTie",
         "type": "object"
       },
+      "EnrollmentChild": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childName": {
+            "title": "Childname",
+            "type": "string"
+          },
+          "childNumber": {
+            "title": "Childnumber",
+            "type": "integer"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "familyName": {
+            "title": "Familyname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "childRef",
+          "authorizationRef",
+          "familyId",
+          "familyName",
+          "childName",
+          "childNumber"
+        ],
+        "title": "EnrollmentChild",
+        "type": "object"
+      },
+      "EnrollmentItem": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationRef": {
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "child": {
+            "title": "Child",
+            "type": "string"
+          },
+          "childRef": {
+            "title": "Childref",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "familyId": {
+            "title": "Familyid",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "familyId",
+          "childRef",
+          "authorizationRef",
+          "child",
+          "kind",
+          "content",
+          "revision",
+          "reader",
+          "mine"
+        ],
+        "title": "EnrollmentItem",
+        "type": "object"
+      },
+      "EnrollmentList": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentChild"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "children",
+          "items"
+        ],
+        "title": "EnrollmentList",
+        "type": "object"
+      },
+      "EnrollmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "authorizationRef": {
+            "format": "uuid",
+            "title": "Authorizationref",
+            "type": "string"
+          },
+          "childRef": {
+            "format": "uuid",
+            "title": "Childref",
+            "type": "string"
+          },
+          "content": {
+            "default": "",
+            "maxLength": 1400000,
+            "title": "Content",
+            "type": "string"
+          },
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recipientRef": {
+            "default": "",
+            "title": "Recipientref",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "familyId",
+          "childRef",
+          "authorizationRef"
+        ],
+        "title": "EnrollmentRequest",
+        "type": "object"
+      },
       "EraseRecord": {
         "additionalProperties": false,
         "properties": {
@@ -18760,6 +18946,140 @@
           }
         ],
         "summary": "Decide"
+      }
+    },
+    "/v1/enrollment": {
+      "get": {
+        "operationId": "enrollment",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Enrollment"
+      },
+      "post": {
+        "operationId": "changeEnrollment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     },
     "/v1/expenses": {
