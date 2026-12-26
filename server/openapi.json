@@ -7342,6 +7342,56 @@
         "title": "MilkRequest",
         "type": "object"
       },
+      "MovieFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "default": false,
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "revision": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "record",
+          "digest"
+        ],
+        "title": "MovieFrame",
+        "type": "object"
+      },
       "Nickname": {
         "additionalProperties": false,
         "properties": {
@@ -25176,6 +25226,79 @@
           }
         ],
         "summary": "Media Board For Diary"
+      }
+    },
+    "/v1/photos/movie": {
+      "post": {
+        "operationId": "movieFrame",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieFrame"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoPermissions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Movie Frame"
       }
     },
     "/v1/photos/permissions": {
