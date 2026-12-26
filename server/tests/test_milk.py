@@ -109,7 +109,7 @@ def test_milk(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0093")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0095"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0096"
         assert conn.scalar(text("select count(*) from milk_events")) == 4
 
 

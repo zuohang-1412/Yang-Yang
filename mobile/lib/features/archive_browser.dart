@@ -2,6 +2,7 @@ part of 'timeline.dart';
 
 enum ArchiveTool {
   firsts('人生第一次', Icons.star_outline, Leaf.ochre),
+  stories('同一天的两种讲法', Icons.star_outline, Leaf.lake),
   memories('往事归档', Icons.folder_open_rounded, Leaf.green),
   anniversaries('纪念日归档', Icons.cake_outlined, Leaf.clay),
   export('导出预览', Icons.file_download_outlined, Leaf.ochre),

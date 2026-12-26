@@ -11336,6 +11336,180 @@
         "title": "StoredSample",
         "type": "object"
       },
+      "StoryAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "invite",
+              "write",
+              "share",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "day": {
+            "default": "",
+            "title": "Day",
+            "type": "string"
+          },
+          "event": {
+            "format": "uuid",
+            "title": "Event",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "maxLength": 280,
+            "title": "Quote",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "action"
+        ],
+        "title": "StoryAction",
+        "type": "object"
+      },
+      "StoryBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/StoryTarget"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "items"
+        ],
+        "title": "StoryBoard",
+        "type": "object"
+      },
+      "StoryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "invited": {
+            "title": "Invited",
+            "type": "boolean"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "string"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "boolean"
+          },
+          "received": {
+            "title": "Received",
+            "type": "string"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/StoryTarget"
+          }
+        },
+        "required": [
+          "target",
+          "event",
+          "day",
+          "primary",
+          "invited",
+          "mine",
+          "shared",
+          "closed",
+          "received",
+          "source"
+        ],
+        "title": "StoryItem",
+        "type": "object"
+      },
+      "StoryResult": {
+        "additionalProperties": false,
+        "properties": {
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "StoryResult",
+        "type": "object"
+      },
+      "StoryTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "title": "Child",
+            "type": "string"
+          },
+          "elder": {
+            "title": "Elder",
+            "type": "string"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          },
+          "parent": {
+            "title": "Parent",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "family",
+          "child",
+          "parent",
+          "elder"
+        ],
+        "title": "StoryTarget",
+        "type": "object"
+      },
       "TemporaryRequest": {
         "additionalProperties": false,
         "properties": {
@@ -26572,6 +26746,100 @@
           }
         ],
         "summary": "Local Families"
+      }
+    },
+    "/v1/stories": {
+      "get": {
+        "operationId": "familyStories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "changeStory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     },
     "/v1/temporary-care": {
