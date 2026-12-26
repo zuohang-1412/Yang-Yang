@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 
 import 'package:yangyang/features/artwork.dart';
+import 'package:yangyang/features/pickups.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -150,6 +151,126 @@ void main() {
       expect(t.widget<RawImage>(find.byType(RawImage)).image!.width, 240);
     }
 
+    if (const bool.fromEnvironment('ART_SHARE')) {
+      Future<void> pickup(SignIn user) async {
+        await t.pumpWidget(const SizedBox());
+        await repo.saveSession(user);
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: PickupLink(repo, (await repo.diaryOwner())!)),
+          ),
+        );
+        await hit('安排接送');
+      }
+
+      if (const bool.fromEnvironment('READ_BACK')) {
+        expect(await repo.restore(), isNotNull);
+        link.offline = link.blockRead = true;
+        await open();
+        await see('重新核对');
+        expect(find.byType(RawImage), findsNothing);
+        link.offline = false;
+        await hit('重新核对');
+        await see('家人分享的画');
+        await open(await login(n));
+        await hit('撤回分享');
+        await see('请孩子挑选作品');
+        await open(await login(n + 2));
+        await see('暂无作品');
+        return;
+      }
+      final parent = await login(n);
+      final gran = await login(n + 2);
+      final other = await login(n + 3);
+      final old = (await api.pickups(gran.token)).items.single;
+      await pickup(parent);
+      await hit('邀请 家人${n + 3}');
+      await see('等待 家人${n + 3}');
+      await pickup(other);
+      await hit('接受安排');
+      await see('虚构云朵园');
+      await expectLater(
+        api.changePickup(
+          PickupRequest(
+            requestId: old.requestId,
+            revision: old.revision,
+            action: 'confirm',
+          ),
+          gran.token,
+        ),
+        throwsA(isA<ApiFailure>()),
+      );
+      await hit('确认已接到孩子');
+      await see('不作入园凭证');
+      expect(
+        (await api.pickups(other.token)).items.single.confirmedAt,
+        isNotEmpty,
+      );
+      await pickup(gran);
+      await see('暂无接送安排');
+      await open(parent);
+      await hit('豆豆');
+      await hit('选择照片');
+      await see('已选照片');
+      await t.enterText(find.byType(TextField).first, '2026-01-02');
+      await t.enterText(find.byType(TextField).last, '这是我们三个');
+      await hit('保存这幅画');
+      await check();
+      await hit('请孩子挑选作品');
+      await hit('孩子不愿分享');
+      expect((await api.artwork(gran.token)).received, isEmpty);
+      final art = (await api.artwork(parent.token)).items.single;
+      await api.changeArtwork(
+        ArtworkRequest(
+          requestId: const Uuid().v4(),
+          familyId: art.familyId,
+          childRef: art.childRef,
+          authorizationRef: art.authorizationRef,
+          created: '2026-01-03',
+          words: '不展示',
+          original: art.original,
+          remove: false,
+        ),
+        parent.token,
+      );
+      await open(parent);
+      await see('不展示');
+      await see('请孩子挑选作品');
+      final top = find.text('请孩子挑选作品').first;
+      await Scrollable.ensureVisible(t.element(top), alignment: 0.5);
+      await t.pumpAndSettle();
+      await t.tap(top);
+      await t.pumpAndSettle();
+      await hit('家人${n + 3}');
+      await see('预览 · 仅给 家人');
+      await hit('请孩子挑选作品');
+      expect(find.textContaining('孩子同意，分享'), findsNothing);
+      await hit('家人${n + 3}');
+      await hit('姥姥');
+      await see('预览 · 仅给 姥姥');
+      link.lose = true;
+      await hit('孩子同意，分享');
+      await see('重新核对');
+      await hit('重新核对');
+      await see('仅分享给 姥姥');
+      expect((await api.artwork(other.token)).received, isEmpty);
+      await open(gran);
+      await see('家人分享的画');
+      await see('创作者 豆豆 · 记录人 阿远');
+      await see('这是我们三个');
+      expect(find.textContaining('不展示'), findsNothing);
+      expect(find.text('回看一学期'), findsNothing);
+      expect((await api.pickups(gran.token)).items, isEmpty);
+      final result = await api.artwork(gran.token);
+      expect(result.items, isEmpty);
+      expect(result.received.single.words, art.words);
+      await repo.saveSession(other);
+      await t.pump();
+      expect(find.byType(RawImage), findsNothing);
+      await open(gran);
+      await see('家人分享的画');
+      return;
+    }
     if (const bool.fromEnvironment('READ_BACK')) {
       expect(await repo.restore(), isNotNull);
       await open();

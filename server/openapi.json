@@ -385,6 +385,54 @@
         "title": "ArchiveText",
         "type": "object"
       },
+      "ArtReader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "ArtReader",
+        "type": "object"
+      },
+      "ArtView": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "recorder": {
+            "title": "Recorder",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artist",
+          "recorder",
+          "words",
+          "preview"
+        ],
+        "title": "ArtView",
+        "type": "object"
+      },
       "ArtworkItem": {
         "additionalProperties": false,
         "properties": {
@@ -415,6 +463,24 @@
             "title": "Original",
             "type": "string"
           },
+          "preview": {
+            "default": "",
+            "title": "Preview",
+            "type": "string"
+          },
+          "reader": {
+            "default": "",
+            "title": "Reader",
+            "type": "string"
+          },
+          "readers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArtReader"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "recorder": {
             "title": "Recorder",
             "type": "string"
@@ -423,6 +489,11 @@
             "format": "uuid",
             "title": "Requestid",
             "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
           },
           "words": {
             "title": "Words",
@@ -459,6 +530,14 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "received": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ArtView"
+            },
+            "title": "Received",
+            "type": "array"
           }
         },
         "required": [
@@ -471,6 +550,11 @@
       "ArtworkRequest": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
           "authorizationRef": {
             "format": "uuid",
             "title": "Authorizationref",
@@ -495,6 +579,11 @@
             "title": "Original",
             "type": "string"
           },
+          "recipientRef": {
+            "default": "",
+            "title": "Recipientref",
+            "type": "string"
+          },
           "remove": {
             "title": "Remove",
             "type": "boolean"
@@ -503,6 +592,11 @@
             "format": "uuid",
             "title": "Requestid",
             "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
           },
           "words": {
             "maxLength": 500,

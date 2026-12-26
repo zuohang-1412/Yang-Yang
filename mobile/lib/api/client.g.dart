@@ -282,6 +282,40 @@ final class ArchiveText {
   };
 }
 
+final class ArtReader {
+  const ArtReader({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory ArtReader.fromJson(Map<String, dynamic> data) =>
+      ArtReader(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
+}
+
+final class ArtView {
+  const ArtView({
+    required this.artist,
+    required this.recorder,
+    required this.words,
+    required this.preview,
+  });
+  final String artist;
+  final String recorder;
+  final String words;
+  final String preview;
+  factory ArtView.fromJson(Map<String, dynamic> data) => ArtView(
+    artist: data['artist'] as String,
+    recorder: data['recorder'] as String,
+    words: data['words'] as String,
+    preview: data['preview'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'artist': artist,
+    'recorder': recorder,
+    'words': words,
+    'preview': preview,
+  };
+}
+
 final class ArtworkItem {
   const ArtworkItem({
     required this.requestId,
@@ -293,6 +327,10 @@ final class ArtworkItem {
     required this.original,
     required this.artist,
     required this.recorder,
+    this.preview = '',
+    this.readers = const [],
+    this.reader = '',
+    this.revision = 0,
   });
   final String requestId;
   final String familyId;
@@ -303,6 +341,10 @@ final class ArtworkItem {
   final String original;
   final String artist;
   final String recorder;
+  final String preview;
+  final List<ArtReader> readers;
+  final String reader;
+  final int revision;
   factory ArtworkItem.fromJson(Map<String, dynamic> data) => ArtworkItem(
     requestId: data['requestId'] as String,
     familyId: data['familyId'] as String,
@@ -313,6 +355,12 @@ final class ArtworkItem {
     original: data['original'] as String,
     artist: data['artist'] as String,
     recorder: data['recorder'] as String,
+    preview: (data['preview'] ?? '') as String,
+    readers: ((data['readers'] ?? const []) as List)
+        .map((item) => ArtReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    reader: (data['reader'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
   );
   Map<String, dynamic> toJson() => {
     'requestId': requestId,
@@ -324,14 +372,26 @@ final class ArtworkItem {
     'original': original,
     'artist': artist,
     'recorder': recorder,
+    'preview': preview,
+    'readers': readers.map((item) => item.toJson()).toList(),
+    'reader': reader,
+    'revision': revision,
   };
 }
 
 final class ArtworkList {
-  const ArtworkList({required this.children, required this.items});
+  const ArtworkList({
+    this.received = const [],
+    required this.children,
+    required this.items,
+  });
+  final List<ArtView> received;
   final List<EnrollmentChild> children;
   final List<ArtworkItem> items;
   factory ArtworkList.fromJson(Map<String, dynamic> data) => ArtworkList(
+    received: ((data['received'] ?? const []) as List)
+        .map((item) => ArtView.fromJson(item as Map<String, dynamic>))
+        .toList(),
     children: (data['children'] as List)
         .map((item) => EnrollmentChild.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -340,6 +400,7 @@ final class ArtworkList {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'received': received.map((item) => item.toJson()).toList(),
     'children': children.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
   };
@@ -355,6 +416,9 @@ final class ArtworkRequest {
     required this.words,
     required this.original,
     required this.remove,
+    this.action = '',
+    this.revision = 0,
+    this.recipientRef = '',
   });
   final String requestId;
   final String familyId;
@@ -364,6 +428,9 @@ final class ArtworkRequest {
   final String words;
   final String original;
   final bool remove;
+  final String action;
+  final int revision;
+  final String recipientRef;
   factory ArtworkRequest.fromJson(Map<String, dynamic> data) => ArtworkRequest(
     requestId: data['requestId'] as String,
     familyId: data['familyId'] as String,
@@ -373,6 +440,9 @@ final class ArtworkRequest {
     words: data['words'] as String,
     original: data['original'] as String,
     remove: data['remove'] as bool,
+    action: (data['action'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
+    recipientRef: (data['recipientRef'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'requestId': requestId,
@@ -383,6 +453,9 @@ final class ArtworkRequest {
     'words': words,
     'original': original,
     'remove': remove,
+    'action': action,
+    'revision': revision,
+    'recipientRef': recipientRef,
   };
 }
 
