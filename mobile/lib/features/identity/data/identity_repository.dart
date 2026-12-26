@@ -885,6 +885,64 @@ class IdentityRepository {
     return result;
   }
 
+  Future<String> systemSamples(
+    String owner,
+    int revision,
+    bool Function() active, {
+    bool bind = false,
+    bool useSystem = false,
+    bool release = false,
+    String? expected,
+    String? next,
+  }) async {
+    late String result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active()) throw const ApiFailure('session_changed');
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'system-samples');
+      if (bind || useSystem || release) {
+        const binding = 'system-health-owner-v1';
+        const used = 'system-health-attempted-v1';
+        final previous = await _store.read(key: binding);
+        await verify();
+        if (bind && previous == null) {
+          await _store.write(key: binding, value: key);
+        }
+        if (await _store.read(key: binding) != key) {
+          throw const ApiFailure('device_bound');
+        }
+        await verify();
+        if (release) {
+          if ((Platform.isAndroid || await _store.read(key: used) != null) &&
+              await const MethodChannel('yangyang/system-health')
+                      .invokeMethod<bool>('canRelease') !=
+                  true) {
+            throw const ApiFailure('still_authorized');
+          }
+          await verify();
+          await _store.delete(key: binding);
+          await _store.delete(key: used);
+        } else if (useSystem) {
+          await _store.write(key: used, value: '1');
+        }
+      }
+      result = await _store.read(key: key) ?? '[]';
+      await verify();
+      if (next != null) {
+        if (result != expected) throw const ApiFailure('session_changed');
+        await _store.write(key: key, value: next);
+        result = (await _store.read(key: key))!;
+        if (result != next) throw const ApiFailure('storage');
+        await verify();
+      }
+    });
+    return result;
+  }
+
   Future<HealthLog> healthLog(
     String owner,
     int revision, {
@@ -2393,6 +2451,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'reports'));
         await _store.delete(key: _letterKey(owner, 'week-guide'));
         await _store.delete(key: _letterKey(owner, 'health-calendar'));
+        await _store.delete(key: _letterKey(owner, 'system-samples'));
         await _store.delete(key: _epochKey(owner));
         await _store.delete(key: _periodKey(owner));
         for (final part in ['days', 'forecast', 'prompt']) {

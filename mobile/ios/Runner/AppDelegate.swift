@@ -1,3 +1,4 @@
+import HealthKit
 import Speech
 import Vision
 #if canImport(FoundationModels)
@@ -242,6 +243,8 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     NotificationCenter.default.addObserver(self, selector: #selector(stopVoice), name: UIApplication.willResignActiveNotification, object: nil)
+    FlutterMethodChannel(name: "yangyang/system-health", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler(systemHealth)
     FlutterMethodChannel(name: "yangyang/voice", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { [weak self] call, result in self?.voice(call, result: result) }
     // Stateless per request. Only the visible conversation crosses the bridge.
@@ -739,5 +742,55 @@ import UserNotifications
         result(FlutterError(code: "storage", message: nil, details: nil))
       }
     }
+  }
+}
+
+extension AppDelegate {
+  private func systemHealth(_ call: FlutterMethodCall, reply: @escaping FlutterResult) {
+    // HealthKit does not disclose whether the user has revoked read access.
+    if call.method == "canRelease" { reply(false); return }
+    if call.method == "available" { reply(HKHealthStore.isHealthDataAvailable()); return }
+    let failure = FlutterError(code: "health", message: nil, details: nil)
+    guard HKHealthStore.isHealthDataAvailable(), let category = call.arguments as? String else {
+      reply(failure); return
+    }
+    let identifier: HKQuantityTypeIdentifier
+    let unit: HKUnit
+    switch category {
+    case "身高": identifier = .height; unit = .meterUnit(with: .centi)
+    case "体重": identifier = .bodyMass; unit = .gramUnit(with: .kilo)
+    case "步数": identifier = .stepCount; unit = .count()
+    case "运动距离": identifier = .distanceWalkingRunning; unit = .meter()
+    default: reply(failure); return
+    }
+    guard let type = HKQuantityType.quantityType(forIdentifier: identifier) else { reply(failure); return }
+    let store = HKHealthStore()
+    if call.method == "authorize" {
+      store.requestAuthorization(toShare: [], read: [type]) { success, _ in
+        DispatchQueue.main.async { reply(success) }
+      }
+      return
+    }
+    guard call.method == "read" else { reply(FlutterMethodNotImplemented); return }
+    let end = Date()
+    let predicate = HKQuery.predicateForSamples(withStart: end.addingTimeInterval(-604800),
+                                                end: end, options: .strictStartDate)
+    let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+    store.execute(HKSampleQuery(sampleType: type, predicate: predicate, limit: 50,
+                                sortDescriptors: [sort]) { _, samples, error in
+      DispatchQueue.main.async {
+        guard error == nil, let rows = samples as? [HKQuantitySample] else { reply(failure); return }
+        reply(rows.map { sample -> [String: Any] in
+          let version = sample.metadata?[HKMetadataKeySyncVersion] as? NSNumber
+          let syncID = sample.metadata?[HKMetadataKeySyncIdentifier] as? String
+          return ["category": category,
+                  "source": "Apple Health · " + sample.sourceRevision.source.bundleIdentifier,
+                  "id": syncID.map { "sync:" + $0 } ?? sample.uuid.uuidString,
+                  "version": version?.int64Value ?? 0,
+                  "time": Int64(sample.startDate.timeIntervalSince1970 * 1000),
+                  "value": sample.quantity.doubleValue(for: unit)]
+        })
+      }
+    })
   }
 }
