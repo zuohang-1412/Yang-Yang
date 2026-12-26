@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import JSON, ForeignKey, String, Text, delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
@@ -33,6 +34,15 @@ class PrivateRecord(Base):
     version: Mapped[int]
     payload: Mapped[str] = mapped_column(Text)
     video: Mapped[str] = mapped_column(String(64))
+
+
+class MaskSubject(Base):
+    __tablename__ = "mask_subjects"
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
+    )
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(100), primary_key=True)
 
 
 class PhotoProtection(Base):
@@ -67,10 +77,10 @@ def protected_tags(db, tags):
     return set(tags) - adults
 
 
-def protect_photo(db, owner, data):
+def protect_photo(db, owner, data, *, video=""):
     tags = data.get("journalPeople") or {}
     subject = data.get("memberKey")
-    if not data.get("photo") or (not tags and subject is None):
+    if not (video or data.get("photo")) or (not tags and subject is None):
         return
     if not isinstance(tags, dict) or any(len(k) > 100 for k in tags):
         raise HTTPException(422, "invalid_record")
@@ -78,18 +88,28 @@ def protect_photo(db, owner, data):
         if not isinstance(subject, str) or len(subject) > 100:
             raise HTTPException(422, "invalid_record")
         tags = {**tags, subject: True}
-    tags = protected_tags(db, tags)
-    if not tags:
-        return
     try:
-        digest = sha256(b64decode(data["photo"], validate=True)).hexdigest()
+        digest = video or sha256(b64decode(data["photo"], validate=True)).hexdigest()
     except (TypeError, ValueError):
         raise HTTPException(422, "invalid_record") from None
+    if not video:
+        # The legacy preview flow deliberately skips adults. Redaction must
+        # retain them across copies and later removals, independently of it.
+        db.execute(
+            insert(MaskSubject)
+            .values([{"owner": owner, "digest": digest, "subject": tag} for tag in tags])
+            .on_conflict_do_nothing()
+        )
+        tags = protected_tags(db, tags)
+        if not tags:
+            return
     policy = db.get(PhotoProtection, (owner, digest), with_for_update=True)
     if not policy:
         from yangyang.family.photos import preview
 
-        thumbnail = sha256(preview(b64decode(data["photo"]))).hexdigest()
+        thumbnail = (
+            video or sha256(preview(b64decode(data["photo"]), protection_only=True)).hexdigest()
+        )
         policy = PhotoProtection(
             thumbnail=thumbnail, owner=owner, digest=digest, subjects=[], approvals={}
         )
@@ -290,12 +310,16 @@ def write_records(body: RecordChanges, current: Current, db: DB) -> RecordIndex:
         if row is None:
             row = PrivateRecord(owner=owner, kind=item.kind, record=item.record, version=0)
             db.add(row)
+        if item.kind == "diary" and row.video and row.payload:
+            protect_photo(db, owner, loads(row.payload), video=row.video)
         row.version += 1
         row.payload = item.payload
         row.video = video
         if item.kind == "diary":
             if item.payload:
                 protect_photo(db, owner, loads(item.payload))
+                if video:
+                    protect_photo(db, owner, loads(item.payload), video=video)
             if not item.payload or loads(item.payload).get("trashedAt") is not None:
                 withdrawn.add(item.record)
             db.execute(

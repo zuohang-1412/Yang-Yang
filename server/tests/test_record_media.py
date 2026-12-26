@@ -396,8 +396,8 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
         edit = post(client, a, "edit", choice)
     check_edit = frame | {"revision": edit["revision"]}
     post(client, a, "edit", check_edit)
-    for mode in ("compose", "carousel", "export"):
-        card = frame | {"mode": mode, "recipient": "a" * 64 if mode == "export" else ""}
+    for mode in ("compose", "carousel", "export", "mask"):
+        card = frame | {"mode": mode, "recipient": "a" * 64 if mode in ("export", "mask") else ""}
         post(client, a, "card", card | {"revision": edit["revision"]}, 409)
         state_card = post(client, a, "card", card)
         assert not any(r["allowed"] for r in state_card["subjects"])
@@ -547,6 +547,9 @@ def test_migration_keeps_historical_children_across_records():
                     {"id": uuid4(), "payload": payload, "a": a["profile"]["yangyangId"]},
                 )
             command.upgrade(cfg, "head")
+            assert set(conn.scalars(text("select subject from mask_subjects"))) == kids | set(
+                adults
+            )
             assert conn.execute(text("select subjects,approvals from photo_protection")).one() == (
                 sorted(kids),
                 {},
@@ -554,3 +557,180 @@ def test_migration_keeps_historical_children_across_records():
         with pytest.raises(RuntimeError, match="保护名单"), db.begin() as conn:
             cfg.attributes["connection"] = conn
             command.downgrade(cfg, "0096")
+
+
+@pytest.mark.parametrize("video", [True, False])
+def test_redact_only_own_approved_source(client, video):
+    a, b, _ = pair(client, 5820 + 2 * video)
+    record = str(uuid4())
+    create(client, a, record, video)
+    src = share(client, a, record, video)
+    args = scope(client, a) | {
+        "record": record,
+        "digest": src["digest"],
+        "recipient": "a" * 64,
+        "mode": "maskVideo" if video else "mask",
+    }
+    state = post(client, a, "card", args)
+    job = args | {
+        "revision": state["revision"],
+        "allow": True,
+        "boxes": [{"left": 0, "top": 0, "right": 5000, "bottom": 10000}],
+    }
+    post(client, b, "redact", job, 403)
+    post(client, a, "redact", job | {"recipient": "b" * 64}, 409)
+    post(
+        client, a, "redact", job | {"boxes": [{"left": 1, "top": 1, "right": 0, "bottom": 0}]}, 422
+    )
+    assert not post(client, a, "redact", job | {"boxes": []})["data"]
+    result = post(client, a, "redact", job)
+    raw = base64.b64decode(result["data"])
+    assert b"private-location" not in raw
+    assert sha256(raw).hexdigest() != src["digest"]
+    if video:
+        with av.open(io.BytesIO(raw)) as clip:
+            assert len(clip.streams) == 1
+            frames = [frame.to_image() for frame in clip.decode(video=0)]
+            assert len(frames) == 10
+    else:
+        frames = [Image.open(io.BytesIO(raw))]
+    assert len(result["frames"]) == len(frames)
+    for frame in frames:
+        assert max(frame.getpixel((0, 0))) <= 8
+
+
+def test_legacy_video_tags_cover_untouched_siblings(client, engine):
+    from .test_child_registration import CREATE, families, form
+
+    a, _, _ = pair(client, 5770)
+    for name in ("星星", "月亮"):
+        assert client.post(
+            CREATE,
+            json=form(client, engine, a, families(client, a)[0]) | {"nickname": name},
+            headers=bearer(a),
+        ).is_success
+    record = str(uuid4())
+    create(client, a, record, True)
+    src = share(client, a, record, True)
+    family = src["family"]
+    args = scope(client, a) | {
+        "record": record,
+        "digest": src["digest"],
+        "mode": "maskVideo",
+        "recipient": "b" * 64,
+    }
+    prior = post(client, a, "card", args)
+    with engine.begin() as conn:
+        refs = list(
+            conn.scalars(
+                text(
+                    "select member_ref from memberships where family_id=:family and member_ref not in (:member,:recipient)"
+                ),
+                src,
+            )
+        )
+    assert len(refs) == 2
+    for ref in refs:
+        other = str(uuid4())
+        data = create(client, a, other, True)
+        data.update(journalPeople={f"member:{family}:{ref}": "孩子"})
+        with engine.begin() as conn:
+            conn.execute(
+                text("update private_records set payload=:payload where record=:record"),
+                {"payload": json.dumps(data), "record": other},
+            )
+    post(client, a, "card", args | {"revision": prior["revision"], "allow": True}, 409)
+    for rid in (record, str(uuid4())):
+        if rid != record:
+            create(client, a, rid, True)
+        job = args | {"record": rid}
+        state = post(client, a, "card", job)
+        assert len(state["subjects"]) == 2
+        post(
+            client,
+            a,
+            "redact",
+            job | {"allow": True, "revision": state["revision"], "boxes": []},
+            403,
+        )
+
+    # The ordinary photo flow filters adult labels. A missing adult
+    # decision must still prevent video export via an unlabelled sibling.
+    adult = f"member:{family}:{src['recipient']}"
+    data["memberKey"] = adult
+    write(client, a, other, json.dumps(data), 1)
+    write(client, a, other, json.dumps({k: v for k, v in data.items() if k != "memberKey"}), 2)
+    state = post(client, a, "card", args)
+    assert any(s["key"] == adult and not s["eligible"] for s in state["subjects"])
+
+
+def test_gif_final_frame_and_private_comment():
+    from fastapi import HTTPException
+    from PIL import ImageSequence
+
+    from yangyang.family.photos import preview
+    from yangyang.family.redaction import MaskBox, render
+
+    original = io.BytesIO()
+    frames = [Image.new("RGB", (80, 60), color) for color in ("lime", "blue", "yellow")]
+    for i, image in enumerate(frames):
+        image.paste((255, 0, 0), (i * 32, 0, i * 32 + 16, 20))
+    frames[0].save(
+        original,
+        "GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=100,
+        comment=b"secret-address",
+    )
+    raw = original.getvalue()
+    with pytest.raises(HTTPException):
+        preview(raw)
+    result = render(raw, False, [MaskBox(left=0, top=0, right=10000, bottom=4000)])
+    out = base64.b64decode(result.data)
+    assert b"secret-address" not in out and b"secret-address" in raw
+    with Image.open(io.BytesIO(out)) as gif:
+        assert len(result.frames) == gif.n_frames == 3
+        for i, f in enumerate(ImageSequence.Iterator(gif)):
+            assert f.convert("RGB").crop((0, 0, 80, 20)).getbbox() is None
+            assert f.convert("RGB").getpixel((10, 50)) == frames[i].getpixel((10, 50))
+
+
+@pytest.mark.parametrize("animated", [False, True])
+def test_mask_adult_label_blocks_unmarked_duplicate_without_granting_preview(client, animated):
+    a, _, _ = pair(client, 5790 + 2 * animated)
+    original, copy = str(uuid4()), str(uuid4())
+    raw = photo()
+    if animated:
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 30), "red").save(
+            buf, "GIF", save_all=True, append_images=[Image.new("RGB", (40, 30), "blue")]
+        )
+        raw = buf.getvalue()
+    data = {
+        "photo": base64.b64encode(raw).decode(),
+        "body": "",
+        "author": a["profile"]["yangyangId"],
+    }
+    write(client, a, copy, json.dumps(data))
+    req = share(client, a, copy) | {"digest": sha256(raw).hexdigest(), "access": "preview"}
+    mask = scope(client, a) | {
+        "record": copy,
+        "mode": "mask",
+        "recipient": "e" * 64,
+        "digest": req["digest"],
+    }
+    prior = post(client, a, "card", mask)
+    tagged = data | {"journalPeople": {f"member:{req['family']}:{req['recipient']}": "成人"}}
+    write(client, a, original, json.dumps(tagged))
+    post(client, a, "card", mask | {"record": original}, 403)
+    post(client, a, "card", mask, 403)
+    write(client, a, original, json.dumps(data), 1)
+    post(
+        client, a, "redact", mask | {"revision": prior["revision"], "allow": True, "boxes": []}, 403
+    )
+    if animated:
+        post(client, a, "permissions", req, 422)
+    else:
+        assert not post(client, a, "permissions", req)["subjects"]
+    post(client, a, "share-record", req, 422 if animated else 200)

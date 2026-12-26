@@ -1434,7 +1434,7 @@
             "type": "string"
           },
           "mode": {
-            "pattern": "^(compose|carousel|export)$",
+            "pattern": "^(compose|carousel|export|mask|maskVideo)$",
             "title": "Mode",
             "type": "string"
           },
@@ -6508,6 +6508,165 @@
           "role"
         ],
         "title": "ManagerSummary",
+        "type": "object"
+      },
+      "MaskBox": {
+        "additionalProperties": false,
+        "properties": {
+          "bottom": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Bottom",
+            "type": "integer"
+          },
+          "left": {
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Left",
+            "type": "integer"
+          },
+          "right": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Right",
+            "type": "integer"
+          },
+          "top": {
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Top",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "left",
+          "top",
+          "right",
+          "bottom"
+        ],
+        "title": "MaskBox",
+        "type": "object"
+      },
+      "MaskFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "MaskFrame",
+        "type": "object"
+      },
+      "MaskJob": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "default": false,
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "boxes": {
+            "items": {
+              "$ref": "#/components/schemas/MaskBox"
+            },
+            "maxItems": 16,
+            "title": "Boxes",
+            "type": "array"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "mode": {
+            "pattern": "^(compose|carousel|export|mask|maskVideo)$",
+            "title": "Mode",
+            "type": "string"
+          },
+          "recipient": {
+            "default": "",
+            "pattern": "^([a-f0-9]{64})?$",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "revision": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "record",
+          "digest",
+          "mode",
+          "boxes"
+        ],
+        "title": "MaskJob",
+        "type": "object"
+      },
+      "MaskResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "title": "Data",
+            "type": "string"
+          },
+          "extension": {
+            "title": "Extension",
+            "type": "string"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/MaskFrame"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "frames",
+          "width",
+          "height",
+          "data",
+          "extension"
+        ],
+        "title": "MaskResult",
         "type": "object"
       },
       "MealGuest": {
@@ -25653,6 +25812,79 @@
           }
         ],
         "summary": "Read"
+      }
+    },
+    "/v1/photos/redact": {
+      "post": {
+        "operationId": "redactMedia",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaskJob"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Redact Media"
       }
     },
     "/v1/photos/review-record": {

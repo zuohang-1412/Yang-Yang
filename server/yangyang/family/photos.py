@@ -20,13 +20,14 @@ from yangyang.children.api import verified_guardians
 from yangyang.children.models import GuardianVerification
 from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import DeviceSession, Person
-from yangyang.identity.records import PhotoProtection, PrivateRecord, PrivateVideoBlock
+from yangyang.identity.records import MaskSubject, PhotoProtection, PrivateRecord, PrivateVideoBlock
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
 from .assign import roster
 from .elder_models import ElderInvitation, ElderLink
 from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
+from .redaction import MaskBox, MaskResult, render
 
 router = APIRouter(
     prefix="/v1/photos", responses={n: {"model": Problem} for n in (401, 403, 409, 422)}
@@ -160,10 +161,15 @@ def media_board(body, current, db, grant):
     )
 
 
-def preview(raw):
+def preview(raw, *, protection_only=False):
     try:
-        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as image:
-            if image.width * image.height > 20000000 or getattr(image, "is_animated", False):
+        formats = ["JPEG", "PNG", "WEBP"]
+        if protection_only:
+            formats.append("GIF")
+        with Image.open(io.BytesIO(raw), formats=formats) as image:
+            if image.width * image.height > 20000000 or (
+                not protection_only and getattr(image, "is_animated", False)
+            ):
                 raise ValueError
             image.thumbnail((320, 320))
             clean = ImageOps.exif_transpose(image).convert("RGB")
@@ -1124,13 +1130,49 @@ def movie_frame(body: MovieFrame, current: Current, db: DB) -> PhotoPermissions:
 
 
 class CardFrame(MovieFrame):
-    mode: str = Field(pattern="^(compose|carousel|export)$")
+    @property
+    def video(self):
+        return self.mode == "maskVideo"
+
+    mode: str = Field(pattern="^(compose|carousel|export|mask|maskVideo)$")
     recipient: str = Field(default="", pattern="^([a-f0-9]{64})?$")
+
+
+class MaskJob(CardFrame):
+    boxes: list[MaskBox] = Field(max_length=16)
+
+
+@router.post("/redact", operation_id="redactMedia")
+def redact_media(body: MaskJob, current: Current, db: DB) -> MaskResult:
+    if (
+        body.mode not in ("mask", "maskVideo")
+        or not body.revision
+        or body.subject
+        or not body.allow
+    ):
+        raise HTTPException(422, "invalid_input")
+    card_frame(body, current, db)
+    raw, _ = checked_attachment(db, lock_self(db, current)[0], body)
+    db.rollback()
+    try:
+        result = render(raw, body.video, body.boxes)
+    except (
+        ValueError,
+        OSError,
+        IndexError,
+        SyntaxError,
+        OverflowError,
+        av.FFmpegError,
+        Image.DecompressionBombError,
+    ):
+        raise HTTPException(422, "unsupported_media") from None
+    card_frame(body, current, db)
+    return result
 
 
 @router.post("/card", operation_id="cardFrame")
 def card_frame(body: CardFrame, current: Current, db: DB) -> PhotoPermissions:
-    if (body.mode == "export") != bool(body.recipient):
+    if (body.mode in ("export", "mask", "maskVideo")) != bool(body.recipient):
         raise HTTPException(422, "recipient_required")
     return creation_permissions(body, current, db, editing=True)
 
@@ -1141,16 +1183,46 @@ def creation_permissions(
     account, _ = lock_self(db, current)
     check(body, current, db)
     checked_attachment(db, account, body)
+    if body.video:
+        # Old rows may predate protection. Include untouched copies (even in
+        # trash) before computing the stamp or recording any new decision.
+        from yangyang.identity.records import protect_photo
+
+        for payload in db.scalars(
+            select(PrivateRecord.payload).where(
+                PrivateRecord.owner == account.account_id,
+                PrivateRecord.kind == "diary",
+                PrivateRecord.video == body.digest,
+            )
+        ):
+            sibling = loads(payload)
+            if any(
+                k in sibling
+                for k in ("permissions", "exportAllowed", "revoked", "expiresAt", "preview")
+            ) or sibling.get("viewOnly"):
+                raise HTTPException(403, "photo_protected")
+            protect_photo(db, account.account_id, sibling, video=body.digest)
     policy = protection(db, account.account_id, body.digest)
     row = db.get(PrivateRecord, (account.account_id, "diary", body.record))
     data = loads(row.payload)
     tags = set(data.get("journalPeople") or {})
+    if isinstance(body, CardFrame) and body.mode == "mask":
+        tags.update(
+            db.scalars(
+                select(MaskSubject.subject).where(
+                    MaskSubject.owner == account.account_id, MaskSubject.digest == body.digest
+                )
+            )
+        )
     if data.get("memberKey") is not None:
         tags.add(data["memberKey"])
     if (
         any(k in data for k in ("permissions", "exportAllowed", "revoked", "expiresAt"))
         or data.get("viewOnly")
-        or data.get("photoHash") not in (None, sha256(data["photo"].encode()).hexdigest())
+        or (
+            not body.video
+            and data.get("photoHash") not in (None, sha256(data["photo"].encode()).hexdigest())
+        )
     ):
         raise HTTPException(403, "photo_protected")
     # A received preview cannot become an original by changing the family or
@@ -1160,7 +1232,7 @@ def creation_permissions(
     own_memberships = select(Membership.member_ref).where(
         Membership.person_id == current[2].person_id
     )
-    for grant in (PhotoGrant, CoupleGrant):
+    for grant in (PhotoGrant, CoupleGrant, VideoGrant):
         if db.scalar(
             select(grant.asset)
             .where(grant.recipient.in_(own_memberships), grant.digest == body.digest)

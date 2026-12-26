@@ -13,13 +13,22 @@ const prompts = {
   '购物清单': '每行一项，最多 30 项',
   '日程': '开始时间 YYYY-MM-DD HH:mm',
 };
-Future<String> readPhoto(XFile file) async {
-  const error = FormatException('请选择不超过 4 MB 的有效 PNG 或 JPEG 图片');
+Future<String> readPhoto(XFile file, {bool journal = false}) async {
+  final error = FormatException(
+    journal
+        ? '请选择不超过 4 MB 的有效 PNG、JPEG 或 GIF 图片'
+        : '请选择不超过 4 MB 的有效 PNG 或 JPEG 图片',
+  );
   if (await file.length() > 4194304) throw error;
   final bytes = await file.readAsBytes();
   if (bytes.length < 8 ||
       bytes.length > 4194304 ||
-      !(bytes[0] == 137 && bytes[1] == 80 ||
+      !(journal &&
+              const [
+                "GIF87a",
+                "GIF89a",
+              ].contains(String.fromCharCodes(bytes.take(6))) ||
+          bytes[0] == 137 && bytes[1] == 80 ||
           bytes[0] == 255 && bytes[1] == 216)) {
     throw error;
   }
