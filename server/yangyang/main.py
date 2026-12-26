@@ -38,6 +38,7 @@ from .family.elders import router as elder_router
 from .family.expenses import router as expense_router
 from .family.photos import router as photos_router
 from .family.relations import router as relations_router
+from .health import router as health_router
 from .identity.api import router
 from .identity.closure import router as closure_router
 from .identity.personal_entries import router as private_entries_router
@@ -86,6 +87,7 @@ def create_app(*, engine=None):
     app.include_router(reviews_router)
     app.include_router(solo_router)
     app.include_router(care_router)
+    app.include_router(health_router)
 
     @app.middleware("http")
     async def no_cache(request, call_next):
