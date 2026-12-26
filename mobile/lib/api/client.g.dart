@@ -3381,6 +3381,7 @@ final class Grant {
 
 final class GrowthCard {
   const GrowthCard({
+    this.readingTarget = '',
     required this.teeth,
     required this.toothRevision,
     this.clinicDay = '',
@@ -3393,6 +3394,7 @@ final class GrowthCard {
     required this.ticket,
     required this.entries,
   });
+  final String readingTarget;
   final List<Tooth> teeth;
   final int toothRevision;
   final String clinicDay;
@@ -3405,6 +3407,7 @@ final class GrowthCard {
   final String ticket;
   final List<GrowthRecord> entries;
   factory GrowthCard.fromJson(Map<String, dynamic> data) => GrowthCard(
+    readingTarget: (data['readingTarget'] ?? '') as String,
     teeth: (data['teeth'] as List)
         .map((item) => Tooth.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -3422,6 +3425,7 @@ final class GrowthCard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'readingTarget': readingTarget,
     'teeth': teeth.map((item) => item.toJson()).toList(),
     'toothRevision': toothRevision,
     'clinicDay': clinicDay,
@@ -6488,6 +6492,27 @@ final class QuotaUpload {
     content: data['content'] as String,
   );
   Map<String, dynamic> toJson() => {'sample': sample, 'content': content};
+}
+
+final class ReadingInput {
+  const ReadingInput({
+    required this.ticket,
+    required this.requestId,
+    this.quote = '',
+  });
+  final String ticket;
+  final String requestId;
+  final String quote;
+  factory ReadingInput.fromJson(Map<String, dynamic> data) => ReadingInput(
+    ticket: data['ticket'] as String,
+    requestId: data['requestId'] as String,
+    quote: (data['quote'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'requestId': requestId,
+    'quote': quote,
+  };
 }
 
 final class Receipt {
@@ -10980,6 +11005,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth/tooth',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GrowthResult> finishReading(ReadingInput body, String token) async {
+    return GrowthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth/reading',
         body: body.toJson(),
         token: token,
       ),

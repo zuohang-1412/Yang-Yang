@@ -17,7 +17,8 @@ import 'growth_reference.dart';
 import 'review_screen_state.dart';
 
 class GrowthScreen extends ConsumerStatefulWidget {
-  const GrowthScreen({super.key});
+  const GrowthScreen({super.key, this.readingTarget});
+  final String? readingTarget;
   @override
   ConsumerState<GrowthScreen> createState() => _GrowthState();
 }
@@ -53,7 +54,11 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
     final result = await ref
         .read(identityProvider)
         .authenticated((api, t) => api.myGrowth(t));
-    return result;
+    final target = widget.readingTarget;
+    if (target == null) return result;
+    return GrowthList(
+      items: result.items.where((c) => c.readingTarget == target).toList(),
+    );
   }
 
   @override
@@ -252,6 +257,83 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
     );
   }
 
+  Future<void> reading(GrowthCard card) async {
+    var quote = '';
+    var selected = false;
+    var finished = false;
+    if (!await confirm(
+      (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text(selected ? '猜猜下一页' : '亲子共读'),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${card.family} · ${card.child}'),
+              if (!selected)
+                OutlinedButton(
+                  onPressed: () => update(() => selected = true),
+                  child: const Text('猜猜下一页'),
+                )
+              else ...[
+                const Text('材料：一本孩子喜欢的绘本'),
+                const Text('一起读到有趣的地方，先别翻页，问问孩子：'),
+                const Text('你猜下一页会发生什么？'),
+                if (finished) ...[
+                  TextField(
+                    maxLength: 40,
+                    onChanged: (value) => quote = value,
+                    decoration: InputDecoration(
+                      labelText: '${card.child}的原话（选填）',
+                    ),
+                  ),
+                  Text('由我记录，本家可见：${card.viewers}。保存后不能修改。'),
+                ],
+              ],
+              const Text('跳过不记活动，也不扣分。'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('跳过'),
+            ),
+            if (selected && !finished)
+              FilledButton(
+                onPressed: () => update(() => finished = true),
+                child: const Text('共读结束'),
+              ),
+            if (finished)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('保存这次共读'),
+              ),
+          ],
+        ),
+      ),
+    )) {
+      return;
+    }
+    final input = ReadingInput(
+      ticket: card.ticket,
+      requestId: const Uuid().v4(),
+      quote: quote.trim(),
+    );
+    await refresh(
+      submit: () async {
+        try {
+          await ref
+              .read(identityProvider)
+              .authenticated((api, t) => api.finishReading(input, t));
+          return '已记录这次共读';
+        } on ApiFailure catch (e) {
+          if (e.code == 'growth_unavailable') return '代管权已变化，未记录共读';
+          return '未确认保存结果，请刷新核对历史记录再操作';
+        }
+      },
+    );
+  }
+
   Future<void> record(GrowthCard card, String activity) async {
     if (!await confirm(
       (context) => AlertDialog(
@@ -422,10 +504,16 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                                     : '登记疫苗接种',
                               ),
                             ),
+                            FilledButton.tonal(
+                              onPressed: () => reading(c),
+                              child: const Text('亲子共读'),
+                            ),
                             for (final e in labels.entries)
                               OutlinedButton(
                                 onPressed: () => record(c, e.key),
-                                child: Text(e.value),
+                                child: Text(
+                                  e.key == 'read' ? '快速记共读' : e.value,
+                                ),
                               ),
                           ],
                         ),
@@ -473,6 +561,10 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                                 ? r.fact
                                 : '登记时间：${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
                           ),
+                          if (r.activity == 'read' && r.fact.isNotEmpty)
+                            Text(
+                              '${r.fact.contains("孩子说「") ? "说话人" : "参与孩子"}：${c.child} · 记录人：${r.recorder.isEmpty ? "不可见" : r.recorder}',
+                            ),
                           for (final target in r.targets)
                             TextButton(
                               onPressed: busy

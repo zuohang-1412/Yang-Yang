@@ -1,3 +1,4 @@
+import 'children/presentation/growth_screen.dart';
 import 'arrangement.dart';
 import 'visit_timeline.dart';
 import 'care_trends.dart';
@@ -359,11 +360,17 @@ class _ChildHomeState extends State<ChildHome> with WidgetsBindingObserver {
                             ),
                           ),
                         )
-                      : null,
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                GrowthScreen(readingTarget: row.key.target),
+                          ),
+                        ),
                   subtitle: Text(
                     entry == HomeEntry.feeding
                         ? row.key.label
-                        : '${row.key.label}\n已保留入口，记录功能尚未开放。',
+                        : '${row.key.label}\n亲子共读 · 猜猜下一页',
                   ),
                 ),
         if (inline) ...[
