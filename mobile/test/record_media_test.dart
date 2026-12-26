@@ -239,12 +239,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('相册'));
     await t.pumpAndSettle();
+    expect(find.text('画作原件'), findsOneWidget);
     expect(find.textContaining('家人分享 ·'), findsNothing);
     expect(find.text('我分享的'), findsNothing);
     await t.tap(find.byKey(const ValueKey('filter-sharing')));
     await t.pumpAndSettle();
     await t.tap(find.text('我分享的'));
     await t.pumpAndSettle();
+    expect(find.text('画作原件'), findsNothing);
     // Legacy uploads have no date. Don't assign them to today.
     expect(find.byKey(const ValueKey('sent-media-old')), findsNothing);
     await t.tap(find.text('查看所有日期'));

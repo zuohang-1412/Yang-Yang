@@ -46,7 +46,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>扫描当面出示的伴侣邀请二维码</string>
+	<string>拍摄孩子的画作或扫描当面出示的伴侣邀请二维码</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

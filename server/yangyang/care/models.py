@@ -207,3 +207,17 @@ class Enrollment(Base):
     content: Mapped[str] = mapped_column(Text)
     revision: Mapped[int]
     invitation: Mapped[UUID | None]
+
+
+class Artwork(Base):
+    __tablename__ = "artworks"
+    owner: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    family: Mapped[UUID]
+    child: Mapped[UUID]
+    authorization: Mapped[UUID]
+    artist: Mapped[str] = mapped_column(Text)
+    recorder: Mapped[str] = mapped_column(Text)
+    created: Mapped[str] = mapped_column(Text)
+    words: Mapped[str] = mapped_column(Text)
+    original: Mapped[str] = mapped_column(Text)
