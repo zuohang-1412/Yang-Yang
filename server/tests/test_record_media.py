@@ -310,6 +310,12 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
     record = str(uuid4())
     data = create(client, a, record)
     req = share(client, a, record) | {"access": "preview"}
+    plain = {k: req[k] for k in ("family", "member", "record", "digest")}
+    own = post(client, a, "movie", plain)
+    assert not own["subjects"]
+    plain["revision"] = own["revision"]
+    post(client, a, "movie", plain, 403)
+    post(client, a, "movie", plain | {"allow": True})
     family = req["family"]
     with engine.begin() as conn:
         refs = list(
@@ -326,6 +332,7 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
     write(client, a, record, json.dumps(data), 1)
     tags.popitem()
     write(client, a, record, json.dumps(data), 2)
+    post(client, a, "movie", plain | {"allow": True}, 409)
     post(client, a, "share-record", req, 403)
     copy = str(uuid4())
     create(client, a, copy)
@@ -367,6 +374,21 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
     post(client, a, "review-record", req, 403)
     post(client, a, "decision", decide(1, True))
     post(client, a, "review-record", req | {"access": "original"}, 403)
+    frame = {k: req[k] for k in ("family", "member", "record", "digest")}
+    state = post(client, a, "movie", frame)
+    assert len(state["subjects"]) == 2
+    assert not any(r["allowed"] for r in state["subjects"])
+    post(client, b, "movie", frame, 403)
+    post(client, a, "movie", frame | {"digest": "0" * 64}, 409)
+    for subject in state["subjects"]:
+        vote = frame | {"subject": subject["key"], "revision": state["revision"], "allow": True}
+        state = post(client, a, "movie", vote)
+        post(client, a, "movie", vote, 409)
+    assert all(r["allowed"] for r in state["subjects"])
+    locked = frame | {"revision": state["revision"]}
+    post(client, a, "movie", locked)
+    post(client, a, "movie", vote | {"revision": state["revision"], "allow": False})
+    post(client, a, "movie", locked, 409)
     view = post(client, a, "review-record", req)
     assert view["count"] == 2
     assert b"private-location" not in base64.b64decode(view["image"])
@@ -387,6 +409,16 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
     assert post(client, a, "share-record", confirm) == item
     read = scope(client, b) | {"asset": req["asset"], "kind": "preview", "version": 1}
     assert post(client, b, "read", read)["data"] == view["image"]
+    received = str(uuid4())
+    write(
+        client,
+        b,
+        received,
+        json.dumps({"author": b["profile"]["yangyangId"], "body": "", "photo": view["image"]}),
+    )
+    post(
+        client, b, "movie", scope(client, b) | {"record": received, "digest": thumb["digest"]}, 403
+    )
     post(client, b, "read", read | {"kind": "original"}, 403)
     post(client, a, "decision", decide(0, False))
     post(client, b, "read", read, 403)
