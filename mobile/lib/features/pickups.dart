@@ -165,6 +165,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
         requestId: row.requestId,
         revision: row.revision,
         action: verb,
+        familyId: row.familyId,
+        childRef: row.childRef,
         recipientRef: target,
       ),
     ),
@@ -181,6 +183,15 @@ class _State extends State<_Page> with WidgetsBindingObserver {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(row.status),
+          if (row.confirmedAt.isNotEmpty) ...[
+            Text(
+              '${row.side == "owner" ? row.confirmedBy : "你"} 于 ${stamp(DateTime.parse(row.confirmedAt))} 确认',
+            ),
+            const Text('仅供家人核对，不作入园凭证或出席记录。'),
+          ] else if (row.side == 'active') ...[
+            const Text('请在实际接到孩子后确认。确认后不能撤销或换人。'),
+            action(row, '确认已接到孩子', 'confirm'),
+          ],
           if (row.side != 'owner')
             Text(
               '地点仅在接受后可见，最晚至 ${stamp(DateTime.parse(row.at).add(const Duration(hours: 2)))}。',
@@ -196,7 +207,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
               ],
             ),
           ],
-          if (row.side == 'owner') ...[
+          if (row.side == 'owner' && row.confirmedAt.isEmpty) ...[
             if (row.active.isNotEmpty) Text('当前接送人 · ${row.active}'),
             if (row.pending.isNotEmpty) Text('等待 ${row.pending} 接受'),
             const Text('换人后，等新接送人接受才切换。撤销将同时取消邀请。'),

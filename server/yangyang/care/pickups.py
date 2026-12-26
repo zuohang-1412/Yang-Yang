@@ -43,6 +43,8 @@ class PickupView(Model):
     child: str
     at: AwareDatetime
     place: str
+    confirmed_at: str
+    confirmed_by: str
     status: str
     side: Literal["owner", "active", "pending"]
     active_ref: str
@@ -125,12 +127,16 @@ def pickups(current: Current, db: DB, response: Response) -> PickupList:
                 at=p.at,
                 place="" if side == "pending" else p.place,
                 side=side,
-                closed=closed,
+                closed=closed or bool(p.confirmed_at),
+                confirmed_at=p.confirmed_at.isoformat() if p.confirmed_at else "",
+                confirmed_by=p.confirmed_by if p.confirmed_at and side == "owner" else "",
                 active_ref=str(a.recipient_ref) if a and side == "owner" else "",
                 pending_ref=str(b.recipient_ref) if b and side == "owner" else "",
                 active=f"{a.recipient_name}（{a.yangyang_id}）" if a and side == "owner" else "",
                 pending=f"{b.recipient_name}（{b.yangyang_id}）" if b and side == "owner" else "",
-                status="待核对"
+                status="已接到"
+                if p.confirmed_at
+                else "待核对"
                 if closed
                 else "等待接受"
                 if side == "pending"
@@ -173,7 +179,37 @@ def change_pickup(body: PickupRequest, current: Current, db: DB, response: Respo
             at=at,
             revision=0,
         )
-    elif not p or p.revision != body.revision:
+    elif body.action == "confirm":
+        if not p or not p.active or actor == p.owner:
+            raise conflict
+        replay = p.confirmed_at is not None
+        if p.revision != body.revision + int(replay) or (replay and p.confirmer != actor):
+            raise conflict
+        locked = lock_scope(db, p.owner, actor, p.family)
+        target = locked.where(ElderLink.invitation_id == p.active, ElderLink.child_id == p.child)
+        if not db.execute(target).one_or_none():
+            raise conflict
+        # 行锁等待期间代管时段可能结束，取得所有锁后重新计算资格。
+        source = db.execute(target).one_or_none()
+        now = datetime.now(UTC)
+        if (
+            not source
+            or now >= current[0].expires_at
+            or now >= p.at + timedelta(hours=2)
+            or body.family_id not in ("", str(p.family))
+            or body.child_ref not in ("", str(source.child_ref))
+            or body.recipient_ref not in ("", str(source.recipient_ref))
+        ):
+            raise conflict
+        if not replay:
+            p.confirmed_at = now
+            p.confirmer = actor
+            p.confirmed_by = f"{source.recipient_name}（{source.yangyang_id}）"
+            p.pending = None
+            p.revision += 1
+            db.commit()
+        return pickups(current, db, response)
+    elif not p or p.confirmed_at or p.revision != body.revision:
         raise conflict
     if body.action and actor == p.owner and not parent_source(db, current, p):
         raise conflict
