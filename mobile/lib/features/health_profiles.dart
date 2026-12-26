@@ -1,3 +1,4 @@
+import 'health_trends.dart';
 import 'system_health.dart';
 import 'health_timeline.dart';
 
@@ -301,6 +302,16 @@ class _HealthProfilesState extends State<HealthProfiles>
                         context,
                         MaterialPageRoute(
                           builder: (_) => SystemHealth(widget.repo, widget.me),
+                        ),
+                      );
+                    }),
+                  if (owner == widget.me)
+                    button('整理健康趋势与就诊问题', () {
+                      setState(clear);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => HealthTrends(widget.repo, widget.me),
                         ),
                       );
                     }),

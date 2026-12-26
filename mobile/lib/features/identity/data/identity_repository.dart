@@ -885,6 +885,35 @@ class IdentityRepository {
     return result;
   }
 
+  Future<String> mealNotes(
+    String owner,
+    int revision,
+    bool Function() active, {
+    String? expected,
+    String? next,
+  }) async {
+    late String result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active()) throw const ApiFailure('session_changed');
+      }
+
+      await verify();
+      final key = _letterKey(owner, 'meal-notes');
+      result = await _store.read(key: key) ?? '{}';
+      await verify();
+      if (next != null) {
+        if (expected != result) throw const ApiFailure('session_changed');
+        await _store.write(key: key, value: next);
+        result = (await _store.read(key: key))!;
+        if (result != next) throw const ApiFailure('storage');
+        await verify();
+      }
+    });
+    return result;
+  }
+
   Future<String> systemSamples(
     String owner,
     int revision,
