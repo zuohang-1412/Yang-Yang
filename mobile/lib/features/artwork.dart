@@ -242,6 +242,80 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
     text: DateTime.now().toIso8601String().split('T').first,
   );
   String child = '', message = '正在核对…', request = const Uuid().v4();
+  List<ArtView> received = [];
+  ArtworkItem? picked;
+  ArtReader? reader;
+  void forgetChoice() {
+    picked = null;
+    reader = null;
+  }
+
+  Future<void> grant(ArtworkItem row, ArtReader? target) async {
+    if (writing) return;
+    setState(forgetChoice);
+    await sync(
+      ArtworkRequest(
+        requestId: row.requestId,
+        familyId: row.familyId,
+        childRef: row.childRef,
+        authorizationRef: row.authorizationRef,
+        created: row.created,
+        words: row.words,
+        original: '',
+        remove: false,
+        action: target == null ? 'withdraw' : 'share',
+        revision: row.revision,
+        recipientRef: target?.ref ?? '',
+      ),
+    );
+  }
+
+  List<Widget> sharing(ArtworkItem row) {
+    final target = reader;
+    if (row.reader.isNotEmpty) {
+      return [
+        Text('仅分享给 ${row.reader}'),
+        TextButton(
+          onPressed: () => grant(row, null),
+          child: const Text('撤回分享'),
+        ),
+      ];
+    }
+    if (picked?.requestId != row.requestId) {
+      return [
+        TextButton(
+          onPressed: () => setState(() {
+            confirm = null;
+            picked = row;
+            reader = null;
+          }),
+          child: const Text('请孩子挑选作品'),
+        ),
+      ];
+    }
+    return [
+      const Text('愿意把这幅画和原话给谁看？'),
+      TextButton(
+        onPressed: () => setState(forgetChoice),
+        child: const Text('孩子不愿分享，留在这里'),
+      ),
+      if (row.readers.isEmpty) const Text('还没有为这个孩子确认的长辈'),
+      for (final r in row.readers)
+        ChoiceChip(
+          label: Text(r.name),
+          selected: target?.ref == r.ref,
+          onSelected: (value) => setState(() => reader = value ? r : null),
+        ),
+      if (target != null) ...[
+        Text('预览 · 仅给 ${target.name} 看上面的画、原话和署名。请检查画面和文字里的隐私。撤回无法收回截图。'),
+        FilledButton(
+          onPressed: () => grant(row, target),
+          child: const Text('孩子同意，分享这幅'),
+        ),
+      ],
+    ];
+  }
+
   String? image, confirm;
   bool album = false;
   int epoch = 0;
@@ -275,6 +349,8 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
       confirm = null;
       children = [];
       rows = [];
+      received = [];
+      forgetChoice();
 
       busy = false;
       message = ended ? '账号已变化，请返回' : '等待联网核对';
@@ -328,6 +404,21 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
       setState(() {
         final prior = chosen;
         rows = result.items;
+        received = result.received;
+        final choice = picked;
+        if (choice != null &&
+            !rows.any(
+              (r) =>
+                  r.requestId == choice.requestId &&
+                  r.revision == choice.revision &&
+                  r.authorizationRef == choice.authorizationRef &&
+                  (reader == null ||
+                      r.readers.any(
+                        (a) => a.ref == reader!.ref && a.name == reader!.name,
+                      )),
+            )) {
+          forgetChoice();
+        }
         if (semester &&
             (chosen.length != selected.length ||
                 prior.any(
@@ -348,6 +439,8 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
         setState(() {
           cancel();
           rows = [];
+          received = [];
+          forgetChoice();
           children = [];
           confirm = null;
           message = '暂时无法核对，请联网检查权限、日期和图片格式';
@@ -442,6 +535,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                 onPressed: () => setState(() {
                   reset();
                   confirm = null;
+                  forgetChoice();
                   semester = true;
                   period = '';
                 }),
@@ -455,6 +549,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                       label: Text(mode ? '照片相册' : '作品集'),
                       selected: album == mode,
                       onSelected: (_) => setState(() {
+                        forgetChoice();
                         album = mode;
                         confirm = null;
                       }),
@@ -509,7 +604,20 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
               ],
             ],
           ],
-          if ((semester ? candidates : rows).isEmpty)
+          if (!semester && !album)
+            for (final view in received)
+              Card(
+                child: Column(
+                  children: [
+                    const Text('家人分享的画'),
+                    SizedBox(height: 210, child: _Proof(view.preview)),
+                    Text('创作者 ${view.artist} · 记录人 ${view.recorder}'),
+                    if (view.words.isNotEmpty) Text('「${view.words}」'),
+                  ],
+                ),
+              ),
+          if ((semester ? candidates : rows).isEmpty &&
+              (semester || album || received.isEmpty))
             const Center(child: Text('暂无作品')),
           for (final row in semester ? (preview ? chosen : candidates) : rows)
             Card(
@@ -517,11 +625,21 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   children: [
-                    SizedBox(height: 210, child: _Proof(row.original)),
+                    SizedBox(
+                      height: 210,
+                      child: _Proof(
+                        !semester &&
+                                !album &&
+                                picked?.requestId == row.requestId
+                            ? row.preview
+                            : row.original,
+                      ),
+                    ),
                     Text('创作者 ${row.artist} · 记录人 ${row.recorder}'),
                     Text('创作日期 ${row.created}'),
                     if (!album && row.words.isNotEmpty) Text('「${row.words}」'),
                     if (album) Text('原件编号 ${row.requestId}'),
+                    if (!semester && !album && confirm == null) ...sharing(row),
                     if (semester) ...[
                       if (!preview)
                         CheckboxListTile(
@@ -537,7 +655,7 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                           }),
                         ),
                     ] else if (confirm == row.requestId) ...[
-                      const Text('作品集与照片相册会同时移除这份原件和原话，无法恢复。'),
+                      const Text('作品集与照片相册会撤回分享并同时移除这份原件和原话，无法恢复。'),
                       TextButton(
                         onPressed: () => setState(() => confirm = null),
                         child: const Text('取消'),
@@ -559,8 +677,10 @@ class _State extends State<ArtworkPage> with WidgetsBindingObserver {
                       ),
                     ] else
                       TextButton(
-                        onPressed: () =>
-                            setState(() => confirm = row.requestId),
+                        onPressed: () => setState(() {
+                          forgetChoice();
+                          confirm = row.requestId;
+                        }),
                         child: const Text('删除原件'),
                       ),
                   ],

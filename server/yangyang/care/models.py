@@ -221,3 +221,5 @@ class Artwork(Base):
     created: Mapped[str] = mapped_column(Text)
     words: Mapped[str] = mapped_column(Text)
     original: Mapped[str] = mapped_column(Text)
+    invitation: Mapped[UUID | None]
+    revision: Mapped[int] = mapped_column(server_default=text("0"))
