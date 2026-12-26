@@ -105,6 +105,13 @@ def test_lost_relation(client, engine):
     post(client, first, URL, {"requestId": data["requestId"], "revision": 1, "action": "accept"})
     with engine.begin() as db:
         db.execute(text("delete from elder_links where family_id=:id"), {"id": data["familyId"]})
+    post(
+        client,
+        first,
+        URL,
+        {"requestId": data["requestId"], "action": "confirm", "revision": 2},
+        409,
+    )
     assert not items(client, first, URL)
     assert items(client, owner, URL)[0]["status"] == "待重新安排"
     with engine.begin() as db:
@@ -187,17 +194,24 @@ def test_nonempty_downgrade(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0098")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0099"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0100"
         assert conn.scalar(text("select count(*) from pickups")) > 0
 
 
-def test_deadline_during_scope_lock(client, engine, monkeypatch):
+@pytest.mark.parametrize("confirm", [False, True])
+def test_deadline_during_scope_lock(client, engine, monkeypatch, confirm):
     from datetime import UTC, datetime, timedelta
 
     from yangyang.care import pickups
 
-    owner, first, data = sample(client, engine, 8581)
+    owner, first, data = sample(client, engine, 8661 if confirm else 8581)
     deadline = datetime.fromisoformat(data["at"])
+
+    if confirm:
+        post(
+            client, first, URL, {"requestId": data["requestId"], "action": "accept", "revision": 1}
+        )
+        deadline += timedelta(hours=2)
 
     class Clock:
         current = deadline - timedelta(seconds=1)
@@ -217,9 +231,190 @@ def test_deadline_during_scope_lock(client, engine, monkeypatch):
     monkeypatch.setattr(pickups, "datetime", Clock)
     monkeypatch.setattr(pickups, "lock_scope", wait)
     post(
-        client, first, URL, {"requestId": data["requestId"], "revision": 1, "action": "accept"}, 409
+        client,
+        first,
+        URL,
+        {
+            "requestId": data["requestId"],
+            "revision": 2 if confirm else 1,
+            "action": "confirm" if confirm else "accept",
+        },
+        409,
     )
     assert Clock.current == deadline
     assert not items(client, first, URL)
     row = items(client, owner, URL)[0]
-    assert row["status"] == "待核对" and row["revision"] == 1
+    assert row["status"] == "待核对" and row["revision"] == (2 if confirm else 1)
+
+
+def test_confirmation(client, engine):
+    owner, first, data = sample(client, engine, 8591)
+    _, other, foreign = sample(client, engine, 8601)
+
+    def access():
+        space = items(client, first, "/v1/spaces")[0]
+        return items(client, first), post(
+            client,
+            first,
+            "/v1/photos/list",
+            {"family": space["familyId"], "member": space["member"]},
+        )
+
+    before = access()
+    req = {"requestId": data["requestId"], "revision": 1, "action": "confirm"}
+    post(client, first, URL, req, 409)
+    post(client, first, URL, req | {"action": "accept"})
+    req["revision"] = 2
+    for user in (owner, other):
+        post(client, user, URL, req, 409)
+    for key in ("familyId", "childRef"):
+        post(client, first, URL, req | {key: foreign[key]}, 409)
+    with engine.begin() as db:
+        db.execute(
+            text("update pickups set at=now()-interval '1 hour' where id=:id"),
+            {"id": data["requestId"]},
+        )
+    assert items(client, owner, URL)[0]["status"] == "待核对"
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: post(client, first, URL, req)["items"][0], range(2)))
+    assert results[0] == results[1] == post(client, first, URL, req)["items"][0]
+    row = items(client, owner, URL)[0]
+    assert row["status"] == "已接到" and row["revision"] == 3 and row["confirmedAt"]
+    assert row["confirmedBy"] == row["active"]
+    assert before == access()
+    assert all(r["requestId"] != data["requestId"] for r in items(client, other, URL))
+    for verb in ("revoke", "invite"):
+        post(
+            client,
+            owner,
+            URL,
+            req | {"revision": 3, "action": verb, "recipientRef": data["recipientRef"]},
+            409,
+        )
+    with engine.begin() as db:
+        db.execute(
+            text("update pickups set at=now()-interval '2 hours' where id=:id"),
+            {"id": data["requestId"]},
+        )
+    assert not items(client, first, URL)
+    post(client, first, URL, req, 409)
+    assert items(client, owner, URL)[0]["confirmedAt"] == row["confirmedAt"]
+
+
+@pytest.mark.parametrize("verb,n", [("accept", 8631), ("revoke", 8641), ("confirm", 8671)])
+def test_confirm_race(client, engine, verb, n):
+    owner, first, data = sample(client, engine, n)
+    second = register(client, n + 3)
+    respond(
+        client,
+        second,
+        send_elder(client, owner, draft(client, owner, second, "maternal_grandfather")),
+    )
+    a = data["recipientRef"]
+    b = request_for(client, owner, second)["recipientRef"]
+
+    def act(user, action, revision, status=200, target=""):
+        return post(
+            client,
+            user,
+            URL,
+            {
+                "requestId": data["requestId"],
+                "revision": revision,
+                "action": action,
+                "recipientRef": target,
+            },
+            status,
+        )
+
+    act(first, "accept", 1)
+    act(owner, "invite", 2, target=b)
+    act(second, "accept", 3)
+    act(first, "confirm", 4, 409)
+    act(owner, "invite", 4, target=a)
+    act(first, "accept", 5)
+    act(first, "confirm", 2, 409)
+    if verb == "confirm":
+        assert act(first, "confirm", 6)["items"][0]["status"] == "已接到"
+        return
+    act(owner, "invite", 6, target=b)
+
+    def run(user, action):
+        return client.post(
+            URL,
+            headers=bearer(user),
+            json={"requestId": data["requestId"], "revision": 7, "action": action},
+        ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        tasks = [
+            pool.submit(run, first, "confirm"),
+            pool.submit(run, second if verb == "accept" else owner, verb),
+        ]
+        results = [f.result() for f in tasks]
+    assert sorted(results) == [200, 409]
+    row = items(client, owner, URL)[0]
+    assert (row["status"] == "已接到") == (results[0] == 200)
+    assert not row["pending"] and row["revision"] == 8
+
+
+def test_returning_actor(client, engine):
+    owner, first, data = sample(client, engine, 8651)
+    req = {"requestId": data["requestId"], "action": "accept", "revision": 1}
+    post(client, first, URL, req)
+    post(client, owner, URL, req | {"action": "revoke", "revision": 2})
+    post(
+        client,
+        owner,
+        URL,
+        req | {"action": "invite", "revision": 3, "recipientRef": data["recipientRef"]},
+    )
+    post(client, first, URL, req | {"revision": 4})
+    post(client, first, URL, req | {"action": "confirm", "revision": 2}, 409)
+    assert (
+        post(client, first, URL, req | {"action": "confirm", "revision": 5})["items"][0]["status"]
+        == "已接到"
+    )
+
+
+def test_confirmation_waits_for_family(client, engine, monkeypatch):
+    from datetime import datetime, timedelta
+    from time import sleep
+
+    from yangyang.care import pickups
+
+    owner, first, data = sample(client, engine, 8681)
+    req = {"requestId": data["requestId"], "revision": 1, "action": "accept"}
+    post(client, first, URL, req)
+    deadline = datetime.fromisoformat(data["at"]) + timedelta(hours=2)
+
+    class Clock:
+        current = deadline - timedelta(seconds=1)
+
+        @classmethod
+        def now(cls, tz):
+            return cls.current
+
+    monkeypatch.setattr(pickups, "datetime", Clock)
+    with ThreadPoolExecutor(1) as pool:
+        with engine.begin() as lock:
+            lock.execute(
+                text("select 1 from families where family_id=:id for update"),
+                {"id": data["familyId"]},
+            ).one()
+            task = pool.submit(
+                post, client, first, URL, req | {"revision": 2, "action": "confirm"}, 409
+            )
+            for _ in range(200):
+                if lock.scalar(
+                    text(
+                        "select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid)))"
+                    )
+                ):
+                    break
+                sleep(0.01)
+            else:
+                pytest.fail("未观察到家庭锁等待")
+            Clock.current = deadline
+        task.result()
+    assert items(client, owner, URL)[0]["confirmedAt"] == ""

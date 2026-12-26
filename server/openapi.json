@@ -8922,6 +8922,14 @@
             "title": "Closed",
             "type": "boolean"
           },
+          "confirmedAt": {
+            "title": "Confirmedat",
+            "type": "string"
+          },
+          "confirmedBy": {
+            "title": "Confirmedby",
+            "type": "string"
+          },
           "familyId": {
             "format": "uuid",
             "title": "Familyid",
@@ -8970,6 +8978,8 @@
           "child",
           "at",
           "place",
+          "confirmedAt",
+          "confirmedBy",
           "status",
           "side",
           "activeRef",

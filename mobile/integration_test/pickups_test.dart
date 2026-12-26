@@ -106,6 +106,7 @@ void main() {
       expect(await repo.restore(), isNotNull);
       await open();
       await see(location);
+      await see('不作入园凭证');
       await repo.saveSession(await login(n + 2));
       await t.pump();
       expect(find.text(location), findsNothing);
@@ -172,7 +173,71 @@ void main() {
     );
     await see('暂无接送安排');
     expect(find.text(location), findsNothing);
-    await open(await login(n + 3));
+    final replacement = await login(n + 3);
+    await open(replacement);
     await see(location);
+    const confirm = '确认已接到孩子';
+    link.offline = true;
+    await hit(confirm);
+    await see('无法核对');
+    link.offline = false;
+    await see(confirm);
+    final accepted = (await api.pickups(replacement.token)).items.single;
+    expect(accepted.confirmedAt, isEmpty);
+    link.lose = true;
+    final count = link.writes;
+    await Scrollable.ensureVisible(
+      t.element(find.text(confirm)),
+      alignment: 0.5,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text(confirm));
+    await t.tap(find.text(confirm));
+    await see('无法核对');
+    expect(link.writes, count + 1);
+    await see('不作入园凭证');
+    expect(find.text(confirm), findsNothing);
+    final retry = PickupRequest(
+      requestId: accepted.requestId,
+      action: 'confirm',
+      revision: accepted.revision,
+    );
+    final done = (await api.changePickup(
+      retry,
+      replacement.token,
+    )).items.single;
+    expect(done.revision, accepted.revision + 1);
+    final guardian = await login(n);
+    await open(guardian);
+    await see('不作入园凭证');
+    expect(find.text('撤销本次安排'), findsNothing);
+    expect(find.text(confirm), findsNothing);
+    await hit('豆豆');
+    await t.enterText(find.byType(TextField), '虚构第二园');
+    await hit('家人${n + 3}');
+    await hit('发出本次邀请');
+    await see('等待 家人${n + 3}');
+    final current = (await api.pickups(replacement.token)).items
+        .singleWhere((r) => r.side == 'pending');
+    Future<void> change(String action, int revision) async {
+      await api.changePickup(
+        PickupRequest(
+          requestId: current.requestId,
+          action: action,
+          revision: revision,
+        ),
+        replacement.token,
+      );
+    }
+
+    await change('accept', 1);
+    await see('已接受，未确认接到');
+    await change('confirm', 2);
+    for (int i = 0; i < 80 && find.text('已接到').evaluate().length != 2; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('已接到'), findsNWidgets(2));
+    await open(replacement);
+    await see('不作入园凭证');
   });
 }

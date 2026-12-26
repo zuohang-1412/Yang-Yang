@@ -6511,6 +6511,8 @@ final class PickupView {
     required this.child,
     required this.at,
     required this.place,
+    required this.confirmedAt,
+    required this.confirmedBy,
     required this.status,
     required this.side,
     required this.activeRef,
@@ -6526,6 +6528,8 @@ final class PickupView {
   final String child;
   final String at;
   final String place;
+  final String confirmedAt;
+  final String confirmedBy;
   final String status;
   final String side;
   final String activeRef;
@@ -6541,6 +6545,8 @@ final class PickupView {
     child: data['child'] as String,
     at: data['at'] as String,
     place: data['place'] as String,
+    confirmedAt: data['confirmedAt'] as String,
+    confirmedBy: data['confirmedBy'] as String,
     status: data['status'] as String,
     side: data['side'] as String,
     activeRef: data['activeRef'] as String,
@@ -6557,6 +6563,8 @@ final class PickupView {
     'child': child,
     'at': at,
     'place': place,
+    'confirmedAt': confirmedAt,
+    'confirmedBy': confirmedBy,
     'status': status,
     'side': side,
     'activeRef': activeRef,

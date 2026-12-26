@@ -191,3 +191,6 @@ class Pickup(Base):
     active: Mapped[UUID | None]
     pending: Mapped[UUID | None]
     revision: Mapped[int]
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmer: Mapped[UUID | None]
+    confirmed_by: Mapped[str | None] = mapped_column(Text)
