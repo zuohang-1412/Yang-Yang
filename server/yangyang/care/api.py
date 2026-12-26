@@ -401,11 +401,10 @@ def child_positions(current: Current):
     )
 
 
-@router.get("/managed-children", operation_id="managedChildren")
-def managed_children(request: Request, current: Current, db: DB) -> ManagedChildren:
+def managed_rows(current: Current):
     positions = child_positions(current)
     now = func.statement_timestamp()
-    rows = (
+    return (
         select(
             Person.person_id,
             Family.family_id,
@@ -440,6 +439,11 @@ def managed_children(request: Request, current: Current, db: DB) -> ManagedChild
         )
         .order_by(Family.family_id, positions.c.child_number)
     )
+
+
+@router.get("/managed-children", operation_id="managedChildren")
+def managed_children(request: Request, current: Current, db: DB) -> ManagedChildren:
+    rows = managed_rows(current)
     items = []
     for row in db.execute(rows).mappings():
         fields = dict(row)
