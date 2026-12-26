@@ -196,7 +196,7 @@ def test_clinic(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0091")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0095"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0096"
         assert conn.execute(
             text(
                 "select day from clinic_changes where member_ref=("
@@ -260,7 +260,7 @@ def test_teeth(client, engine):
         {"position": p, "day": first["day"]} for p in [moved["position"], "UL1"]
     ]
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0095"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0096"
         rows = conn.execute(
             text(
                 "select revision,source,position,day from tooth_changes where member_ref="

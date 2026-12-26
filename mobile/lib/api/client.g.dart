@@ -8254,6 +8254,139 @@ final class StoredSample {
   Map<String, dynamic> toJson() => {'sample': sample, 'checksum': checksum};
 }
 
+final class StoryAction {
+  const StoryAction({
+    required this.event,
+    required this.action,
+    this.target = '',
+    this.day = '',
+    this.quote = '',
+  });
+  final String event;
+  final String action;
+  final String target;
+  final String day;
+  final String quote;
+  factory StoryAction.fromJson(Map<String, dynamic> data) => StoryAction(
+    event: data['event'] as String,
+    action: data['action'] as String,
+    target: (data['target'] ?? '') as String,
+    day: (data['day'] ?? '') as String,
+    quote: (data['quote'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'event': event,
+    'action': action,
+    'target': target,
+    'day': day,
+    'quote': quote,
+  };
+}
+
+final class StoryBoard {
+  const StoryBoard({required this.targets, required this.items});
+  final List<StoryTarget> targets;
+  final List<StoryItem> items;
+  factory StoryBoard.fromJson(Map<String, dynamic> data) => StoryBoard(
+    targets: (data['targets'] as List)
+        .map((item) => StoryTarget.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => StoryItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'targets': targets.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class StoryItem {
+  const StoryItem({
+    required this.target,
+    required this.event,
+    required this.day,
+    required this.primary,
+    required this.invited,
+    required this.mine,
+    required this.shared,
+    required this.closed,
+    required this.received,
+    required this.source,
+  });
+  final StoryTarget target;
+  final String event;
+  final String day;
+  final bool primary;
+  final bool invited;
+  final String mine;
+  final bool shared;
+  final bool closed;
+  final String received;
+  final String source;
+  factory StoryItem.fromJson(Map<String, dynamic> data) => StoryItem(
+    target: StoryTarget.fromJson(data['target'] as Map<String, dynamic>),
+    event: data['event'] as String,
+    day: data['day'] as String,
+    primary: data['primary'] as bool,
+    invited: data['invited'] as bool,
+    mine: data['mine'] as String,
+    shared: data['shared'] as bool,
+    closed: data['closed'] as bool,
+    received: data['received'] as String,
+    source: data['source'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'target': target.toJson(),
+    'event': event,
+    'day': day,
+    'primary': primary,
+    'invited': invited,
+    'mine': mine,
+    'shared': shared,
+    'closed': closed,
+    'received': received,
+    'source': source,
+  };
+}
+
+final class StoryResult {
+  const StoryResult({required this.saved});
+  final bool saved;
+  factory StoryResult.fromJson(Map<String, dynamic> data) =>
+      StoryResult(saved: data['saved'] as bool);
+  Map<String, dynamic> toJson() => {'saved': saved};
+}
+
+final class StoryTarget {
+  const StoryTarget({
+    required this.ticket,
+    required this.family,
+    required this.child,
+    required this.parent,
+    required this.elder,
+  });
+  final String ticket;
+  final String family;
+  final String child;
+  final String parent;
+  final String elder;
+  factory StoryTarget.fromJson(Map<String, dynamic> data) => StoryTarget(
+    ticket: data['ticket'] as String,
+    family: data['family'] as String,
+    child: data['child'] as String,
+    parent: data['parent'] as String,
+    elder: data['elder'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'family': family,
+    'child': child,
+    'parent': parent,
+    'elder': elder,
+  };
+}
+
 final class TemporaryRequest {
   const TemporaryRequest({
     required this.familyId,
@@ -11250,6 +11383,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/health/timeline',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<StoryBoard> familyStories(String token) async {
+    return StoryBoard.fromJson(
+      await transport.send('GET', '/v1/stories', token: token),
+    );
+  }
+
+  Future<StoryResult> changeStory(StoryAction body, String token) async {
+    return StoryResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/stories',
         body: body.toJson(),
         token: token,
       ),

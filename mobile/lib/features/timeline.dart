@@ -1,3 +1,4 @@
+import 'family_stories.dart';
 import 'first_moments.dart';
 
 import 'dart:async';
@@ -264,6 +265,7 @@ class _TimelineState extends State<LifeTimeline> with WidgetsBindingObserver {
           initialView: DiaryView.anniversaries,
         ),
         ArchiveTool.firsts => FirstMoments(widget.repo, widget.owner),
+        ArchiveTool.stories => FamilyStories(widget.repo, widget.owner),
         ArchiveTool.export => ArchiveFormats(widget.owner, widget.repo),
         ArchiveTool.duplicates => MediaReview(widget.owner, widget.repo),
         ArchiveTool.large => MediaReview(

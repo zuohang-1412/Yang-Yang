@@ -44,6 +44,7 @@ from .identity.closure import router as closure_router
 from .identity.personal_entries import router as private_entries_router
 from .identity.records import router as private_records_router
 from .knowledge import router as knowledge_router
+from .stories import router as stories_router
 from .timeline import router as timeline_router
 
 
@@ -90,6 +91,7 @@ def create_app(*, engine=None):
     app.include_router(solo_router)
     app.include_router(care_router)
     app.include_router(health_router)
+    app.include_router(stories_router)
 
     @app.middleware("http")
     async def no_cache(request, call_next):
