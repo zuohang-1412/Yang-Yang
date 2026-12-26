@@ -4559,6 +4559,8 @@ final class MeasurementInput {
     required this.measured,
     required this.cm,
     required this.kg,
+    this.headCm = '',
+    this.observation = '',
     required this.confirmed,
   });
   final String requestId;
@@ -4566,6 +4568,8 @@ final class MeasurementInput {
   final String measured;
   final String cm;
   final String kg;
+  final String headCm;
+  final String observation;
   final bool confirmed;
   factory MeasurementInput.fromJson(Map<String, dynamic> data) =>
       MeasurementInput(
@@ -4574,6 +4578,8 @@ final class MeasurementInput {
         measured: data['measured'] as String,
         cm: data['cm'] as String,
         kg: data['kg'] as String,
+        headCm: (data['headCm'] ?? '') as String,
+        observation: (data['observation'] ?? '') as String,
         confirmed: data['confirmed'] as bool,
       );
   Map<String, dynamic> toJson() => {
@@ -4582,6 +4588,8 @@ final class MeasurementInput {
     'measured': measured,
     'cm': cm,
     'kg': kg,
+    'headCm': headCm,
+    'observation': observation,
     'confirmed': confirmed,
   };
 }
