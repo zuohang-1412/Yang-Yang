@@ -2176,6 +2176,60 @@ class IdentityRepository {
   static String _localKey(String owner) =>
       '$_scope.profile.${sha256.convert(utf8.encode(owner))}';
 
+  Future<Map<String, Map<String, String>>> openedMedicine(
+    CabinetKey scope,
+    int version,
+    int revision,
+    bool Function() live, {
+    bool received = false,
+    String? request,
+    Map<String, String>? expected,
+    Map<String, String>? replacement,
+  }) async {
+    final result = <String, Map<String, String>>{};
+    await _change(() async {
+      final key = _letterKey(scope.actor, 'opened-medicine');
+      await _verifyOwner(scope.actor, revision);
+      final raw = await _store.read(key: key);
+      final book = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
+      final rows = book.putIfAbsent(
+        jsonEncode([scope.family, received]),
+        () => <String, dynamic>{},
+      ) as Map<String, dynamic>;
+      final board = await authenticatedOwner(
+        scope.actor,
+        (api, t) =>
+            received ? api.medicineViews(scope, t) : api.checkCabinet(scope, t),
+      );
+      if (!live() ||
+          revision != sessionRevision.value ||
+          (!received && !board.enabled) ||
+          board.version != version) {
+        throw const ApiFailure('session_changed');
+      }
+      final items = received ? board.received.map((v) => v.item) : board.items;
+      for (final item in items) {
+        result[item.request] = Map<String, String>.from(
+          rows[item.request] ?? {},
+        );
+      }
+      if (request != null) {
+        if (!result.containsKey(request) ||
+            replacement == null ||
+            jsonEncode(expected) != jsonEncode(result[request])) {
+          throw StateError('核对信息已变化');
+        }
+        if (received && replacement.keys.any((k) => k != '英文名' && k != '别名')) {
+          throw ArgumentError();
+        }
+        if (received) rows.removeWhere((k, _) => !result.containsKey(k));
+        rows[request] = result[request] = replacement;
+        await _store.write(key: key, value: jsonEncode(book));
+      }
+    });
+    return result;
+  }
+
   Future<void> _verifyOwner(String owner, int revision) async {
     if (owner.isEmpty ||
         await diaryOwner() != owner ||
@@ -2327,6 +2381,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
         await _store.delete(key: _letterKey(owner, 'milk-drafts'));
+        await _store.delete(key: _letterKey(owner, 'opened-medicine'));
         await _store.delete(key: _letterKey(owner, 'medication'));
         await _store.delete(key: _letterKey(owner, 'bowel-drafts'));
         await _store.delete(key: _letterKey(owner, 'sleep-drafts'));

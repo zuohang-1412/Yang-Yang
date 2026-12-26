@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
+import 'opened_medicine.dart';
 import 'identity/data/identity_repository.dart';
 
 String verifiedDay(String text) {
@@ -154,6 +155,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
   final quantity = TextEditingController();
   int? selectedVersion;
 
+  bool opening = false;
   bool sharing = false;
   final device = TextEditingController();
   String? recipient;
@@ -176,11 +178,13 @@ class _MedicineState extends ConsumerState<MedicineScreen>
         onPressed: busy ? null : () => load(),
         child: const Text('重新核对授权'),
       ),
-      if (!busy) ...[
+      if (!busy || polling) ...[
         if (b.received.isEmpty) const Text('暂无获准查看的药品'),
         if (b.received.isNotEmpty)
           ReceivedBatches(
             b.received,
+            names: names,
+            save: (id, data) => load(indexId: id, indexData: data),
             key: ValueKey(
               (b.received.map((v) => v.item.request).toList()..sort()).join(
                 ',',
@@ -324,7 +328,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(lock);
     timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (valid && !busy && !hidden) load();
+      if (valid && !busy && !hidden) load(poll: true);
     });
     load();
   }
@@ -333,12 +337,14 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     if (mounted) {
       setState(() {
         board = null;
+        names = {};
         clear();
       });
     }
   }
 
   void clear() {
+    opening = false;
     resetShare();
     resetOutbound();
     pending = null;
@@ -354,6 +360,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     if (hidden) {
       epoch++;
       resetShare();
+      names = {};
       board = null;
     } else if (!busy && valid) {
       load();
@@ -373,7 +380,12 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     super.dispose();
   }
 
+  Map<String, Map<String, String>> names = {};
+  bool polling = false;
   Future<void> load({
+    bool poll = false,
+    String? indexId,
+    Map<String, String>? indexData,
     AllowMedicine? allow,
     WithdrawMedicine? withdraw,
     bool? enable,
@@ -383,7 +395,10 @@ class _MedicineState extends ConsumerState<MedicineScreen>
     if (!valid || busy) return;
     final generation = epoch;
     final version = board?.version ?? 0;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      polling = poll;
+    });
     try {
       final result = await ref.read(identityProvider).authenticated((api, t) {
         if (!valid) throw StateError('session');
@@ -414,6 +429,32 @@ class _MedicineState extends ConsumerState<MedicineScreen>
         );
       });
       if (!valid || generation != epoch || hidden) return;
+
+      if (sharing && enable == null && result.received.isNotEmpty) {
+        final fresh = await ref
+            .read(identityProvider)
+            .openedMedicine(
+              CabinetKey(
+                actor: actor,
+                family: home.familyId,
+                roster: home.rosterVersion,
+              ),
+              result.version,
+              revision,
+              () => valid && generation == epoch && !hidden,
+              received: true,
+              request: indexId,
+              expected: names[indexId],
+              replacement: indexData,
+            );
+        if (!valid || generation != epoch || hidden) return;
+        if (result.received.any((v) => !fresh.containsKey(v.item.request))) {
+          throw StateError('授权变化');
+        }
+        names = fresh;
+      } else {
+        names = {};
+      }
       setState(() {
         if (enable != null) sharing = false;
         board = result;
@@ -449,6 +490,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
       if (valid) {
         setState(() {
           board = null;
+          names = {};
           resetShare();
           message = sharing
               ? '请联网重新核对授权、设备码和成员资格'
@@ -548,7 +590,7 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                     onPressed: busy ? null : () => load(enable: !b.enabled),
                     child: Text(b.enabled ? '撤销本会话药箱权限' : '授权本会话查看和登记本人药箱'),
                   ),
-                  if (selected == null && pending == null)
+                  if (!opening && selected == null && pending == null)
                     TextButton(
                       onPressed: busy
                           ? null
@@ -565,7 +607,18 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                   if (sharing)
                     ...accessPanel(b)
                   else if (b.enabled) ...[
-                    if (selected case final item?) ...[
+                    if (opening)
+                      OpenedMedicine(
+                        key: ValueKey(b.version),
+                        scope: CabinetKey(
+                          actor: actor,
+                          family: home.familyId,
+                          roster: home.rosterVersion,
+                        ),
+                        board: b,
+                        exit: () => setState(() => opening = false),
+                      )
+                    else if (selected case final item?) ...[
                       BatchList([item]),
                       Text('本批余量 ${balance(item.thousandths)}${item.unit}'),
                       const Text('只扣本批库存，不登记用药。克和毫升最多三位小数，其他单位填整数。'),
@@ -600,6 +653,15 @@ class _MedicineState extends ConsumerState<MedicineScreen>
                       ),
                     ] else ...[
                       if (pending == null) ...[
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() {
+                                  opening = true;
+                                  message = '';
+                                }),
+                          child: const Text('开封药品核对'),
+                        ),
                         OutlinedButton(
                           onPressed: busy ? null : scan,
                           child: const Text('选择药盒照片识别有效期'),
@@ -660,7 +722,14 @@ class _MedicineState extends ConsumerState<MedicineScreen>
 }
 
 class ReceivedBatches extends StatefulWidget {
-  const ReceivedBatches(this.views, {super.key});
+  const ReceivedBatches(
+    this.views, {
+    required this.names,
+    required this.save,
+    super.key,
+  });
+  final Map<String, Map<String, String>> names;
+  final void Function(String, Map<String, String>) save;
   final List<ReceivedMedicine> views;
   @override
   State<ReceivedBatches> createState() => _ReceivedBatchesState();
@@ -668,10 +737,24 @@ class ReceivedBatches extends StatefulWidget {
 
 class _ReceivedBatchesState extends State<ReceivedBatches> {
   String query = '';
+  String? editing;
+  final english = TextEditingController(), alias = TextEditingController();
+  @override
+  void dispose() {
+    english.dispose();
+    alias.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final matches = widget.views.where(
-      (v) => v.item.name.contains(query) || v.item.lot.contains(query),
+      (v) => matchesMedicine(
+        v.item.name,
+        v.item.lot,
+        widget.names[v.item.request] ?? const {},
+        query,
+      ),
     );
     return Column(
       children: [
@@ -681,10 +764,51 @@ class _ReceivedBatchesState extends State<ReceivedBatches> {
           decoration: const InputDecoration(labelText: '在获准批次中查药名或批号'),
           onChanged: (value) => setState(() => query = value.trim()),
         ),
+        const Text('按药名、批号或本机英文名、别名查找。检索名仅限本次授权，不修改对方批次。'),
         Text('获准批次中找到 ${matches.length} 批'),
         for (final v in matches) ...[
           Text('来自 ${v.sender} · 只读'),
           BatchList([v.item]),
+          if (widget.names[v.item.request]?.values.any((s) => s.isNotEmpty) ??
+              false)
+            Text(
+              widget.names[v.item.request]!.values
+                  .where((s) => s.isNotEmpty)
+                  .join(' · '),
+            ),
+          if (editing == v.item.request) ...[
+            TextField(
+              key: const ValueKey('shared-en'),
+              controller: english,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: 120,
+              decoration: const InputDecoration(labelText: '本机英文名'),
+            ),
+            TextField(
+              key: const ValueKey('shared-alias'),
+              controller: alias,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: 120,
+              decoration: const InputDecoration(labelText: '本机别名'),
+            ),
+            TextButton(
+              onPressed: () => widget.save(v.item.request, {
+                '英文名': english.text.trim(),
+                '别名': alias.text.trim(),
+              }),
+              child: const Text('只保存本机检索名'),
+            ),
+          ] else
+            TextButton(
+              onPressed: () => setState(() {
+                editing = v.item.request;
+                english.text = widget.names[editing]?['英文名'] ?? '';
+                alias.text = widget.names[editing]?['别名'] ?? '';
+              }),
+              child: Text('本机检索名 · ${v.item.lot}'),
+            ),
         ],
       ],
     );
