@@ -39,7 +39,7 @@ def bounded(width, height):
         raise ValueError
 
 
-def decode(raw, video):
+def decode(raw, video, *, strict_clock=False):
     frames = []
     times = []
     if video:
@@ -56,6 +56,12 @@ def decode(raw, video):
             for f in src.decode(stream):
                 if len(frames) >= 150 or f.rotation % 90 or f.is_corrupt:
                     raise ValueError
+                if strict_clock and (
+                    stream.start_time != 0
+                    or f.pts is None
+                    or abs(f.pts * f.time_base - len(frames) / rate) > Fraction(1, 100000)
+                ):
+                    raise ValueError("unsupported timestamp")
                 bounded(f.width, f.height)
                 image = f.to_image().rotate(f.rotation, expand=True)
                 image.thumbnail((640, 640))

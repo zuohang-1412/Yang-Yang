@@ -1132,9 +1132,9 @@ def movie_frame(body: MovieFrame, current: Current, db: DB) -> PhotoPermissions:
 class CardFrame(MovieFrame):
     @property
     def video(self):
-        return self.mode == "maskVideo"
+        return self.mode in ("maskVideo", "clipVideo")
 
-    mode: str = Field(pattern="^(compose|carousel|export|mask|maskVideo)$")
+    mode: str = Field(pattern="^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$")
     recipient: str = Field(default="", pattern="^([a-f0-9]{64})?$")
 
 
@@ -1172,7 +1172,7 @@ def redact_media(body: MaskJob, current: Current, db: DB) -> MaskResult:
 
 @router.post("/card", operation_id="cardFrame")
 def card_frame(body: CardFrame, current: Current, db: DB) -> PhotoPermissions:
-    if (body.mode in ("export", "mask", "maskVideo")) != bool(body.recipient):
+    if (body.mode in ("export", "mask", "maskVideo", "clip", "clipVideo")) != bool(body.recipient):
         raise HTTPException(422, "recipient_required")
     return creation_permissions(body, current, db, editing=True)
 
@@ -1206,7 +1206,7 @@ def creation_permissions(
     row = db.get(PrivateRecord, (account.account_id, "diary", body.record))
     data = loads(row.payload)
     tags = set(data.get("journalPeople") or {})
-    if isinstance(body, CardFrame) and body.mode == "mask":
+    if isinstance(body, CardFrame) and body.mode in ("mask", "clip"):
         tags.update(
             db.scalars(
                 select(MaskSubject.subject).where(
@@ -1281,4 +1281,70 @@ def creation_permissions(
     policy.approvals = {**policy.approvals, scope: grants}
     result = permission_state(*args)[0]
     db.commit()
+    return result
+
+
+class ClipPart(Model):
+    source: CardFrame
+    start: int = Field(ge=0, lt=150)
+    end: int = Field(ge=0, le=150)
+    speed: int = Field(ge=1, le=2)
+    freeze: bool
+
+
+class ClipJob(Model):
+    parts: list[ClipPart] = Field(min_length=1, max_length=5)
+    fade: bool
+    denoise: bool
+    voice: str = Field(max_length=1000000)
+    caption: str = Field(max_length=140000)
+    gif: bool
+
+
+@router.post("/clips", operation_id="makeClip")
+def make_clip(body: ClipJob, current: Current, db: DB) -> MaskResult:
+    import wave
+
+    from .clips import compose
+
+    first = body.parts[0].source
+
+    def validate():
+        for part in body.parts:
+            src = part.source
+            if (
+                src.mode not in ("clip", "clipVideo")
+                or not src.revision
+                or src.subject
+                or not src.allow
+                or (src.family, src.member, src.recipient)
+                != (first.family, first.member, first.recipient)
+            ):
+                raise HTTPException(422, "invalid_input")
+            card_frame(src, current, db)
+
+    validate()
+    account = lock_self(db, current)[0]
+    raws = [checked_attachment(db, account, p.source)[0] for p in body.parts]
+    db.rollback()
+    try:
+        result = compose(
+            body,
+            raws,
+            base64.b64decode(body.caption, validate=True),
+            base64.b64decode(body.voice, validate=True),
+        )
+    except (
+        ValueError,
+        OSError,
+        IndexError,
+        SyntaxError,
+        OverflowError,
+        av.FFmpegError,
+        Image.DecompressionBombError,
+        wave.Error,
+        EOFError,
+    ):
+        raise HTTPException(422, "unsupported_media") from None
+    validate()
     return result

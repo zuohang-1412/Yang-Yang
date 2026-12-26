@@ -1793,6 +1793,70 @@ final class ClinicInput {
   };
 }
 
+final class ClipJob {
+  const ClipJob({
+    required this.parts,
+    required this.fade,
+    required this.denoise,
+    required this.voice,
+    required this.caption,
+    required this.gif,
+  });
+  final List<ClipPart> parts;
+  final bool fade;
+  final bool denoise;
+  final String voice;
+  final String caption;
+  final bool gif;
+  factory ClipJob.fromJson(Map<String, dynamic> data) => ClipJob(
+    parts: (data['parts'] as List)
+        .map((item) => ClipPart.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    fade: data['fade'] as bool,
+    denoise: data['denoise'] as bool,
+    voice: data['voice'] as String,
+    caption: data['caption'] as String,
+    gif: data['gif'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'parts': parts.map((item) => item.toJson()).toList(),
+    'fade': fade,
+    'denoise': denoise,
+    'voice': voice,
+    'caption': caption,
+    'gif': gif,
+  };
+}
+
+final class ClipPart {
+  const ClipPart({
+    required this.source,
+    required this.start,
+    required this.end,
+    required this.speed,
+    required this.freeze,
+  });
+  final CardFrame source;
+  final int start;
+  final int end;
+  final int speed;
+  final bool freeze;
+  factory ClipPart.fromJson(Map<String, dynamic> data) => ClipPart(
+    source: CardFrame.fromJson(data['source'] as Map<String, dynamic>),
+    start: data['start'] as int,
+    end: data['end'] as int,
+    speed: data['speed'] as int,
+    freeze: data['freeze'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'source': source.toJson(),
+    'start': start,
+    'end': end,
+    'speed': speed,
+    'freeze': freeze,
+  };
+}
+
 final class CodeCheck {
   const CodeCheck({required this.nickname, required this.code});
   final String nickname;
@@ -10975,6 +11039,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/card',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MaskResult> makeClip(ClipJob body, String token) async {
+    return MaskResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/clips',
         body: body.toJson(),
         token: token,
       ),

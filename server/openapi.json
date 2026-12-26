@@ -1434,7 +1434,7 @@
             "type": "string"
           },
           "mode": {
-            "pattern": "^(compose|carousel|export|mask|maskVideo)$",
+            "pattern": "^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
             "title": "Mode",
             "type": "string"
           },
@@ -2410,6 +2410,91 @@
           "day"
         ],
         "title": "ClinicInput",
+        "type": "object"
+      },
+      "ClipJob": {
+        "additionalProperties": false,
+        "properties": {
+          "caption": {
+            "maxLength": 140000,
+            "title": "Caption",
+            "type": "string"
+          },
+          "denoise": {
+            "title": "Denoise",
+            "type": "boolean"
+          },
+          "fade": {
+            "title": "Fade",
+            "type": "boolean"
+          },
+          "gif": {
+            "title": "Gif",
+            "type": "boolean"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ClipPart"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "voice": {
+            "maxLength": 1000000,
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "fade",
+          "denoise",
+          "voice",
+          "caption",
+          "gif"
+        ],
+        "title": "ClipJob",
+        "type": "object"
+      },
+      "ClipPart": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "maximum": 150.0,
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "freeze": {
+            "title": "Freeze",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/CardFrame"
+          },
+          "speed": {
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Speed",
+            "type": "integer"
+          },
+          "start": {
+            "exclusiveMaximum": 150.0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "start",
+          "end",
+          "speed",
+          "freeze"
+        ],
+        "title": "ClipPart",
         "type": "object"
       },
       "CodeCheck": {
@@ -6593,7 +6678,7 @@
             "type": "string"
           },
           "mode": {
-            "pattern": "^(compose|carousel|export|mask|maskVideo)$",
+            "pattern": "^(compose|carousel|export|mask|maskVideo|clip|clipVideo)$",
             "title": "Mode",
             "type": "string"
           },
@@ -25082,6 +25167,79 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/v1/photos/clips": {
+      "post": {
+        "operationId": "makeClip",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipJob"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Make Clip"
       }
     },
     "/v1/photos/couple/change": {

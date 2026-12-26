@@ -734,3 +734,90 @@ def test_mask_adult_label_blocks_unmarked_duplicate_without_granting_preview(cli
     else:
         assert not post(client, a, "permissions", req)["subjects"]
     post(client, a, "share-record", req, 422 if animated else 200)
+
+
+@pytest.mark.parametrize("video", [True, False])
+def test_clip_isolated_permission_and_preview(client, video):
+    a, b, _ = pair(client, 5890 + 2 * video)
+    record = str(uuid4())
+    create(client, a, record, video)
+    digest = share(client, a, record, video)["digest"]
+    req = scope(client, a) | {
+        "record": record,
+        "digest": digest,
+        "recipient": "d" * 64,
+        "mode": "clipVideo" if video else "clip",
+    }
+    old = post(client, a, "card", req | {"mode": "maskVideo" if video else "mask"})
+    state = post(client, a, "card", req)
+    frame = req | {"revision": state["revision"], "allow": True}
+    segment = {"source": frame, "start": 0, "end": 0, "speed": 1, "freeze": False}
+    job = {
+        "parts": [segment],
+        "fade": False,
+        "denoise": False,
+        "voice": "",
+        "caption": "",
+        "gif": False,
+    }
+    post(client, b, "clips", job, 403)
+    post(
+        client,
+        a,
+        "clips",
+        job | {"parts": [segment | {"source": frame | {"revision": old["revision"]}}]},
+        409,
+    )
+    for gif in (True, False):
+        result = post(client, a, "clips", job | {"gif": gif})
+        raw = base64.b64decode(result["data"])
+        assert b"private-location" not in raw
+        assert result["extension"] == ("gif" if gif else "mp4")
+        assert result["frames"]
+    assert post(client, a, "card", req) == state
+
+
+def test_clip_excludes_trimmed_frames_and_audio():
+    from array import array
+    from types import SimpleNamespace
+
+    from yangyang.family.clips import TICK, mix, movie, timeline
+
+    raw = io.BytesIO()
+    frames = [
+        Image.new("RGB", (320, 320), "red" if i < 2 or i >= 8 else "green") for i in range(10)
+    ]
+    audio = array("h", [12000 if i < 2 * TICK or i >= 8 * TICK else 0 for i in range(10 * TICK)])
+    movie(raw, frames, audio)
+    part = SimpleNamespace(
+        source=SimpleNamespace(video=True), start=3, end=7, speed=2, freeze=False
+    )
+    images, sound = timeline(raw.getvalue(), part)
+    assert len(images) == 2 and len(sound) == TICK * 2
+    assert all(im.getpixel((10, 10))[0] < 8 for im in images)
+    assert max(map(abs, sound)) < 32
+    quiet = array("h", [400] * TICK + [2000] * TICK)
+    assert mix(quiet, b"", True) == array("h", [50] * TICK + [2000] * TICK)
+    part.freeze = True
+    images, sound = timeline(raw.getvalue(), part)
+    assert len(images) == 10 and not any(sound)
+
+
+def test_clip_rejects_discontinuous_video():
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from yangyang.family.clips import timeline
+
+    raw = io.BytesIO()
+    with av.open(raw, "w", format="mp4") as dst:
+        v = dst.add_stream("libx264", rate=10)
+        v.width = v.height = 32
+        for pts in [10, 11, 14, 15]:
+            frame = av.VideoFrame.from_image(Image.new("RGB", (32, 32), "red"))
+            frame.pts = pts
+            frame.time_base = Fraction(1, 10)
+            dst.mux(v.encode(frame))
+        dst.mux(v.encode())
+    with pytest.raises(ValueError, match="timestamp"):
+        timeline(raw.getvalue(), SimpleNamespace(source=SimpleNamespace(video=True)))
