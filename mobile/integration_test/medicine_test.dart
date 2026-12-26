@@ -1,3 +1,4 @@
+import 'package:yangyang/features/opened_medicine.dart';
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/features/medicine.dart';
@@ -8,7 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'accounts.dart';
 
-import 'dart:io';
+import 'dart:io' show Platform;
 
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
@@ -67,7 +68,8 @@ void main() {
       await t.pumpAndSettle();
       await t.pump(const Duration(milliseconds: 400));
       final f = find.text(label);
-      if (label.startsWith('登记出库') && f.evaluate().isEmpty) {
+      if ((label.startsWith('登记出库') || label.startsWith('核对批号')) &&
+          f.evaluate().isEmpty) {
         await t.scrollUntilVisible(
           f,
           300,
@@ -100,7 +102,9 @@ void main() {
       );
     }
 
-    final base = Platform.isAndroid ? '1390022161' : '1390022165';
+    final base = const String.fromEnvironment('PHONE').isEmpty
+        ? (Platform.isAndroid ? '1390022161' : '1390022165')
+        : const String.fromEnvironment('PHONE').substring(0, 10);
     final a = '${base}1', b = '${base}2';
     const cold = bool.fromEnvironment('READ_BACK');
     if (!cold && !const bool.fromEnvironment("REUSE")) {
@@ -149,6 +153,61 @@ void main() {
       now.month,
       now.day + offset,
     ).toIso8601String().split('T').first;
+    Future<void> reviewOpening() async {
+      Future<List<Map<String, dynamic>>> facts() => repo.medication(
+        'self',
+        '本人',
+        IdentityRepository.sessionRevision.value,
+        () => true,
+      );
+      final before = await facts();
+      await hit('开封药品核对');
+      await see('本地索引');
+      if (!cold) {
+        await hit('核对批号 B');
+        await see('盒装有效期至 待核对');
+        await see('开封日 待核对');
+        await hit('返回检索');
+        await hit('核对批号 A');
+        await see('盒装有效期至 2028-02-29');
+        for (final e in {
+          '开封日': day(-2),
+          '开封后截止日': day(3),
+          '英文名': 'Mock Sample',
+          '别名': '虚构小盒',
+          '说明书来源': '虚构纸本',
+          '批准信息来源': '虚构登记处',
+          '地区': '虚构区',
+          '资料日期': day(-3),
+        }.entries) {
+          await t.enterText(find.byKey(ValueKey(e.key)), e.value);
+        }
+        await hit('确认保存核对信息');
+        await see('虚构纸本');
+        await hit('已回原机构复查，按月再核对');
+        await see('下次复查 ${nextReview(day(0))}');
+        await hit('返回检索');
+      }
+      for (final q in ['虚构样本', 'mock SAMPLE', '小盒']) {
+        await t.enterText(find.byKey(const ValueKey('medicine-search')), q);
+        await see(q == '虚构样本' ? '找到 4 批' : '找到 1 批');
+      }
+      await hit('核对批号 A');
+      for (final value in [
+        '虚构登记处',
+        '虚构纸本',
+        '开封日 ${day(-2)}',
+        '开封后截止日 ${day(3)}',
+        '下次复查 ${nextReview(day(0))}',
+        '11盒',
+      ]) {
+        await see(value);
+      }
+      await hit('返回检索');
+      await hit('返回入库');
+      expect(await facts(), before);
+    }
+
     if (cold) {
       await see("撤销本会话药箱权限");
       await see('虚构样本');
@@ -177,9 +236,12 @@ void main() {
           findsOneWidget,
         );
       }
+      await reviewOpening();
       await hit('单独授权药箱');
       await see('批号 公开批 · 盒内 · 1盒');
       expect(find.textContaining('未授权批', skipOffstage: false), findsNothing);
+      await t.enterText(find.byType(TextField).first, '共用别名');
+      await see('获准批次中找到 1 批');
       await hit('返回本人药箱');
       await see('批号 A · 上层 · 11盒');
       link.offline = true;
@@ -192,6 +254,46 @@ void main() {
       await hit('撤销本会话药箱权限');
       await see('授权本会话查看');
       expect(find.textContaining('虚构样本', skipOffstage: false), findsNothing);
+      await repo.signOut();
+      await testAccount(repo, '${base}3', '虚构新成员');
+      final other = await testSession(api, '${base}4', '虚构同伴');
+      final invitation = await api.invitePartner(
+        PartnerRequest(
+          yangyangId: (await repo.diaryOwner())!,
+          requestId: const Uuid().v4(),
+          intent: 'new_family',
+        ),
+        other.token,
+      );
+      await repo.authenticated(
+        (api, t) => api.acceptPartner(
+          InvitationAction(invitationId: invitation.invitationId),
+          t,
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(await repo.diaryOwner(), isNot(owner));
+      expect(find.textContaining('共用别名', skipOffstage: false), findsNothing);
+      final home = (await repo.authenticated((api, t) => api.myFamilies(t)))
+          .items
+          .single;
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(home: MedicineScreen(home)),
+        ),
+      );
+      await hit('单独授权药箱');
+      await see('暂无获准查看的药品');
+      await hit('返回本人药箱');
+      await hit('授权本会话查看和登记本人药箱');
+      await hit('开封药品核对');
+      await see('找到 0 批');
+      for (final q in ['虚构样本', 'Mock Sample', '虚构小盒', '共用别名']) {
+        await t.enterText(find.byKey(const ValueKey('medicine-search')), q);
+        await see('找到 0 批');
+      }
+      expect(find.textContaining('虚构纸本', skipOffstage: false), findsNothing);
       return;
     }
     await hit('授权本会话查看和登记本人药箱');
@@ -246,6 +348,7 @@ void main() {
         await see('批号 B · 上层 · 12盒');
       }
     }
+    await reviewOpening();
     expect(peer, isNotNull, reason: '首轮须使用独立家庭和两个可信会话');
     if (peer case final SignIn peer) {
       final member = peer.profile.yangyangId;
@@ -338,6 +441,22 @@ void main() {
       await see('获准批次中找到 0 批');
       await t.enterText(find.byType(TextField).first, '虚构共享包装');
       await see('获准批次中找到 1 批');
+      await t.enterText(find.byType(TextField).first, '');
+      Future<void> indexShared() async {
+        await hit('本机检索名 · 公开批');
+        await t.enterText(find.byKey(const ValueKey('shared-en')), 'SharedBox');
+        await t.enterText(find.byKey(const ValueKey('shared-alias')), '共用别名');
+        await hit('只保存本机检索名');
+        await see('SharedBox · 共用别名');
+        for (final q in ['sharedBOX', '共用别名']) {
+          await t.enterText(find.byType(TextField).first, q);
+          await see('获准批次中找到 1 批');
+          expect(find.textContaining('核对批号'), findsNothing);
+          expect(find.textContaining('未授权批'), findsNothing);
+        }
+      }
+
+      await indexShared();
       link.offline = true;
       await hit('重新核对授权');
       await see('请联网重新核对授权');
@@ -356,9 +475,14 @@ void main() {
       await hit('重新核对');
       await see('暂无获准查看的药品');
       expect(find.textContaining('虚构共享包装', skipOffstage: false), findsNothing);
+      expect(find.textContaining('SharedBox'), findsNothing);
       await share(revoked.version);
       await hit('重新核对授权');
       await see('批号 公开批 · 盒内 · 1盒');
+      await t.enterText(find.byType(TextField).first, '共用别名');
+      await see('获准批次中找到 0 批');
+      await t.enterText(find.byType(TextField).first, '');
+      await indexShared();
     }
   });
 }

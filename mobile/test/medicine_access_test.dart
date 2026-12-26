@@ -57,6 +57,17 @@ class _Account extends IdentityRepository {
   _Account(this.client) : super(client, const FlutterSecureStorage());
   final ApiClient client;
   @override
+  Future<Map<String, Map<String, String>>> openedMedicine(
+    CabinetKey scope,
+    int version,
+    int revision,
+    bool Function() live, {
+    bool received = false,
+    String? request,
+    Map<String, String>? expected,
+    Map<String, String>? replacement,
+  }) async => {_shared.item.request: {}};
+  @override
   Future<T> authenticated<T>(Future<T> Function(ApiClient, String) request) =>
       request(client, '虚构会话');
 }
@@ -113,6 +124,51 @@ void _cleared() {
 }
 
 void main() {
+  testWidgets('同名只读批次按授权编号匹配独立检索名，忽略失效索引', (t) async {
+    final second = ReceivedMedicine(
+      sender: _shared.sender,
+      item: MedicineBatch.fromJson({
+        ..._shared.item.toJson(),
+        'request': '另一授权',
+        'lot': '乙批',
+      }),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ReceivedBatches(
+              [_shared, second],
+              names: const {
+                '授权引用': {'英文名': 'Sample', '别名': '小星'},
+                '另一授权': {'英文名': 'Sample', '别名': '小月'},
+                '失效授权': {'英文名': 'Expired', '别名': '小云'},
+              },
+              save: (_, _) => fail('检索不写入'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final entry in {
+      '虚构包装': 2,
+      'sAMPLE': 2,
+      '小星': 1,
+      '小月': 1,
+      '小云': 0,
+      'Expired': 0,
+    }.entries) {
+      await t.enterText(find.byType(TextField), entry.key);
+      await t.pump();
+      expect(find.text('获准批次中找到 ${entry.value} 批'), findsOneWidget);
+      if (entry.key == '小星') {
+        expect(find.textContaining('批号 甲批'), findsOneWidget);
+        expect(find.textContaining('批号 乙批'), findsNothing);
+      }
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('只读批次可查药名和批号，不能出库或转授，轮询撤回后清空查询与到期提示', (t) async {
     final link = await _open(t);
     expect(find.textContaining('甲批 · 上层 · 2盒'), findsOneWidget);
