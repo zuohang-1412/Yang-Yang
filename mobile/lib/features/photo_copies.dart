@@ -14,10 +14,15 @@ import 'reminders.dart' show vault;
 
 part 'growth_cards.dart';
 
-bool candidate(Map<String, dynamic> row, String owner, String family) =>
+bool candidate(
+  Map<String, dynamic> row,
+  String owner,
+  String family, {
+  bool video = false,
+}) =>
     row['author'] == owner &&
     row['id'] is String &&
-    row['photo'] is String &&
+    (video ? row['video'] is String : row['photo'] is String) &&
     (row['journalFamily'] == null || row['journalFamily'] == family) &&
     row['trashedAt'] == null &&
     ![
@@ -28,7 +33,8 @@ bool candidate(Map<String, dynamic> row, String owner, String family) =>
       'exportAllowed',
       'expiresAt',
     ].any(row.containsKey) &&
-    (row['photoHash'] == null ||
+    (video ||
+        row['photoHash'] == null ||
         row['photoHash'] ==
             sha256.convert(utf8.encode(row['photo'])).toString());
 

@@ -64,6 +64,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     @Volatile private var stream: java.io.InputStream? = null
     private var video = false
+    private var journalBatch = false
     private var photoReply: MethodChannel.Result? = null
 
     private var storyStream: java.io.OutputStream? = null
@@ -83,6 +84,7 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         val reply = photoReply ?: return
+        val batch = journalBatch
         photoReply = null
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return reply.success(null)
@@ -115,7 +117,7 @@ class MainActivity : FlutterFragmentActivity() {
                 when {
                     bytes == null -> reply.error("read", null, null)
                     bytes.size > 4194304 -> reply.error("size", null, null)
-                    else -> reply.success(bytes)
+                    else -> reply.success(if (batch) listOf(bytes) else bytes)
                 }
             }
         }.start()
@@ -263,12 +265,13 @@ class MainActivity : FlutterFragmentActivity() {
                         if (!append) {
                             storyStream?.close()
                             val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, when (name) {
-                                "Growth.mp4" -> "video/mp4"
-                                "Growth.png" -> "image/png"
+                                "Growth.mp4", "Copy.mp4" -> "video/mp4"
+                                "Copy.gif" -> "image/gif"
+                                "Growth.png", "Copy.png" -> "image/png"
                                 else -> "application/octet-stream"
                             }, name))
                             storyStream = requireNotNull(contentResolver.openOutputStream(file))
-                            if (name == "Growth.png") {
+                            if (name == "Growth.png" || name.startsWith("Copy.")) {
                                 val bytes = requireNotNull(call.argument<ByteArray>("bytes"))
                                 requireNotNull(storyStream).use { it.write(bytes) }
                                 storyStream = null
@@ -386,9 +389,10 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }.start()
                     }
-                    "journalPhoto", "journalVideo", "visitText" -> {
+                    "pickJournalMedia", "journalPhoto", "journalVideo", "visitText" -> {
                         if (photoReply != null) result.error("busy", null, null)
                         else {
+                            journalBatch = call.method == "pickJournalMedia"
                             video = call.method == "journalVideo"
                             photoReply = result
                             try {

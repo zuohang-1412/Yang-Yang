@@ -4759,6 +4759,121 @@ final class ManagerSummary {
   };
 }
 
+final class MaskBox {
+  const MaskBox({
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+  final int left;
+  final int top;
+  final int right;
+  final int bottom;
+  factory MaskBox.fromJson(Map<String, dynamic> data) => MaskBox(
+    left: data['left'] as int,
+    top: data['top'] as int,
+    right: data['right'] as int,
+    bottom: data['bottom'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'left': left,
+    'top': top,
+    'right': right,
+    'bottom': bottom,
+  };
+}
+
+final class MaskFrame {
+  const MaskFrame({required this.image});
+  final String image;
+  factory MaskFrame.fromJson(Map<String, dynamic> data) =>
+      MaskFrame(image: data['image'] as String);
+  Map<String, dynamic> toJson() => {'image': image};
+}
+
+final class MaskJob {
+  const MaskJob({
+    required this.family,
+    required this.member,
+    required this.record,
+    required this.digest,
+    this.revision = '',
+    this.subject = '',
+    this.allow = false,
+    required this.mode,
+    this.recipient = '',
+    required this.boxes,
+  });
+  final String family;
+  final String member;
+  final String record;
+  final String digest;
+  final String revision;
+  final String subject;
+  final bool allow;
+  final String mode;
+  final String recipient;
+  final List<MaskBox> boxes;
+  factory MaskJob.fromJson(Map<String, dynamic> data) => MaskJob(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    record: data['record'] as String,
+    digest: data['digest'] as String,
+    revision: (data['revision'] ?? '') as String,
+    subject: (data['subject'] ?? '') as String,
+    allow: (data['allow'] ?? false) as bool,
+    mode: data['mode'] as String,
+    recipient: (data['recipient'] ?? '') as String,
+    boxes: (data['boxes'] as List)
+        .map((item) => MaskBox.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'record': record,
+    'digest': digest,
+    'revision': revision,
+    'subject': subject,
+    'allow': allow,
+    'mode': mode,
+    'recipient': recipient,
+    'boxes': boxes.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MaskResult {
+  const MaskResult({
+    required this.frames,
+    required this.width,
+    required this.height,
+    required this.data,
+    required this.extension,
+  });
+  final List<MaskFrame> frames;
+  final int width;
+  final int height;
+  final String data;
+  final String extension;
+  factory MaskResult.fromJson(Map<String, dynamic> data) => MaskResult(
+    frames: (data['frames'] as List)
+        .map((item) => MaskFrame.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    width: data['width'] as int,
+    height: data['height'] as int,
+    data: data['data'] as String,
+    extension: data['extension'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'frames': frames.map((item) => item.toJson()).toList(),
+    'width': width,
+    'height': height,
+    'data': data,
+    'extension': extension,
+  };
+}
+
 final class MealGuest {
   const MealGuest({required this.ref, required this.owner});
   final String ref;
@@ -10838,6 +10953,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/movie',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MaskResult> redactMedia(MaskJob body, String token) async {
+    return MaskResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/redact',
         body: body.toJson(),
         token: token,
       ),

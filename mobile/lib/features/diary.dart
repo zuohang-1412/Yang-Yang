@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'media_redaction.dart';
 import 'photo_copies.dart';
 
 import 'package:go_router/go_router.dart';
@@ -642,7 +645,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         final bytes = await const MethodChannel('yangyang/reminders')
             .invokeMethod<Uint8List>('journalPhoto');
         if (!current() || bytes == null) return;
-        final data = await readPhoto(XFile.fromData(bytes));
+        final data = await readPhoto(XFile.fromData(bytes), journal: true);
         if (current() &&
             await ref.read(identityProvider).diaryOwner() == account &&
             current()) {
@@ -2219,7 +2222,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         switch (item) {
           case PickedPhoto(:final bytes):
             batch.add(
-              _DraftMedia.photo(await readPhoto(XFile.fromData(bytes))),
+              _DraftMedia.photo(
+                await readPhoto(XFile.fromData(bytes), journal: true),
+              ),
             );
           case StagedClip():
             Uint8List? cover;
@@ -2955,6 +2960,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         if (creating && media) ...[
           const SizedBox(height: 14),
           _mediaDraft(stillHere),
+          if (Platform.isAndroid && _media.isEmpty)
+            TextButton(
+              onPressed: busy ? null : () => clipAction(),
+              child: const Text('选短视频并保存'),
+            ),
         ],
         if (!creating && MomentKind.of(editing!) == MomentKind.album)
           AspectRatio(
@@ -4139,10 +4149,22 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       album &&
                       serverRecordsEnabled &&
                       owner != null)
-                    for (final cards in [true, false])
+                    for (final cards in [null, true, false])
                       TextButton.icon(
-                        icon: Icon(cards ? Icons.cake : Icons.crop),
-                        label: Text(cards ? '成长卡片与拼图' : '原片与编辑副本'),
+                        icon: Icon(
+                          cards == null
+                              ? Icons.shield_outlined
+                              : cards
+                              ? Icons.cake
+                              : Icons.crop,
+                        ),
+                        label: Text(
+                          cards == null
+                              ? '照片与视频遮挡'
+                              : cards
+                              ? '成长卡片与拼图'
+                              : '原片与编辑副本',
+                        ),
                         onPressed: locked
                             ? null
                             : () async {
@@ -4180,13 +4202,20 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                   final repo = ref.read(identityProvider);
                                   await Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => PhotoCopies(
-                                        cards: cards,
-                                        owner: account,
-                                        home: home,
-                                        repo: repo,
-                                        rows: entries,
-                                      ),
+                                      builder: (_) => cards == null
+                                          ? MediaRedaction(
+                                              owner: account,
+                                              home: home,
+                                              repo: repo,
+                                              rows: entries,
+                                            )
+                                          : PhotoCopies(
+                                              cards: cards,
+                                              owner: account,
+                                              home: home,
+                                              repo: repo,
+                                              rows: entries,
+                                            ),
                                     ),
                                   );
                                 } catch (_) {

@@ -109,7 +109,8 @@ import UserNotifications
       let item = results[selection.count].itemProvider
       let movie = method == "journalVideo" ||
         (mixed && item.hasItemConformingToTypeIdentifier(UTType.movie.identifier))
-      let type = movie ? UTType.movie : UTType.image
+      let gif = item.hasItemConformingToTypeIdentifier(UTType.gif.identifier)
+      let type = movie ? UTType.movie : (gif ? UTType.gif : UTType.image)
       // Read one provider at a time, preserving the order chosen in Photos.
       item.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
         func fail(_ code: String) {
@@ -330,7 +331,7 @@ import UserNotifications
               try handle.write(contentsOf: bytes.data)
             } else {
               try bytes.data.write(to: target, options: .withoutOverwriting)
-              if name == "Growth.png", try Data(contentsOf: target) != bytes.data {
+              if name == "Growth.png" || name.hasPrefix("Copy."), try Data(contentsOf: target) != bytes.data {
                 throw CocoaError(.fileReadCorruptFile)
               }
             }
