@@ -1,3 +1,9 @@
+import 'dart:io';
+
+import 'package:share_plus/share_plus.dart';
+import 'package:yangyang/features/health_export.dart';
+import 'package:yangyang/features/visit_timeline.dart';
+
 import 'accounts.dart';
 
 import 'package:crypto/crypto.dart';
@@ -23,7 +29,7 @@ import 'package:yangyang/features/child_home.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
-  bool revoked = false;
+  bool revoked = false, offline = false;
 
   @override
   Future<Map<String, dynamic>> send(
@@ -32,8 +38,23 @@ class _Link extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (offline) throw const SocketException("offline");
     final result = await super.send(method, path, body: body, token: token);
     if (revoked && path.endsWith('/managed-children')) return {'items': []};
+    if (path.endsWith('/managed-children') &&
+        (result['items'] as List).isNotEmpty) {
+      final original = (result['items'] as List).first as Map<String, dynamic>;
+      return {
+        'items': [
+          original,
+          {
+            ...original,
+            'familyId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            'familyName': '虚构另一家',
+          },
+        ],
+      };
+    }
     return result;
   }
 }
@@ -62,14 +83,14 @@ void main() {
     );
     addTearDown(c.dispose);
     final repo = c.read(identityProvider);
-    Future<void> hit(String label) async {
+    Future<void> hit(String label, {bool revokeOnTap = false}) async {
       FocusManager.instance.primaryFocus?.unfocus();
       await t.pumpAndSettle(
         const Duration(milliseconds: 100),
         EnginePhase.sendSemanticsUpdate,
         const Duration(seconds: 8),
       );
-      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 170));
       final f = find.text(label);
       for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -83,6 +104,9 @@ void main() {
       );
       await t.ensureVisible(f.last);
       await t.pumpAndSettle();
+      // Revoke only after scrolling, so the periodic refresh cannot
+      // remove the button before the confirmation under test.
+      if (revokeOnTap) link.revoked = true;
       await t.tap(f.last);
       await t.pumpAndSettle(
         const Duration(milliseconds: 100),
@@ -131,12 +155,102 @@ void main() {
       await vault.write(key: marker, value: digest);
     }
     final owner = (await repo.diaryOwner())!;
+    if (cold) {
+      link.offline = true;
+      await t.pumpWidget(MaterialApp(home: VisitTimeline(repo, owner, null)));
+      await see('未能核验权限');
+      expect(find.textContaining('98.60'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+      link.offline = false;
+    }
     final children = await repo.letterChildren(
       owner,
       IdentityRepository.sessionRevision.value,
     );
 
-    final child = children.singleWhere((c) => c.label.contains('豆豆'));
+    final alternate = children.singleWhere((c) => c.label.contains('虚构另一家'));
+    final child = children.singleWhere((c) => !c.label.contains('虚构另一家'));
+    File? sent;
+    late ShareParams metadata;
+    late String fileBody;
+    late int fileCount;
+    int deliveries = 0;
+    String expected = '';
+    healthDelivery = (params) async {
+      deliveries++;
+      metadata = params;
+      final f = sent = File(params.files!.single.path);
+      fileBody = await f.readAsString();
+      fileCount = await f.parent.list().length;
+      return const ShareResult('', ShareResultStatus.dismissed);
+    };
+    addTearDown(() => healthDelivery = null);
+    Future<void> preview(String category, String detail) async {
+      await hit('健康摘要导出');
+      await hit('预览摘要');
+      await see('所选日期与类别没有记录');
+      await hit(category);
+      if (category == '体温') {
+        final start = find.byType(TextField).first;
+        final today = t.widget<TextField>(start).controller!.text;
+        await t.enterText(start, '2026-02-29');
+        await hit('预览摘要');
+        await see('开始日不能晚于结束日');
+        await t.enterText(start, today);
+      }
+
+      await hit('预览摘要');
+      await see('确认导出');
+      expected = t
+          .widget<Text>(find.byKey(const ValueKey('health-preview')))
+          .data!;
+      final row = (jsonDecode(expected) as List).single as Map;
+      expect(row['内容'], detail);
+      expect(row['来源'], '虚构纸本');
+      expect(row['类别'], category);
+      if (category == '体温') expect(row['单位'], '℉');
+      expect(row.keys.toSet(), {
+        '类别',
+        '发生时间',
+        '内容',
+        '来源',
+        '录入时间',
+        if (category == '体温') '单位' else '版本',
+      });
+      for (final s in [
+        owner,
+        child.label,
+        '普通同日合影',
+        '虚构门诊文档正文',
+        category == '体温' ? '虚构检查' : '98.60',
+      ]) {
+        expect(expected, isNot(contains(s)));
+      }
+    }
+
+    Future<void> deliver() async {
+      final before = deliveries;
+      await hit('确认导出');
+      await see('已取消导出');
+      expect(deliveries, before + 1);
+      final params = metadata;
+      expect(params.title, isNull);
+      expect(params.subject, isNull);
+      expect(params.text, isNull);
+      expect(params.fileNameOverrides, isNull);
+      final f = sent!;
+      expect(
+        f.uri.pathSegments.last,
+        matches(RegExp(r'^item-[a-f0-9-]{36}\.json$')),
+      );
+      expect(fileBody, expected);
+      expect(fileCount, 1);
+
+      expect(await sent!.parent.exists(), isFalse);
+      await hit('返回时间线');
+    }
+
     const png =
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const channel = MethodChannel('yangyang/reminders');
@@ -195,6 +309,8 @@ void main() {
       await hit('保存记录');
     }
     await see('98.60 ℉');
+    await preview('体温', '98.60');
+    await deliver();
     expect(find.textContaining('虚构检查'), findsNothing);
     await t.pageBack();
     await t.pumpAndSettle();
@@ -218,6 +334,8 @@ void main() {
     }
     await see('虚构检查更正');
     await see('旧版 · 已更正');
+    await preview('检查单', '虚构检查更正');
+    await deliver();
     expect(find.textContaining('普通同日合影'), findsNothing);
     await hit('查看图片');
     await see('关闭附件');
@@ -225,6 +343,8 @@ void main() {
     await hit('关闭附件');
     await hit('查看文档');
     await see('虚构门诊文档正文');
+    await hit('关闭附件');
+    await preview('检查单', '虚构检查更正');
     IdentityRepository.receiptScope.value++;
     await t.pumpAndSettle();
     expect(find.textContaining('虚构门诊'), findsNothing);
@@ -267,15 +387,35 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
     await home();
+    await hit(alternate.label);
+    await hit('症状与就诊时间线');
+    await see('时间线 · 0 条');
+    expect(find.textContaining('虚构检查'), findsNothing);
+    await hit('健康摘要导出');
+    await hit('检查单');
+    await hit('预览摘要');
+    await see('所选日期与类别没有记录');
+    await t.pageBack();
+    await t.pumpAndSettle();
     await hit(child.label);
+    await hit('症状与就诊时间线');
+    await preview('检查单', '虚构检查更正');
+    await hit('确认导出', revokeOnTap: true);
+    expect(deliveries, 2);
+    await see('未能核验权限');
+    expect(find.textContaining('虚构检查'), findsNothing);
+    expect(find.textContaining('虚构门诊'), findsNothing);
+    expect(find.text('关闭附件'), findsNothing);
+    link.revoked = false;
+    await t.pageBack();
+    await t.pumpAndSettle();
     await hit('症状与就诊时间线');
     await hit(cold ? '查看文档' : '查看图片');
     await see('关闭附件');
     link.revoked = true;
     await see('未能核验权限');
-    expect(find.textContaining('虚构检查'), findsNothing);
-    expect(find.textContaining('虚构门诊'), findsNothing);
     expect(find.text('关闭附件'), findsNothing);
+    expect(find.textContaining('虚构门诊'), findsNothing);
     if (cold) {
       await repo.signOut();
       await testAccount(

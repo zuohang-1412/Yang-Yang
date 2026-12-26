@@ -5,6 +5,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'cycle_privacy.dart' show cycleRecovery, deliverCycle;
+import 'health_export.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
 import 'offline_record.dart';
@@ -71,6 +76,8 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
   @override
   void dispose() {
     scroll.dispose();
+    from.dispose();
+    through.dispose();
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(lock);
@@ -108,6 +115,11 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
 
   void lock() {
     epoch++;
+    exporting = false;
+    invalidate();
+    categories.clear();
+    from.clear();
+    through.clear();
     setState(() {
       rows = null;
       busy = false;
@@ -228,6 +240,10 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
         if (!valid()) return;
         setState(() {
           rows = result;
+          if (preview != null && render(result) != preview) {
+            invalidate();
+            notice = "记录已变化，请重新预览";
+          }
           if (message == unavailable) message = '';
           if (entry != null) {
             reset();
@@ -244,6 +260,125 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
     }
   }
 
+  bool exporting = false;
+  final from = TextEditingController(), through = TextEditingController();
+  final categories = <String>{};
+  String? preview;
+  String notice = '';
+  void invalidate() {
+    preview = null;
+    notice = '';
+  }
+
+  String render(List<Visit> list) =>
+      healthSummary(list, from.text, through.text, categories);
+
+  Future<void> prepare({bool send = false}) async {
+    if (!live || busy) return;
+    final expected = preview;
+    final ticket = ++epoch;
+    bool current() => live && epoch == ticket;
+    Future<bool> check() async =>
+        current() &&
+        await authorized().timeout(const Duration(seconds: 5)) &&
+        current();
+    setState(() {
+      busy = true;
+      invalidate();
+    });
+    try {
+      final list = await localVisits(widget.owner, target, check);
+      if (!current()) return;
+      // Only the signed-in recorder can release their own local notes.
+      if (list.any((e) => e.author != widget.owner)) throw StateError('scope');
+      final body = render(list);
+      if (body == '[]') {
+        notice = '所选日期与类别没有记录';
+        return;
+      }
+      if (!send) {
+        preview = body;
+        return;
+      }
+      if (body != expected) {
+        notice = '记录已变化，请重新预览';
+        return;
+      }
+      if (!await cycleRecovery || !current()) throw StateError('cache');
+      final root = await getTemporaryDirectory();
+      final status = await deliverCycle(root, body, check, (file) async {
+        if (!mounted || !current()) throw StateError('session');
+        final box = context.findRenderObject() as RenderBox;
+        final params = ShareParams(
+          files: [XFile(file.path)],
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        );
+        return (healthDelivery ?? SharePlus.instance.share)(params);
+      });
+      if (current()) {
+        notice = status == ShareResultStatus.dismissed
+            ? '已取消导出'
+            : '请在所选位置确认是否保存';
+      }
+    } on FormatException catch (e) {
+      if (current()) notice = e.message;
+    } catch (_) {
+      if (current()) lock();
+    } finally {
+      if (current()) setState(() => busy = false);
+    }
+  }
+
+  Widget exportForm() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('健康摘要 · 仅含你录入的最新版本，不含附件。按本地日期筛选，含首尾两天。'),
+      for (final field in [from, through])
+        TextField(
+          controller: field,
+          enabled: !busy,
+          onChanged: (_) => setState(invalidate),
+          decoration: InputDecoration(
+            labelText: field == from ? '开始日' : '结束日',
+            hintText: 'YYYY-MM-DD',
+          ),
+        ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final k in visitKinds)
+            FilterChip(
+              label: Text(k),
+              selected: categories.contains(k),
+              onSelected: busy
+                  ? null
+                  : (yes) => setState(() {
+                      invalidate();
+                      if (yes) {
+                        categories.add(k);
+                      } else {
+                        categories.remove(k);
+                      }
+                    }),
+            ),
+        ],
+      ),
+      button('预览摘要', () => prepare()),
+      if (notice.isNotEmpty) Text(notice),
+      if (preview != null) ...[
+        Text(preview!, key: const ValueKey('health-preview')),
+        const Text('请核对正文与来源，不要包含他人资料。导出的 JSON 副本无法撤回。'),
+        button('确认导出', () => prepare(send: true)),
+      ],
+      button(
+        '返回时间线',
+        () => setState(() {
+          exporting = false;
+          invalidate();
+        }),
+      ),
+    ],
+  );
   void save() {
     final time = DateTime.tryParse(at.text);
     if (time == null || _stamp(time) != at.text) {
@@ -373,7 +508,9 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const Text('仅当前账号本机保存。复诊安排不代表已经就诊。'),
-                    if (opening != null) ...[
+                    if (exporting)
+                      exportForm()
+                    else if (opening != null) ...[
                       button('关闭附件', () => setState(closeFile)),
                       Text(summary(opening!)),
                       if (image != null)
@@ -395,6 +532,16 @@ class _VisitState extends State<VisitTimeline> with WidgetsBindingObserver {
                         () => refresh(entry: c.draft, approval: c),
                       ),
                     ] else ...[
+                      button(
+                        '健康摘要导出',
+                        () => setState(() {
+                          exporting = true;
+                          invalidate();
+                          categories.clear();
+                          from.text = through.text = _stamp(DateTime.now())
+                              .substring(0, 10);
+                        }),
+                      ),
                       form(),
                       const Divider(height: 32),
                       Text(
