@@ -242,6 +242,32 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.textContaining('来源：虚构出院记录'), findsNothing);
+      if (key == 'cm-0') {
+        Future<void> fill(String label, String value) async {
+          final field = find.byKey(ValueKey(label));
+          await t.ensureVisible(field);
+          await t.enterText(field, value);
+          await t.pumpAndSettle();
+        }
+
+        await see('测量日 2025-01-01');
+        await fill('出生日期', '2024-02-29');
+        await see('实际年龄 10个月3天');
+        await hit('已核对早产资料，显示矫正月龄');
+        await fill('预产期', '2024-04-01');
+        expect(find.textContaining('矫正月龄 9'), findsNothing);
+        await fill('资料来源', '虚构出院记录');
+        await fill('资料日期', '2024-02-30');
+        await see('资料不全');
+        await fill('资料日期', '2024-03-01');
+        await see('矫正月龄 9个月0天');
+        await see('来源：虚构出院记录 · 2024-03-01');
+        await hit('关闭矫正月龄');
+        expect(find.textContaining('矫正月龄 9'), findsNothing);
+        await see('实际年龄 10个月3天');
+        await see('测量日 2025-01-01');
+      }
       if (key == 'head-1') {
         await hit('女童');
         expect(find.textContaining('P50'), findsNothing);

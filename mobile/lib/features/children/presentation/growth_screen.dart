@@ -1,3 +1,5 @@
+import 'measurement_age.dart';
+
 import 'package:uuid/uuid.dart';
 import 'package:yangyang/app/design.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -448,6 +450,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                                       Text(
                                         '${r.fact}\n记录人：${r.incoming || r.recorder.isEmpty ? "不可见" : r.recorder}\n登记时间：${r.createdAt}',
                                       ),
+                                      MeasurementAge(measurementDay(r.fact)),
                                       GrowthReference(r.fact),
                                     ],
                                   ),
