@@ -194,7 +194,7 @@ def test_nonempty_downgrade(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0098")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0103"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0104"
         assert conn.scalar(text("select count(*) from pickups")) > 0
 
 
@@ -418,3 +418,54 @@ def test_confirmation_waits_for_family(client, engine, monkeypatch):
             Clock.current = deadline
         task.result()
     assert items(client, owner, URL)[0]["confirmedAt"] == ""
+
+
+def test_reschedule(client, engine):
+    from datetime import datetime, timedelta
+
+    owner, partner, first = bootstrap(client, engine, 8991)
+    a = request_for(client, owner, first)
+    data = {k: a[k] for k in ("requestId", "familyId", "childRef", "recipientRef")}
+    data.update(place="虚构地点", at=a["endsAt"])
+    post(client, owner, URL, data)
+
+    def act(user, action, rev, status=200, **kw):
+        result = post(
+            client,
+            user,
+            URL,
+            dict(requestId=data["requestId"], action=action, revision=rev, **kw),
+            status,
+        )
+        if status == 200:
+            return result["items"][0]
+
+    old = act(first, "accept", 1)["at"]
+    later = (datetime.fromisoformat(old) + timedelta(days=1)).isoformat()
+    act(partner, "propose", 2, 409, at=later)
+    assert act(owner, "propose", 2, at=later)["at"] == old
+    act(owner, "agree", 3, 409)
+    assert act(first, "decline", 3)["at"] == old
+    act(owner, "propose", 4, at=later)
+    act(first, "agree", 3, 409)
+    changed = act(first, "agree", 5)
+    assert datetime.fromisoformat(changed["at"]) == datetime.fromisoformat(later)
+    assert not changed["confirmedAt"]
+    act(first, "agree", 5, 409)
+    act(owner, "propose", 6, at=old)
+    assert act(owner, "withdraw", 7)["at"] == changed["at"]
+    act(first, "agree", 7, 409)
+    act(owner, "propose", 8, at=old)
+    with engine.begin() as db:
+        db.execute(text("delete from elder_links where family_id=:id"), {"id": data["familyId"]})
+    assert items(client, owner, URL)[0]["status"] == "待重新安排"
+    assert not items(client, first, URL)
+    second = register(client, 8994)
+    respond(
+        client,
+        second,
+        send_elder(client, owner, draft(client, owner, second, "maternal_grandfather")),
+    )
+    ref = request_for(client, owner, second)["recipientRef"]
+    assert not act(owner, "invite", 9, recipientRef=ref)["proposed"]
+    assert act(second, "accept", 10)["at"] == changed["at"]

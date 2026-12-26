@@ -185,6 +185,7 @@ void main() {
       final old = (await api.pickups(gran.token)).items.single;
       await pickup(parent);
       await hit('邀请 家人${n + 3}');
+      await hit('确认发送本次邀请');
       await see('等待 家人${n + 3}');
       await pickup(other);
       await hit('接受安排');

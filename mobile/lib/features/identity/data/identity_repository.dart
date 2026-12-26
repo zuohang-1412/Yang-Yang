@@ -2275,6 +2275,21 @@ class IdentityRepository {
   }
 
   // Only a session-bound eligibility receipt may be reused offline.
+  Future<String?> pickupRule(String owner, {String? save}) async {
+    final revision = sessionRevision.value;
+    String? value;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final key = '${_localKey(owner)}.pickupRule';
+      if (save != null) {
+        await _store.write(key: key, value: save.isEmpty ? null : save);
+      }
+      value = await _store.read(key: key);
+      await _verifyOwner(owner, revision);
+    });
+    return value;
+  }
+
   Future<String?> dailyPlans(
     String owner, {
     DailyPlan? save,
@@ -2570,6 +2585,7 @@ class IdentityRepository {
         }
         await _store.delete(key: '${_localKey(owner)}.entry');
         await _store.delete(key: '${_localKey(owner)}.receipts');
+        await _store.delete(key: '${_localKey(owner)}.pickupRule');
         await _flushLocal();
         await _store.delete(key: _localKey(owner));
       }

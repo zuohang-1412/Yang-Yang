@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 import 'task_week.dart';
+import 'pickup_conflicts.dart';
 
 class PickupLink extends StatelessWidget {
   const PickupLink(this.repo, this.owner, {super.key});
@@ -39,6 +40,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   DateTime date = DateTime.now().add(const Duration(days: 1));
   String request = const Uuid().v4();
   int epoch = 0;
+  (String, int, String)? preview;
+  (String, int, DateTime)? proposal;
   bool writing = false;
   bool busy = false, visible = true, ended = false;
   late final Timer timer;
@@ -60,6 +63,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   }
 
   void clear() {
+    proposal = null;
+    preview = null;
     epoch++;
     setState(() {
       rows = [];
@@ -116,6 +121,11 @@ class _State extends State<_Page> with WidgetsBindingObserver {
       setState(() {
         options = result.$1;
         rows = result.$2;
+        if (!rows.any(
+          (r) => preview?.$1 == r.requestId && preview?.$2 == r.revision,
+        )) {
+          preview = null;
+        }
         message = '';
         if (rows.any((r) => r.requestId == request && r.side == 'owner')) {
           place.clear();
@@ -126,6 +136,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted && id == epoch) {
         setState(() {
+          preview = null;
           rows = [];
           options = [];
           message = '无法核对或安排已变化，请联网刷新';
@@ -140,13 +151,29 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> choose() async {
-    final day = await pickRecordDate(context, date, firstDate: DateTime.now());
+  Future<void> choose([PickupView? row]) async {
+    final initial = row == null ? date : DateTime.parse(row.at).toLocal();
+    final day = await pickRecordDate(
+      context,
+      initial,
+      firstDate: DateTime.now(),
+    );
     if (day == null || !mounted) return;
-    final time = await pickRecordTime(context, TimeOfDay.fromDateTime(date));
+    final time = await pickRecordTime(context, TimeOfDay.fromDateTime(initial));
     if (time != null && mounted) {
       setState(() {
-        date = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+        final picked = DateTime(
+          day.year,
+          day.month,
+          day.day,
+          time.hour,
+          time.minute,
+        );
+        if (row != null) {
+          proposal = (row.requestId, row.revision, picked);
+          return;
+        }
+        date = picked;
         request = const Uuid().v4();
       });
     }
@@ -159,12 +186,14 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     String label,
     String verb, [
     String target = '',
+    String at = '',
   ]) => TextButton(
     onPressed: () => sync(
       PickupRequest(
         requestId: row.requestId,
         revision: row.revision,
         action: verb,
+        at: at,
         familyId: row.familyId,
         childRef: row.childRef,
         recipientRef: target,
@@ -197,6 +226,16 @@ class _State extends State<_Page> with WidgetsBindingObserver {
               '地点仅在接受后可见，最晚至 ${stamp(DateTime.parse(row.at).add(const Duration(hours: 2)))}。',
             ),
 
+          if (row.proposed.isNotEmpty) ...[
+            Text('拟改至 ${stamp(DateTime.parse(row.proposed))}，双方确认前原时间有效。'),
+            if (row.side == 'active')
+              Wrap(
+                children: [
+                  action(row, '同意改期', 'agree'),
+                  action(row, '保留原时间', 'decline'),
+                ],
+              ),
+          ],
           if (row.place.isNotEmpty) Text(row.place),
           if (row.side == 'pending') ...[
             const Text('请在接送时间前答复。'),
@@ -211,6 +250,39 @@ class _State extends State<_Page> with WidgetsBindingObserver {
             if (row.active.isNotEmpty) Text('当前接送人 · ${row.active}'),
             if (row.pending.isNotEmpty) Text('等待 ${row.pending} 接受'),
             const Text('换人后，等新接送人接受才切换。撤销将同时取消邀请。'),
+            if (!row.closed &&
+                row.active.isNotEmpty &&
+                row.pending.isEmpty) ...[
+              if (row.proposed.isNotEmpty)
+                action(row, '撤回改期，保留原安排', 'withdraw')
+              else ...[
+                TextButton(
+                  onPressed: () => choose(row),
+                  child: const Text('选择改期时间'),
+                ),
+                TextButton(
+                  onPressed: () => setState(
+                    () => proposal = (
+                      row.requestId,
+                      row.revision,
+                      DateTime.parse(row.at).add(const Duration(minutes: 30)),
+                    ),
+                  ),
+                  child: const Text('预览推迟半小时'),
+                ),
+                if (proposal?.$1 == row.requestId &&
+                    proposal?.$2 == row.revision &&
+                    proposal!.$3.isAfter(DateTime.now()) &&
+                    !proposal!.$3.isAtSameMomentAs(DateTime.parse(row.at)))
+                  action(
+                    row,
+                    '确认提议 ${stamp(proposal!.$3)}，等当前接送人答复',
+                    'propose',
+                    '',
+                    proposal!.$3.toUtc().toIso8601String(),
+                  ),
+              ],
+            ],
             Wrap(
               children: [
                 for (final opt in options.where(
@@ -219,14 +291,31 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                 ))
                   for (final r in opt.recipients)
                     if (!row.closed &&
+                        row.proposed.isEmpty &&
                         r.memberRef != row.activeRef &&
-                        r.memberRef != row.pendingRef)
-                      action(
-                        row,
-                        '邀请 ${r.nickname}（${r.yangyangId}）',
-                        'invite',
-                        r.memberRef,
+                        r.memberRef != row.pendingRef) ...[
+                      TextButton(
+                        onPressed: () => setState(
+                          () => preview = (
+                            row.requestId,
+                            row.revision,
+                            r.memberRef,
+                          ),
+                        ),
+                        child: Text('邀请 ${r.nickname}（${r.yangyangId}）'),
                       ),
+                      if (preview ==
+                          (row.requestId, row.revision, r.memberRef)) ...[
+                        Text(
+                          '仅向 ${r.nickname}（${r.yangyangId}）展示 ${row.child} 和 ${stamp(DateTime.parse(row.at))}，接受后可见 ${row.place}，最晚至约定后两小时。私人安排不发送。新邀请替换待答复邀请，拒绝或未回应保留原接送人。',
+                        ),
+                        action(row, '确认发送本次邀请', 'invite', r.memberRef),
+                        TextButton(
+                          onPressed: () => setState(() => preview = null),
+                          child: const Text('取消预览'),
+                        ),
+                      ],
+                    ],
                 if (row.active.isNotEmpty || row.pending.isNotEmpty)
                   action(row, '撤销本次安排', 'revoke'),
               ],
@@ -258,6 +347,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
             const Text(
               '仅限本次接送。接受不代表已接到孩子，不改变照护或相册权限。到点邀请失效，接送人最晚可查看至约定时间后两小时。',
             ),
+            if (visible && !ended)
+              PickupConflicts(widget.repo, widget.owner, rows, message.isEmpty),
             if (message.isNotEmpty) Text(message),
             if (message.isEmpty && rows.isEmpty) const Text('暂无接送安排'),
             for (final r in rows) card(r),

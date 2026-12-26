@@ -43,6 +43,7 @@ class PickupView(Model):
     child: str
     at: AwareDatetime
     place: str
+    proposed: str
     confirmed_at: str
     confirmed_by: str
     status: str
@@ -125,6 +126,9 @@ def pickups(current: Current, db: DB, response: Response) -> PickupList:
                 if side == "owner"
                 else source.child_name,
                 at=p.at,
+                proposed=p.proposed.isoformat()
+                if p.proposed and a and not closed and now < p.proposed and side != "pending"
+                else "",
                 place="" if side == "pending" else p.place,
                 side=side,
                 closed=closed or bool(p.confirmed_at),
@@ -202,6 +206,7 @@ def change_pickup(body: PickupRequest, current: Current, db: DB, response: Respo
         ):
             raise conflict
         if not replay:
+            p.proposed = None
             p.confirmed_at = now
             p.confirmer = actor
             p.confirmed_by = f"{source.recipient_name}（{source.yangyang_id}）"
@@ -215,7 +220,40 @@ def change_pickup(body: PickupRequest, current: Current, db: DB, response: Respo
         raise conflict
     if body.action and body.action != "revoke" and datetime.now(UTC) >= p.at:
         raise conflict
-    if body.action in ("", "invite"):
+    if body.action == "withdraw" and actor == p.owner and p.proposed:
+        p.proposed = None
+    elif body.action in ("propose", "agree", "decline"):
+        if not p.active or p.pending or (actor == p.owner) != (body.action == "propose"):
+            raise conflict
+        source = db.execute(scope(p).where(ElderLink.invitation_id == p.active)).first()
+        if not source or actor not in (p.owner, source.recipient_id):
+            raise conflict
+        locked = lock_scope(db, p.owner, source.recipient_id, p.family).where(
+            ElderLink.invitation_id == p.active, ElderLink.child_id == p.child
+        )
+        # 等待行锁后按当前时刻再验证一次时限。
+        if not db.execute(locked).first():
+            raise conflict
+        if not db.execute(locked).first():
+            raise conflict
+        now = datetime.now(UTC)
+        if now >= current[0].expires_at or now >= p.at:
+            raise conflict
+        if body.action == "propose":
+            try:
+                proposed = datetime.fromisoformat(body.at)
+            except ValueError:
+                raise conflict from None
+            if not proposed.tzinfo or proposed <= now or proposed == p.at:
+                raise conflict
+            p.proposed = proposed
+        else:
+            if not p.proposed or p.proposed <= now:
+                raise conflict
+            if body.action == "agree":
+                p.at = p.proposed
+            p.proposed = None
+    elif body.action in ("", "invite"):
         if actor != p.owner:
             raise conflict
         options = eligible(actor) if not body.action else scope(p)
@@ -236,9 +274,17 @@ def change_pickup(body: PickupRequest, current: Current, db: DB, response: Respo
         locked = lock_scope(db, actor, target.recipient_id, target.family_id)
         if not db.execute(locked.where(ElderLink.invitation_id == target.invitation_id)).first():
             raise conflict
+        if (
+            p.proposed
+            and p.proposed > datetime.now(UTC)
+            and db.execute(scope(p).where(ElderLink.invitation_id == p.active)).first()
+        ):
+            raise conflict
+        p.proposed = None
         p.family, p.child, p.pending = target.family_id, target.child_id, target.invitation_id
         db.add(p)
     elif body.action == "revoke" and actor == p.owner:
+        p.proposed = None
         p.active = p.pending = None
     elif body.action in ("accept", "reject") and p.pending and actor != p.owner:
         locked = lock_scope(db, p.owner, actor, p.family)
