@@ -3646,6 +3646,131 @@ final class GuardianSummary {
   Map<String, dynamic> toJson() => {'nickname': nickname, 'isMe': isMe};
 }
 
+final class HealthEntry {
+  const HealthEntry({
+    required this.id,
+    required this.author,
+    required this.value,
+    required this.unit,
+    required this.recorded,
+    required this.source,
+  });
+  final String id;
+  final String author;
+  final String value;
+  final String unit;
+  final String recorded;
+  final String source;
+  factory HealthEntry.fromJson(Map<String, dynamic> data) => HealthEntry(
+    id: data['id'] as String,
+    author: data['author'] as String,
+    value: data['value'] as String,
+    unit: data['unit'] as String,
+    recorded: data['recorded'] as String,
+    source: data['source'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'author': author,
+    'value': value,
+    'unit': unit,
+    'recorded': recorded,
+    'source': source,
+  };
+}
+
+final class HealthPermission {
+  const HealthPermission({
+    required this.recipient,
+    required this.right,
+    required this.until,
+  });
+  final String recipient;
+  final String right;
+  final String until;
+  factory HealthPermission.fromJson(Map<String, dynamic> data) =>
+      HealthPermission(
+        recipient: data['recipient'] as String,
+        right: data['right'] as String,
+        until: data['until'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'recipient': recipient,
+    'right': right,
+    'until': until,
+  };
+}
+
+final class HealthRequest {
+  const HealthRequest({
+    required this.owner,
+    required this.category,
+    required this.action,
+    this.requestId = '',
+    this.recipient = '',
+    this.right = '',
+    this.minutes = 0,
+    this.value = '',
+    this.unit = '',
+  });
+  final String owner;
+  final String category;
+  final String action;
+  final String requestId;
+  final String recipient;
+  final String right;
+  final int minutes;
+  final String value;
+  final String unit;
+  factory HealthRequest.fromJson(Map<String, dynamic> data) => HealthRequest(
+    owner: data['owner'] as String,
+    category: data['category'] as String,
+    action: data['action'] as String,
+    requestId: (data['requestId'] ?? '') as String,
+    recipient: (data['recipient'] ?? '') as String,
+    right: (data['right'] ?? '') as String,
+    minutes: (data['minutes'] ?? 0) as int,
+    value: (data['value'] ?? '') as String,
+    unit: (data['unit'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'category': category,
+    'action': action,
+    'requestId': requestId,
+    'recipient': recipient,
+    'right': right,
+    'minutes': minutes,
+    'value': value,
+    'unit': unit,
+  };
+}
+
+final class HealthResult {
+  const HealthResult({
+    required this.items,
+    required this.grants,
+    required this.until,
+  });
+  final List<HealthEntry> items;
+  final List<HealthPermission> grants;
+  final String until;
+  factory HealthResult.fromJson(Map<String, dynamic> data) => HealthResult(
+    items: (data['items'] as List)
+        .map((item) => HealthEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    grants: (data['grants'] as List)
+        .map((item) => HealthPermission.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    until: data['until'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'grants': grants.map((item) => item.toJson()).toList(),
+    'until': until,
+  };
+}
+
 final class HouseholdSelection {
   const HouseholdSelection({required this.familyId});
   final String familyId;
@@ -10990,6 +11115,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/milk-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<HealthResult> healthProfile(HealthRequest body, String token) async {
+    return HealthResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/health',
         body: body.toJson(),
         token: token,
       ),

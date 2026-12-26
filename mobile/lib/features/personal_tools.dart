@@ -1,3 +1,4 @@
+import "health_profiles.dart";
 import 'recovery.dart';
 import 'meal_favorites.dart';
 import 'family_preparation.dart';
@@ -213,6 +214,17 @@ class _ToolsState extends State<_ToolsPage> with WidgetsBindingObserver {
             ] else if (stage == null)
               const Center(child: CircularProgressIndicator())
             else ...[
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => HealthProfiles(
+                      widget.entry.owner,
+                      widget.entry.repository,
+                    ),
+                  ),
+                ),
+                child: const Text("按人管理健康档案"),
+              ),
               Text(switch (stage!) {
                 PersonalStage.recovery => '当前入口 · 产后恢复',
                 PersonalStage.period => '当前入口 · 经期记录',
