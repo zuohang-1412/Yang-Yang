@@ -31,7 +31,7 @@ void main() {
     final label = Platform.isIOS ? '散步' : '共读';
     final button = find.descendant(
       of: find.ancestor(of: shared, matching: find.byType(Card)),
-      matching: find.text(label),
+      matching: find.text(Platform.isIOS ? label : '快速记共读'),
     );
     await t.ensureVisible(button);
     await t.pumpAndSettle();

@@ -15,6 +15,74 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'family_support.dart';
 
 void main() {
+  testWidgets('阅读入口只认原授权，跳过不写，卡片与快捷记录各一次', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: 'demo',
+    });
+    var target = 'family/child/grant';
+    final posts = <String>[];
+    final client = MockClient((req) async {
+      if (req.method == 'POST') {
+        posts.add(req.url.path);
+        expect(jsonDecode(req.body)['ticket'], 'correct');
+        return Response('{"saved":true}', 200);
+      }
+      return Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              for (final same in [false, true])
+                {
+                  'home': '111111',
+                  'family': '虚构家',
+                  'child': '豆豆',
+                  'teeth': [],
+                  'toothRevision': 0,
+                  'viewers': '我',
+                  'ticket': same ? 'correct' : 'wrong',
+                  'readingTarget': same ? target : 'family/other/grant',
+                  'shared': false,
+                  'entries': [],
+                },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          identityProvider.overrideWithValue(
+            IdentityRepository(
+              ApiClient(Transport(client)),
+              const FlutterSecureStorage(),
+            ),
+          ),
+        ],
+        child: MaterialApp(home: GrowthScreen(readingTarget: target)),
+      ),
+    );
+    await t.pumpAndSettle();
+    for (final skip in [true, false]) {
+      await tapText(t, '亲子共读');
+      await tapText(t, '猜猜下一页');
+      await tapText(t, '共读结束');
+      expect(posts, isEmpty);
+      await tapText(t, skip ? '跳过' : '保存这次共读');
+    }
+    expect(posts, ['/v1/growth/reading']);
+    await tapText(t, '快速记共读');
+    await tapText(t, '确认记录');
+    expect(posts, ['/v1/growth/reading', '/v1/growth']);
+    target = 'family/child/reissued';
+    await t.tap(find.byIcon(Icons.refresh));
+    await t.pumpAndSettle();
+    expect(find.text('亲子共读'), findsNothing);
+    expect(find.text('暂无可代记的孩子'), findsOneWidget);
+  });
+
   testWidgets('门诊改期丢回执后只刷新当前日期', (t) async {
     FlutterSecureStorage.setMockInitialValues({
       IdentityRepository.sessionKey: 'demo',

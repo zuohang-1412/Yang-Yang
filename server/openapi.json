@@ -4682,6 +4682,11 @@
             "title": "Home",
             "type": "string"
           },
+          "readingTarget": {
+            "default": "",
+            "title": "Readingtarget",
+            "type": "string"
+          },
           "shared": {
             "title": "Shared",
             "type": "boolean"
@@ -8878,6 +8883,30 @@
           "content"
         ],
         "title": "QuotaUpload",
+        "type": "object"
+      },
+      "ReadingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "requestId": {
+            "title": "Requestid",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "requestId"
+        ],
+        "title": "ReadingInput",
         "type": "object"
       },
       "Receipt": {
@@ -19414,6 +19443,59 @@
           }
         ],
         "summary": "Measure"
+      }
+    },
+    "/v1/growth/reading": {
+      "post": {
+        "operationId": "finishReading",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish Reading"
       }
     },
     "/v1/growth/share": {

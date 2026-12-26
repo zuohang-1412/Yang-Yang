@@ -51,6 +51,7 @@ class Tooth(Model):
 
 
 class GrowthCard(Model):
+    reading_target: str = ""
     teeth: list[Tooth]
     tooth_revision: int
     clinic_day: str = ""
@@ -229,7 +230,7 @@ def history(db, member, actor, key, names=None, *, timeline=False):
         if not external:
             if timeline:
                 recorder = timeline_recorder(key, member, entry.author, names)
-            elif names and entry.activity == "measurement":
+            elif names and entry.activity in ("measurement", "read"):
                 recorder = names.get(entry.author, "")
         yield GrowthRecord(
             # 旧客户端只凭 cm 匹配身高，不能让它将头围或观察里的数字画成身高。
@@ -303,8 +304,10 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
         )
         latest = latest_clinic(db, member.member_ref)
         chart, revision = tooth_chart(db, member.member_ref)
+        manager = db.get(ChildManager, (member.person_id, current[1].account_id))
         items.append(
             GrowthCard(
+                reading_target=f"{home.family_id}/{member.member_ref}/{manager.authorization_ref}",
                 teeth=list(chart.values()),
                 tooth_revision=revision,
                 clinic_day=latest.day.isoformat() if latest and latest.day else "",
@@ -662,4 +665,44 @@ def save_tooth(body: ToothInput, request: Request, current: Current, db: DB) -> 
             db.commit()
             return GrowthResult(saved=True)
         break
+    raise HTTPException(409, "growth_unavailable")
+
+
+class ReadingInput(Model):
+    ticket: str
+    request_id: str
+    quote: str = ""
+
+
+@router.post("/growth/reading", operation_id="finishReading")
+def finish_reading(body: ReadingInput, request: Request, current: Current, db: DB) -> GrowthResult:
+    actor = current[1].account_id
+    quote = body.quote.strip()
+    if len(quote) > 40 or not quote.isprintable():
+        raise HTTPException(422, "invalid_reading")
+    try:
+        operation = UUID(body.request_id)
+    except ValueError:
+        raise HTTPException(422, "invalid_reading") from None
+    for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
+        if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
+            continue
+        # 卡片固定，孩子由档案确定，记录人只取登录身份。
+        fact = "亲子共读 · 猜猜下一页" + (f" · 孩子说「{quote}」" if quote else "")
+        entry_id = uuid5(actor, f"reading:{operation}")
+        values = {
+            "entry_id": entry_id,
+            "member_ref": member.member_ref,
+            "author": actor,
+            "activity": "read",
+            "fact": fact,
+        }
+        db.execute(
+            insert(GrowthEntry).values(**values).on_conflict_do_nothing(index_elements=["entry_id"])
+        )
+        row = db.get(GrowthEntry, entry_id)
+        if any(getattr(row, k) != v for k, v in values.items()):
+            raise HTTPException(409, "growth_unavailable")
+        db.commit()
+        return GrowthResult(saved=True)
     raise HTTPException(409, "growth_unavailable")

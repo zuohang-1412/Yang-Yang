@@ -284,3 +284,25 @@ def test_teeth(client, engine):
         409,
     )
     assert not client.get("/v1/growth", headers=bearer(user)).json()["items"]
+
+
+def test_reading_activity(client, engine):
+    other, user, *_ = setup_join(client, engine, 7218)
+
+    def card():
+        return client.get("/v1/growth", headers=bearer(user)).json()["items"][0]
+
+    url = "/v1/growth/reading"
+    body = {"ticket": card()["ticket"], "requestId": str(uuid4()), "quote": "小熊在找家"}
+    assert not card()["entries"]
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: post(client, user, url, body), range(2)))
+    post(client, other, url, body, 409)
+    post(client, user, url, body | {"quote": "替换"}, 409)
+    for invalid in ("长" * 41, "一\n二"):
+        post(client, user, url, body | {"quote": invalid}, 422)
+    (entry,) = card()["entries"]
+    assert entry["activity"] == "read" and entry["recorder"] == "我"
+    assert entry["fact"] == "亲子共读 · 猜猜下一页 · 孩子说「小熊在找家」"
+    post(client, user, url, {"ticket": body["ticket"], "requestId": str(uuid4())})
+    assert card()["entries"][0]["fact"] == "亲子共读 · 猜猜下一页"
