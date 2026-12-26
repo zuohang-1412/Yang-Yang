@@ -47,7 +47,7 @@ void main() {
     final link = _Network();
     addTearDown(link.close);
     const n = int.fromEnvironment('CARD_OWNER');
-    expect([8615, 8618], contains(n));
+    expect([8611, 8621], contains(n));
     expect(Uri.parse(Transport.origin).host, '127.0.0.1');
     final api = ApiClient(link);
     final repo = IdentityRepository(api, vault);
@@ -57,7 +57,7 @@ void main() {
         PasswordLogin(
           phone: d['phone'],
           password: d['password'],
-          device: d['device'],
+          device: n == 8611 ? 'android' : 'ios',
         ),
       );
     }
@@ -110,9 +110,10 @@ void main() {
       link.offline = false;
       await hit('刷新卡包');
       await see('星云');
-      await see('281.25 元');
+      await see('210.00 元');
+      await see('最近使用（按抵扣登记）');
       await see('关联付款 +200.00');
-      await see('新实付 +1.25');
+      await see('另付 20.00');
       await see('00123');
       await see('5 次');
       await see('虚构蓝卡');
@@ -129,6 +130,40 @@ void main() {
       expect(find.textContaining('虚构'), findsNothing);
       expect(find.textContaining('00123'), findsNothing);
       expect(find.byType(RawImage), findsNothing);
+      if (n == 8621) {
+        link.lose = false;
+        await open(await login(8611));
+        await see('另付 20.00');
+        final owner = (await repo.diaryOwner())!;
+        await repo.authenticatedOwner(owner, (api, t) async {
+          final rows = (await api.myCards(t)).history;
+          final r = rows.singleWhere((r) => r.original > 0);
+          await api.redeemCard(
+            CardRedemption(
+              card: r.card,
+              operation: r.operation,
+              relation: r.relation,
+              payment: r.payment,
+              before: r.before,
+              amount: r.amount,
+              create: r.create,
+              original: r.original,
+              coupon: r.coupon,
+              cash: r.cash,
+            ),
+            t,
+          );
+          expect(
+            (await api.myCards(t)).items
+                .singleWhere((c) => c.card == r.card)
+                .amount,
+            21000,
+          );
+          final paid = (await api.expenseBooks(t)).books.single.entries;
+          expect(paid.length, 2);
+          expect(paid.fold<int>(0, (a, e) => a + e.cents), 22000);
+        });
+      }
       await open(await login(8624));
       await see('没有匹配');
       await type('按卡名搜索', '虚构蓝卡');
@@ -183,24 +218,33 @@ void main() {
     await hit('记录储值充值');
     await hit('关联 虚构付款');
     await see('280.00 元');
+    await see('最近使用：未知');
     expect((await book()).entries.length, 1);
-    await hit('记录储值充值');
+    await hit('组合抵扣');
     await see('确认新增实付');
-    await type('新实付金额（元）', '1.251');
+    await type('原价（元）', '100');
+    await type('券抵（元）', '10');
+    await type('储值抵（元）', '70');
+    await type('另付（元）', '20.001');
     await hit('确认新增实付');
     await see('最多两位小数');
-    await type('新实付金额（元）', '1.25');
+    await type('另付（元）', '21');
+    await hit('确认新增实付');
+    await see('合计须等于原价');
+    await type('另付（元）', '20');
     link.lose = true;
     await hit('确认新增实付');
-    await see('核对并重试本次充值');
+    await see('核对并重试本次抵扣');
     link.offline = true;
-    await hit('核对并重试本次充值');
+    await hit('核对并重试本次抵扣');
     link.offline = false;
-    await hit('核对并重试本次充值');
-    await see('281.25 元');
+    await hit('核对并重试本次抵扣');
+    await see('210.00 元');
+    await see('最近使用（按抵扣登记）');
     final entries = (await book()).entries;
     expect(entries.length, 2);
-    expect(entries.singleWhere((e) => e.label == '储值充值').cents, 125);
+    expect(entries.singleWhere((e) => e.label == '消费实付').cents, 2000);
+    expect(entries.fold<int>(0, (a, e) => a + e.cents), 22000);
     await hit('次卡');
     await type('卡名', '云朵');
     await type('商家或银行', '虚构课堂');
@@ -210,7 +254,7 @@ void main() {
     await type('剩余次数', '5');
     await hit('保存旧卡');
     await see('5 次');
-    expect(find.textContaining('最近使用：未知'), findsNWidgets(2));
+    expect(find.textContaining('最近使用：未知'), findsOneWidget);
     // Synthetic PNG supplied through the API. No access to the system photo library.
     await repo.authenticatedOwner(
       (await repo.diaryOwner())!,

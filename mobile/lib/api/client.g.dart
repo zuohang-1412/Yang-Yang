@@ -1373,6 +1373,10 @@ final class CardReceipt {
     required this.before,
     required this.amount,
     required this.create,
+    required this.original,
+    required this.coupon,
+    required this.cash,
+    required this.recorded,
     required this.refunded,
   });
   final String card;
@@ -1382,6 +1386,10 @@ final class CardReceipt {
   final int before;
   final int amount;
   final bool create;
+  final int original;
+  final int coupon;
+  final int cash;
+  final String recorded;
   final bool refunded;
   factory CardReceipt.fromJson(Map<String, dynamic> data) => CardReceipt(
     card: data['card'] as String,
@@ -1391,6 +1399,10 @@ final class CardReceipt {
     before: data['before'] as int,
     amount: data['amount'] as int,
     create: data['create'] as bool,
+    original: data['original'] as int,
+    coupon: data['coupon'] as int,
+    cash: data['cash'] as int,
+    recorded: data['recorded'] as String,
     refunded: data['refunded'] as bool,
   );
   Map<String, dynamic> toJson() => {
@@ -1401,7 +1413,60 @@ final class CardReceipt {
     'before': before,
     'amount': amount,
     'create': create,
+    'original': original,
+    'coupon': coupon,
+    'cash': cash,
+    'recorded': recorded,
     'refunded': refunded,
+  };
+}
+
+final class CardRedemption {
+  const CardRedemption({
+    required this.card,
+    required this.operation,
+    required this.relation,
+    required this.payment,
+    required this.before,
+    required this.amount,
+    required this.create,
+    required this.original,
+    required this.coupon,
+    required this.cash,
+  });
+  final String card;
+  final String operation;
+  final String relation;
+  final String payment;
+  final int before;
+  final int amount;
+  final bool create;
+  final int original;
+  final int coupon;
+  final int cash;
+  factory CardRedemption.fromJson(Map<String, dynamic> data) => CardRedemption(
+    card: data['card'] as String,
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    payment: data['payment'] as String,
+    before: data['before'] as int,
+    amount: data['amount'] as int,
+    create: data['create'] as bool,
+    original: data['original'] as int,
+    coupon: data['coupon'] as int,
+    cash: data['cash'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'card': card,
+    'operation': operation,
+    'relation': relation,
+    'payment': payment,
+    'before': before,
+    'amount': amount,
+    'create': create,
+    'original': original,
+    'coupon': coupon,
+    'cash': cash,
   };
 }
 
@@ -10369,6 +10434,15 @@ final class ApiClient {
     await transport.send(
       'POST',
       '/v1/me/cards/recharge',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> redeemCard(CardRedemption body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/redeem',
       body: body.toJson(),
       token: token,
     );

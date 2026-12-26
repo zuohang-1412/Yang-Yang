@@ -245,3 +245,175 @@ def test_recharge(client, engine):
     assert charge() == 409
     assert charge(create=True, payment=str(uuid4())) == 409
     assert len(shelf()["history"]) == 4
+
+
+def test_redemption(client, engine):
+    owner, peer, _elder = bootstrap(client, engine, 8761)
+    url = "/v1/me/cards"
+
+    def post(path, data, actor=owner):
+        return client.post(path, headers=bearer(actor), json=data)
+
+    def book():
+        return client.get("/v1/expenses", headers=bearer(owner)).json()["books"][0]
+
+    def shelf():
+        return client.get(url, headers=bearer(owner)).json()
+
+    card = {
+        "card": str(uuid4()),
+        "name": "private",
+        "merchant": "secret",
+        "barcode": "123",
+        "face": "",
+        "unit": "cent",
+        "amount": 8000,
+        "form": "实体",
+    }
+    assert post(url, card).is_success
+    b = book()
+    data = {
+        "card": card["card"],
+        "operation": str(uuid4()),
+        "payment": str(uuid4()),
+        "relation": b["relation"],
+        "amount": 20000,
+        "before": 8000,
+        "create": False,
+    }
+
+    def charge(**kw):
+        return post(url + "/recharge", data | kw).status_code
+
+    assert charge(create=True) == 204
+    # A pre-redemption 0106 receipt has no timestamp or split.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE card_recharges SET payload=(payload::jsonb - 'recorded')::json WHERE payment=:p"
+            ),
+            {"p": data["payment"]},
+        )
+    legacy = shelf()["history"][0]
+    assert legacy["recorded"] == "" and legacy["original"] == 0 and legacy["cash"] == 20000
+    assert charge(create=True) == 204
+    previous = data["payment"]
+    data.update(
+        operation=str(uuid4()),
+        payment=str(uuid4()),
+        before=28000,
+        amount=7000,
+        original=10000,
+        coupon=1000,
+        cash=2000,
+        create=True,
+    )
+
+    def redeem(**kw):
+        return post(url + "/redeem", data | kw).status_code
+
+    assert redeem(cash=2001) == 422
+    assert redeem(amount=7000.1) == 422
+    assert redeem(coupon=-1) == 422
+    assert redeem(amount=28001, original=31001) == 409
+    assert redeem(payment=previous) == 409
+    assert post(url + "/redeem", data, peer).status_code == 409
+    # Interrupt the transaction after both SQL inserts, before commit.
+    inserted = set()
+
+    def interrupt(conn, cursor, statement, parameters, context, executemany):
+        for table in ("expenses", "card_recharges"):
+            if statement.startswith("INSERT INTO " + table + " "):
+                inserted.add(table)
+        if len(inserted) == 2:
+            raise RuntimeError("interrupted recharge")
+
+    before = shelf()
+    event.listen(engine, "after_cursor_execute", interrupt)
+    try:
+        with pytest.raises(RuntimeError, match="interrupted recharge"):
+            redeem()
+    finally:
+        event.remove(engine, "after_cursor_execute", interrupt)
+    assert shelf() == before
+    assert len(book()["entries"]) == 1
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(lambda _: redeem(), range(2))) == [204, 204]
+    assert redeem(cash=2001, original=10001) == 409
+    assert shelf()["items"][0]["amount"] == 21000
+    assert sum(e["cents"] for e in book()["entries"]) == 22000
+    shared = client.get("/v1/expenses", headers=bearer(peer)).text
+    for value in ("secret", "private", card["card"], "coupon", "barcode"):
+        assert value not in shared
+    assert (
+        post(
+            url + "/recharge",
+            {
+                "card": card["card"],
+                "operation": str(uuid4()),
+                "payment": data["payment"],
+                "relation": b["relation"],
+                "amount": 2000,
+                "before": 21000,
+                "create": False,
+            },
+        ).status_code
+        == 409
+    )
+    first = data.copy()
+    data.update(before=21000, original=20001, amount=20001, cash=0, coupon=0)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(
+            pool.map(lambda _: redeem(operation=str(uuid4()), payment=str(uuid4())), range(2))
+        )
+    assert sorted(results) == [204, 409]
+    assert shelf()["items"][0]["amount"] == 999
+    assert len(book()["entries"]) == 2
+
+    # Refill to the identical pre-debit balance. Replay must hit the original receipt.
+    refill = {k: v for k, v in first.items() if k not in ("original", "coupon", "cash")}
+    refill.update(before=999, amount=27001, operation=str(uuid4()), payment=str(uuid4()))
+    assert post(url + "/recharge", refill).status_code == 204
+    assert shelf()["items"][0]["amount"] == 28000
+    state = shelf(), book()
+    assert post(url + "/redeem", first).status_code == 204
+    assert (shelf(), book()) == state
+    data.update(
+        operation=str(uuid4()),
+        payment=str(uuid4()),
+        relation=str(uuid4()),
+        before=28000,
+        original=2,
+        amount=1,
+        cash=1,
+    )
+    assert redeem() == 409
+    assert redeem(cash=0, coupon=1) == 204
+    assert shelf()["items"][0]["amount"] == 27999
+    assert book() == state[1]
+
+    # Reuse an unlinked expense once. No new cash is recorded.
+    payment = {
+        "author": b["owner"],
+        "relation": b["relation"],
+        "operation": str(uuid4()),
+        "ownPaid": 1,
+        "peerPaid": 0,
+        "cents": 1,
+        "label": "咖啡",
+        "beneficiary": "self",
+        "uses": [{"label": "咖啡", "cents": 1}],
+    }
+    assert post("/v1/expenses", payment).is_success
+    paid = book()
+    data.update(
+        before=27999,
+        payment=payment["operation"],
+        operation=str(uuid4()),
+        relation=b["relation"],
+        create=False,
+    )
+    assert redeem() == 204
+    assert redeem(before=27998, operation=str(uuid4())) == 409
+    assert shelf()["items"][0]["amount"] == 27998
+    assert book() == paid

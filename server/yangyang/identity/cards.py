@@ -2,6 +2,7 @@
 
 from base64 import b64decode
 from collections import Counter
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Literal
 from uuid import UUID, uuid5
@@ -96,7 +97,22 @@ class CardCharge(Model):
     create: bool = Field(strict=True)
 
 
+class CardRedemption(CardCharge):
+    original: int = Field(strict=True, gt=0, le=2147483647)
+    coupon: int = Field(strict=True, ge=0, le=2147483647)
+    cash: int = Field(strict=True, ge=0, le=2147483647)
+
+
 class CardReceipt(CardCharge):
+    original: int
+    coupon: int
+    cash: int
+    recorded: str
+
+    @property
+    def delta(self):
+        return -self.amount if self.original else self.amount
+
     refunded: bool
 
 
@@ -112,7 +128,11 @@ def history(db, owner, me):
         .exists()
     )
     return [
-        CardReceipt(**payload, refunded=flag)
+        CardReceipt.model_validate(
+            {"original": 0, "coupon": 0, "cash": payload["amount"], "recorded": ""}
+            | payload
+            | {"refunded": flag and payload.get("cash", 1) > 0}
+        )
         for payload, flag in db.execute(
             select(Recharge.payload, refunded).where(Recharge.owner == owner)
         )
@@ -128,15 +148,28 @@ def cards(current: Current, db: DB) -> CardShelf:
     receipts = history(db, owner, current[2].person_id)
     totals = Counter()
     for r in receipts:
-        totals[str(r.card)] += r.amount
+        totals[str(r.card)] += r.delta
     return CardShelf(
         items=[s | {"amount": s["amount"] + totals[s["card"]]} for s in items],
-        history=sorted(receipts, key=lambda r: r.before, reverse=True),
+        history=sorted(receipts, key=lambda r: (r.recorded, r.before), reverse=True),
     )
 
 
 @router.post("/recharge", operation_id="rechargeCard", status_code=204)
 def recharge(body: CardCharge, current: Current, db: DB):
+    return post_movement(body, current, db)
+
+
+@router.post("/redeem", operation_id="redeemCard", status_code=204)
+def redeem(body: CardRedemption, current: Current, db: DB):
+    if body.original != body.amount + body.cash + body.coupon or (
+        not body.cash and not body.create
+    ):
+        raise HTTPException(422, "invalid_input")
+    return post_movement(body, current, db)
+
+
+def post_movement(body: CardCharge | CardRedemption, current, db):
     account, person = lock_self(db, current)
     owner = account.account_id
     me = person.person_id
@@ -144,30 +177,61 @@ def recharge(body: CardCharge, current: Current, db: DB):
     payload = body.model_dump(mode="json")
     old = db.get(Recharge, (owner, body.operation))
     if old:
-        if old.payload != payload:
+        if {k: v for k, v in old.payload.items() if k != "recorded"} != payload:
             raise conflict
         return
     card = db.get(Opening, (owner, body.card))
     if not card or card.snapshot["unit"] != "cent":
         raise conflict
     rows = history(db, owner, me)
-    balance = card.snapshot["amount"] + sum(r.amount for r in rows if r.card == body.card)
+    balance = card.snapshot["amount"] + sum(r.delta for r in rows if r.card == body.card)
     if (
         balance != body.before
-        or balance + body.amount > 2147483647
+        or (
+            balance < body.amount
+            if isinstance(body, CardRedemption)
+            else balance + body.amount > 2147483647
+        )
         or any(r.payment == body.payment for r in rows)
     ):
         raise conflict
+    cash = body.cash if isinstance(body, CardRedemption) else body.amount
+    if cash:
+        record_payment(
+            body,
+            current,
+            db,
+            me,
+            cash,
+            "消费实付" if isinstance(body, CardRedemption) else "储值充值",
+            conflict,
+        )
+    elif db.get(Expense, (me, body.payment)):
+        raise conflict
+    payload["recorded"] = datetime.now(UTC).isoformat()
+    db.add(
+        Recharge(
+            owner=owner,
+            operation=body.operation,
+            card=body.card,
+            payment=body.payment,
+            payload=payload,
+        )
+    )
+    db.commit()
+
+
+def record_payment(body, current, db, me, cash, label, conflict):
     entry = ExpenseInput(
         author=uuid5(body.relation, str(me)),
         relation=body.relation,
         operation=body.payment,
-        own_paid=body.amount,
+        own_paid=cash,
         peer_paid=0,
-        cents=body.amount,
-        label="储值充值",
+        cents=cash,
+        label=label,
         beneficiary="self",
-        uses=[ExpenseUse(label="储值充值", cents=body.amount)],
+        uses=[ExpenseUse(label=label, cents=cash)],
     )
     _, p = lock_relation(entry, current, db)
     if not p or p.ended_at or p.first_stopped or p.second_stopped:
@@ -182,7 +246,7 @@ def recharge(body: CardCharge, current: Current, db: DB):
             raise conflict
         paid = ExpenseInput.model_validate(original.payload)
         if (
-            paid.cents != body.amount
+            paid.cents != cash
             or paid.own_paid != paid.cents
             or db.scalar(
                 select(Refund).where(
@@ -195,16 +259,6 @@ def recharge(body: CardCharge, current: Current, db: DB):
             )
         ):
             raise conflict
-    db.add(
-        Recharge(
-            owner=owner,
-            operation=body.operation,
-            card=body.card,
-            payment=body.payment,
-            payload=payload,
-        )
-    )
-    db.commit()
 
 
 @router.post("", operation_id="openCard", status_code=204)
