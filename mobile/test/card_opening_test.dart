@@ -1,0 +1,16 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yangyang/features/card_opening.dart';
+
+void main() {
+  test('整数分与整次不舍入', () {
+    expect(openingAmount('80', true), 8000);
+    expect(openingAmount('0.01', true), 1);
+    expect(openingAmount('12.3', true), 1230);
+    expect(openingAmount('5', false), 5);
+    expect(openingAmount('21474836.47', true), 2147483647);
+    for (final v in ['-1', '1e3', '1.001', '21474836.48', 'NaN', '1.', '']) {
+      expect(openingAmount(v, true), isNull);
+    }
+    expect(openingAmount('5.0', false), isNull);
+  });
+}

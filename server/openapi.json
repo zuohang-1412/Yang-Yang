@@ -1704,6 +1704,103 @@
         "title": "CardFrame",
         "type": "object"
       },
+      "CardOpening": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "barcode": {
+            "maxLength": 128,
+            "title": "Barcode",
+            "type": "string"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "face": {
+            "maxLength": 700000,
+            "title": "Face",
+            "type": "string"
+          },
+          "form": {
+            "enum": [
+              "实体",
+              "虚拟",
+              "礼品"
+            ],
+            "title": "Form",
+            "type": "string"
+          },
+          "merchant": {
+            "maxLength": 48,
+            "title": "Merchant",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 48,
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "cent",
+              "visit"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card",
+          "name",
+          "merchant",
+          "barcode",
+          "face",
+          "amount",
+          "unit",
+          "form"
+        ],
+        "title": "CardOpening",
+        "type": "object"
+      },
+      "CardReference": {
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card"
+        ],
+        "title": "CardReference",
+        "type": "object"
+      },
+      "CardShelf": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CardOpening"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CardShelf",
+        "type": "object"
+      },
       "CareCode": {
         "additionalProperties": false,
         "properties": {
@@ -22206,6 +22303,109 @@
           }
         ],
         "summary": "Import Anniversaries"
+      }
+    },
+    "/v1/me/cards": {
+      "get": {
+        "operationId": "myCards",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardShelf"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cards"
+      },
+      "post": {
+        "operationId": "openCard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardOpening"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save"
+      }
+    },
+    "/v1/me/cards/clear-code": {
+      "post": {
+        "operationId": "clearCardCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear"
       }
     },
     "/v1/me/chat-eligibility": {
