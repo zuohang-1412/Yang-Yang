@@ -87,3 +87,9 @@
 | [tab_lhfa_girls_p_2_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_girls_p_2_5.xlsx?sfvrsn=5716360d_9) | 21153dfdf1678cb76f157403fe347a52195a84d8e8d4e9478dafb964c4ac28a4 |
 | [tab_wfa_boys_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_boys_p_0_5.xlsx?sfvrsn=a0b3ed5_7) | 675e1516ffcdf6273b1cc1370fa34e533d3bd84dfd31fdba93ebc457d907032a |
 | [tab_wfa_girls_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_girls_p_0_5.xlsx?sfvrsn=666fe445_7) | cab683c68f937cec0fa8c80a601c4784d5f98230d787a20678d217db98f12f0e |
+
+## 实测日月龄 · v0.15.19
+
+2026-12-26 复核 [美国儿科学会早产儿矫正年龄](https://www.healthychildren.org/English/ages-stages/baby/preemie/Pages/Corrected-Age-For-Preemies.aspx)及 [WHO 早产定义](https://www.who.int/news-room/fact-sheets/detail/preterm-birth)。出生后前两年可用实际年龄减去提前出生时间辅助回看发育。按已核对的预产期起算，与按日减去提前天数等价。WHO 定义为未满 37 周。以 40 周预产期为基准，提前不超过 3 周与此不符，提前达 40 周意味着推算孕期非正，均不展示。应用不据此认定早产，也不推定孕周。
+
+本人在本家成长代记点实测圆点，按资料输入生日。仅在主动确认早产资料并补齐预产期、出处及资料日期后叠加显示，未到预产期或测量时实足两岁起不显示。资料可晚于补录的实测日，不能晚于设备今天。无可靠生日则提示核对。日期取原时间戳当地日，按日历整月加余天展示，短月取月末后恢复原锚日。这是界面约定，不作医学分级。关闭矫正清除额外字段，退出原记录清除全部输入，不带入 WHO 对照、共享或导出。
