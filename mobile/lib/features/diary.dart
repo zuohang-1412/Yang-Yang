@@ -4139,61 +4139,63 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       album &&
                       serverRecordsEnabled &&
                       owner != null)
-                    TextButton.icon(
-                      icon: const Icon(Icons.crop),
-                      label: const Text('原片与编辑副本'),
-                      onPressed: locked
-                          ? null
-                          : () async {
-                              final account = owner!;
-                              try {
-                                final homes = await _homes();
-                                if (!this.active ||
-                                    !context.mounted ||
-                                    owner != account) {
-                                  return;
-                                }
-                                if (homes.isEmpty) throw StateError('family');
-                                final home = homes.length == 1
-                                    ? homes.single
-                                    : await showDialog<LocalFamily>(
-                                        context: context,
-                                        builder: (ctx) => SimpleDialog(
-                                          title: const Text('选择小家'),
-                                          children: [
-                                            for (final h in homes)
-                                              SimpleDialogOption(
-                                                onPressed: () =>
-                                                    Navigator.pop(ctx, h),
-                                                child: Text(h.name),
-                                              ),
-                                          ],
-                                        ),
-                                      );
-                                if (home == null ||
-                                    !this.active ||
-                                    !context.mounted ||
-                                    owner != account) {
-                                  return;
-                                }
-                                final repo = ref.read(identityProvider);
-                                await Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => PhotoCopies(
-                                      owner: account,
-                                      home: home,
-                                      repo: repo,
-                                      rows: entries,
+                    for (final cards in [true, false])
+                      TextButton.icon(
+                        icon: Icon(cards ? Icons.cake : Icons.crop),
+                        label: Text(cards ? '成长卡片与拼图' : '原片与编辑副本'),
+                        onPressed: locked
+                            ? null
+                            : () async {
+                                final account = owner!;
+                                try {
+                                  final homes = await _homes();
+                                  if (!this.active ||
+                                      !context.mounted ||
+                                      owner != account) {
+                                    return;
+                                  }
+                                  if (homes.isEmpty) throw StateError('family');
+                                  final home = homes.length == 1
+                                      ? homes.single
+                                      : await showDialog<LocalFamily>(
+                                          context: context,
+                                          builder: (ctx) => SimpleDialog(
+                                            title: const Text('选择小家'),
+                                            children: [
+                                              for (final h in homes)
+                                                SimpleDialogOption(
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx, h),
+                                                  child: Text(h.name),
+                                                ),
+                                            ],
+                                          ),
+                                        );
+                                  if (home == null ||
+                                      !this.active ||
+                                      !context.mounted ||
+                                      owner != account) {
+                                    return;
+                                  }
+                                  final repo = ref.read(identityProvider);
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => PhotoCopies(
+                                        cards: cards,
+                                        owner: account,
+                                        home: home,
+                                        repo: repo,
+                                        rows: entries,
+                                      ),
                                     ),
-                                  ),
-                                );
-                              } catch (_) {
-                                if (this.active) {
-                                  setState(() => status = '暂时无法核对小家，请重试。');
+                                  );
+                                } catch (_) {
+                                  if (this.active) {
+                                    setState(() => status = '暂时无法核对小家，请重试。');
+                                  }
                                 }
-                              }
-                            },
-                    ),
+                              },
+                      ),
                   if (historyPage &&
                       modern &&
                       album &&

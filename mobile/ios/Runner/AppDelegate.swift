@@ -330,6 +330,9 @@ import UserNotifications
               try handle.write(contentsOf: bytes.data)
             } else {
               try bytes.data.write(to: target, options: .withoutOverwriting)
+              if name == "Growth.png", try Data(contentsOf: target) != bytes.data {
+                throw CocoaError(.fileReadCorruptFile)
+              }
             }
             result(nil)
           } catch { result(FlutterError(code: "save", message: nil, details: nil)) }

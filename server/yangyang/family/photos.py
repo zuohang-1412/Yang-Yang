@@ -1123,6 +1123,18 @@ def movie_frame(body: MovieFrame, current: Current, db: DB) -> PhotoPermissions:
     return creation_permissions(body, current, db, editing=False)
 
 
+class CardFrame(MovieFrame):
+    mode: str = Field(pattern="^(compose|carousel|export)$")
+    recipient: str = Field(default="", pattern="^([a-f0-9]{64})?$")
+
+
+@router.post("/card", operation_id="cardFrame")
+def card_frame(body: CardFrame, current: Current, db: DB) -> PhotoPermissions:
+    if (body.mode == "export") != bool(body.recipient):
+        raise HTTPException(422, "recipient_required")
+    return creation_permissions(body, current, db, editing=True)
+
+
 def creation_permissions(
     body: MovieFrame, current: Current, db: DB, *, editing: bool
 ) -> PhotoPermissions:
@@ -1157,6 +1169,9 @@ def creation_permissions(
             raise HTTPException(403, "photo_protected")
     if editing and "preview" in data:
         raise HTTPException(403, "photo_protected")
+    action = "edit"
+    if isinstance(body, CardFrame):
+        action = f"card:{body.mode}:{body.recipient}"
     if not policy:
         if tags or body.subject:
             raise HTTPException(403, "photo_protected")
@@ -1164,7 +1179,7 @@ def creation_permissions(
             f"{body.family}:{body.member}:{body.record}:{row.version}:{body.digest}".encode()
         ).hexdigest()
         if editing:
-            stamp = sha256(f"edit:{stamp}".encode()).hexdigest()
+            stamp = sha256(f"{action}:{stamp}".encode()).hexdigest()
         if body.revision and body.revision != stamp:
             raise HTTPException(409, "record_changed")
         if body.revision and not body.allow:
@@ -1173,7 +1188,7 @@ def creation_permissions(
     # Refuse additional people without a verified decision path.
     if not tags <= set(policy.subjects) | {f"member:{body.family}:{body.member}"}:
         raise HTTPException(403, "photo_protected")
-    purpose = f"edit:{body.record}:{row.version}" if editing else f"movie:{body.record}"
+    purpose = f"{action}:{body.record}:{row.version}" if editing else f"movie:{body.record}"
     args = (db, policy, body.family, body.member, purpose, body.digest)
     state, versions, people = permission_state(*args)
     if (body.subject or body.revision) and body.revision != state.revision:
