@@ -2375,6 +2375,60 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  test('第一次按本人和授权隔离，补记校验、重复、取消与撤权回滚', () async {
+    final link = _Choices();
+    addTearDown(link.close);
+    repo = IdentityRepository(ApiClient(link), vault);
+    final children = await repo.letterChildren('owner', revision);
+    final a = children.first;
+    Future<List<FirstMoment>> run({
+      String owner = 'owner',
+      LetterChild? child,
+      FirstMoment? change,
+    }) => repo.firstMoments(
+      owner,
+      revision,
+      child ?? a,
+      active: () => true,
+      change: change,
+    );
+    const bag = FirstMoment('2024-02-29', '第一次背起小书包', true);
+    for (final day in ['2023-02-29', '2024-04-31', '2999-01-01', '2024-2-2']) {
+      await expectLater(
+        run(change: FirstMoment(day, '鞋', true)),
+        throwsFormatException,
+      );
+    }
+    await Future.wait([run(change: bag), run(change: bag)]);
+    expect((await run()).single.marked, isTrue);
+    expect(await run(child: children.last), isEmpty);
+    await expectLater(run(owner: 'other'), throwsA(anything));
+    void bind(String name) {
+      vault.data[IdentityRepository.bindingKey] =
+          '${sha256.convert(utf8.encode("fixture"))}:$name';
+    }
+
+    bind('other');
+    expect(await run(owner: 'other'), isEmpty);
+    await run(owner: 'other', change: bag);
+    bind('owner');
+    await run(change: bag.toggle);
+    bind('other');
+    expect((await run(owner: 'other')).single.marked, isTrue);
+    bind('owner');
+    expect((await run()).single.title, bag.title);
+    expect((await run()).single.marked, isFalse);
+    vault.afterWrite = () {
+      link.grant = 'new';
+    };
+    await expectLater(run(change: bag), throwsStateError);
+    expect(
+      await run(child: (await repo.letterChildren('owner', revision)).first),
+      isEmpty,
+    );
+    link.grant = 'grant-a';
+    expect((await run()).single.marked, isFalse);
+  });
   test('同名档案的并发提交、重复、换号与重授权隔离', () async {
     final link = _Choices();
     addTearDown(link.close);

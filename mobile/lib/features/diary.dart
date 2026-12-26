@@ -5,6 +5,9 @@ import 'clip_viewer.dart';
 
 import 'dart:ui' as ui;
 import 'dart:async';
+
+import 'first_moments.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
@@ -3909,6 +3912,22 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                     child: const Text('返回待办'),
                   )
                 else ...[
+                  if (serverRecordsEnabled && historyPage && owner != null)
+                    IconButton(
+                      tooltip: '人生第一次',
+                      icon: const Icon(Icons.star_outline),
+                      onPressed: locked || busy
+                          ? null
+                          : () {
+                              final repo = ref.read(identityProvider);
+                              final id = owner!;
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => FirstMoments(repo, id),
+                                ),
+                              );
+                            },
+                    ),
                   if (modern &&
                       historyPage &&
                       (!unrestricted ||
