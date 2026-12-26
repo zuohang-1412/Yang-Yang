@@ -43,6 +43,7 @@ def test_elders_see_only_own_confirmed_relationships(client, engine):
                     {
                         "childName": "豆豆",
                         "role": kind,
+                        "relationId": invite["invitationId"],
                         "invitationTail": invite["invitationId"][-6:].upper(),
                         "inviterNickname": a["profile"]["nickname"],
                     }
@@ -109,6 +110,7 @@ def test_own_family_management_and_another_homes_elder_rights_are_independent(cl
         {
             "childName": "豆豆",
             "role": KINDS[0],
+            "relationId": invitation["invitationId"],
             "invitationTail": invitation["invitationId"][-6:].upper(),
             "inviterNickname": sender["profile"]["nickname"],
         }

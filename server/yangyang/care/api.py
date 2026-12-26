@@ -125,6 +125,7 @@ def present(grant, source, actor, now):
     ):
         status = "expired"
     return CareInvitation(
+        relation_id="" if grant.manager_ref else str(source.invitation_id),
         grant_id=grant.grant_id,
         invitation_tail=invitation_tail(
             grant.grant_id if grant.manager_ref else source.invitation_id

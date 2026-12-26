@@ -561,6 +561,44 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('豆豆'), findsNothing);
   });
+  testWidgets('原授权的夜醒草稿不能随同名换人或撤回重授迁移', (t) async {
+    final vault = _Vault();
+    final repo = IdentityRepository(ApiClient(_Feeds()), vault);
+    final revision = IdentityRepository.sessionRevision.value;
+    const pending = SleepDraft(
+      SleepRequest(
+        target: 'a',
+        occurred: '2026-01-01T00:00:00Z',
+        requestId: 'one',
+      ),
+      'sleep',
+      '2026-01-01T00:01:00Z',
+    );
+    await repo.sleepDraft('a', revision, save: pending);
+    for (final other in ['b', 'renewed']) {
+      expect(await repo.sleepDraft(other, revision), isNull);
+      await expectLater(
+        repo.sleepDraft(other, revision, save: pending),
+        throwsA(isA<ApiFailure>()),
+      );
+    }
+    await t.pumpWidget(MaterialApp(home: SleepPage(repo, 'a', '豆豆')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('待核验草稿'), findsOneWidget);
+    await t.pumpWidget(MaterialApp(home: SleepPage(repo, 'b', '豆豆')));
+    await t.pumpAndSettle();
+    expect(find.text('按原时间重试'), findsNothing);
+    expect((await repo.sleepDraft('a', revision))!.requestId, 'one');
+    final key = vault.data.keys.singleWhere((k) => k.endsWith('.data'));
+    final data = jsonDecode(vault.data[key]!);
+    data['a']['target'] = 'b';
+    vault.data[key] = jsonEncode(data);
+    await expectLater(
+      repo.sleepDraft('a', revision),
+      throwsA(isA<ApiFailure>()),
+    );
+  });
+
   testWidgets('醒来草稿只绑定原睡眠，断网和撤权后不泄露', (t) async {
     final api = _Feeds();
     final repo = IdentityRepository(ApiClient(api), _Vault());

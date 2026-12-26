@@ -1528,6 +1528,9 @@ class IdentityRepository {
           drafts[target]['sleepId'],
           drafts[target]['resumed'],
         );
+        if (result!.request.target != target) {
+          throw const ApiFailure('draft_changed');
+        }
       }
       if (save != null) {
         if (result?.requestId != expectedId || save.request.target != target) {

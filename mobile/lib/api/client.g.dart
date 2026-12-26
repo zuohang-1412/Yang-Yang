@@ -1085,6 +1085,7 @@ final class CareDecision {
 
 final class CareInvitation {
   const CareInvitation({
+    this.relationId = '',
     required this.grantId,
     required this.direction,
     required this.familyName,
@@ -1103,6 +1104,7 @@ final class CareInvitation {
     this.takenAt = '',
     this.claimUntil = '',
   });
+  final String relationId;
   final String grantId;
   final String direction;
   final String familyName;
@@ -1121,6 +1123,7 @@ final class CareInvitation {
   final String takenAt;
   final String claimUntil;
   factory CareInvitation.fromJson(Map<String, dynamic> data) => CareInvitation(
+    relationId: (data['relationId'] ?? '') as String,
     grantId: data['grantId'] as String,
     direction: data['direction'] as String,
     familyName: data['familyName'] as String,
@@ -1140,6 +1143,7 @@ final class CareInvitation {
     claimUntil: (data['claimUntil'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
+    'relationId': relationId,
     'grantId': grantId,
     'direction': direction,
     'familyName': familyName,
@@ -2652,22 +2656,26 @@ final class ElderRequest {
 
 final class ElderTie {
   const ElderTie({
+    this.relationId = '',
     required this.childName,
     required this.role,
     required this.inviterNickname,
     required this.invitationTail,
   });
+  final String relationId;
   final String childName;
   final String role;
   final String inviterNickname;
   final String invitationTail;
   factory ElderTie.fromJson(Map<String, dynamic> data) => ElderTie(
+    relationId: (data['relationId'] ?? '') as String,
     childName: data['childName'] as String,
     role: data['role'] as String,
     inviterNickname: data['inviterNickname'] as String,
     invitationTail: data['invitationTail'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'relationId': relationId,
     'childName': childName,
     'role': role,
     'inviterNickname': inviterNickname,

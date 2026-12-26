@@ -307,6 +307,7 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
 
 
 class ElderTie(Model):
+    relation_id: str = ""
     child_name: str
     role: Role
     inviter_nickname: str
@@ -364,6 +365,7 @@ def my_elder_families(current: Current, db: DB) -> ElderFamilies:
             groups[family_id] = ElderFamily(family_name=name, ties=[])
         groups[family_id].ties.append(
             ElderTie(
+                relation_id=str(invitation),
                 child_name=kid,
                 role=role,
                 inviter_nickname=sender,
