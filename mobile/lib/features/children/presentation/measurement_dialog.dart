@@ -16,7 +16,7 @@ class _MeasurementState extends State<MeasurementDialog> {
   final now = DateTime.now();
   late String date = now.toString().substring(0, 10);
   late String time = now.toString().substring(11, 16);
-  String cm = '', kg = '';
+  String cm = '', kg = '', head = '', note = '';
   String? error;
   MeasurementInput? preview;
   bool sent = false;
@@ -37,8 +37,17 @@ class _MeasurementState extends State<MeasurementDialog> {
                 .hasMatch(s) &&
             double.parse(s) > 0 &&
             double.parse(s) <= limit);
-    if (cm.isEmpty && kg.isEmpty || !valid(cm, 300, 1) || !valid(kg, 500, 3)) {
-      setState(() => error = '至少填一项正数。身高最多 300 厘米（1 位小数），体重最多 500 千克（3 位小数）。');
+    if (cm.isEmpty && kg.isEmpty && head.isEmpty && note.isEmpty ||
+        !valid(head, 100, 1) ||
+        !valid(cm, 300, 1) ||
+        !valid(kg, 500, 3)) {
+      setState(
+        () => error = '至少填一项实测或观察。数值须为正，头围最多 100 厘米（1 位小数）。身高最多 300 厘米（1 位小数），体重最多 500 千克（3 位小数）。',
+      );
+      return;
+    }
+    if (note.runes.length > 20) {
+      setState(() => error = '观察最多 20 个字');
       return;
     }
     final offset = at.timeZoneOffset.inMinutes;
@@ -53,6 +62,8 @@ class _MeasurementState extends State<MeasurementDialog> {
         measured: '$raw$zone',
         cm: cm,
         kg: kg,
+        headCm: head,
+        observation: note,
         confirmed: true,
       );
     });
@@ -69,7 +80,7 @@ class _MeasurementState extends State<MeasurementDialog> {
         );
     return AlertDialog(
       scrollable: true,
-      title: Text('${widget.card.child} · 身高体重'),
+      title: Text('${widget.card.child} · 成长记录'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -79,12 +90,16 @@ class _MeasurementState extends State<MeasurementDialog> {
             field('本地时间 HH:mm', time, (v) => time = v),
             field('身高（厘米）', cm, (v) => cm = v),
             field('体重（千克）', kg, (v) => kg = v),
+            field('头围（厘米）', head, (v) => head = v),
+            field('发育观察（20 字内）', note, (v) => note = v),
             if (error != null) Text(error!),
           ] else ...[
             Text(item.measured),
             Text(
               '身高 ${cm.isEmpty ? "未记录" : "$cm cm"} · 体重 ${kg.isEmpty ? "未记录" : "$kg kg"}',
             ),
+            if (head.isNotEmpty) Text('头围 $head cm'),
+            if (note.isNotEmpty) Text('发育观察 $note'),
             const Text('请确认单位是厘米和千克。米、斤或克需先换算。'),
           ],
         ],

@@ -11,6 +11,7 @@ import 'teeth.dart';
 import 'measurement_dialog.dart';
 import 'vaccination_dialog.dart';
 import 'growth_trend.dart';
+import 'growth_reference.dart';
 import 'review_screen_state.dart';
 
 class GrowthScreen extends ConsumerStatefulWidget {
@@ -199,9 +200,8 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
   );
 
   List<GrowthRecord> ordered(GrowthCard c) {
-    DateTime instant(GrowthRecord r) => DateTime.parse(
-      r.activity == 'measurement' ? r.fact.split(' ').first : r.createdAt,
-    );
+    DateTime instant(GrowthRecord r) =>
+        DateTime.parse(isMeasured(r) ? r.fact.split(' ').first : r.createdAt);
     return [...c.entries]..sort((a, b) => instant(b).compareTo(instant(a)));
   }
 
@@ -404,7 +404,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                               OutlinedButton(
                                 onPressed: busy ? null : () => send(input),
                                 child: Text(
-                                  '重试原笔 ${input.measured} · ${input.cm.isEmpty ? "未记录" : "${input.cm} cm"} · ${input.kg.isEmpty ? "未记录" : "${input.kg} kg"}',
+                                  '重试原笔 ${input.headCm.isEmpty ? '' : '头围 ${input.headCm} cm'} ${input.observation} ${input.measured} · ${input.cm.isEmpty ? "未记录" : "${input.cm} cm"} · ${input.kg.isEmpty ? "未记录" : "${input.kg} kg"}',
                                 ),
                               )
                             else
@@ -434,6 +434,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                           },
                           child: Text(trend ? '收起测量变化' : '回看测量变化'),
                         ),
+                        const Text("登记身高体重也可单记头围、发育观察。点实测圆点对照 WHO 曲线。"),
                         if (trend)
                           GrowthTrend(
                             c.entries,
@@ -441,8 +442,14 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                               (context) => AlertDialog(
                                 title: Text('${c.child} · 实测原记录'),
                                 content: SingleChildScrollView(
-                                  child: Text(
-                                    '${r.fact}\n记录人：${r.incoming || r.recorder.isEmpty ? "不可见" : r.recorder}\n登记时间：${r.createdAt}',
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${r.fact}\n记录人：${r.incoming || r.recorder.isEmpty ? "不可见" : r.recorder}\n登记时间：${r.createdAt}',
+                                      ),
+                                      GrowthReference(r.fact),
+                                    ],
                                   ),
                                 ),
                                 actions: [
@@ -459,7 +466,7 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                         for (final r in ordered(c)) ...[
                           if (r.incoming) const Text('另一家共享 · 仅查看'),
                           Text(
-                            r.activity == 'measurement'
+                            isMeasured(r)
                                 ? r.fact
                                 : '登记时间：${DateTime.parse(r.createdAt).toLocal().toString().substring(0, 19)}  ${r.fact.isEmpty ? labels[r.activity] : r.fact}',
                           ),

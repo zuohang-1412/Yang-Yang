@@ -14,7 +14,7 @@ class GrowthTrend extends StatelessWidget {
     // 只接受服务端手录格式。旧版 height/weight 只有登记时间。
     final rows = <({GrowthRecord row, DateTime time, int index})>[];
     for (final (index, row) in entries.indexed) {
-      if (row.activity != 'measurement') continue;
+      if (!isMeasured(row)) continue;
       final time = DateTime.tryParse(row.fact.split(' ').first);
       if (time != null && time.isUtc) {
         rows.add((row: row, time: time, index: index));
@@ -28,13 +28,19 @@ class GrowthTrend extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('按实测时间从早到晚等距排列，同一时刻逐笔显示。点圆点查看原记录。'),
-        for (final unit in ['cm', 'kg'])
+        for (final item in rows)
+          if (item.row.fact.contains(' · 发育观察 '))
+            TextButton(
+              onPressed: () => open(item.row),
+              child: Text(
+                '${item.row.fact.substring(0, 16).replaceFirst("T", " ")} · 发育观察 ${item.row.fact.split(" · 发育观察 ").skip(1).join(" · 发育观察 ")}',
+              ),
+            ),
+        for (final unit in ['cm', 'kg', 'head'])
           _Series(unit, [
             for (final item in rows)
-              if (RegExp(' ([0-9]+(?:[.][0-9]+)?) $unit')
-                      .firstMatch(item.row.fact)
-                  case final match?)
-                (row: item.row, raw: match[1]!),
+              if (growthValue(item.row.fact, unit) case final match?)
+                (row: item.row, raw: match),
           ], open),
       ],
     );
@@ -50,7 +56,12 @@ class _Series extends StatelessWidget {
   final ValueChanged<GrowthRecord> open;
   @override
   Widget build(BuildContext context) {
-    final label = unit == 'cm' ? '身高' : '体重';
+    final label = unit == 'cm'
+        ? '身高'
+        : unit == 'head'
+        ? '头围'
+        : '体重';
+    final suffix = unit == 'kg' ? 'kg' : 'cm';
     if (points.isEmpty) return Text('$label · 暂无实测');
     final values = points.map((p) => double.parse(p.raw)).toList();
     final low = values.reduce(math.min), high = values.reduce(math.max);
@@ -92,7 +103,7 @@ class _Series extends StatelessWidget {
                               child: IconButton(
                                 key: ValueKey('$unit-$i'),
                                 tooltip:
-                                    '$label ${points[i].raw} $unit · ${points[i].row.fact.split(" ").first}',
+                                    '$label ${points[i].raw} $suffix · ${points[i].row.fact.split(" ").first}',
                                 onPressed: () => open(points[i].row),
                                 icon: Icon(
                                   Icons.circle,
@@ -111,7 +122,7 @@ class _Series extends StatelessWidget {
                         SizedBox(
                           width: step,
                           child: Text(
-                            '${p.raw} $unit\n${p.row.fact.substring(0, 10)}\n${p.row.fact.substring(11, 16)}',
+                            '${p.raw} $suffix\n${p.row.fact.substring(0, 10)}\n${p.row.fact.substring(11, 16)}',
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -144,3 +155,17 @@ class _Line extends CustomPainter {
   @override
   bool shouldRepaint(_Line old) => old.color != color || old.dots != dots;
 }
+
+String? growthValue(String fact, String metric) {
+  final label = switch (metric) {
+    'head' => '头围',
+    'kg' => '体重',
+    _ => '身高',
+  };
+  final unit = metric == 'kg' ? 'kg' : 'cm';
+  return RegExp(' · $label ([0-9]+(?:[.][0-9]+)?) $unit')
+      .firstMatch(fact.split(' · 发育观察 ').first)?[1];
+}
+
+bool isMeasured(GrowthRecord row) =>
+    row.activity == 'measurement' || row.activity == 'milestone';

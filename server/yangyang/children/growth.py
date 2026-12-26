@@ -38,7 +38,7 @@ class GrowthDecision(Model):
 
 class GrowthRecord(Model):
     fact: str
-    activity: Literal["walk", "read", "height", "weight", "vaccine", "measurement"]
+    activity: Literal["walk", "read", "height", "weight", "vaccine", "measurement", "milestone"]
     created_at: str
     targets: list[GrowthTarget]
     incoming: bool
@@ -218,8 +218,11 @@ def history(db, member, actor, key, names=None):
         elif entry.author == actor:
             targets = [option for _, _, _, option in destinations(db, entry, key)]
         yield GrowthRecord(
-            activity=entry.activity,
-            fact=entry.fact,
+            # 旧客户端只凭 cm 匹配身高，不能让它将头围或观察里的数字画成身高。
+            activity="milestone"
+            if entry.activity == "measurement" and "|" in entry.fact
+            else entry.activity,
+            fact=measurement_label(entry.fact) if entry.activity == "measurement" else entry.fact,
             created_at=entry.created_at.isoformat(),
             targets=targets,
             incoming=external,
@@ -347,6 +350,8 @@ class MeasurementInput(Model):
     measured: str
     cm: str
     kg: str
+    head_cm: str = ""
+    observation: str = ""
     confirmed: bool
 
 
@@ -361,6 +366,17 @@ def reading(raw, unit, limit, places):
     return f"{raw} {unit}"
 
 
+def measurement_label(fact):
+    if "|" not in fact:
+        return fact
+    measured, cm, kg, head, note = fact.split("|", 4)
+    label = (
+        f"{measured} · 手录 · 身高 {reading(cm, 'cm', 300, 1)}"
+        f" · 体重 {reading(kg, 'kg', 500, 3)} · 头围 {reading(head, 'cm', 100, 1)}"
+    )
+    return f"{label} · 发育观察 {note}" if note else label
+
+
 @router.post("/growth/measurements", operation_id="measureGrowth")
 def measure(body: MeasurementInput, request: Request, current: Current, db: DB) -> GrowthResult:
     actor = current[1].account_id
@@ -371,7 +387,10 @@ def measure(body: MeasurementInput, request: Request, current: Current, db: DB) 
         raise HTTPException(422, "invalid_measurement") from None
     if (
         not body.confirmed
-        or not (body.cm or body.kg)
+        or not (body.cm or body.kg or body.head_cm or body.observation)
+        or len(body.observation) > 20
+        or not body.observation.isprintable()
+        or body.observation.strip() != body.observation
         or when.tzinfo is None
         or when.isoformat(timespec="minutes") != body.measured
         or when.year < 1900
@@ -381,6 +400,10 @@ def measure(body: MeasurementInput, request: Request, current: Current, db: DB) 
     height = reading(body.cm, "cm", 300, 1)
     weight = reading(body.kg, "kg", 500, 3)
     fact = f"{body.measured} · 手录 · 身高 {height} · 体重 {weight}"
+    if body.head_cm or body.observation:
+        reading(body.head_cm, "cm", 100, 1)
+        # 22 + 5 + 7 + 5 + 20 + 4 = 63，保留旧请求重放时的原始格式。
+        fact = f"{body.measured}|{body.cm}|{body.kg}|{body.head_cm}|{body.observation}"
     for member, _, _, ticket, _ in scopes(db, actor, request.app.state.key):
         if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
             continue

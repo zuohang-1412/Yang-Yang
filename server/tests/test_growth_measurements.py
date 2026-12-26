@@ -50,6 +50,11 @@ def test_measurements(client, engine):
         {"kg": "12斤"},
         {"kg": "1.2345"},
         {"cm": "301"},
+        {"headCm": "0"},
+        {"headCm": "100.1"},
+        {"headCm": "41.22"},
+        {"observation": "a" * 21},
+        {"observation": "a\nb"},
         {"confirmed": False},
         {"measured": "2025-02-29T12:00Z"},
         {"measured": "2099-01-01T12:00+00:00"},
@@ -66,6 +71,28 @@ def test_measurements(client, engine):
     post(client, user, url, evening | {"requestId": str(uuid4()), "kg": "", "cm": "102"})
     rows = cards(user)[0]["entries"]
     assert len(rows) == 3
+    extra = body | {
+        "requestId": str(uuid4()),
+        "headCm": "100.0",
+        "observation": "转头" * 10,
+        "cm": "300.0",
+        "kg": "500.000",
+    }
+    post(client, user, url, extra)
+    post(client, user, url, extra | {"observation": "抬头"}, 409)
+    assert any("头围 100.0 cm · 发育观察 转头" in x["fact"] for x in cards(user)[0]["entries"])
+    head_only = body | {
+        "cm": "",
+        "kg": "",
+        "headCm": "42.0",
+        "requestId": str(uuid4()),
+        "observation": "拍手|挥手",
+    }
+    post(client, user, url, head_only)
+    assert any(
+        x["activity"] == "milestone" and x["fact"].endswith("头围 42.0 cm · 发育观察 拍手|挥手")
+        for x in cards(user)[0]["entries"]
+    )
     assert all(row["recorder"] == "我" for row in rows)
     assert any("体重 未记录" in x["fact"] for x in rows)
     assert any("16.300 kg" in x["fact"] and "19:09" in x["fact"] for x in rows)
@@ -73,6 +100,7 @@ def test_measurements(client, engine):
     with engine.begin() as c:
         c.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
     assert not cards(user)
+    post(client, user, url, head_only, 409)
     post(client, user, url, body, 409)
 
 

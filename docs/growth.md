@@ -66,3 +66,24 @@
 1. **照护与相册分开授权。** 外婆只获准查看一次喂养，无法从首页、搜索、统计或 MV 选片器得知其他私密内容。标记家人、切换家庭或加入家庭都不改变旧授权。代记者由登录账号确定，换账号后不能看到上一账号的私密内容。
 2. **成片另行确认。** 导出前复核每份素材的权限，缺一项就停下并提示重新选片。生成 MV 不自动发给家人。分享时单独预览成片和接收人，提示外发副本无法远程收回。
 3. **运动记录默认仅本机。** 伴侣只收到「今晚这段时间由你接手照顾」的待办，看不到训练详情。起草通用计划时，可向外部模型提交本人确认的可用分钟、器材等非敏感条件。附加资料单独预览，排除个人健康资料、训练记录、儿童资料和照片。无法判定能否外发时回到本机处理。拒绝后不发请求，手记与本地统计仍可用。
+
+## v0.15.16 成长对照资料
+
+2026-12-26 复核 WHO Child Growth Standards。应用内按实测原记录一次选一个指标、男童或女童分表及实测时整月数。数据只在本机读取。没有出生日期、测量方法或分组的可靠依据时，保留原值供回看，不代填条件。0 是出生点，60 是 5 岁整。非整月、年龄超出所选表、测法不符时不作匹配。早产等需要专业判断适用性的情况不代算矫正月龄。百分位线描述参考分布，不能据此判断发育是否异常。
+
+- [身长和身高](https://www.who.int/tools/child-growth-standards/standards/length-height-for-age)以厘米计，卧位身长 0 至 24 月，站立身高 24 至 60 月。两表均有 24 月行，按实测姿势选用，不跨表连线或自动换算。
+- [体重](https://www.who.int/tools/child-growth-standards/standards/weight-for-age/)以千克计，0 至 60 月，脱鞋、尽量减少衣物后称重。
+- [头围](https://www.who.int/tools/child-growth-standards/standards/head-circumference-for-age)以厘米计，0 至 60 月，用无弹性软尺经眉上、耳上及枕后最突出部量最大周径。测量方法见 [WHO 儿童生长监测技术指南](https://www.emro.who.int/images/stories/nutrition/Child-growth-monitoring-a-technical-guide.pdf)。
+
+取各页 Percentiles 的月表第一工作表，按列名 Month、P3、P50、P97 读取，排除周表、扩展表和 Z 分表。校验月份逐一连续、每行三列递增，共 368 行。客户端 [who_data.dart](../mobile/lib/features/children/presentation/who_data.dart) 键取原文件名去掉 tab_ 和 .xlsx，下标为月龄减该表首月。图中圆点对应手选月份和原值，连线只用于看走势。来源变更时逐表重核并更新复核日期，不能确认的表先停用。上线前仍需明确内容复核负责人、有效期和纠错下架流程。
+
+| 原表 | SHA-256 |
+| --- | --- |
+| [tab_hcfa_boys_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/tab_hcfa_boys_p_0_5.xlsx?sfvrsn=d6284c4c_5) | 207c68554ebae455ded190bce37745af435ce6de155444c99883a07f39ee93d1 |
+| [tab_hcfa_girls_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/tab_hcfa_girls_p_0_5.xlsx?sfvrsn=ad755200_5) | ead0951a6ef04c5f23c95df79969d7a9166e908516c0e53a38b63b8d47eec20a |
+| [tab_lhfa_boys_p_0_2.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_boys_p_0_2.xlsx?sfvrsn=308931b2_12) | 95e41206d516a8f895e26bae7139ea8d46a3191528e320e38d5a3afae6557a6c |
+| [tab_lhfa_boys_p_2_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_boys_p_2_5.xlsx?sfvrsn=d6758a88_9) | 3b9e55aba82de5e09cd5c9b6d847f28b74bc6b8000db44a04d8e9099d9930490 |
+| [tab_lhfa_girls_p_0_2.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_girls_p_0_2.xlsx?sfvrsn=770a5ab8_9) | e5bb11c8ee05f868b3780d728f607d8d5e3234e3952af3b40a24152361127c3a |
+| [tab_lhfa_girls_p_2_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_girls_p_2_5.xlsx?sfvrsn=5716360d_9) | 21153dfdf1678cb76f157403fe347a52195a84d8e8d4e9478dafb964c4ac28a4 |
+| [tab_wfa_boys_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_boys_p_0_5.xlsx?sfvrsn=a0b3ed5_7) | 675e1516ffcdf6273b1cc1370fa34e533d3bd84dfd31fdba93ebc457d907032a |
+| [tab_wfa_girls_p_0_5.xlsx](https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_girls_p_0_5.xlsx?sfvrsn=666fe445_7) | cab683c68f937cec0fa8c80a601c4784d5f98230d787a20678d217db98f12f0e |

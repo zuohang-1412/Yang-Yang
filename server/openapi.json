@@ -4796,7 +4796,8 @@
               "height",
               "weight",
               "vaccine",
-              "measurement"
+              "measurement",
+              "milestone"
             ],
             "title": "Activity",
             "type": "string"
@@ -6260,12 +6261,22 @@
             "title": "Confirmed",
             "type": "boolean"
           },
+          "headCm": {
+            "default": "",
+            "title": "Headcm",
+            "type": "string"
+          },
           "kg": {
             "title": "Kg",
             "type": "string"
           },
           "measured": {
             "title": "Measured",
+            "type": "string"
+          },
+          "observation": {
+            "default": "",
+            "title": "Observation",
             "type": "string"
           },
           "requestId": {
