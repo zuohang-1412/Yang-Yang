@@ -23,6 +23,7 @@ from .api import (
     digest,
     lock_self,
 )
+from .cards import Opening
 from .models import Challenge, DeviceSession, Person
 from .passwords import verify_password
 from .personal_entries import PrivateAnniversaries, PrivateLetter
@@ -303,6 +304,7 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         db.execute(
             delete(PrivateAnniversaries).where(PrivateAnniversaries.owner == account.account_id)
         )
+        db.execute(delete(Opening).where(Opening.owner == account.account_id))
         db.execute(delete(PrivateLetter).where(PrivateLetter.owner == account.account_id))
         account.active = False
         account.closure_requested_at = func.clock_timestamp()

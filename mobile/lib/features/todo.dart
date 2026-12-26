@@ -1,3 +1,4 @@
+import "card_opening.dart";
 import "pickups.dart";
 import "enrollment.dart";
 import 'calendar.dart' show TodaySources, SharedCalendar;
@@ -2133,6 +2134,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
                 owner: widget.owner,
               ),
               ReviewLink(widget.repo),
+              CardLink(widget.repo, widget.owner),
               Expenses(
                 key: ValueKey(widget.owner),
                 repo: widget.repo,

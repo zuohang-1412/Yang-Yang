@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from yangyang.children.growth import router as growth_router
+from yangyang.identity.cards import router as cards_router
 
 from .care.api import router as care_router
 from .care.artwork import router as artwork_router
@@ -65,6 +66,7 @@ def create_app(*, engine=None):
     app.state.sessions = sessionmaker(db)
     app.state.key = settings.key
     app.include_router(router)
+    app.include_router(cards_router)
     app.include_router(timeline_router)
     app.include_router(knowledge_router)
     app.include_router(closure_router)

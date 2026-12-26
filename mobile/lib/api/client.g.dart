@@ -1286,6 +1286,68 @@ final class CardFrame {
   };
 }
 
+final class CardOpening {
+  const CardOpening({
+    required this.card,
+    required this.name,
+    required this.merchant,
+    required this.barcode,
+    required this.face,
+    required this.amount,
+    required this.unit,
+    required this.form,
+  });
+  final String card;
+  final String name;
+  final String merchant;
+  final String barcode;
+  final String face;
+  final int amount;
+  final String unit;
+  final String form;
+  factory CardOpening.fromJson(Map<String, dynamic> data) => CardOpening(
+    card: data['card'] as String,
+    name: data['name'] as String,
+    merchant: data['merchant'] as String,
+    barcode: data['barcode'] as String,
+    face: data['face'] as String,
+    amount: data['amount'] as int,
+    unit: data['unit'] as String,
+    form: data['form'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'card': card,
+    'name': name,
+    'merchant': merchant,
+    'barcode': barcode,
+    'face': face,
+    'amount': amount,
+    'unit': unit,
+    'form': form,
+  };
+}
+
+final class CardReference {
+  const CardReference({required this.card});
+  final String card;
+  factory CardReference.fromJson(Map<String, dynamic> data) =>
+      CardReference(card: data['card'] as String);
+  Map<String, dynamic> toJson() => {'card': card};
+}
+
+final class CardShelf {
+  const CardShelf({required this.items});
+  final List<CardOpening> items;
+  factory CardShelf.fromJson(Map<String, dynamic> data) => CardShelf(
+    items: (data['items'] as List)
+        .map((item) => CardOpening.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class CareCode {
   const CareCode({required this.code});
   final String code;
@@ -10202,6 +10264,30 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<CardShelf> myCards(String token) async {
+    return CardShelf.fromJson(
+      await transport.send('GET', '/v1/me/cards', token: token),
+    );
+  }
+
+  Future<void> openCard(CardOpening body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> clearCardCode(CardReference body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/clear-code',
+      body: body.toJson(),
+      token: token,
     );
   }
 
