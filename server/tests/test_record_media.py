@@ -396,6 +396,20 @@ def test_group_photo_requires_every_subject_even_after_untag(client, engine):
         edit = post(client, a, "edit", choice)
     check_edit = frame | {"revision": edit["revision"]}
     post(client, a, "edit", check_edit)
+    for mode in ("compose", "carousel", "export"):
+        card = frame | {"mode": mode, "recipient": "a" * 64 if mode == "export" else ""}
+        post(client, a, "card", card | {"revision": edit["revision"]}, 409)
+        state_card = post(client, a, "card", card)
+        assert not any(r["allowed"] for r in state_card["subjects"])
+        for person in state_card["subjects"]:
+            decision = card | {"subject": person["key"], "allow": True}
+            state_card = post(client, a, "card", decision | {"revision": state_card["revision"]})
+        approved = card | {"revision": state_card["revision"], "allow": True}
+        post(client, a, "card", approved)
+        if mode == "export":
+            post(client, a, "card", approved | {"recipient": "b" * 64}, 409)
+        post(client, a, "card", approved | {"subject": person["key"], "allow": False})
+        post(client, a, "card", approved, 409)
     post(client, a, "edit", choice | {"revision": edit["revision"], "allow": False})
     post(client, a, "edit", check_edit, 409)
     post(client, a, "movie", locked)

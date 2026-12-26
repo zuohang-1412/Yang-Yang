@@ -1064,6 +1064,51 @@ final class CapacityState {
   };
 }
 
+final class CardFrame {
+  const CardFrame({
+    required this.family,
+    required this.member,
+    required this.record,
+    required this.digest,
+    this.revision = '',
+    this.subject = '',
+    this.allow = false,
+    required this.mode,
+    this.recipient = '',
+  });
+  final String family;
+  final String member;
+  final String record;
+  final String digest;
+  final String revision;
+  final String subject;
+  final bool allow;
+  final String mode;
+  final String recipient;
+  factory CardFrame.fromJson(Map<String, dynamic> data) => CardFrame(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    record: data['record'] as String,
+    digest: data['digest'] as String,
+    revision: (data['revision'] ?? '') as String,
+    subject: (data['subject'] ?? '') as String,
+    allow: (data['allow'] ?? false) as bool,
+    mode: data['mode'] as String,
+    recipient: (data['recipient'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'record': record,
+    'digest': digest,
+    'revision': revision,
+    'subject': subject,
+    'allow': allow,
+    'mode': mode,
+    'recipient': recipient,
+  };
+}
+
 final class CareCode {
   const CareCode({required this.code});
   final String code;
@@ -10793,6 +10838,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/movie',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PhotoPermissions> cardFrame(CardFrame body, String token) async {
+    return PhotoPermissions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/card',
         body: body.toJson(),
         token: token,
       ),

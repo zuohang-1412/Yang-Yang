@@ -262,8 +262,29 @@ class MainActivity : FlutterFragmentActivity() {
                         val append = call.argument<Boolean>("append") == true
                         if (!append) {
                             storyStream?.close()
-                            val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, if (name == "Growth.mp4") "video/mp4" else "application/octet-stream", name))
+                            val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, when (name) {
+                                "Growth.mp4" -> "video/mp4"
+                                "Growth.png" -> "image/png"
+                                else -> "application/octet-stream"
+                            }, name))
                             storyStream = requireNotNull(contentResolver.openOutputStream(file))
+                            if (name == "Growth.png") {
+                                val bytes = requireNotNull(call.argument<ByteArray>("bytes"))
+                                requireNotNull(storyStream).use { it.write(bytes) }
+                                storyStream = null
+                                requireNotNull(contentResolver.openInputStream(file)).use { input ->
+                                    val buffer = ByteArray(8192)
+                                    var pos = 0
+                                    while (pos < bytes.size) {
+                                        val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - pos))
+                                        check(count > 0)
+                                        for (i in 0 until count) check(buffer[i] == bytes[pos++])
+                                    }
+                                    check(input.read() == -1)
+                                }
+                                result.success(null)
+                                return@setMethodCallHandler
+                            }
                         }
                         requireNotNull(storyStream).write(requireNotNull(call.argument<ByteArray>("bytes")))
                         result.success(null)

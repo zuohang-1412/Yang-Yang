@@ -8,7 +8,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
+import 'growth_movie.dart' show saveMovie;
+import 'diary_store.dart' show clipChannel;
 import 'reminders.dart' show vault;
+
+part 'growth_cards.dart';
 
 bool candidate(Map<String, dynamic> row, String owner, String family) =>
     row['author'] == owner &&
@@ -119,7 +123,11 @@ class PhotoCopies extends StatefulWidget {
     required this.home,
     required this.repo,
     required this.rows,
+    this.cards = false,
+    this.destination,
   });
+  final Future<Object?> Function(String, Object?)? destination;
+  final bool cards;
   final String owner;
   final LocalFamily home;
   final IdentityRepository repo;
@@ -129,6 +137,8 @@ class PhotoCopies extends StatefulWidget {
 }
 
 class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
+  void change(VoidCallback update) => setState(update);
+  final draft = _CardDraft();
   final session = IdentityRepository.sessionRevision.value;
   final selected = <int>{};
   final permissions = <int, PhotoPermissions>{};
@@ -154,12 +164,14 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
 
   void stop() {
     epoch++;
+    draft.clear();
     if (mounted) {
       setState(() {
         pairs.clear();
         sources.clear();
         permissions.clear();
         confirmed = false;
+        busy = false;
         notice = '已中断，请重新核对';
       });
     }
@@ -167,11 +179,12 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) stop();
+    if (state != AppLifecycleState.resumed && !draft.picking) stop();
   }
 
   @override
   void dispose() {
+    draft.dispose();
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(stop);
@@ -181,6 +194,7 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
   Future<PhotoPermissions> request(
     int i,
     Uint8List bytes, {
+    String? purpose,
     String stamp = '',
     String subject = '',
     bool allow = false,
@@ -193,24 +207,41 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
     return widget.repo
         .authenticatedOwner(
           widget.owner,
-          (api, t) => api.editPhoto(
-            MovieFrame(
-              family: widget.home.familyId,
-              member: widget.home.member,
-              record: row['id'],
-              digest: sha256.convert(bytes).toString(),
-              subject: subject,
-              allow: allow,
-              revision: stamp,
-            ),
-            t,
-          ),
+          (api, t) => widget.cards
+              ? api.cardFrame(
+                  CardFrame(
+                    family: widget.home.familyId,
+                    member: widget.home.member,
+                    record: row['id'],
+                    digest: sha256.convert(bytes).toString(),
+                    subject: subject,
+                    allow: allow,
+                    revision: stamp,
+                    mode: purpose ?? draft.mode,
+                    recipient: (purpose ?? draft.mode) == 'export'
+                        ? draft.target
+                        : '',
+                  ),
+                  t,
+                )
+              : api.editPhoto(
+                  MovieFrame(
+                    family: widget.home.familyId,
+                    member: widget.home.member,
+                    record: row['id'],
+                    digest: sha256.convert(bytes).toString(),
+                    subject: subject,
+                    allow: allow,
+                    revision: stamp,
+                  ),
+                  t,
+                ),
         )
         .timeout(const Duration(seconds: 6));
   }
 
   Future<void> poll() async {
-    if (!active || polling || sources.isEmpty) return;
+    if ((widget.cards && busy) || !active || polling || sources.isEmpty) return;
     polling = true;
     final token = epoch;
     try {
@@ -218,6 +249,15 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
         final i = entry.key;
         final updated = await request(i, entry.value);
         if (!active || epoch != token) return;
+        if (widget.cards && draft.mode != 'compose') {
+          await request(
+            i,
+            entry.value,
+            purpose: 'compose',
+            stamp: draft.stamps[i]!,
+            allow: true,
+          );
+        }
         if (updated.revision != permissions[i]?.revision) {
           throw StateError('changed');
         }
@@ -236,6 +276,7 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
       busy = true;
       confirmed = false;
       pairs.clear();
+      draft.output = null;
       notice = '';
     });
     if (index == null) {
@@ -271,10 +312,24 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
           buffer.dispose();
         }
         if (!active || token != epoch) break;
+        if (widget.cards && draft.preview != null) {
+          await request(
+            i,
+            bytes,
+            purpose: 'compose',
+            stamp: draft.stamps[i]!,
+            allow: true,
+          );
+          if (!active || token != epoch) break;
+        }
         permissions[i] = p;
         sources[i] = bytes;
       } catch (_) {
         if (!active || token != epoch) break;
+        if (widget.cards) {
+          stop();
+          break;
+        }
         sources.remove(i);
         permissions.remove(i);
         notice = '部分原片暂不可用，请核对权限、大小和同步状态。';
@@ -296,6 +351,7 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
     setState(() {
       busy = true;
       pairs.clear();
+      draft.output = null;
       notice = '';
     });
     int failures = 0;
@@ -353,178 +409,193 @@ class _Copies extends State<PhotoCopies> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('原片与编辑副本')),
-    body: !active
-        ? const SizedBox()
-        : SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '每批最多三张本人已同步原片，单张最多 4 MB、2400 万像素，副本长边最多 1600 像素。每张保留最近一份本机编辑设置，回看时联网核权。',
-                ),
-                for (final (i, row) in rows.indexed)
-                  CheckboxListTile(
-                    title: Text('原片 ${i + 1} · ${row["date"] ?? row["id"]}'),
-                    value: selected.contains(i),
-                    onChanged: busy
-                        ? null
-                        : (v) => setState(() {
-                            pairs.clear();
-                            sources.clear();
-                            permissions.clear();
-                            confirmed = false;
-                            epoch++;
-                            if (v! && selected.length >= 3) {
-                              notice = '每批最多三张';
-                              return;
-                            }
-                            v ? selected.add(i) : selected.remove(i);
-                          }),
-                  ),
-                TextButton(
-                  onPressed: busy || selected.isEmpty ? null : () => load(),
-                  child: const Text('核对原片'),
-                ),
-                for (final entry in sources.entries) ...[
-                  Text('原片 ${entry.key + 1} · 左侧全幅，右侧取景'),
-                  Row(
+  Widget build(BuildContext context) => widget.cards
+      ? cardPage()
+      : Scaffold(
+          appBar: AppBar(title: const Text('原片与编辑副本')),
+          body: !active
+              ? const SizedBox()
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Image(
-                          image: ResizeImage(
-                            MemoryImage(entry.value),
-                            width: 480,
-                            height: 480,
-                            policy: ResizeImagePolicy.fit,
-                          ),
-                          fit: BoxFit.contain,
-                        ),
+                      const Text(
+                        '每批最多三张本人已同步原片，单张最多 4 MB、2400 万像素，副本长边最多 1600 像素。每张保留最近一份本机编辑设置，回看时联网核权。',
                       ),
-                      Expanded(
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Image(
+                      for (final (i, row) in rows.indexed)
+                        CheckboxListTile(
+                          title: Text(
+                            '原片 ${i + 1} · ${row["date"] ?? row["id"]}',
+                          ),
+                          value: selected.contains(i),
+                          onChanged: busy
+                              ? null
+                              : (v) => setState(() {
+                                  pairs.clear();
+                                  sources.clear();
+                                  permissions.clear();
+                                  confirmed = false;
+                                  epoch++;
+                                  if (v! && selected.length >= 3) {
+                                    notice = '每批最多三张';
+                                    return;
+                                  }
+                                  v ? selected.add(i) : selected.remove(i);
+                                }),
+                        ),
+                      TextButton(
+                        onPressed: busy || selected.isEmpty
+                            ? null
+                            : () => load(),
+                        child: const Text('核对原片'),
+                      ),
+                      for (final entry in sources.entries) ...[
+                        Text('原片 ${entry.key + 1} · 左侧全幅，右侧取景'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Image(
                                 image: ResizeImage(
                                   MemoryImage(entry.value),
                                   width: 480,
                                   height: 480,
                                   policy: ResizeImagePolicy.fit,
                                 ),
-                                fit: crop < 0 ? BoxFit.contain : BoxFit.cover,
-                                alignment: Alignment(
-                                  (crop - 1).toDouble(),
-                                  (crop - 1).toDouble(),
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                            Expanded(
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Image(
+                                      image: ResizeImage(
+                                        MemoryImage(entry.value),
+                                        width: 480,
+                                        height: 480,
+                                        policy: ResizeImagePolicy.fit,
+                                      ),
+                                      fit: crop < 0
+                                          ? BoxFit.contain
+                                          : BoxFit.cover,
+                                      alignment: Alignment(
+                                        (crop - 1).toDouble(),
+                                        (crop - 1).toDouble(),
+                                      ),
+                                    ),
+                                    if (crop >= 0)
+                                      CustomPaint(painter: _Thirds()),
+                                  ],
                                 ),
                               ),
-                              if (crop >= 0) CustomPaint(painter: _Thirds()),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
+                        for (final subject in permissions[entry.key]!.subjects)
+                          TextButton(
+                            onPressed:
+                                busy || (!subject.eligible && !subject.allowed)
+                                ? null
+                                : () =>
+                                      load(index: entry.key, subject: subject),
+                            child: Text(
+                              '${subject.name} · ${subject.allowed
+                                  ? "撤回编辑"
+                                  : subject.eligible
+                                  ? "允许编辑"
+                                  : "无权确认"}',
+                            ),
+                          ),
+                      ],
+                      const Text('取景时让主体靠近三分线，给视线方向留白。方形裁剪沿长边取景。'),
+                      Wrap(
+                        children: [
+                          for (final (i, name) in [
+                            '保留全幅',
+                            '左或上',
+                            '居中',
+                            '右或下',
+                          ].indexed)
+                            ChoiceChip(
+                              label: Text(name),
+                              selected: crop == i - 1,
+                              onSelected: busy
+                                  ? null
+                                  : (_) => setState(() => crop = i - 1),
+                            ),
+                        ],
                       ),
-                    ],
-                  ),
-                  for (final subject in permissions[entry.key]!.subjects)
-                    TextButton(
-                      onPressed: busy || (!subject.eligible && !subject.allowed)
-                          ? null
-                          : () => load(index: entry.key, subject: subject),
-                      child: Text(
-                        '${subject.name} · ${subject.allowed
-                            ? "撤回编辑"
-                            : subject.eligible
-                            ? "允许编辑"
-                            : "无权确认"}',
-                      ),
-                    ),
-                ],
-                const Text('取景时让主体靠近三分线，给视线方向留白。方形裁剪沿长边取景。'),
-                Wrap(
-                  children: [
-                    for (final (i, name) in [
-                      '保留全幅',
-                      '左或上',
-                      '居中',
-                      '右或下',
-                    ].indexed)
-                      ChoiceChip(
-                        label: Text(name),
-                        selected: crop == i - 1,
-                        onSelected: busy
+                      Text('调光 $light'),
+                      Slider(
+                        value: light.toDouble(),
+                        min: -60,
+                        max: 60,
+                        divisions: 12,
+                        onChanged: busy
                             ? null
-                            : (_) => setState(() => crop = i - 1),
+                            : (v) => setState(() => light = v.round()),
                       ),
-                  ],
-                ),
-                Text('调光 $light'),
-                Slider(
-                  value: light.toDouble(),
-                  min: -60,
-                  max: 60,
-                  divisions: 12,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() => light = v.round()),
-                ),
-                CheckboxListTile(
-                  title: const Text('黑白滤镜'),
-                  value: mono,
-                  onChanged: busy ? null : (v) => setState(() => mono = v!),
-                ),
-                CheckboxListTile(
-                  title: const Text('修复孤立亮暗点'),
-                  value: repair,
-                  onChanged: busy ? null : (v) => setState(() => repair = v!),
-                ),
-                CheckboxListTile(
-                  title: const Text('已查看原片，确认人物标记完整，仅处理授权齐全的照片'),
-                  value: confirmed,
-                  onChanged: busy || !sources.keys.any(allowed)
-                      ? null
-                      : (v) => setState(() => confirmed = v!),
-                ),
-                if (busy)
-                  TextButton(onPressed: stop, child: const Text('中断处理'))
-                else
-                  Wrap(
-                    children: [
-                      for (final restore in [false, true])
-                        TextButton(
-                          onPressed: confirmed && selected.isNotEmpty
-                              ? () => run(restore)
-                              : null,
-                          child: Text(restore ? '回看副本' : '保存并对照'),
+                      CheckboxListTile(
+                        title: const Text('黑白滤镜'),
+                        value: mono,
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() => mono = v!),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('修复孤立亮暗点'),
+                        value: repair,
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() => repair = v!),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('已查看原片，确认人物标记完整，仅处理授权齐全的照片'),
+                        value: confirmed,
+                        onChanged: busy || !sources.keys.any(allowed)
+                            ? null
+                            : (v) => setState(() => confirmed = v!),
+                      ),
+                      if (busy)
+                        TextButton(onPressed: stop, child: const Text('中断处理'))
+                      else
+                        Wrap(
+                          children: [
+                            for (final restore in [false, true])
+                              TextButton(
+                                onPressed: confirmed && selected.isNotEmpty
+                                    ? () => run(restore)
+                                    : null,
+                                child: Text(restore ? '回看副本' : '保存并对照'),
+                              ),
+                          ],
                         ),
+                      Text(notice),
+                      for (final entry in pairs.entries) ...[
+                        Text('纪实原片 ${entry.key + 1} · ${entry.value.$3}'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Image(
+                                image: ResizeImage(
+                                  MemoryImage(entry.value.$1),
+                                  width: 800,
+                                  height: 800,
+                                  policy: ResizeImagePolicy.fit,
+                                ),
+                              ),
+                            ),
+                            Expanded(child: Image.memory(entry.value.$2)),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
-                Text(notice),
-                for (final entry in pairs.entries) ...[
-                  Text('纪实原片 ${entry.key + 1} · ${entry.value.$3}'),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Image(
-                          image: ResizeImage(
-                            MemoryImage(entry.value.$1),
-                            width: 800,
-                            height: 800,
-                            policy: ResizeImagePolicy.fit,
-                          ),
-                        ),
-                      ),
-                      Expanded(child: Image.memory(entry.value.$2)),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-  );
+                ),
+        );
 }
 
 class _Thirds extends CustomPainter {
