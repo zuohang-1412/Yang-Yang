@@ -40,6 +40,7 @@ export 'account_storage.dart' show serverRecordsEnabled;
 
 part 'private_records.dart';
 part 'visit_store.dart';
+part 'clinic_book.dart';
 part 'favorite_store.dart';
 part 'recovery_store.dart';
 part 'story_export.dart';
