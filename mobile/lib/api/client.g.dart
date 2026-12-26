@@ -2792,6 +2792,153 @@ final class ElderTie {
   };
 }
 
+final class EnrollmentChild {
+  const EnrollmentChild({
+    required this.childRef,
+    required this.authorizationRef,
+    required this.familyId,
+    required this.familyName,
+    required this.childName,
+    required this.childNumber,
+  });
+  final String childRef;
+  final String authorizationRef;
+  final String familyId;
+  final String familyName;
+  final String childName;
+  final int childNumber;
+  factory EnrollmentChild.fromJson(Map<String, dynamic> data) =>
+      EnrollmentChild(
+        childRef: data['childRef'] as String,
+        authorizationRef: data['authorizationRef'] as String,
+        familyId: data['familyId'] as String,
+        familyName: data['familyName'] as String,
+        childName: data['childName'] as String,
+        childNumber: data['childNumber'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'childRef': childRef,
+    'authorizationRef': authorizationRef,
+    'familyId': familyId,
+    'familyName': familyName,
+    'childName': childName,
+    'childNumber': childNumber,
+  };
+}
+
+final class EnrollmentItem {
+  const EnrollmentItem({
+    required this.requestId,
+    required this.familyId,
+    required this.childRef,
+    required this.authorizationRef,
+    required this.child,
+    required this.kind,
+    required this.content,
+    required this.revision,
+    required this.reader,
+    required this.mine,
+  });
+  final String requestId;
+  final String familyId;
+  final String childRef;
+  final String authorizationRef;
+  final String child;
+  final String kind;
+  final String content;
+  final int revision;
+  final String reader;
+  final bool mine;
+  factory EnrollmentItem.fromJson(Map<String, dynamic> data) => EnrollmentItem(
+    requestId: data['requestId'] as String,
+    familyId: data['familyId'] as String,
+    childRef: data['childRef'] as String,
+    authorizationRef: data['authorizationRef'] as String,
+    child: data['child'] as String,
+    kind: data['kind'] as String,
+    content: data['content'] as String,
+    revision: data['revision'] as int,
+    reader: data['reader'] as String,
+    mine: data['mine'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'familyId': familyId,
+    'childRef': childRef,
+    'authorizationRef': authorizationRef,
+    'child': child,
+    'kind': kind,
+    'content': content,
+    'revision': revision,
+    'reader': reader,
+    'mine': mine,
+  };
+}
+
+final class EnrollmentList {
+  const EnrollmentList({required this.children, required this.items});
+  final List<EnrollmentChild> children;
+  final List<EnrollmentItem> items;
+  factory EnrollmentList.fromJson(Map<String, dynamic> data) => EnrollmentList(
+    children: (data['children'] as List)
+        .map((item) => EnrollmentChild.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => EnrollmentItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'children': children.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class EnrollmentRequest {
+  const EnrollmentRequest({
+    required this.requestId,
+    required this.familyId,
+    required this.childRef,
+    required this.authorizationRef,
+    this.action = '',
+    this.revision = 0,
+    this.kind = '',
+    this.content = '',
+    this.recipientRef = '',
+  });
+  final String requestId;
+  final String familyId;
+  final String childRef;
+  final String authorizationRef;
+  final String action;
+  final int revision;
+  final String kind;
+  final String content;
+  final String recipientRef;
+  factory EnrollmentRequest.fromJson(Map<String, dynamic> data) =>
+      EnrollmentRequest(
+        requestId: data['requestId'] as String,
+        familyId: data['familyId'] as String,
+        childRef: data['childRef'] as String,
+        authorizationRef: data['authorizationRef'] as String,
+        action: (data['action'] ?? '') as String,
+        revision: (data['revision'] ?? 0) as int,
+        kind: (data['kind'] ?? '') as String,
+        content: (data['content'] ?? '') as String,
+        recipientRef: (data['recipientRef'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'requestId': requestId,
+    'familyId': familyId,
+    'childRef': childRef,
+    'authorizationRef': authorizationRef,
+    'action': action,
+    'revision': revision,
+    'kind': kind,
+    'content': content,
+    'recipientRef': recipientRef,
+  };
+}
+
 final class EraseRecord {
   const EraseRecord({
     required this.familyId,
@@ -11997,6 +12144,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/pickups',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<EnrollmentList> enrollment(String token) async {
+    return EnrollmentList.fromJson(
+      await transport.send('GET', '/v1/enrollment', token: token),
+    );
+  }
+
+  Future<EnrollmentList> changeEnrollment(
+    EnrollmentRequest body,
+    String token,
+  ) async {
+    return EnrollmentList.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/enrollment',
         body: body.toJson(),
         token: token,
       ),
