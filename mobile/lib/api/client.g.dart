@@ -10777,6 +10777,17 @@ final class ApiClient {
     );
   }
 
+  Future<PhotoPermissions> editPhoto(MovieFrame body, String token) async {
+    return PhotoPermissions.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/photos/edit',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<PhotoPermissions> movieFrame(MovieFrame body, String token) async {
     return PhotoPermissions.fromJson(
       await transport.send(
