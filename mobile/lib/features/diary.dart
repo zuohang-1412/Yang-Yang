@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'media_redaction.dart';
+import 'short_clips.dart';
 import 'photo_copies.dart';
 
 import 'package:go_router/go_router.dart';
@@ -4149,19 +4150,23 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       album &&
                       serverRecordsEnabled &&
                       owner != null)
-                    for (final cards in [null, true, false])
+                    for (final tool in ["clip", "mask", "cards", "copies"])
                       TextButton.icon(
                         icon: Icon(
-                          cards == null
+                          tool == "clip"
+                              ? Icons.movie
+                              : tool == "mask"
                               ? Icons.shield_outlined
-                              : cards
+                              : tool == "cards"
                               ? Icons.cake
                               : Icons.crop,
                         ),
                         label: Text(
-                          cards == null
+                          tool == "clip"
+                              ? "短片与动图"
+                              : tool == "mask"
                               ? '照片与视频遮挡'
-                              : cards
+                              : tool == "cards"
                               ? '成长卡片与拼图'
                               : '原片与编辑副本',
                         ),
@@ -4202,7 +4207,14 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                   final repo = ref.read(identityProvider);
                                   await Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => cards == null
+                                      builder: (_) => tool == "clip"
+                                          ? ShortClips(
+                                              owner: account,
+                                              home: home,
+                                              repo: repo,
+                                              rows: entries,
+                                            )
+                                          : tool == "mask"
                                           ? MediaRedaction(
                                               owner: account,
                                               home: home,
@@ -4210,7 +4222,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                               rows: entries,
                                             )
                                           : PhotoCopies(
-                                              cards: cards,
+                                              cards: tool == "cards",
                                               owner: account,
                                               home: home,
                                               repo: repo,
