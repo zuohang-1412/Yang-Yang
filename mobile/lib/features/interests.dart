@@ -9,6 +9,9 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
+import '../api/transport.dart' show ApiFailure;
+import 'goal.dart';
+import 'growth_recap.dart';
 import 'identity/data/identity_repository.dart';
 import 'reminders.dart' show vault;
 
@@ -54,7 +57,13 @@ class Interests extends StatefulWidget {
   State<Interests> createState() => _InterestsState();
 }
 
-typedef _Item = Map<String, dynamic>;
+typedef InterestItem = Map<String, dynamic>;
+
+List<InterestItem> identifyInterests(List<InterestItem> rows) => [
+  for (final r in rows) {...r, 'id': r['id'] ?? const Uuid().v4()},
+];
+int interestSize(List<InterestItem> rows) =>
+    jsonEncode([for (final r in rows) Map.of(r)..remove('id')]).length;
 
 class _InterestsState extends State<Interests> with WidgetsBindingObserver {
   final session = IdentityRepository.sessionRevision.value;
@@ -62,12 +71,12 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
   String get storage => 'interests.v1.${widget.owner}';
   final input = TextEditingController();
   final excerpt = TextEditingController();
-  List<_Item> rows = [];
-  List<_Item>? undo;
+  List<InterestItem> rows = [];
+  List<InterestItem>? undo;
   List<WorkReader> readers = [];
   InterestBoard? board;
   String kind = '书摘', message = '';
-  _Item? chosen;
+  InterestItem? chosen;
   InterestCopy? preview;
   bool busy = false, visible = true, ready = false;
   int epoch = 0;
@@ -88,7 +97,55 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
   Completer<void>? resume;
   Future<void>? reload;
   bool picking = false;
+  List<StageItem>? stages;
+  Map<String, String> days = {};
+  Set<String> blocked = {};
+  String get recapKey => 'growth.v1.${widget.owner}';
+
+  void recap([Map<String, String>? dates, Set<String>? muted]) =>
+      run((live) async {
+        stages = null;
+        await load(live);
+        if (!live()) return;
+        late final List<Goal> goals;
+        try {
+          goals = await widget.repo.personalGoals(widget.owner, session, scope);
+        } on ApiFailure {
+          if (live()) message = '无法核验本人的成长模式，请在原设备联网重试';
+          return;
+        }
+        if (!live()) return;
+        final sources = [
+          for (final r in rows)
+            if (['原作', '录音'].contains(r['kind']))
+              StageItem('w:${r['id']}', r['kind'], r['text'], true),
+          for (final g in goals)
+            StageItem(
+              'g:${g.id}',
+              g.category,
+              '${g.title} · ${g.progress} · ${g.status}',
+              false,
+            ),
+        ];
+        if (dates != null) {
+          final ids = sources.map((i) => i.id).toSet();
+          final value = jsonEncode({
+            'days': Map.of(dates)..removeWhere((k, v) => !ids.contains(k)),
+            'blocked': muted!.toList(),
+          });
+          await vault.write(key: recapKey, value: value);
+          if (!live()) return;
+        }
+        final prefs = jsonDecode(await vault.read(key: recapKey) ?? '{}');
+        if (!live() || board == null) return;
+        days = Map<String, String>.from(prefs['days'] ?? {});
+        blocked = Set<String>.from(prefs['blocked'] ?? []);
+        stages = sources;
+      });
   void clear() {
+    stages = null;
+    days = {};
+    blocked = {};
     epoch++;
     timer?.cancel();
     input.clear();
@@ -155,6 +212,7 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
   }
 
   Future<void> load(bool Function() live) async {
+    stages = null;
     ready = false;
     board = null;
     readers = [];
@@ -168,7 +226,18 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
     if (!live()) return;
     final raw = await vault.read(key: storage);
     if (!live()) return;
-    rows = (jsonDecode(raw ?? '[]') as List).cast<_Item>();
+    rows = (jsonDecode(raw ?? '[]') as List).cast<InterestItem>();
+    // Assign IDs before any user edit so both snapshots share the same IDs.
+    if (rows.any((r) => r['id'] == null)) {
+      final upgraded = identifyInterests(rows);
+      if (await vault.read(key: storage) != raw) throw StateError('stale');
+      if (!live()) return;
+      final encoded = jsonEncode(upgraded);
+      await vault.write(key: storage, value: encoded);
+      if (await vault.read(key: storage) != encoded) throw StateError('write');
+      if (!live()) return;
+      rows = upgraded;
+    }
     board = data.$2;
     readers = data.$1.readers;
     ready = true;
@@ -176,6 +245,9 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
     timer = Timer(const Duration(seconds: 30), () {
       if (current) {
         setState(() {
+          stages = null;
+          chosen = null;
+          excerpt.clear();
           board = null;
           readers = [];
           preview = null;
@@ -186,7 +258,7 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
 
   void refresh() => reload = run(load);
   Future<void> save(
-    List<_Item> next,
+    List<InterestItem> next,
     bool Function() live, {
     bool reverting = false,
   }) async {
@@ -195,7 +267,7 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
     if (!live() || !ready) return;
     if ((original ?? '[]') != jsonEncode(rows)) throw StateError('stale');
     final raw = jsonEncode(next);
-    if (raw.length > 4000000) {
+    if (interestSize(next) > 4000000) {
       message = '本机档案已满，请先导出并整理';
       return;
     }
@@ -215,7 +287,11 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
       setState(() => message = '请填写内容，课程请用完整 HTTPS 链接');
       return;
     }
-    final item = <String, dynamic>{'kind': type, 'text': text};
+    final item = <String, dynamic>{
+      'id': const Uuid().v4(),
+      'kind': type,
+      'text': text,
+    };
     if (type == '原作' || type == '录音') {
       final audio = type == '录音';
       final ext = audio ? 'wav' : 'png';
@@ -280,7 +356,7 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
     }
   }
 
-  void export(_Item row) => run((live) async {
+  void export(InterestItem row) => run((live) async {
     final ext = row['ext'] ?? 'txt';
     final bytes = row['data'] == null
         ? utf8.encode(row['text'])
@@ -330,7 +406,26 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
                 children: [
                   if (busy) const LinearProgressIndicator(),
                   if (message.isNotEmpty) Text(message),
-                  if (ready && chosen == null) ...[
+                  if (stages != null)
+                    GrowthRecap(
+                      stages!,
+                      days,
+                      blocked,
+                      recap,
+                      readers.isEmpty
+                          ? null
+                          : (copy) => setState(() {
+                              stages = null;
+                              chosen = {'recap': true};
+                              excerpt.text = copy;
+                            }),
+                      () => setState(() => stages = null),
+                    )
+                  else if (ready && chosen == null) ...[
+                    OutlinedButton(
+                      onPressed: () => recap(),
+                      child: const Text('个人成长回顾'),
+                    ),
                     const Text('原件仅保存在本机。单项导出会交给系统，外部副本无法撤回。'),
                     Wrap(
                       children: [
@@ -437,7 +532,11 @@ class _InterestsState extends State<Interests> with WidgetsBindingObserver {
                   ] else if (chosen != null) ...[
                     const Text('只分享下方文字副本和你的署名。原文件不会发送，移除原件不会撤回副本。'),
                     if (preview == null) ...[
-                      TextField(controller: excerpt, maxLength: 500),
+                      TextField(
+                        readOnly: chosen?['recap'] == true,
+                        controller: excerpt,
+                        maxLength: 500,
+                      ),
                       for (final r in readers)
                         ListTile(
                           title: Text(r.nickname),

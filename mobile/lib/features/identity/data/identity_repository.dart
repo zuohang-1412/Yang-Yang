@@ -761,6 +761,12 @@ class IdentityRepository {
           .cast<Map<String, dynamic>>()
           .map(Goal.fromJson)
           .toList();
+      if (save == null && result.any((g) => g.id.isEmpty)) {
+        result = result.map((g) => g.identified()).toList();
+        await _verifyOwner(owner, revision);
+        check();
+        await _store.write(key: key, value: jsonEncode(result));
+      }
       if (save != null) {
         if (jsonEncode(previous) != raw) throw StateError('目标已变化');
         await _verifyOwner(owner, revision);
