@@ -33,7 +33,7 @@ class CardLink extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.wallet_outlined),
     title: const Text('我的卡包'),
-    subtitle: const Text('补录家中旧卡 · 仅本人可见'),
+    subtitle: const Text('私人旧卡 · 共同课次'),
     onTap: () => Navigator.push(
       context,
       MaterialPageRoute<void>(builder: (_) => _Shelf(repo, owner)),
@@ -128,6 +128,12 @@ class _ShelfState extends State<_Shelf> {
         (api, t) => api.expenseBooks(t),
       );
       if (!current) return;
+      final lessons = await widget.repo.authenticatedOwner(
+        widget.owner,
+        (a, t) => a.lessonList(t),
+      );
+      if (!current) return;
+      lessonPayments = lessons.courses.map((p) => p.ownPayment).toSet();
       books = data.books.where((b) => b.active).toList();
       message = books.isEmpty ? '暂无可用的共同账本' : '选本人全额付款，或录入尚未记账的新实付。不会发起支付。';
     } catch (_) {
@@ -156,8 +162,10 @@ class _ShelfState extends State<_Shelf> {
     sync(sendCharge: true);
   }
 
+  Set<String> lessonPayments = {};
   bool eligible(ExpenseBook b, ExpenseInput e) =>
       e.author == b.owner &&
+      !lessonPayments.contains(e.operation) &&
       e.ownPaid == e.cents &&
       !history.any((r) => r.payment == e.operation) &&
       !b.refunds.any(
@@ -269,6 +277,7 @@ class _ShelfState extends State<_Shelf> {
     if (mounted) {
       setState(() {
         cards = [];
+        lessonPayments.clear();
         history = [];
         books = [];
         selected = null;
@@ -458,6 +467,18 @@ class _ShelfState extends State<_Shelf> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ListTile(
+              title: const Text('共同课次'),
+              subtitle: const Text('登记购课 · 确认出席 · 回查流水'),
+              onTap: locked
+                  ? null
+                  : () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => _Lessons(widget.repo, widget.owner),
+                      ),
+                    ),
+            ),
             const Text('仅本人可见 · 按当前余额补录，不补记收支'),
             ExpansionTile(
               title: const Text('补录旧卡'),
@@ -636,4 +657,247 @@ class _PrivateFaceState extends State<_PrivateFace> {
   Widget build(BuildContext context) => failed
       ? const Text('卡面无法显示')
       : RawImage(image: image, height: 130, fit: BoxFit.contain);
+}
+
+bool lessonDue(String? slot, bool enabled, DateTime now) {
+  if (!enabled || slot == null) return false;
+  final local = now.toUtc().add(const Duration(hours: 8));
+  return DateTime.utc(local.year, local.month, local.day)
+          .difference(DateTime.parse('${slot.substring(0, 10)}T00:00:00Z'))
+          .inDays >=
+      30;
+}
+
+class _Lessons extends StatefulWidget {
+  const _Lessons(this.repo, this.owner);
+  final IdentityRepository repo;
+  final String owner;
+  @override
+  State<_Lessons> createState() => _LessonState();
+}
+
+class _LessonState extends State<_Lessons> {
+  final revision = IdentityRepository.sessionRevision.value;
+  bool get valid =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
+  final count = TextEditingController(), paid = TextEditingController();
+  final times = <String, TextEditingController>{};
+  List<ExpenseBook> books = [];
+  List<LessonView> packs = [];
+  String message = '';
+  bool busy = false;
+  Future<void> Function(ApiClient, String)? pending;
+  @override
+  void initState() {
+    super.initState();
+    IdentityRepository.sessionRevision.addListener(expire);
+    sync();
+  }
+
+  void expire() {
+    if (mounted) {
+      setState(() {
+        packs = [];
+        books = [];
+        pending = null;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    IdentityRepository.sessionRevision.removeListener(expire);
+    for (final c in [paid, count, ...times.values]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> sync([Future<void> Function(ApiClient, String)? action]) async {
+    if (!valid || busy) return;
+    setState(() {
+      busy = true;
+      message = '正在核对';
+      packs = [];
+      books = [];
+      pending = action;
+    });
+    try {
+      if (action != null) {
+        await widget.repo.authenticatedOwner(widget.owner, action);
+        if (!valid) return;
+        pending = null;
+        count.clear();
+        paid.clear();
+        for (final c in times.values) {
+          c.clear();
+        }
+      }
+      final ledger = await widget.repo.authenticatedOwner(
+        widget.owner,
+        (a, t) => a.expenseBooks(t),
+      );
+      if (!valid) return;
+      final data = await widget.repo.authenticatedOwner(
+        widget.owner,
+        (a, t) => a.lessonList(t),
+      );
+      if (!valid) return;
+      books = ledger.books.where((b) => b.active).toList();
+      packs = data.courses;
+      message = books.isEmpty ? '暂无有效共同关系' : '';
+    } catch (e) {
+      if (!valid) return;
+      if (e is ApiFailure &&
+          [
+            'lesson_empty',
+            'lesson_conflict',
+            'lesson_unavailable',
+            'invalid_input',
+          ].contains(e.code)) {
+        pending = null;
+        message = e.code == 'lesson_empty' ? '余次已用完' : '请核对权限和已出席的开课时间';
+      } else {
+        message = pending == null
+            ? '暂时无法核对，请刷新'
+            : '回执待核对，请按原请求重试。若退出，请先查流水和账本，勿重复登记';
+      }
+    } finally {
+      if (valid) setState(() => busy = false);
+    }
+  }
+
+  void buy(ExpenseBook b) {
+    final n = openingAmount(count.text, false),
+        amount = openingAmount(paid.text, true);
+    if (n == null ||
+        n < 1 ||
+        n > 999 ||
+        amount == null ||
+        amount < 1 ||
+        amount > 99999999) {
+      setState(() => message = '请输入 1–999 次和有效实付金额（最多 999999.99 元）');
+      return;
+    }
+    final body = LessonPurchase(
+      operation: const Uuid().v4(),
+      relation: b.relation,
+      count: n,
+      cents: amount,
+    );
+    sync((a, t) => a.buyLessons(body, t));
+  }
+
+  void use(LessonView p, String slot) {
+    final body = Attendance(
+      course: p.course,
+      operation: const Uuid().v4(),
+      slot: slot.trim(),
+    );
+    sync((a, t) => a.confirmLesson(body, t));
+  }
+
+  Widget input(String label, TextEditingController c) => TextField(
+    controller: c,
+    decoration: InputDecoration(labelText: label),
+    readOnly: busy || pending != null,
+  );
+  Widget pack(LessonView p, ExpenseBook book) {
+    final peer = book.peer;
+    final receipt = book.entries
+        .where((e) => e.author == book.owner && e.operation == p.ownPayment)
+        .firstOrNull;
+    final slot = times.putIfAbsent(p.course, () => TextEditingController());
+    final latest = p.events.firstOrNull?.slot;
+    return Card(
+      key: ValueKey(p.course),
+      child: Column(
+        children: [
+          Text('与$peer · 课包 ${p.course.substring(0, 8)}'),
+          Text('共 ${p.count} 次 · 余 ${p.remaining} 次'),
+          if (receipt != null) Text('购课时本人实付 ${yuan(receipt.cents)} 元'),
+          if (latest == null)
+            const Text('最近使用未知')
+          else
+            ExpansionTile(
+              title: Text('最近使用 $latest'),
+              children: [
+                for (final e in p.events)
+                  ListTile(
+                    title: Text(e.slot),
+                    subtitle: Text(
+                      '${e.both
+                          ? "双方已确认"
+                          : e.mine
+                          ? "本人已确认"
+                          : "对方已确认"} · 首次登记 ${DateTime.parse(e.recorded).toLocal()}',
+                    ),
+                    trailing: e.mine
+                        ? null
+                        : TextButton(
+                            onPressed: () => use(p, e.slot),
+                            child: const Text('确认同场'),
+                          ),
+                  ),
+              ],
+            ),
+          SwitchListTile(
+            title: const Text('满 30 天未用时提醒我'),
+            subtitle: const Text('仅本人打开或刷新本页时核对 · 按北京时间'),
+            value: p.remind,
+            onChanged: (v) => sync(
+              (a, t) => a.lessonReminder(
+                LessonReminder(course: p.course, enabled: v),
+                t,
+              ),
+            ),
+          ),
+          if (p.remaining > 0 && lessonDue(latest, p.remind, DateTime.now()))
+            const Text('距上次记录已满 30 天，请核对余次'),
+          if (p.remaining > 0) ...[
+            input('开课时间 YYYY-MM-DD HH:mm', slot),
+            FilledButton(
+              onPressed: () => use(p, slot.text),
+              child: const Text('确认已出席，核销一次'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!valid) return const Scaffold(body: Center(child: Text('账号已切换，请返回')));
+    return Scaffold(
+      appBar: AppBar(title: const Text('共同课次')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            const Text('同一课包按北京时间的开课日期和分钟认定同场。请先展开最近使用核对，双方确认只扣一次。'),
+            Text(message),
+            TextButton(
+              onPressed: busy ? null : () => sync(pending),
+              child: Text(pending == null ? '刷新课次' : '按原请求重试'),
+            ),
+            for (final b in books)
+              for (final p in packs.where((p) => p.relation == b.relation))
+                pack(p, b),
+            if (books.isNotEmpty) ...[
+              const Divider(),
+              const Text('仅登记尚未入账的本人新实付，不发起支付。所选伴侣可查看课次并核销，不共享私人旧卡。'),
+              input('购课次数', count),
+              input('实付元', paid),
+              for (final b in books)
+                OutlinedButton(
+                  onPressed: () => buy(b),
+                  child: Text('与${b.peer}共享课次并记一笔实付'),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

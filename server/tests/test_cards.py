@@ -417,3 +417,105 @@ def test_redemption(client, engine):
     assert redeem(before=27998, operation=str(uuid4())) == 409
     assert shelf()["items"][0]["amount"] == 27998
     assert book() == paid
+
+
+def test_shared_lessons(client, engine):
+    a, b, c = bootstrap(client, engine, 8781)
+    outsider, *_ = bootstrap(client, engine, 8791)
+    url = "/v1/me/cards/lessons"
+
+    def get(user):
+        return client.get(url, headers=bearer(user)).json()["courses"]
+
+    def post(user, body):
+        return client.post(
+            url if "count" in body else url + "/use", headers=bearer(user), json=body
+        ).status_code
+
+    def book():
+        return client.get("/v1/expenses", headers=bearer(a)).json()["books"][0]
+
+    relation = book()["relation"]
+    purchase = {"operation": str(uuid4()), "relation": relation, "count": 12, "cents": 120000}
+    assert post(a, purchase) == post(a, purchase) == 204
+    assert not get(c) and not get(outsider)
+    card = {
+        "card": str(uuid4()),
+        "name": "私人",
+        "merchant": "虚构店",
+        "barcode": "00123",
+        "face": "",
+        "amount": 500,
+        "unit": "cent",
+        "form": "实体",
+    }
+    assert client.post("/v1/me/cards", headers=bearer(a), json=card).status_code == 204
+    payment = {
+        "payment": purchase["operation"],
+        "relation": relation,
+        "create": False,
+        "before": 500,
+        "operation": str(uuid4()),
+        "card": card["card"],
+        "amount": 120000,
+    }
+    for action, fields in [
+        ("recharge", {}),
+        ("redeem", {"amount": 100, "cash": 120000, "coupon": 0, "original": 120100}),
+    ]:
+        assert (
+            client.post(
+                "/v1/me/cards/" + action, headers=bearer(a), json=payment | fields
+            ).status_code
+            == 409
+        )
+    assert book()["entries"][0]["cents"] == 120000
+    course = get(b)[0]
+    assert get(a)[0]["ownPayment"] == purchase["operation"] and course["ownPayment"] == ""
+    assert course["remaining"] == 12 and not course["events"] and not course["remind"]
+    assert not {"merchant", "barcode", "face", "cents"} & course.keys()
+
+    def use(i):
+        return {
+            "course": course["course"],
+            "operation": str(uuid4()),
+            "slot": f"2025-01-01 {i:02}:00",
+        }
+
+    for enabled in (True, False):
+        assert (
+            client.post(
+                url + "/reminder",
+                headers=bearer(a),
+                json={"course": course["course"], "enabled": enabled},
+            ).status_code
+            == 204
+        )
+        assert get(a)[0]["remind"] is enabled and not get(b)[0]["remind"]
+    first = use(1)
+    assert post(a, first | {"slot": "2999-01-01 12:00"}) == 422
+    assert post(c, first) == post(outsider, first) == 404
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(post, [a, b], [first, use(1)])) == [204, 204]
+    assert post(a, first) == 204
+    assert post(a, first | {"slot": use(2)["slot"]}) == 409
+    assert get(a)[0]["remaining"] == 11 and len(get(b)[0]["events"]) == 1
+    assert len(book()["entries"]) == 1
+    for i in reversed(range(2, 12)):
+        assert post(a, use(i)) == 204
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(post, [a, b], [use(12), use(13)])) == [204, 409]
+    last = get(a)[0]["events"][0]
+    assert last["slot"] in (use(12)["slot"], use(13)["slot"])
+    assert (
+        post(b if last["mine"] else a, first | {"operation": str(uuid4()), "slot": last["slot"]})
+        == 204
+    )
+    assert get(a)[0]["events"][0]["both"]
+    assert get(b)[0]["remaining"] == 0 and len(book()["entries"]) == 1
+    with engine.begin() as conn:
+        conn.execute(
+            text("update partnerships set first_stopped=now() where invitation_id=:id"),
+            {"id": relation},
+        )
+    assert not get(b) and post(a, first) == 404

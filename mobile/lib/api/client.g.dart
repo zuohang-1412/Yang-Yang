@@ -550,6 +550,27 @@ final class AssignedTodo {
   };
 }
 
+final class Attendance {
+  const Attendance({
+    required this.course,
+    required this.operation,
+    required this.slot,
+  });
+  final String course;
+  final String operation;
+  final String slot;
+  factory Attendance.fromJson(Map<String, dynamic> data) => Attendance(
+    course: data['course'] as String,
+    operation: data['operation'] as String,
+    slot: data['slot'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'course': course,
+    'operation': operation,
+    'slot': slot,
+  };
+}
+
 final class BackupIndex {
   const BackupIndex({required this.entries});
   final List<BackupInfo> entries;
@@ -4785,6 +4806,119 @@ final class LegacyLetter {
     'opensMs': opensMs,
     'state': state,
     'body': body,
+  };
+}
+
+final class LessonEvent {
+  const LessonEvent({
+    required this.slot,
+    required this.recorded,
+    required this.mine,
+    required this.both,
+  });
+  final String slot;
+  final String recorded;
+  final bool mine;
+  final bool both;
+  factory LessonEvent.fromJson(Map<String, dynamic> data) => LessonEvent(
+    slot: data['slot'] as String,
+    recorded: data['recorded'] as String,
+    mine: data['mine'] as bool,
+    both: data['both'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'slot': slot,
+    'recorded': recorded,
+    'mine': mine,
+    'both': both,
+  };
+}
+
+final class LessonList {
+  const LessonList({required this.courses});
+  final List<LessonView> courses;
+  factory LessonList.fromJson(Map<String, dynamic> data) => LessonList(
+    courses: (data['courses'] as List)
+        .map((item) => LessonView.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'courses': courses.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LessonPurchase {
+  const LessonPurchase({
+    required this.operation,
+    required this.relation,
+    required this.count,
+    required this.cents,
+  });
+  final String operation;
+  final String relation;
+  final int count;
+  final int cents;
+  factory LessonPurchase.fromJson(Map<String, dynamic> data) => LessonPurchase(
+    operation: data['operation'] as String,
+    relation: data['relation'] as String,
+    count: data['count'] as int,
+    cents: data['cents'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'operation': operation,
+    'relation': relation,
+    'count': count,
+    'cents': cents,
+  };
+}
+
+final class LessonReminder {
+  const LessonReminder({required this.course, required this.enabled});
+  final String course;
+  final bool enabled;
+  factory LessonReminder.fromJson(Map<String, dynamic> data) => LessonReminder(
+    course: data['course'] as String,
+    enabled: data['enabled'] as bool,
+  );
+  Map<String, dynamic> toJson() => {'course': course, 'enabled': enabled};
+}
+
+final class LessonView {
+  const LessonView({
+    this.ownPayment = '',
+    required this.course,
+    required this.relation,
+    required this.remaining,
+    required this.count,
+    required this.remind,
+    required this.events,
+  });
+  final String ownPayment;
+  final String course;
+  final String relation;
+  final int remaining;
+  final int count;
+  final bool remind;
+  final List<LessonEvent> events;
+  factory LessonView.fromJson(Map<String, dynamic> data) => LessonView(
+    ownPayment: (data['ownPayment'] ?? '') as String,
+    course: data['course'] as String,
+    relation: data['relation'] as String,
+    remaining: data['remaining'] as int,
+    count: data['count'] as int,
+    remind: data['remind'] as bool,
+    events: (data['events'] as List)
+        .map((item) => LessonEvent.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'ownPayment': ownPayment,
+    'course': course,
+    'relation': relation,
+    'remaining': remaining,
+    'count': count,
+    'remind': remind,
+    'events': events.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -10452,6 +10586,39 @@ final class ApiClient {
     await transport.send(
       'POST',
       '/v1/me/cards/clear-code',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<LessonList> lessonList(String token) async {
+    return LessonList.fromJson(
+      await transport.send('GET', '/v1/me/cards/lessons', token: token),
+    );
+  }
+
+  Future<void> buyLessons(LessonPurchase body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> confirmLesson(Attendance body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons/use',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> lessonReminder(LessonReminder body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons/reminder',
       body: body.toJson(),
       token: token,
     );

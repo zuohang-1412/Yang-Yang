@@ -2,7 +2,7 @@
 
 from base64 import b64decode
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Literal
 from uuid import UUID, uuid5
@@ -23,6 +23,7 @@ from yangyang.family.expenses import (
     add_entry,
     lock_relation,
 )
+from yangyang.family.models import Partnership
 
 from .api import DB, Current, lock_self
 from .schema import Model, Problem
@@ -242,7 +243,11 @@ def record_payment(body, current, db, me, cash, label, conflict):
             raise conflict
         add_entry(db, me, p, entry, entry.model_dump(mode="json", by_alias=True))
     else:
-        if not original or original.relation != body.relation:
+        if (
+            not original
+            or original.relation != body.relation
+            or db.get(LessonPack, uuid5(me, str(body.payment)))
+        ):
             raise conflict
         paid = ExpenseInput.model_validate(original.payload)
         if (
@@ -283,4 +288,193 @@ def clear(body: CardReference, current: Current, db: DB):
     row = db.get(Opening, (account.account_id, body.card))
     if row:
         row.snapshot = row.snapshot | {"barcode": ""}
+    db.commit()
+
+
+class LessonPack(Base):
+    __tablename__ = "lesson_packs"
+    course: Mapped[UUID] = mapped_column(primary_key=True)
+    relation: Mapped[UUID] = mapped_column(
+        ForeignKey("partnerships.invitation_id", ondelete="CASCADE")
+    )
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class LessonPurchase(Model):
+    operation: UUID
+    relation: UUID
+    count: int = Field(strict=True, gt=0, le=999)
+    cents: int = Field(strict=True, gt=0, le=99999999)
+
+
+class Attendance(Model):
+    course: UUID
+    operation: UUID
+    slot: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$")
+
+    @field_validator("slot")
+    @classmethod
+    def valid(cls, value):
+        if datetime.strptime(value, "%Y-%m-%d %H:%M") > datetime.now(
+            timezone(timedelta(hours=8))
+        ).replace(tzinfo=None):
+            raise ValueError
+        return value
+
+
+class LessonReminder(Model):
+    course: UUID
+    enabled: bool = Field(strict=True)
+
+
+class LessonEvent(Model):
+    slot: str
+    recorded: str
+    mine: bool
+    both: bool
+
+
+class LessonView(Model):
+    own_payment: str = ""
+    course: UUID
+    relation: UUID
+    remaining: int
+    count: int
+    remind: bool
+    events: list[LessonEvent]
+
+
+class LessonList(Model):
+    courses: list[LessonView]
+
+
+def active_pairs(me):
+    p = Partnership
+    return select(p).where(
+        (p.first_id == me) | (p.second_id == me),
+        p.first_stopped.is_(None),
+        p.second_stopped.is_(None),
+        p.ended_at.is_(None),
+    )
+
+
+@router.get("/lessons", operation_id="lessonList")
+def lesson_list(current: Current, db: DB) -> LessonList:
+    me = current[2].person_id
+    rows = db.scalars(
+        select(LessonPack)
+        .where(
+            LessonPack.relation.in_(active_pairs(me).with_only_columns(Partnership.invitation_id))
+        )
+        .order_by(LessonPack.course)
+    )
+    result = []
+    for row in rows:
+        d = row.data
+        events = [
+            LessonEvent(
+                slot=s,
+                recorded=e["recorded"],
+                mine=str(me) in e["actors"],
+                both=len(e["actors"]) == 2,
+            )
+            for s, e in sorted(d["events"].items(), reverse=True)
+        ]
+        result.append(
+            LessonView(
+                course=row.course,
+                relation=row.relation,
+                count=d["count"],
+                own_payment=d["payment"] if row.course == uuid5(me, d["payment"]) else "",
+                remaining=d["count"] - len(events),
+                remind=d["alerts"].get(str(me), False),
+                events=events,
+            )
+        )
+    return LessonList(courses=result)
+
+
+@router.post("/lessons", operation_id="buyLessons", status_code=204)
+def buy_lessons(body: LessonPurchase, current: Current, db: DB):
+    _, person = lock_self(db, current)
+    me = person.person_id
+    course = uuid5(me, str(body.operation))
+    if not db.scalar(
+        active_pairs(me).where(Partnership.invitation_id == body.relation).with_for_update()
+    ):
+        raise HTTPException(404, "lesson_unavailable")
+    old = db.get(LessonPack, course)
+    conflict = HTTPException(409, "lesson_conflict")
+    if old:
+        if (
+            old.relation != body.relation
+            or old.data["count"] != body.count
+            or old.data["cents"] != body.cents
+        ):
+            raise conflict
+        return
+    payment = CardCharge(
+        card=course,
+        operation=body.operation,
+        payment=body.operation,
+        relation=body.relation,
+        before=0,
+        amount=body.cents,
+        create=True,
+    )
+    record_payment(payment, current, db, me, body.cents, "购买课次", conflict)
+    db.add(
+        LessonPack(
+            course=course,
+            relation=body.relation,
+            data={
+                "count": body.count,
+                "payment": str(body.operation),
+                "cents": body.cents,
+                "events": {},
+                "requests": {},
+                "alerts": {},
+            },
+        )
+    )
+    db.commit()
+
+
+def authorized_pack(db, current, course):
+    _, person = lock_self(db, current)
+    me = person.person_id
+    pair = db.scalar(
+        active_pairs(me)
+        .join(LessonPack, LessonPack.relation == Partnership.invitation_id)
+        .where(LessonPack.course == course)
+        .with_for_update()
+    )
+    if not pair:
+        raise HTTPException(404, "lesson_unavailable")
+    return db.get(LessonPack, course), str(me)
+
+
+@router.post("/lessons/use", operation_id="confirmLesson", status_code=204)
+def confirm_lesson(body: Attendance, current: Current, db: DB):
+    row, actor = authorized_pack(db, current, body.course)
+    d = row.data
+    requests = d["requests"]
+    key = f"{actor}/{body.operation}"
+    old = requests.get(key)
+    if old and old != body.slot:
+        raise HTTPException(409, "lesson_conflict")
+    events = d["events"]
+    if body.slot not in events and len(events) >= d["count"]:
+        raise HTTPException(409, "lesson_empty")
+    event = events.get(body.slot, {"recorded": datetime.now(UTC).isoformat(), "actors": []})
+    if actor not in event["actors"]:
+        event = event | {"actors": [*event["actors"], actor]}
+    row.data = d | {"events": events | {body.slot: event}, "requests": requests | {key: body.slot}}
+    db.commit()
+
+
+@router.post("/lessons/reminder", operation_id="lessonReminder", status_code=204)
+def lesson_reminder(body: LessonReminder, current: Current, db: DB):
+    row, actor = authorized_pack(db, current, body.course)
+    row.data = row.data | {"alerts": row.data["alerts"] | {actor: body.enabled}}
     db.commit()

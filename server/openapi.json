@@ -731,6 +731,33 @@
         "title": "AssignedTodo",
         "type": "object"
       },
+      "Attendance": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "format": "uuid",
+            "title": "Course",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "slot": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$",
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "course",
+          "operation",
+          "slot"
+        ],
+        "title": "Attendance",
+        "type": "object"
+      },
       "BackupIndex": {
         "additionalProperties": false,
         "properties": {
@@ -6557,6 +6584,156 @@
           "body"
         ],
         "title": "LegacyLetter",
+        "type": "object"
+      },
+      "LessonEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "both": {
+            "title": "Both",
+            "type": "boolean"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "recorded",
+          "mine",
+          "both"
+        ],
+        "title": "LessonEvent",
+        "type": "object"
+      },
+      "LessonList": {
+        "additionalProperties": false,
+        "properties": {
+          "courses": {
+            "items": {
+              "$ref": "#/components/schemas/LessonView"
+            },
+            "title": "Courses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "courses"
+        ],
+        "title": "LessonList",
+        "type": "object"
+      },
+      "LessonPurchase": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 99999999.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "count": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 999.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "relation",
+          "count",
+          "cents"
+        ],
+        "title": "LessonPurchase",
+        "type": "object"
+      },
+      "LessonReminder": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "format": "uuid",
+            "title": "Course",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course",
+          "enabled"
+        ],
+        "title": "LessonReminder",
+        "type": "object"
+      },
+      "LessonView": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "course": {
+            "format": "uuid",
+            "title": "Course",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LessonEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "ownPayment": {
+            "default": "",
+            "title": "Ownpayment",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "remind": {
+            "title": "Remind",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "course",
+          "relation",
+          "remaining",
+          "count",
+          "remind",
+          "events"
+        ],
+        "title": "LessonView",
         "type": "object"
       },
       "LetterCommand": {
@@ -22616,6 +22793,145 @@
           }
         ],
         "summary": "Clear"
+      }
+    },
+    "/v1/me/cards/lessons": {
+      "get": {
+        "operationId": "lessonList",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lesson List"
+      },
+      "post": {
+        "operationId": "buyLessons",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonPurchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Buy Lessons"
+      }
+    },
+    "/v1/me/cards/lessons/reminder": {
+      "post": {
+        "operationId": "lessonReminder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonReminder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lesson Reminder"
+      }
+    },
+    "/v1/me/cards/lessons/use": {
+      "post": {
+        "operationId": "confirmLesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Attendance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Lesson"
       }
     },
     "/v1/me/cards/recharge": {

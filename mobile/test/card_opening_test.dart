@@ -2,6 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/card_opening.dart';
 
 void main() {
+  test('北京时间第30天才提示，未知与关闭不提示', () {
+    final boundary = DateTime.utc(2024, 3, 29, 16);
+    const slot = '2024-02-29 09:30';
+    expect(lessonDue(null, true, boundary), isFalse);
+    expect(lessonDue(slot, false, boundary), isFalse);
+    expect(
+      lessonDue(slot, true, boundary.subtract(const Duration(seconds: 1))),
+      isFalse,
+    );
+    expect(lessonDue(slot, true, boundary), isTrue);
+  });
+
   test('整数分与整次不舍入', () {
     expect(openingAmount('80', true), 8000);
     expect(openingAmount('0.01', true), 1);
