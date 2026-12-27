@@ -3608,6 +3608,109 @@ final class EraseRecord {
   };
 }
 
+final class ExcerptBoard {
+  const ExcerptBoard({required this.sent, required this.received});
+  final List<ExcerptSent> sent;
+  final List<ExcerptInbox> received;
+  factory ExcerptBoard.fromJson(Map<String, dynamic> data) => ExcerptBoard(
+    sent: (data['sent'] as List)
+        .map((item) => ExcerptSent.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => ExcerptInbox.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'sent': sent.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ExcerptInbox {
+  const ExcerptInbox({required this.ticket, required this.artist});
+  final String ticket;
+  final String artist;
+  factory ExcerptInbox.fromJson(Map<String, dynamic> data) => ExcerptInbox(
+    ticket: data['ticket'] as String,
+    artist: data['artist'] as String,
+  );
+  Map<String, dynamic> toJson() => {'ticket': ticket, 'artist': artist};
+}
+
+final class ExcerptKey {
+  const ExcerptKey({required this.ticket});
+  final String ticket;
+  factory ExcerptKey.fromJson(Map<String, dynamic> data) =>
+      ExcerptKey(ticket: data['ticket'] as String);
+  Map<String, dynamic> toJson() => {'ticket': ticket};
+}
+
+final class ExcerptSend {
+  const ExcerptSend({
+    required this.ticket,
+    required this.record,
+    required this.version,
+    required this.paragraph,
+    required this.text,
+    required this.reader,
+  });
+  final String ticket;
+  final String record;
+  final int version;
+  final int paragraph;
+  final String text;
+  final WorkReader reader;
+  factory ExcerptSend.fromJson(Map<String, dynamic> data) => ExcerptSend(
+    ticket: data['ticket'] as String,
+    record: data['record'] as String,
+    version: data['version'] as int,
+    paragraph: data['paragraph'] as int,
+    text: data['text'] as String,
+    reader: WorkReader.fromJson(data['reader'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'record': record,
+    'version': version,
+    'paragraph': paragraph,
+    'text': text,
+    'reader': reader.toJson(),
+  };
+}
+
+final class ExcerptSent {
+  const ExcerptSent({
+    required this.ticket,
+    required this.record,
+    required this.reader,
+    required this.text,
+  });
+  final String ticket;
+  final String record;
+  final WorkReader reader;
+  final String text;
+  factory ExcerptSent.fromJson(Map<String, dynamic> data) => ExcerptSent(
+    ticket: data['ticket'] as String,
+    record: data['record'] as String,
+    reader: WorkReader.fromJson(data['reader'] as Map<String, dynamic>),
+    text: data['text'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'record': record,
+    'reader': reader.toJson(),
+    'text': text,
+  };
+}
+
+final class ExcerptText {
+  const ExcerptText({required this.text});
+  final String text;
+  factory ExcerptText.fromJson(Map<String, dynamic> data) =>
+      ExcerptText(text: data['text'] as String);
+  Map<String, dynamic> toJson() => {'text': text};
+}
+
 final class ExitBatch {
   const ExitBatch({
     required this.owner,
@@ -12273,6 +12376,45 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/backups/family',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExcerptBoard> excerpts(String token) async {
+    return ExcerptBoard.fromJson(
+      await transport.send('GET', '/v1/excerpts', token: token),
+    );
+  }
+
+  Future<ExcerptText> openExcerpt(ExcerptKey body, String token) async {
+    return ExcerptText.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/excerpts/open',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExcerptKey> sendExcerpt(ExcerptSend body, String token) async {
+    return ExcerptKey.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/excerpts/send',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExcerptKey> revokeExcerpt(ExcerptKey body, String token) async {
+    return ExcerptKey.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/excerpts/revoke',
         body: body.toJson(),
         token: token,
       ),

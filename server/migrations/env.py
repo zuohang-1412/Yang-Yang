@@ -16,6 +16,7 @@ from yangyang.family import (
     backups,  # noqa: F401
     child_works,  # noqa: F401
     elder_models,  # noqa: F401
+    excerpts,  # noqa: F401
     expenses,  # noqa: F401
     focus,  # noqa: F401
     life,  # noqa: F401

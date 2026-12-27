@@ -290,6 +290,103 @@ def test_binding(client, engine, monkeypatch):
     assert board(child)["assistance"] == scope
     options = board(child)["readers"]
     assert len(options) == 2
+    excerpt = "/v1/excerpts"
+    target = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
+    from base64 import b64decode, b64encode
+    from io import BytesIO
+
+    from PIL import Image
+
+    png = BytesIO()
+    Image.new("RGB", (8, 8), (23, 46, 89)).save(png, "PNG")
+    photo = b64encode(png.getvalue()).decode("ascii")
+    mixed = item | {
+        "record": str(uuid4()),
+        "payload": json.dumps(
+            data | {"body": "私人目标\n露营安排\n未来信", "photo": photo, "readingNote": False}
+        ),
+    }
+    assert (
+        client.put(
+            root, headers=bearer(child), json={"importing": False, "items": [mixed]}
+        ).status_code
+        == 200
+    )
+    share = {
+        "ticket": str(uuid4()),
+        "record": mixed["record"],
+        "version": 1,
+        "paragraph": 1,
+        "text": "露营安排",
+        "reader": target,
+    }
+
+    def request(user, action, body):
+        return client.post(excerpt + "/" + action, headers=bearer(user), json=body)
+
+    def check_ticket(user):
+        return request(user, "open", {"ticket": share["ticket"]})
+
+    for bad in ({"version": 2}, {"paragraph": 0}, {"reader": target | {"family": str(uuid4())}}):
+        assert request(child, "send", share | bad).status_code == 409
+    for _ in range(2):
+        assert request(child, "send", share).status_code == 200
+    source_key = key | {"record": mixed["record"]}
+    own = client.post(root + "/read", headers=bearer(child), json=source_key)
+    decoded = json.loads(own.json()["payload"])
+    assert decoded["body"] == "私人目标\n露营安排\n未来信"
+    raw = b64decode(decoded["photo"], validate=True)
+    assert raw == png.getvalue()
+    with Image.open(BytesIO(raw)) as picture:
+        assert picture.getpixel((0, 0)) == (23, 46, 89)
+    for user in (parent, other):
+        denied = client.post(root + "/read", headers=bearer(user), json=source_key)
+        missing = client.post(
+            root + "/read", headers=bearer(user), json=key | {"record": str(uuid4())}
+        )
+        assert denied.status_code == missing.status_code == 404
+        assert denied.json() == missing.json()
+        assert photo not in denied.text and "私人目标" not in denied.text
+    inbox = client.get(excerpt, headers=bearer(parent))
+    assert inbox.headers["cache-control"] == "no-store"
+    assert inbox.json() == {"sent": [], "received": [{"ticket": share["ticket"], "artist": "豆豆"}]}
+    assert not board(parent)["received"]
+    assert check_ticket(other).status_code == 404
+    assert check_ticket(parent).json() == {"text": "露营安排"}
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update memberships set calendar=json_build_object('test',true) where member_ref=:m"
+            ),
+            {"m": target["parentMember"]},
+        )
+    assert check_ticket(parent).json() == {"text": "露营安排"}
+    old = {"ticket": share["ticket"]}
+    assert request(parent, "revoke", old).status_code == 404
+    for _ in range(2):
+        assert request(child, "revoke", old).status_code == 200
+    assert request(child, "send", share).status_code == 409
+    share["ticket"] = str(uuid4())
+    assert request(child, "send", share).status_code == 200
+    assert request(parent, "open", old).status_code == 404
+    for state in ("suspended", "verified"):
+        with engine.begin() as c:
+            c.execute(
+                text(
+                    "update guardian_verifications set state=:state where child_id=:k and account_id=(select account_id from child_managers where authorization_ref=:a)"
+                ),
+                {"state": state, "k": kid, "a": target["authorization"]},
+            )
+        assert check_ticket(parent).status_code == 404
+    assert target in board(child)["readers"]
+    edited = mixed | {"version": 1, "payload": json.dumps(data | {"body": "私人目标\n换过的段落"})}
+    assert (
+        client.put(
+            root, headers=bearer(child), json={"importing": False, "items": [edited]}
+        ).status_code
+        == 200
+    )
+    assert request(child, "send", share | {"ticket": str(uuid4())}).status_code == 409
     commands = [
         {"record": note, "version": 1, "revision": 0, "reader": [reader]} for reader in options
     ]
@@ -343,6 +440,16 @@ def test_binding(client, engine, monkeypatch):
         return reply.json()["grants"]
 
     recipient, outsider = (parent, other) if board(parent)["received"] else (other, parent)
+    separate = share | {
+        "record": note,
+        "paragraph": 0,
+        "text": "小熊去旅行",
+        "ticket": str(uuid4()),
+        "reader": sent["reader"][0],
+    }
+    assert request(child, "send", separate).status_code == 200
+    assert request(child, "revoke", {"ticket": separate["ticket"]}).status_code == 200
+    assert board(recipient)["received"][0]["title"] == "读书笔记"
     grant = next(g for g in grants(recipient) if g["kind"] == "日记作品")
     assert grant["title"] == "读书笔记"
     assert not any(g["kind"] == "日记作品" for g in grants(outsider))
@@ -811,7 +918,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0114"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0115"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -943,4 +1050,4 @@ def test_annual_selection_guard(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="年度回忆"):
             migration.downgrade()
         assert conn.execute(stored).one() == before
-        assert conn.scalar(text("select version_num from alembic_version")) == "0114"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0115"

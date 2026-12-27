@@ -65,6 +65,7 @@ import 'identity/data/local_profile.dart';
 part 'foreground.dart';
 part 'diary_share.dart';
 part 'child_works.dart';
+part 'excerpts.dart';
 part 'focus_review.dart';
 part 'moment_cards.dart';
 part 'moment_media.dart';

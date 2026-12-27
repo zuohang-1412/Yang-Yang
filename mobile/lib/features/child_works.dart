@@ -369,6 +369,15 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                 ),
                 TextButton(onPressed: () => load(), child: const Text('取消预览')),
               ] else if (!widget.notes) ...[
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => _Excerpts(widget.repo, widget.owner),
+                    ),
+                  ),
+                  child: const Text('只分享一段近况'),
+                ),
                 const Text('收到的作品', style: Leaf.title),
                 if (b.received.isEmpty) const Text('还没有收到作品'),
                 for (final w in b.received)

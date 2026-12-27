@@ -30,6 +30,7 @@ from .family import (
     allowance,  # noqa: F401
     backups,  # noqa: F401
     child_works,  # noqa: F401
+    excerpts,  # noqa: F401
     face,  # noqa: F401
     focus,  # noqa: F401
     life,  # noqa: F401
