@@ -235,6 +235,17 @@
             "title": "Entries",
             "type": "array"
           },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthMemory"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "stars": {
+            "title": "Stars",
+            "type": "integer"
+          },
           "tasks": {
             "items": {
               "$ref": "#/components/schemas/ChoreCard"
@@ -244,6 +255,8 @@
           }
         },
         "required": [
+          "stars",
+          "memories",
           "choices",
           "tasks",
           "entries"
@@ -6049,6 +6062,45 @@
         "title": "GrowthCard",
         "type": "object"
       },
+      "GrowthChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/WorkReader"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "peer",
+          "year",
+          "revision",
+          "action"
+        ],
+        "title": "GrowthChange",
+        "type": "object"
+      },
       "GrowthDecision": {
         "additionalProperties": false,
         "properties": {
@@ -6123,6 +6175,50 @@
           "items"
         ],
         "title": "GrowthList",
+        "type": "object"
+      },
+      "GrowthMemory": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/ChorePeer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "partner",
+          "title",
+          "year",
+          "revision",
+          "state"
+        ],
+        "title": "GrowthMemory",
         "type": "object"
       },
       "GrowthRecord": {
@@ -22623,6 +22719,79 @@
           }
         ],
         "summary": "Add Growth"
+      }
+    },
+    "/v1/growth-memory": {
+      "post": {
+        "operationId": "changeGrowthMemory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Memory"
       }
     },
     "/v1/growth/clinic": {

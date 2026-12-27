@@ -711,6 +711,38 @@ def check_allowance(client, child, parent, other, mom, engine, kid):
         assert act(user, task | {"action": action}).status_code == 200
     assert view(child)["entries"] == view(parent)["entries"] == []
     assert [books(parent), books(child)] == before
+    assert act(parent, task | {"action": "confirm"}).status_code == 200
+    assert view(child)["stars"] == 1
+    (medal,) = view(child)["memories"]
+    assert medal["title"] == "扫地" and not view(parent)["memories"]
+
+    def memory(user, action, revision, **overrides):
+        body = {
+            "key": task["key"],
+            "peer": mom,
+            "year": medal["year"],
+            "kind": "家务勋章",
+            "revision": revision,
+            "action": action,
+        }
+        return client.post(
+            "/v1/growth-memory", headers=bearer(user), json=body | overrides
+        ).status_code
+
+    assert memory(parent, "pick", 0) == memory(other, "pick", 0) == 409
+    assert memory(child, "pick", 0, year=medal["year"] - 1) == 409
+    assert memory(child, "pick", 0, peer=mom | {"family": str(uuid4())}) == 409
+    assert memory(child, "share", 0) == 409
+    assert memory(child, "pick", 0) == 200
+    assert not view(parent)["memories"]
+    assert memory(child, "remove", 1) == 200
+    assert memory(child, "pick", 2) == 200
+    assert memory(child, "share", 1) == 409
+    assert memory(child, "share", 3) == 200
+    assert len(view(parent)["memories"]) == 1
+    assert memory(child, "remove", 4) == 200
+    assert not view(parent)["memories"]
+    assert memory(child, "pick", 5) == memory(child, "share", 6) == 200
     race = task | {"key": str(uuid4())}
     assert act(parent, race).status_code == 200
     with ThreadPoolExecutor(2) as pool:
@@ -738,11 +770,16 @@ def check_allowance(client, child, parent, other, mom, engine, kid):
             text("update child_managers set suspended_at=now() where child_id=:k and role='joint'"),
             {"k": kid},
         )
+    assert view(child)["stars"] == 1
+    assert not view(child)["memories"] and not view(parent)["memories"]
     assert not view(child)["tasks"] and not view(parent)["tasks"]
     assert len(view(child)["entries"]) == 3 and not view(other)["entries"]
     assert act(child, task).status_code == 409
     with engine.begin() as c:
         c.execute(text("update child_managers set suspended_at=null where child_id=:k"), {"k": kid})
+
+    assert not view(parent)["memories"]
+    assert view(child)["memories"][0]["state"] == "available"
 
 
 def test_allowance_guard(engine, monkeypatch):
@@ -756,7 +793,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0113"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0114"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -779,6 +816,8 @@ def test_allowance_guard(engine, monkeypatch):
                 before = conn.execute(stored).one()
                 with pytest.raises(RuntimeError, match="不能降级有家务或零花钱的库"):
                     migration.downgrade()
+                with pytest.raises(RuntimeError, match="成长回忆"):
+                    import_module("migrations.versions.0114_growth").downgrade()
                 assert conn.execute(stored).one() == before
 
 
@@ -865,3 +904,25 @@ def check_reading(client, child, parent, engine, kid):
                 text("update guardian_verifications set valid_until=null where child_id=:k"),
                 {"k": kid},
             )
+
+
+def test_annual_selection_guard(engine, monkeypatch):
+    from importlib import import_module
+
+    import pytest
+
+    migration = import_module("migrations.versions.0114_growth")
+    with engine.begin() as conn:
+        monkeypatch.setattr(migration.op, "get_bind", lambda: conn)
+        for name in ("chore_agreements", "study_clocks", "annual_selections"):
+            conn.execute(text(f"create temporary table {name} (like {name}) on commit drop"))
+        conn.execute(
+            text("""insert into annual_selections values
+            ('专注',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),2,'shared')""")
+        )
+        stored = text("select * from annual_selections")
+        before = conn.execute(stored).one()
+        with pytest.raises(RuntimeError, match="年度回忆"):
+            migration.downgrade()
+        assert conn.execute(stored).one() == before
+        assert conn.scalar(text("select version_num from alembic_version")) == "0114"

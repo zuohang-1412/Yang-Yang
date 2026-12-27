@@ -14,6 +14,7 @@ from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model
 
+from .annual import Selection
 from .api import router
 from .child_works import WorkReader, WorkText, check_device, links, reader
 from .models import Family
@@ -148,6 +149,10 @@ def run_clock(db, current, response, cmd=None):
                 raise HTTPException(409, "focus_changed")
         items = [dict(r) for r in data["items"]]
         advance(items, cmd, now)
+        if cmd.action == "撤回":
+            selection = db.get(Selection, ("专注", UUID(cmd.record)), with_for_update=True)
+            if selection:
+                selection.reset()
         data = {"items": items, "revision": cmd.revision + 1, "last": cmd.model_dump(mode="json")}
         if not clock:
             clock = StudyClock(owner=account.account_id)

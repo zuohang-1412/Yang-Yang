@@ -166,14 +166,22 @@ final class AllowMedicine {
 
 final class AllowanceBoard {
   const AllowanceBoard({
+    required this.stars,
+    required this.memories,
     required this.choices,
     required this.tasks,
     required this.entries,
   });
+  final int stars;
+  final List<GrowthMemory> memories;
   final List<ChorePeer> choices;
   final List<ChoreCard> tasks;
   final List<AllowanceChange> entries;
   factory AllowanceBoard.fromJson(Map<String, dynamic> data) => AllowanceBoard(
+    stars: data['stars'] as int,
+    memories: (data['memories'] as List)
+        .map((item) => GrowthMemory.fromJson(item as Map<String, dynamic>))
+        .toList(),
     choices: (data['choices'] as List)
         .map((item) => ChorePeer.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -185,6 +193,8 @@ final class AllowanceBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'stars': stars,
+    'memories': memories.map((item) => item.toJson()).toList(),
     'choices': choices.map((item) => item.toJson()).toList(),
     'tasks': tasks.map((item) => item.toJson()).toList(),
     'entries': entries.map((item) => item.toJson()).toList(),
@@ -4435,6 +4445,39 @@ final class GrowthCard {
   };
 }
 
+final class GrowthChange {
+  const GrowthChange({
+    required this.kind,
+    required this.key,
+    required this.peer,
+    required this.year,
+    required this.revision,
+    required this.action,
+  });
+  final String kind;
+  final String key;
+  final WorkReader peer;
+  final int year;
+  final int revision;
+  final String action;
+  factory GrowthChange.fromJson(Map<String, dynamic> data) => GrowthChange(
+    kind: data['kind'] as String,
+    key: data['key'] as String,
+    peer: WorkReader.fromJson(data['peer'] as Map<String, dynamic>),
+    year: data['year'] as int,
+    revision: data['revision'] as int,
+    action: data['action'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'key': key,
+    'peer': peer.toJson(),
+    'year': year,
+    'revision': revision,
+    'action': action,
+  };
+}
+
 final class GrowthDecision {
   const GrowthDecision({required this.ticket, required this.action});
   final String ticket;
@@ -4481,6 +4524,43 @@ final class GrowthList {
   );
   Map<String, dynamic> toJson() => {
     'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GrowthMemory {
+  const GrowthMemory({
+    required this.kind,
+    required this.key,
+    required this.partner,
+    required this.title,
+    required this.year,
+    required this.revision,
+    required this.state,
+  });
+  final String kind;
+  final String key;
+  final ChorePeer partner;
+  final String title;
+  final int year;
+  final int revision;
+  final String state;
+  factory GrowthMemory.fromJson(Map<String, dynamic> data) => GrowthMemory(
+    kind: data['kind'] as String,
+    key: data['key'] as String,
+    partner: ChorePeer.fromJson(data['partner'] as Map<String, dynamic>),
+    title: data['title'] as String,
+    year: data['year'] as int,
+    revision: data['revision'] as int,
+    state: data['state'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'key': key,
+    'partner': partner.toJson(),
+    'title': title,
+    'year': year,
+    'revision': revision,
+    'state': state,
   };
 }
 
@@ -11965,6 +12045,23 @@ final class ApiClient {
     );
   }
 
+  Future<FocusBoard> focusBoard(String token) async {
+    return FocusBoard.fromJson(
+      await transport.send('GET', '/v1/focus', token: token),
+    );
+  }
+
+  Future<FocusBoard> changeFocus(FocusAction body, String token) async {
+    return FocusBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/focus',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<WeekendBoard> weekendBoard(String token) async {
     return WeekendBoard.fromJson(
       await transport.send('GET', '/v1/weekend', token: token),
@@ -11996,6 +12093,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/allowance',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AllowanceBoard> changeGrowthMemory(
+    GrowthChange body,
+    String token,
+  ) async {
+    return AllowanceBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/growth-memory',
         body: body.toJson(),
         token: token,
       ),
@@ -12135,23 +12246,6 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<FocusBoard> focusBoard(String token) async {
-    return FocusBoard.fromJson(
-      await transport.send('GET', '/v1/focus', token: token),
-    );
-  }
-
-  Future<FocusBoard> changeFocus(FocusAction body, String token) async {
-    return FocusBoard.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/focus',
         body: body.toJson(),
         token: token,
       ),

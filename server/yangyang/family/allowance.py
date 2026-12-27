@@ -1,6 +1,8 @@
 """Shared chore agreements and separate personal pocket money."""
 
+from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Response
 from pydantic import Field
@@ -12,8 +14,10 @@ from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Person
 from yangyang.identity.schema import Model
 
+from .annual import Selection
 from .api import router
 from .child_works import WorkReader, check_device, links, reader
+from .focus import StudyClock
 from .weekend import binding
 
 
@@ -48,10 +52,35 @@ class ChoreCard(Model):
     mine: bool
 
 
+class GrowthChange(Model):
+    kind: str
+    key: UUID
+    peer: WorkReader
+    year: int
+    revision: int
+    action: str
+
+
+class GrowthMemory(Model):
+    kind: str
+    key: UUID
+    partner: ChorePeer
+    title: str
+    year: int
+    revision: int
+    state: str
+
+
 class AllowanceBoard(Model):
+    stars: int
+    memories: list[GrowthMemory]
     choices: list[ChorePeer]
     tasks: list[ChoreCard]
     entries: list[AllowanceChange]
+
+
+def focus_year(started_ms: int) -> int:
+    return datetime.fromtimestamp(started_ms / 1000, ZoneInfo("Asia/Shanghai")).year
 
 
 def partners(db, current, lock=False):
@@ -77,6 +106,47 @@ def board(current: Current, db: DB, response: Response) -> AllowanceBoard:
     active = dict(partners(db, current))
     tasks = []
     entries = []
+    memories = []
+    selected = {
+        (r.kind, r.key): r
+        for r in db.scalars(
+            select(Selection).where((Selection.child == kid) | (Selection.parent == account))
+        )
+    }
+
+    def project(kind, key, peer, title, year):
+        row = selected.get((kind, key))
+        state = row.state if row else "available"
+        if peer.as_child or state == "shared":
+            memories.append(
+                GrowthMemory(
+                    kind=kind,
+                    key=key,
+                    partner=peer,
+                    title=title,
+                    year=year,
+                    revision=row.revision if row else 0,
+                    state=state,
+                )
+            )
+
+    for (child, _, _), peer in active.items():
+        clock = db.get(StudyClock, db.get(Person, child).account_id)
+        if not clock:
+            continue
+        target = peer.link.model_dump(mode="json", by_alias=True)
+        for entry in clock.data["items"]:
+            if entry["state"] == "完成" and entry["reader"] == [target]:
+                year = focus_year(entry["started"])
+                project(
+                    "专注",
+                    UUID(entry["record"]),
+                    peer,
+                    entry["category"] + " · " + entry["goal"],
+                    year,
+                )
+
+    stars = 0
     for item in db.scalars(
         select(Agreement)
         .where((Agreement.child == kid) | (Agreement.parent == account))
@@ -86,8 +156,13 @@ def board(current: Current, db: DB, response: Response) -> AllowanceBoard:
         if item.parent is None:
             entries.append(AllowanceChange(**data))
             continue
+        confirmed = data["state"] == "confirm"
+        if confirmed and item.child == kid:
+            stars += 1
         peer = active.get((item.child, item.parent, binding(WorkReader(**data["peer"][0]))))
         if peer:
+            if confirmed and data.get("year"):
+                project("家务勋章", item.key, peer, data["title"], data["year"])
             tasks.append(
                 ChoreCard(
                     key=item.key,
@@ -97,7 +172,9 @@ def board(current: Current, db: DB, response: Response) -> AllowanceBoard:
                     mine=data["by_child"] == peer.as_child,
                 )
             )
-    return AllowanceBoard(choices=list(active.values()), tasks=tasks, entries=entries)
+    return AllowanceBoard(
+        stars=stars, memories=memories, choices=list(active.values()), tasks=tasks, entries=entries
+    )
 
 
 @router.post("/allowance", operation_id="changeAllowance")
@@ -153,9 +230,60 @@ def change(body: AllowanceChange, current: Current, db: DB, response: Response) 
                 if steps[action][0] != data["state"]:
                     raise conflict
                 data.update(state=action, history=[*data["history"], action])
+                if action == "confirm":
+                    data["year"] = datetime.now(ZoneInfo("Asia/Shanghai")).year
                 item.data = data
     if not item:
         db.add(Agreement(key=body.key, child=child, parent=parent, data=data))
+    db.flush()
+    result = board(current, db, response)
+    db.commit()
+    return result
+
+
+@router.post("/growth-memory", operation_id="changeGrowthMemory")
+def change_memory(
+    body: GrowthChange, current: Current, db: DB, response: Response
+) -> AllowanceBoard:
+    lock_self(db, current)
+    check_device(current, response)
+    conflict = HTTPException(409, "growth_changed")
+    match = next(
+        (k for k, p in partners(db, current, True) if p.as_child and p.link == body.peer), None
+    )
+    if not match:
+        raise conflict
+    child, parent, _ = match
+    source = next(
+        (
+            m
+            for m in board(current, db, response).memories
+            if m.kind == body.kind
+            and m.key == body.key
+            and m.partner.link == body.peer
+            and m.year == body.year
+            and m.revision == body.revision
+        ),
+        None,
+    )
+    if not source:
+        raise conflict
+    transitions = {
+        ("available", "pick"): "picked",
+        ("picked", "share"): "shared",
+        ("picked", "remove"): "available",
+        ("shared", "remove"): "available",
+    }
+    state = transitions.get((source.state, body.action))
+    if not state:
+        raise conflict
+    row = db.get(Selection, (body.kind, body.key), with_for_update=True)
+    if not row:
+        row = Selection(kind=body.kind, key=body.key, child=child)
+        db.add(row)
+    row.parent = parent
+    row.state = state
+    row.revision = body.revision + 1
     db.flush()
     result = board(current, db, response)
     db.commit()

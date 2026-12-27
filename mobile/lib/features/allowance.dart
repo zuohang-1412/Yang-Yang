@@ -14,7 +14,7 @@ class AllowanceLink extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.savings_outlined),
     title: const Text('家务和零花钱'),
-    subtitle: const Text('双方确认家务，零花钱自己记'),
+    subtitle: const Text('核对成长奖励与年度回忆，零花钱自己记'),
     onTap: () => Navigator.push(
       context,
       MaterialPageRoute<void>(builder: (_) => _Page(repo, owner)),
@@ -58,6 +58,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     chore.clear();
     setState(() {
       board = null;
+      preview = null;
 
       retry = null;
       busy = false;
@@ -84,7 +85,11 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> load([AllowanceChange? command, bool poll = false]) async {
+  Future<void> load([
+    AllowanceChange? command,
+    bool poll = false,
+    GrowthChange? growth,
+  ]) async {
     if (!foreground ||
         busy ||
         session != IdentityRepository.sessionRevision.value) {
@@ -102,7 +107,9 @@ class _State extends State<_Page> with WidgetsBindingObserver {
       final next = await widget.repo
           .authenticatedOwner(
             widget.owner,
-            (api, t) => command == null
+            (api, t) => growth != null
+                ? api.changeGrowthMemory(growth, t)
+                : command == null
                 ? api.allowanceBoard(t)
                 : api.changeAllowance(command, t),
           )
@@ -110,6 +117,21 @@ class _State extends State<_Page> with WidgetsBindingObserver {
       if (!mounted || ticket != epoch) return;
       if (!poll) clear();
       setState(() {
+        final old = preview;
+        if (old != null &&
+            !next.memories.any(
+              (m) =>
+                  m.kind == old.kind &&
+                  m.key == old.key &&
+                  m.revision == old.revision &&
+                  m.year == old.year &&
+                  m.state == 'picked' &&
+                  m.partner.asChild &&
+                  m.partner.link.roster == old.partner.link.roster &&
+                  partner(m.partner) == partner(old.partner),
+            )) {
+          preview = null;
+        }
         board = next;
         message = '';
       });
@@ -119,7 +141,9 @@ class _State extends State<_Page> with WidgetsBindingObserver {
       clear();
       setState(() {
         retry = command;
-        message = '暂时无法核对，请检查网络、设备信任和家人资格';
+        message = growth != null
+            ? '回忆状态可能已变化，请重新核对后再操作'
+            : '暂时无法核对，请检查网络、设备信任和家人资格';
       });
     }
   }
@@ -158,6 +182,101 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   };
   String partner(ChorePeer p) =>
       '${p.link.home} · ${p.name} · ${(p.asChild ? p.link.parentMember : p.link.childMember).substring(0, 6)}';
+
+  GrowthMemory? preview;
+  int? year;
+
+  Widget annual(AllowanceBoard data) {
+    final years = data.memories.map((m) => m.year).toSet().toList()
+      ..sort((a, b) => b.compareTo(a));
+    final selected = years.contains(year) ? year : years.firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        Text(
+          '我的成长星 · ${data.stars} 颗',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        Text('家务勋章 · ${data.stars} 枚'),
+        const Text('双方确认后，每项得一颗星和一枚勋章，不增加零花钱。'),
+        const Divider(),
+        Text('年度回忆', style: Theme.of(context).textTheme.titleLarge),
+        const Text(
+          '按北京时间的家务确认日或专注开始日挑选。只收录已完成且授权的专注片段。逐项分享给原家长，移除同时撤回年度分享，保留原记录和奖励。',
+        ),
+        if (years.isEmpty) const Text('暂无可查看的年度素材'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final y in years)
+              ChoiceChip(
+                label: Text('$y 年'),
+                selected: selected == y,
+                onSelected: busy
+                    ? null
+                    : (_) => setState(() {
+                        year = y;
+                        preview = null;
+                      }),
+              ),
+          ],
+        ),
+        for (final m in data.memories.where((m) => m.year == selected))
+          memoryCard(m),
+      ],
+    );
+  }
+
+  Widget memoryCard(GrowthMemory m) {
+    final own = m.partner.asChild;
+    final available = m.state == 'available';
+    final sharing = preview?.kind == m.kind && preview?.key == m.key;
+    void change(String action) => load(
+      null,
+      false,
+      GrowthChange(
+        kind: m.kind,
+        key: m.key,
+        peer: m.partner.link,
+        year: m.year,
+        revision: m.revision,
+        action: action,
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${own
+                  ? available
+                        ? "可收录"
+                        : m.state == "shared"
+                        ? "已分享"
+                        : "仅自己"
+                  : "收到"} · ${m.title}',
+            ),
+            Text('来源 · ${m.year} 年${m.kind} · ${partner(m.partner)}'),
+            if (own && available) button('收录${m.kind}', () => change('pick')),
+            if (own && !available) ...[
+              if (m.state == 'picked' && !sharing)
+                button('预览分享', () => setState(() => preview = m)),
+              if (sharing) ...[
+                Text('分享预览 · ${m.year} 年${m.kind}「${m.title}」'),
+                Text('仅发给 ${partner(m.partner)} · ${m.partner.link.publicId}'),
+                button('取消预览', () => setState(() => preview = null)),
+                button('确认分享这一项', () => change('share')),
+              ],
+              button('移出年度回忆', () => change('remove')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget card(ChoreCard r) => Card(
     child: Padding(
@@ -211,6 +330,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
             if (retry != null) button('按原请求重试', () => load(retry)),
             button('重新核对', load),
             if (data != null) ...[
+              annual(data),
               if (data.choices.isNotEmpty) ...[
                 TextField(
                   controller: chore,

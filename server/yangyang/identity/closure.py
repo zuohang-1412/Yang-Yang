@@ -13,6 +13,7 @@ from yangyang.care.scope import temporary_source
 from yangyang.children.models import ChildManager, ChildOrigin, GrowthEntry, ParentLink
 from yangyang.family.admin import adult
 from yangyang.family.allowance import Agreement
+from yangyang.family.annual import Selection
 from yangyang.family.child_works import ChildWork
 from yangyang.family.content import KEYS, content_list
 from yangyang.family.focus import StudyClock
@@ -312,6 +313,11 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         db.execute(
             delete(Agreement).where(
                 (Agreement.child == current[2].person_id) | (Agreement.parent == account.account_id)
+            )
+        )
+        db.execute(
+            delete(Selection).where(
+                (Selection.child == current[2].person_id) | (Selection.parent == account.account_id)
             )
         )
         db.execute(delete(StudyClock).where(StudyClock.owner == account.account_id))
