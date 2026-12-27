@@ -48,6 +48,44 @@ final class AcceptTodo {
   };
 }
 
+final class AdjustmentReceipt {
+  const AdjustmentReceipt({
+    required this.reason,
+    required this.card,
+    required this.operation,
+    required this.before,
+    required this.after,
+    required this.recorded,
+    required this.actor,
+  });
+  final String reason;
+  final String card;
+  final String operation;
+  final int before;
+  final int after;
+  final String recorded;
+  final String actor;
+  factory AdjustmentReceipt.fromJson(Map<String, dynamic> data) =>
+      AdjustmentReceipt(
+        reason: data['reason'] as String,
+        card: data['card'] as String,
+        operation: data['operation'] as String,
+        before: data['before'] as int,
+        after: data['after'] as int,
+        recorded: data['recorded'] as String,
+        actor: data['actor'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'reason': reason,
+    'card': card,
+    'operation': operation,
+    'before': before,
+    'after': after,
+    'recorded': recorded,
+    'actor': actor,
+  };
+}
+
 final class AlbumContact {
   const AlbumContact({
     required this.member,
@@ -1262,6 +1300,35 @@ final class CapacityState {
   };
 }
 
+final class CardAdjustment {
+  const CardAdjustment({
+    required this.reason,
+    required this.card,
+    required this.operation,
+    required this.before,
+    required this.after,
+  });
+  final String reason;
+  final String card;
+  final String operation;
+  final int before;
+  final int after;
+  factory CardAdjustment.fromJson(Map<String, dynamic> data) => CardAdjustment(
+    reason: data['reason'] as String,
+    card: data['card'] as String,
+    operation: data['operation'] as String,
+    before: data['before'] as int,
+    after: data['after'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'reason': reason,
+    'card': card,
+    'operation': operation,
+    'before': before,
+    'after': after,
+  };
+}
+
 final class CardCharge {
   const CardCharge({
     required this.card,
@@ -1500,10 +1567,18 @@ final class CardReference {
 }
 
 final class CardShelf {
-  const CardShelf({required this.items, required this.history});
+  const CardShelf({
+    required this.adjustments,
+    required this.items,
+    required this.history,
+  });
+  final List<AdjustmentReceipt> adjustments;
   final List<CardOpening> items;
   final List<CardReceipt> history;
   factory CardShelf.fromJson(Map<String, dynamic> data) => CardShelf(
+    adjustments: (data['adjustments'] as List)
+        .map((item) => AdjustmentReceipt.fromJson(item as Map<String, dynamic>))
+        .toList(),
     items: (data['items'] as List)
         .map((item) => CardOpening.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -1512,6 +1587,7 @@ final class CardShelf {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'adjustments': adjustments.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
     'history': history.map((item) => item.toJson()).toList(),
   };
@@ -4811,22 +4887,38 @@ final class LegacyLetter {
 
 final class LessonEvent {
   const LessonEvent({
+    this.reason = '',
+    this.corrected = '',
+    this.before = 0,
+    this.byMe = false,
     required this.slot,
     required this.recorded,
     required this.mine,
     required this.both,
   });
+  final String reason;
+  final String corrected;
+  final int before;
+  final bool byMe;
   final String slot;
   final String recorded;
   final bool mine;
   final bool both;
   factory LessonEvent.fromJson(Map<String, dynamic> data) => LessonEvent(
+    reason: (data['reason'] ?? '') as String,
+    corrected: (data['corrected'] ?? '') as String,
+    before: (data['before'] ?? 0) as int,
+    byMe: (data['byMe'] ?? false) as bool,
     slot: data['slot'] as String,
     recorded: data['recorded'] as String,
     mine: data['mine'] as bool,
     both: data['both'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'reason': reason,
+    'corrected': corrected,
+    'before': before,
+    'byMe': byMe,
     'slot': slot,
     'recorded': recorded,
     'mine': mine,
@@ -4881,6 +4973,27 @@ final class LessonReminder {
     enabled: data['enabled'] as bool,
   );
   Map<String, dynamic> toJson() => {'course': course, 'enabled': enabled};
+}
+
+final class LessonUndo {
+  const LessonUndo({
+    required this.reason,
+    required this.course,
+    required this.slot,
+  });
+  final String reason;
+  final String course;
+  final String slot;
+  factory LessonUndo.fromJson(Map<String, dynamic> data) => LessonUndo(
+    reason: data['reason'] as String,
+    course: data['course'] as String,
+    slot: data['slot'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'reason': reason,
+    'course': course,
+    'slot': slot,
+  };
 }
 
 final class LessonView {
@@ -10549,6 +10662,15 @@ final class ApiClient {
     );
   }
 
+  Future<void> adjustCard(CardAdjustment body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/adjust',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
   Future<CardShelf> myCards(String token) async {
     return CardShelf.fromJson(
       await transport.send('GET', '/v1/me/cards', token: token),
@@ -10619,6 +10741,15 @@ final class ApiClient {
     await transport.send(
       'POST',
       '/v1/me/cards/lessons/reminder',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> undoLesson(LessonUndo body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons/undo',
       body: body.toJson(),
       token: token,
     );

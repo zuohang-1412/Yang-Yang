@@ -61,6 +61,8 @@ class _ShelfState extends State<_Shelf> {
   bool money = true, busy = false;
   List<CardOpening> cards = [];
   final topUp = TextEditingController();
+  List<AdjustmentReceipt> adjustments = [];
+  CardAdjustment? retry;
   List<CardReceipt> history = [];
   List<ExpenseBook> books = [];
   String? selected;
@@ -279,6 +281,8 @@ class _ShelfState extends State<_Shelf> {
         cards = [];
         lessonPayments.clear();
         history = [];
+        adjustments = [];
+        retry = null;
         books = [];
         selected = null;
         charge = null;
@@ -312,6 +316,7 @@ class _ShelfState extends State<_Shelf> {
 
   Future<void> sync({
     bool sendCharge = false,
+    bool adjust = false,
     bool save = false,
     String? clear,
   }) async {
@@ -340,6 +345,12 @@ class _ShelfState extends State<_Shelf> {
       notice = '正在核对卡包';
     });
     try {
+      if (adjust) {
+        await widget.repo.authenticatedOwner(
+          widget.owner,
+          (a, t) => a.adjustCard(retry!, t),
+        );
+      }
       if (sendCharge) {
         await widget.repo.authenticatedOwner(
           widget.owner,
@@ -368,6 +379,12 @@ class _ShelfState extends State<_Shelf> {
       if (!current) return;
       cards = result.items;
       history = result.history;
+      adjustments = result.adjustments;
+      if (adjustments.any(
+        (a) => a.card == retry?.card && a.operation == retry?.operation,
+      )) {
+        retry = null;
+      }
       selected = null;
       books = [];
       topUp.clear();
@@ -392,7 +409,15 @@ class _ShelfState extends State<_Shelf> {
       }
     } catch (e) {
       if (!current) return;
-      if (sendCharge) {
+      if (adjust) {
+        if (e is ApiFailure &&
+            ['charge_conflict', 'invalid_input'].contains(e.code)) {
+          retry = null;
+          notice = '更正未保存，请刷新后核对余额和原因';
+        } else {
+          notice = '更正回执待核对，请联网重试';
+        }
+      } else if (sendCharge) {
         if (e is ApiFailure && e.code == 'charge_conflict') {
           charge = null;
           redemption = null;
@@ -584,6 +609,32 @@ class _ShelfState extends State<_Shelf> {
                             ],
                           ),
                           Text(lastUse(c)),
+                          for (final a in adjustments.reversed.where(
+                            (a) => a.card == c.card,
+                          ))
+                            Text(
+                              '本人更正 · ${DateTime.parse(a.recorded).toLocal()} · ${cardValue(c, a.before)} → ${cardValue(c, a.after)} · ${a.reason}',
+                            ),
+                          if (retry?.card == c.card)
+                            TextButton(
+                              onPressed: busy ? null : () => sync(adjust: true),
+                              child: const Text('按原请求重试更正'),
+                            )
+                          else if (!locked && !waiting && retry == null)
+                            _Correction(
+                              key: ValueKey((c.card, c.amount)),
+                              card: c,
+                              save: (reason, after) {
+                                retry = CardAdjustment(
+                                  card: c.card,
+                                  operation: const Uuid().v4(),
+                                  reason: reason,
+                                  before: c.amount,
+                                  after: after!,
+                                );
+                                sync(adjust: true);
+                              },
+                            ),
                           if (c.unit == 'cent') ...controls(c),
                           if (c.face.isNotEmpty) _PrivateFace(c.face),
                           if (c.barcode.isNotEmpty) ...[
@@ -658,6 +709,10 @@ class _PrivateFaceState extends State<_PrivateFace> {
       ? const Text('卡面无法显示')
       : RawImage(image: image, height: 130, fit: BoxFit.contain);
 }
+
+// API returns newest slots first, including the original confirmation after reversal.
+String? latestLesson(List<LessonEvent> events) =>
+    events.where((e) => e.corrected.isEmpty).firstOrNull?.slot;
 
 bool lessonDue(String? slot, bool enabled, DateTime now) {
   if (!enabled || slot == null) return false;
@@ -808,21 +863,20 @@ class _LessonState extends State<_Lessons> {
         .where((e) => e.author == book.owner && e.operation == p.ownPayment)
         .firstOrNull;
     final slot = times.putIfAbsent(p.course, () => TextEditingController());
-    final latest = p.events.firstOrNull?.slot;
+    final latest = latestLesson(p.events);
     return Card(
       key: ValueKey(p.course),
       child: Column(
         children: [
           Text('与$peer · 课包 ${p.course.substring(0, 8)}'),
           Text('共 ${p.count} 次 · 余 ${p.remaining} 次'),
-          if (receipt != null) Text('购课时本人实付 ${yuan(receipt.cents)} 元'),
-          if (latest == null)
-            const Text('最近使用未知')
-          else
+          if (receipt != null) Text('购课时本人实付 ${yuan(receipt.cents)}'),
+          if (latest == null) const Text('最近使用未知'),
+          if (p.events.isNotEmpty)
             ExpansionTile(
-              title: Text('最近使用 $latest'),
+              title: Text(latest == null ? '查看课次与更正记录' : '最近使用 $latest'),
               children: [
-                for (final e in p.events)
+                for (final e in p.events) ...[
                   ListTile(
                     title: Text(e.slot),
                     subtitle: Text(
@@ -832,13 +886,30 @@ class _LessonState extends State<_Lessons> {
                           ? "本人已确认"
                           : "对方已确认"} · 首次登记 ${DateTime.parse(e.recorded).toLocal()}',
                     ),
-                    trailing: e.mine
+                    trailing: e.mine || e.corrected.isNotEmpty
                         ? null
                         : TextButton(
                             onPressed: () => use(p, e.slot),
                             child: const Text('确认同场'),
                           ),
                   ),
+                  if (e.corrected.isNotEmpty)
+                    Text(
+                      '已撤销 · ${e.byMe ? "本人" : "对方"} · ${DateTime.parse(e.corrected).toLocal()} · ${e.before} → ${e.before + 1} 次 · ${e.reason}',
+                    )
+                  else
+                    _Correction(
+                      key: ValueKey(e.slot),
+                      save: (reason, _) {
+                        final body = LessonUndo(
+                          course: p.course,
+                          slot: e.slot,
+                          reason: reason,
+                        );
+                        sync((a, t) => a.undoLesson(body, t));
+                      },
+                    ),
+                ],
               ],
             ),
           SwitchListTile(
@@ -898,6 +969,57 @@ class _LessonState extends State<_Lessons> {
           ],
         ),
       ),
+    );
+  }
+}
+
+String cardValue(CardOpening c, int amount) =>
+    c.unit == 'cent' ? yuan(amount) : '$amount 次';
+
+class _Correction extends StatefulWidget {
+  const _Correction({super.key, this.card, required this.save});
+  final CardOpening? card;
+  final void Function(String, int?) save;
+  @override
+  State<_Correction> createState() => _CorrectionState();
+}
+
+class _CorrectionState extends State<_Correction> {
+  String reason = '', value = '';
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.card;
+    final money = c?.unit == 'cent';
+    final after = openingAmount(value, money);
+    return ExpansionTile(
+      title: Text(c == null ? '撤销误扣' : '更正余额或余次'),
+      children: [
+        if (c != null)
+          TextField(
+            decoration: InputDecoration(
+              labelText: money ? '更正后金额（元）' : '更正后次数',
+            ),
+            onChanged: (v) => setState(() => value = v),
+          ),
+        TextField(
+          decoration: const InputDecoration(labelText: '更正原因'),
+          maxLength: 80,
+          onChanged: (v) => setState(() => reason = v.trim()),
+        ),
+        Text(
+          c == null
+              ? '恢复 1 次，与对方共享原因。保留出席记录，不生成退款。'
+              : '仅本人可见，原凭据与收支不变。${after == null ? "" : "${cardValue(c, c.amount)} → ${cardValue(c, after)}"}',
+        ),
+        FilledButton(
+          onPressed:
+              reason.isEmpty ||
+                  c != null && (after == null || after == c.amount)
+              ? null
+              : () => widget.save(reason, after),
+          child: Text(c == null ? '确认恢复一次' : '确认更正'),
+        ),
+      ],
     );
   }
 }

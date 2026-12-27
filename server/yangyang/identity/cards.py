@@ -117,7 +117,60 @@ class CardReceipt(CardCharge):
     refunded: bool
 
 
+class Correction(Model):
+    reason: str = Field(max_length=80, pattern=r"\S")
+
+
+class CardAdjustment(Correction):
+    card: UUID
+    operation: UUID
+    before: int = Field(strict=True, ge=0, le=2147483647)
+    after: int = Field(strict=True, ge=0, le=2147483647)
+
+
+class AdjustmentReceipt(CardAdjustment):
+    recorded: str
+    actor: UUID
+
+
+def adjusted(snapshot):
+    return snapshot["amount"] + sum(
+        a["after"] - a["before"] for a in snapshot.get("adjustments", [])
+    )
+
+
+@router.post("/adjust", operation_id="adjustCard", status_code=204)
+def adjust(body: CardAdjustment, current: Current, db: DB):
+    account, person = lock_self(db, current)
+    owner = account.account_id
+    row = db.get(Opening, (owner, body.card))
+    conflict = HTTPException(409, "charge_conflict")
+    if not row or body.before == body.after:
+        raise conflict
+    saved = row.snapshot.get("adjustments", [])
+    payload = body.model_dump(mode="json")
+    for a in saved:
+        if a["operation"] == payload["operation"]:
+            if not payload.items() <= a.items():
+                raise conflict
+            return
+    if (
+        adjusted(row.snapshot)
+        + sum(r.delta for r in history(db, owner, person.person_id) if r.card == body.card)
+        != body.before
+    ):
+        raise conflict
+    row.snapshot = row.snapshot | {
+        "adjustments": [
+            *saved,
+            payload | {"recorded": datetime.now(UTC).isoformat(), "actor": str(person.person_id)},
+        ]
+    }
+    db.commit()
+
+
 class CardShelf(Model):
+    adjustments: list[AdjustmentReceipt]
     items: list[CardOpening]
     history: list[CardReceipt]
 
@@ -151,7 +204,12 @@ def cards(current: Current, db: DB) -> CardShelf:
     for r in receipts:
         totals[str(r.card)] += r.delta
     return CardShelf(
-        items=[s | {"amount": s["amount"] + totals[s["card"]]} for s in items],
+        adjustments=[a for s in items for a in s.get("adjustments", [])],
+        items=[
+            {k: v for k, v in s.items() if k != "adjustments"}
+            | {"amount": adjusted(s) + totals[s["card"]]}
+            for s in items
+        ],
         history=sorted(receipts, key=lambda r: (r.recorded, r.before), reverse=True),
     )
 
@@ -185,7 +243,7 @@ def post_movement(body: CardCharge | CardRedemption, current, db):
     if not card or card.snapshot["unit"] != "cent":
         raise conflict
     rows = history(db, owner, me)
-    balance = card.snapshot["amount"] + sum(r.delta for r in rows if r.card == body.card)
+    balance = adjusted(card.snapshot) + sum(r.delta for r in rows if r.card == body.card)
     if (
         balance != body.before
         or (
@@ -273,7 +331,7 @@ def save(body: CardOpening, current: Current, db: DB):
     snapshot = body.model_dump(mode="json")
     if row is None:
         db.add(Opening(owner=account.account_id, card=body.card, snapshot=snapshot))
-    elif row.snapshot != snapshot:
+    elif {k: v for k, v in row.snapshot.items() if k != "adjustments"} != snapshot:
         raise HTTPException(409, "card_conflict")
     db.commit()
 
@@ -327,7 +385,20 @@ class LessonReminder(Model):
     enabled: bool = Field(strict=True)
 
 
+class LessonUndo(Correction):
+    course: UUID
+    slot: str = Field(max_length=16)
+
+
+def remaining(d):
+    return d["count"] - sum("undo" not in e for e in d["events"].values())
+
+
 class LessonEvent(Model):
+    reason: str = ""
+    corrected: str = ""
+    before: int = 0
+    by_me: bool = False
     slot: str
     recorded: str
     mine: bool
@@ -374,6 +445,10 @@ def lesson_list(current: Current, db: DB) -> LessonList:
         events = [
             LessonEvent(
                 slot=s,
+                reason=e.get("undo", {}).get("reason", ""),
+                corrected=e.get("undo", {}).get("time", ""),
+                before=e.get("undo", {}).get("before", 0),
+                by_me=e.get("undo", {}).get("actor") == str(me),
                 recorded=e["recorded"],
                 mine=str(me) in e["actors"],
                 both=len(e["actors"]) == 2,
@@ -386,7 +461,7 @@ def lesson_list(current: Current, db: DB) -> LessonList:
                 relation=row.relation,
                 count=d["count"],
                 own_payment=d["payment"] if row.course == uuid5(me, d["payment"]) else "",
-                remaining=d["count"] - len(events),
+                remaining=remaining(d),
                 remind=d["alerts"].get(str(me), False),
                 events=events,
             )
@@ -464,7 +539,9 @@ def confirm_lesson(body: Attendance, current: Current, db: DB):
     if old and old != body.slot:
         raise HTTPException(409, "lesson_conflict")
     events = d["events"]
-    if body.slot not in events and len(events) >= d["count"]:
+    if "undo" in events.get(body.slot, {}):
+        raise HTTPException(409, "lesson_conflict")
+    if body.slot not in events and remaining(d) <= 0:
         raise HTTPException(409, "lesson_empty")
     event = events.get(body.slot, {"recorded": datetime.now(UTC).isoformat(), "actors": []})
     if actor not in event["actors"]:
@@ -477,4 +554,23 @@ def confirm_lesson(body: Attendance, current: Current, db: DB):
 def lesson_reminder(body: LessonReminder, current: Current, db: DB):
     row, actor = authorized_pack(db, current, body.course)
     row.data = row.data | {"alerts": row.data["alerts"] | {actor: body.enabled}}
+    db.commit()
+
+
+@router.post("/lessons/undo", operation_id="undoLesson", status_code=204)
+def undo_lesson(body: LessonUndo, current: Current, db: DB):
+    row, actor = authorized_pack(db, current, body.course)
+    d = row.data
+    event = d["events"].get(body.slot)
+    if not event:
+        raise HTTPException(409, "lesson_conflict")
+    if "undo" in event:
+        return
+    undo = {
+        "reason": body.reason,
+        "actor": actor,
+        "time": datetime.now(UTC).isoformat(),
+        "before": remaining(d),
+    }
+    row.data = d | {"events": d["events"] | {body.slot: event | {"undo": undo}}}
     db.commit()

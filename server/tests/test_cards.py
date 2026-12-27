@@ -1,7 +1,7 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from PIL import Image
@@ -205,7 +205,11 @@ def test_recharge(client, engine):
     assert len(book()["entries"]) == 4
     assert len(shelf()["history"]) == 3
     for actor in (peer, elder):
-        assert client.get(url, headers=bearer(actor)).json() == {"items": [], "history": []}
+        assert client.get(url, headers=bearer(actor)).json() == {
+            "items": [],
+            "history": [],
+            "adjustments": [],
+        }
     shared = client.get("/v1/expenses", headers=bearer(peer)).text
     assert "储值充值" in shared
     for value in ("secret", "private", card["card"], "barcode", "merchant", '"face"'):
@@ -417,6 +421,33 @@ def test_redemption(client, engine):
     assert redeem(before=27998, operation=str(uuid4())) == 409
     assert shelf()["items"][0]["amount"] == 27998
     assert book() == paid
+    original = shelf()
+    fix = {
+        "card": card["card"],
+        "operation": str(uuid4()),
+        "before": 27998,
+        "after": 6800,
+        "reason": "原卡核对",
+    }
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(lambda _: post(url + "/adjust", fix).status_code, range(2))) == [
+            204,
+            204,
+        ]
+    corrected = shelf()
+    assert corrected["history"] == original["history"] and book() == paid
+    assert corrected["items"] == [original["items"][0] | {"amount": 6800}]
+    assert len(corrected["adjustments"]) == 1
+    assert str(uuid5(UUID(b["relation"]), corrected["adjustments"][0]["actor"])) == b["owner"]
+    assert "原卡核对" not in client.get("/v1/expenses", headers=bearer(peer)).text
+    assert (
+        redeem(
+            create=True, before=6800, operation=str(uuid4()), payment=str(uuid4()), cash=0, coupon=1
+        )
+        == 204
+    )
+    assert post(url + "/adjust", fix).status_code == 204
+    assert shelf()["items"][0]["amount"] == 6799 and book() == paid
 
 
 def test_shared_lessons(client, engine):
@@ -513,9 +544,46 @@ def test_shared_lessons(client, engine):
     )
     assert get(a)[0]["events"][0]["both"]
     assert get(b)[0]["remaining"] == 0 and len(book()["entries"]) == 1
+
+    def undo(user):
+        return client.post(
+            url + "/undo",
+            headers=bearer(user),
+            json={"course": course["course"], "slot": last["slot"], "reason": "课程取消"},
+        ).status_code
+
+    assert undo(c) == undo(outsider) == 404
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(undo, [a, b])) == [204, 204]
+    saved = get(a)[0]["events"][0]
+    assert saved["reason"] == "课程取消" and saved["corrected"] and saved["before"] == 0
+    assert saved["byMe"] != get(b)[0]["events"][0]["byMe"]
+    assert undo(a) == 204 and post(b, use(int(last["slot"][11:13]))) == 409
+    assert get(a)[0]["events"][0] == saved and get(b)[0]["remaining"] == 1
+    assert post(a, use(14)) == 204
+    fix = {
+        "card": card["card"],
+        "operation": str(uuid4()),
+        "reason": "核对原凭据",
+        "before": 500,
+        "after": 0,
+    }
+
+    def adjust(user, **change):
+        return client.post(
+            "/v1/me/cards/adjust", headers=bearer(user), json=fix | change
+        ).status_code
+
+    assert adjust(b) == 409 and adjust(a, reason="  ") == 422
+    assert adjust(a) == adjust(a) == 204 and adjust(a, after=1) == 409
+    assert adjust(a, operation=str(uuid4())) == 409
+    shelf = client.get("/v1/me/cards", headers=bearer(a)).json()
+    assert shelf["items"] == [card | {"amount": 0}] and len(shelf["adjustments"]) == 1
+    assert not client.get("/v1/me/cards", headers=bearer(b)).json()["adjustments"]
+    assert len(book()["entries"]) == 1 and book()["entries"][0]["cents"] == 120000
     with engine.begin() as conn:
         conn.execute(
             text("update partnerships set first_stopped=now() where invitation_id=:id"),
             {"id": relation},
         )
-    assert not get(b) and post(a, first) == 404
+    assert not get(b) and post(a, first) == undo(a) == 404

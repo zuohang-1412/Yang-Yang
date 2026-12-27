@@ -67,6 +67,59 @@
         "title": "AcceptTodo",
         "type": "object"
       },
+      "AdjustmentReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "format": "uuid",
+            "title": "Actor",
+            "type": "string"
+          },
+          "after": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 80,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "card",
+          "operation",
+          "before",
+          "after",
+          "recorded",
+          "actor"
+        ],
+        "title": "AdjustmentReceipt",
+        "type": "object"
+      },
       "AlbumContact": {
         "additionalProperties": false,
         "properties": {
@@ -1669,6 +1722,48 @@
         "title": "CapacityState",
         "type": "object"
       },
+      "CardAdjustment": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 80,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "card",
+          "operation",
+          "before",
+          "after"
+        ],
+        "title": "CardAdjustment",
+        "type": "object"
+      },
       "CardCharge": {
         "additionalProperties": false,
         "properties": {
@@ -2016,6 +2111,13 @@
       "CardShelf": {
         "additionalProperties": false,
         "properties": {
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentReceipt"
+            },
+            "title": "Adjustments",
+            "type": "array"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/CardReceipt"
@@ -2032,6 +2134,7 @@
           }
         },
         "required": [
+          "adjustments",
           "items",
           "history"
         ],
@@ -6589,13 +6692,33 @@
       "LessonEvent": {
         "additionalProperties": false,
         "properties": {
+          "before": {
+            "default": 0,
+            "title": "Before",
+            "type": "integer"
+          },
           "both": {
             "title": "Both",
             "type": "boolean"
           },
+          "byMe": {
+            "default": false,
+            "title": "Byme",
+            "type": "boolean"
+          },
+          "corrected": {
+            "default": "",
+            "title": "Corrected",
+            "type": "string"
+          },
           "mine": {
             "title": "Mine",
             "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
           },
           "recorded": {
             "title": "Recorded",
@@ -6685,6 +6808,34 @@
           "enabled"
         ],
         "title": "LessonReminder",
+        "type": "object"
+      },
+      "LessonUndo": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "format": "uuid",
+            "title": "Course",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 80,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "maxLength": 16,
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "course",
+          "slot"
+        ],
+        "title": "LessonUndo",
         "type": "object"
       },
       "LessonView": {
@@ -22759,6 +22910,42 @@
         "summary": "Save"
       }
     },
+    "/v1/me/cards/adjust": {
+      "post": {
+        "operationId": "adjustCard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardAdjustment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Adjust"
+      }
+    },
     "/v1/me/cards/clear-code": {
       "post": {
         "operationId": "clearCardCode",
@@ -22896,6 +23083,42 @@
           }
         ],
         "summary": "Lesson Reminder"
+      }
+    },
+    "/v1/me/cards/lessons/undo": {
+      "post": {
+        "operationId": "undoLesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonUndo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo Lesson"
       }
     },
     "/v1/me/cards/lessons/use": {
