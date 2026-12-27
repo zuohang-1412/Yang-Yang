@@ -1,3 +1,6 @@
+import 'memory_search.dart';
+import 'chat_service.dart' show chatClientFactory;
+
 import 'dart:io' show Platform;
 
 import 'artwork.dart';
@@ -4142,6 +4145,19 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             showLife();
                           case 'notes':
                             unawaited(openWorks(notes: true));
+                          case 'memory':
+                            final id = owner;
+                            if (id != null) {
+                              final page = MemorySearch(
+                                ref.read(identityProvider),
+                                id,
+                                ref.read(chatClientFactory),
+                              );
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(builder: (_) => page),
+                              );
+                            }
                           case 'works':
                             unawaited(openWorks());
                           case 'artwork':
@@ -4172,6 +4188,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       },
                       itemBuilder: (_) => [
                         if (historyPage) ...[
+                          if (serverRecordsEnabled && owner != null)
+                            const PopupMenuItem(
+                              value: 'memory',
+                              child: Text('AI 检索往事'),
+                            ),
                           if (serverRecordsEnabled)
                             const PopupMenuItem(
                               value: 'notes',
