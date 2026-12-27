@@ -201,6 +201,9 @@ def board(current: Current, db: DB, response: Response) -> WorkBoard:
             value := note(row.PrivateRecord, row.Person)
         ):
             received.append(value)
+    from .focus import received_focus
+
+    received.extend(received_focus(db, allowed))
     return WorkBoard(
         assistance=assistance(db, current[2].person_id),
         readers=readers,

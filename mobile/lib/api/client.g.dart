@@ -4101,6 +4101,109 @@ final class FinishedSleep {
   };
 }
 
+final class FocusAction {
+  const FocusAction({
+    required this.action,
+    required this.revision,
+    this.record = '',
+    this.category = '',
+    this.goal = '',
+    this.reader = const [],
+  });
+  final String action;
+  final int revision;
+  final String record;
+  final String category;
+  final String goal;
+  final List<WorkReader> reader;
+  factory FocusAction.fromJson(Map<String, dynamic> data) => FocusAction(
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+    record: (data['record'] ?? '') as String,
+    category: (data['category'] ?? '') as String,
+    goal: (data['goal'] ?? '') as String,
+    reader: ((data['reader'] ?? const []) as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'revision': revision,
+    'record': record,
+    'category': category,
+    'goal': goal,
+    'reader': reader.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class FocusBoard {
+  const FocusBoard({
+    required this.revision,
+    required this.items,
+    required this.readers,
+  });
+  final int revision;
+  final List<FocusItem> items;
+  final List<WorkReader> readers;
+  factory FocusBoard.fromJson(Map<String, dynamic> data) => FocusBoard(
+    revision: data['revision'] as int,
+    items: (data['items'] as List)
+        .map((item) => FocusItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    readers: (data['readers'] as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'items': items.map((item) => item.toJson()).toList(),
+    'readers': readers.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class FocusItem {
+  const FocusItem({
+    required this.record,
+    required this.category,
+    required this.goal,
+    required this.state,
+    required this.granted,
+    required this.started,
+    required this.elapsed,
+    required this.reader,
+  });
+  final String record;
+  final String category;
+  final String goal;
+  final String state;
+  final bool granted;
+  final int started;
+  final int elapsed;
+  final List<WorkReader> reader;
+  factory FocusItem.fromJson(Map<String, dynamic> data) => FocusItem(
+    record: data['record'] as String,
+    category: data['category'] as String,
+    goal: data['goal'] as String,
+    state: data['state'] as String,
+    granted: data['granted'] as bool,
+    started: data['started'] as int,
+    elapsed: data['elapsed'] as int,
+    reader: (data['reader'] as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'category': category,
+    'goal': goal,
+    'state': state,
+    'granted': granted,
+    'started': started,
+    'elapsed': elapsed,
+    'reader': reader.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ForegroundSample {
   const ForegroundSample({required this.scope, required this.upload});
   final LifeScope scope;
@@ -11751,6 +11854,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<FocusBoard> focusBoard(String token) async {
+    return FocusBoard.fromJson(
+      await transport.send('GET', '/v1/focus', token: token),
+    );
+  }
+
+  Future<FocusBoard> changeFocus(FocusAction body, String token) async {
+    return FocusBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/focus',
         body: body.toJson(),
         token: token,
       ),

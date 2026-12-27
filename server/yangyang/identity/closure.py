@@ -14,6 +14,7 @@ from yangyang.children.models import ChildManager, ChildOrigin, GrowthEntry, Par
 from yangyang.family.admin import adult
 from yangyang.family.child_works import ChildWork
 from yangyang.family.content import KEYS, content_list
+from yangyang.family.focus import StudyClock
 from yangyang.family.models import Family, Membership
 from yangyang.family.weekend import Weekend
 
@@ -307,6 +308,7 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
                 (Weekend.child == current[2].person_id) | (Weekend.parent == account.account_id)
             )
         )
+        db.execute(delete(StudyClock).where(StudyClock.owner == account.account_id))
         db.execute(delete(ChildWork).where(ChildWork.owner == account.account_id))
         db.execute(
             update(ChildWork)

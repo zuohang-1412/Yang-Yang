@@ -5614,6 +5614,143 @@
         "title": "FinishedSleep",
         "type": "object"
       },
+      "FocusAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "开始",
+              "暂停",
+              "继续",
+              "完成",
+              "未完成",
+              "分享",
+              "撤回"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "category": {
+            "default": "",
+            "maxLength": 8,
+            "title": "Category",
+            "type": "string"
+          },
+          "goal": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Goal",
+            "type": "string"
+          },
+          "reader": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "maxItems": 1,
+            "title": "Reader",
+            "type": "array"
+          },
+          "record": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Record",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "revision"
+        ],
+        "title": "FocusAction",
+        "type": "object"
+      },
+      "FocusBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FocusItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "readers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "items",
+          "readers"
+        ],
+        "title": "FocusBoard",
+        "type": "object"
+      },
+      "FocusItem": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "elapsed": {
+            "title": "Elapsed",
+            "type": "integer"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "granted": {
+            "title": "Granted",
+            "type": "boolean"
+          },
+          "reader": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "title": "Reader",
+            "type": "array"
+          },
+          "record": {
+            "title": "Record",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "category",
+          "goal",
+          "state",
+          "granted",
+          "started",
+          "elapsed",
+          "reader"
+        ],
+        "title": "FocusItem",
+        "type": "object"
+      },
       "ForegroundSample": {
         "additionalProperties": false,
         "properties": {
@@ -21772,6 +21909,140 @@
           }
         ],
         "summary": "Feed Record"
+      }
+    },
+    "/v1/focus": {
+      "get": {
+        "operationId": "focusBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Focus Board"
+      },
+      "post": {
+        "operationId": "changeFocus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FocusBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Focus"
       }
     },
     "/v1/growth": {

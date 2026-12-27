@@ -211,6 +211,9 @@ def test_binding(client, engine, monkeypatch):
         {"password": login["password"], "code": device["code"], "recover": True},
     )
     scope = board(child)["assistance"]
+    from .test_focus import exercise_focus
+
+    exercise_focus(client, child, other, parent, board, engine, kid, login)
     assert len(scope) == 2 and all(row["schoolAge"] for row in scope)
     assert {row["role"] for row in scope} == {"primary", "joint"}
     assert board(parent)["assistance"] == []
