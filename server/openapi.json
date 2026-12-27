@@ -6901,6 +6901,20 @@
         "title": "HouseholdSelection",
         "type": "object"
       },
+      "Impact": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "Impact",
+        "type": "object"
+      },
       "ImportLetters": {
         "additionalProperties": false,
         "properties": {
@@ -14732,6 +14746,10 @@
             "title": "Action",
             "type": "string"
           },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
           "receipt": {
             "title": "Receipt",
             "type": "string"
@@ -14744,7 +14762,8 @@
         "required": [
           "action",
           "ref",
-          "receipt"
+          "receipt",
+          "preview"
         ],
         "title": "TransferAction",
         "type": "object"
@@ -14756,6 +14775,20 @@
             "title": "Adult",
             "type": "boolean"
           },
+          "care": {
+            "items": {
+              "$ref": "#/components/schemas/Impact"
+            },
+            "title": "Care",
+            "type": "array"
+          },
+          "management": {
+            "items": {
+              "$ref": "#/components/schemas/Impact"
+            },
+            "title": "Management",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -14763,6 +14796,10 @@
           "owner": {
             "title": "Owner",
             "type": "boolean"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
           },
           "ref": {
             "title": "Ref",
@@ -14778,7 +14815,10 @@
           "state",
           "ref",
           "adult",
-          "owner"
+          "owner",
+          "preview",
+          "management",
+          "care"
         ],
         "title": "TransferItem",
         "type": "object"
