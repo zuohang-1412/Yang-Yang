@@ -5084,6 +5084,14 @@ final class HouseholdSelection {
   Map<String, dynamic> toJson() => {'familyId': familyId};
 }
 
+final class Impact {
+  const Impact({required this.label});
+  final String label;
+  factory Impact.fromJson(Map<String, dynamic> data) =>
+      Impact(label: data['label'] as String);
+  Map<String, dynamic> toJson() => {'label': label};
+}
+
 final class ImportLetters {
   const ImportLetters({required this.items});
   final List<LegacyLetter> items;
@@ -10839,19 +10847,23 @@ final class TransferAction {
     required this.action,
     required this.ref,
     required this.receipt,
+    required this.preview,
   });
   final String action;
   final String ref;
   final String receipt;
+  final String preview;
   factory TransferAction.fromJson(Map<String, dynamic> data) => TransferAction(
     action: data['action'] as String,
     ref: data['ref'] as String,
     receipt: data['receipt'] as String,
+    preview: data['preview'] as String,
   );
   Map<String, dynamic> toJson() => {
     'action': action,
     'ref': ref,
     'receipt': receipt,
+    'preview': preview,
   };
 }
 
@@ -10862,18 +10874,31 @@ final class TransferItem {
     required this.ref,
     required this.adult,
     required this.owner,
+    required this.preview,
+    required this.management,
+    required this.care,
   });
   final String name;
   final String state;
   final String ref;
   final bool adult;
   final bool owner;
+  final String preview;
+  final List<Impact> management;
+  final List<Impact> care;
   factory TransferItem.fromJson(Map<String, dynamic> data) => TransferItem(
     name: data['name'] as String,
     state: data['state'] as String,
     ref: data['ref'] as String,
     adult: data['adult'] as bool,
     owner: data['owner'] as bool,
+    preview: data['preview'] as String,
+    management: (data['management'] as List)
+        .map((item) => Impact.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    care: (data['care'] as List)
+        .map((item) => Impact.fromJson(item as Map<String, dynamic>))
+        .toList(),
   );
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -10881,6 +10906,9 @@ final class TransferItem {
     'ref': ref,
     'adult': adult,
     'owner': owner,
+    'preview': preview,
+    'management': management.map((item) => item.toJson()).toList(),
+    'care': care.map((item) => item.toJson()).toList(),
   };
 }
 

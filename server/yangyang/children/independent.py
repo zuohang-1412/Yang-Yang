@@ -1,3 +1,4 @@
+import json
 import secrets
 from typing import Literal
 from uuid import uuid4
@@ -25,6 +26,11 @@ class TransferAction(Model):
     action: Literal["apply", "agree", "deny", "appeal"]
     ref: str
     receipt: str
+    preview: str
+
+
+class Impact(Model):
+    label: str
 
 
 class TransferItem(Model):
@@ -33,6 +39,9 @@ class TransferItem(Model):
     ref: str
     adult: bool
     owner: bool
+    preview: str
+    management: list[Impact]
+    care: list[Impact]
 
 
 class Transfers(Model):
@@ -51,6 +60,9 @@ def item(p, o, years, owner):
         ref=t.get("ref", ""),
         adult=years >= 18,
         owner=owner,
+        preview="",
+        management=[],
+        care=[],
     )
 
 
@@ -77,11 +89,27 @@ def scope(db, kid):
                 str(m.starts_at),
                 str(m.ends_at),
                 str(m.suspended_at),
+                str(m.account_id),
+                "已暂停" if m.suspended_at else "尚未生效" if m.starts_at > at else "生效中",
             ]
             for m in managers
-            if not m.ends_at or m.ends_at > at
+            if not m.ends_at or m.ends_at > max(at, m.starts_at)
         ],
-        "care": [[str(g.grant_id), g.status] for g in grants if g.ends_at > at],
+        "care": [
+            [
+                str(g.grant_id),
+                g.status,
+                str(g.recipient_id),
+                g.category,
+                g.access,
+                str(g.starts_at),
+                str(g.ends_at),
+                str(g.manager_ref),
+                str(g.link_invitation_id),
+            ]
+            for g in grants
+            if g.ends_at > at
+        ],
     }
 
 
@@ -89,8 +117,30 @@ def guardians(db, kid):
     return {str(k): str(v) for k, v in guardian_versions(db, kid).items()}
 
 
+def signature(request, actor, p, o, years, snapshot, expires):
+    payload = json.dumps(
+        [str(actor), str(p.person_id), str(p.account_id), years, o.transfer, snapshot, expires],
+        sort_keys=True,
+    )
+    return str(expires) + "." + digest(request, "independence-preview", payload).hex()
+
+
+def describe(db, view, rights):
+    def name(account):
+        return db.scalar(select(Person.nickname).where(Person.account_id == account)) or "原成员"
+
+    for _, role, _, _, _, account, state in rights["management"]:
+        title = "主要代管" if role == "primary" else "共同代管"
+        view.management.append(Impact(label=f"{name(account)} · {title}（{state}）"))
+    # 两类照护均要求未绑定档案。待清理记录不代表当前可访问。
+    for _, status, account, category, access, *_ in rights["care"]:
+        title = "睡眠" if category == "sleep" else "饮食"
+        kind = "邀请" if status == "pending" else "授权"
+        view.care.append(Impact(label=f"{name(account)} · {title}{kind}（绑定后已失效）"))
+
+
 @router.get("/independent", operation_id="transfers")
-def transfers(current: Current, db: DB) -> Transfers:
+def transfers(current: Current, db: DB, request: Request) -> Transfers:
     actor = current[1].account_id
     items = []
     for p, o in db.execute(
@@ -109,16 +159,33 @@ def transfers(current: Current, db: DB) -> Transfers:
             continue
         years = age(db, o)
         view = item(p, o, years, own)
+        if view.state == "done":
+            items.append(view)
+            continue
+        if years < 14:
+            if own:
+                view.state = "unknown" if years < 0 else "young"
+                items.append(view)
+            continue
+        group = guardians(db, p.person_id) if years < 18 else {}
+        rights = scope(db, p.person_id)
+        snapshot = {"guardians": group, "birth": str(o.birth_date), "scope": rights}
+        stamp = int(now(db).timestamp())
         if view.state == "waiting" and (
-            not 14 <= years < 18
-            or guardians(db, p.person_id) != t["guardians"]
-            or str(o.birth_date) != t["birth"]
-            or t.get("scope") != scope(db, p.person_id)
-            or t.get("expires", 0) <= now(db).timestamp()
+            years >= 18
+            or any(t.get(k) != v for k, v in snapshot.items())
+            or t.get("expires", 0) <= stamp
         ):
             if not own:
                 continue
             view.state = "changed"
+        if not rights["management"]:
+            if not own:
+                continue
+            view.state = "empty"
+        else:
+            view.preview = signature(request, actor, p, o, years, snapshot, stamp + 600)
+            describe(db, view, rights)
         items.append(view)
     return Transfers(items=items)
 
@@ -144,7 +211,23 @@ def transfer(body: TransferAction, current: Current, db: DB, request: Request) -
         stop()
     if years < 14 or t.get("state") == "done":
         stop()
+    group = guardians(db, kid) if years < 18 else {}
+    snapshot = {"guardians": group, "birth": str(o.birth_date), "scope": scope(db, kid)}
+    expiry = body.preview.split(".", 1)[0]
+    if not expiry.isascii() or not expiry.isdecimal() or len(expiry) > 12:
+        stop()
+    if (
+        not snapshot["scope"]["management"]
+        or int(expiry) <= now(db).timestamp()
+        or not body.preview.isascii()
+        or not secrets.compare_digest(
+            body.preview, signature(request, actor, p, o, years, snapshot, int(expiry))
+        )
+    ):
+        stop()
     if body.action == "appeal":
+        if years >= 18:
+            stop()
         if t.get("state") not in ("waiting", "denied", "blocked") or body.ref != t["ref"]:
             stop()
         t = t | {"state": "appealed"}
@@ -162,12 +245,9 @@ def transfer(body: TransferAction, current: Current, db: DB, request: Request) -
             )
         ):
             stop()
-        scope(db, kid)
         db.delete(proof)
         t = {"state": "done", "ref": str(uuid4())}
     else:
-        group = guardians(db, kid)
-        snapshot = {"guardians": group, "birth": str(o.birth_date), "scope": scope(db, kid)}
         stamp = now(db).timestamp()
         fresh = t.get("expires", 0) > stamp
         if own:

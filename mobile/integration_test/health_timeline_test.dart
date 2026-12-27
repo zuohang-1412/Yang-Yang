@@ -235,12 +235,26 @@ void main() {
     await timeline(me);
     await selectChild();
     final ref = (await api.transferProfile(
-      const TransferAction(action: 'apply', ref: '', receipt: ''),
+      TransferAction(
+        action: 'apply',
+        preview: (await api.transfers(other.token)).items
+            .singleWhere((r) => r.owner)
+            .preview,
+        ref: '',
+        receipt: '',
+      ),
       other.token,
     )).ref;
     await repo.authenticated(
-      (a, t) => a.transferProfile(
-        TransferAction(action: 'agree', ref: ref, receipt: ''),
+      (a, t) async => a.transferProfile(
+        TransferAction(
+          action: 'agree',
+          preview: (await a.transfers(t)).items
+              .singleWhere((r) => !r.owner && r.ref == ref)
+              .preview,
+          ref: ref,
+          receipt: '',
+        ),
         t,
       ),
     );

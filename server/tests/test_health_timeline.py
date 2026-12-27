@@ -89,7 +89,14 @@ def test_person_history(client, engine):
         client,
         kid,
         "/v1/bindings/independent",
-        {"action": "apply", "ref": "", "receipt": approve(client.app, owner, "independent")},
+        {
+            "preview": client.get("/v1/bindings/independent", headers=bearer(kid)).json()["items"][
+                0
+            ]["preview"],
+            "action": "apply",
+            "ref": "",
+            "receipt": approve(client.app, owner, "independent"),
+        },
     )
     assert read(kid)["items"] == before
     read(parent, me, ticket, 403)

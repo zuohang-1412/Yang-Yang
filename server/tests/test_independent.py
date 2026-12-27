@@ -31,8 +31,18 @@ def test_transfer(client, engine, age):
             verify(c, p, actor_id(c, u))
     url = "/v1/bindings/independent"
 
-    def act(u, action, ref="", receipt="", status=200):
-        return post(client, u, url, {"action": action, "ref": ref, "receipt": receipt}, status)
+    def preview(u):
+        return next(iter(client.get(url, headers=bearer(u)).json()["items"]), {})
+
+    def act(u, action, ref="", receipt="", status=200, token=None):
+        token = preview(u).get("preview", "") if token is None else token
+        return post(
+            client,
+            u,
+            url,
+            {"preview": token, "action": action, "ref": ref, "receipt": receipt},
+            status,
+        )
 
     act(a, "apply", status=409)
     if age < 14:
@@ -59,6 +69,17 @@ def test_transfer(client, engine, age):
         )
     elif age == 18:
         act(kid, "apply", status=409)
+        old = preview(kid)["preview"]
+        proof = approve(client.app, kid["profile"]["yangyangId"], "independent")
+        with engine.begin() as c:
+            c.execute(
+                text(
+                    "update child_managers set role='joint', suspended_at=now() where child_id=:p"
+                ),
+                params,
+            )
+        act(kid, "apply", receipt=proof, status=409, token=old)
+        assert "暂停" in preview(kid)["management"][0]["label"]
         result = act(
             kid, "apply", receipt=approve(client.app, kid["profile"]["yangyangId"], "independent")
         )
@@ -91,6 +112,8 @@ def test_transfer(client, engine, age):
         assert act(a, "agree", ref)["state"] == "waiting"
         result = act(b, "agree", ref)
     assert result["state"] == "done"
+    assert preview(kid)["state"] == "done"
+    act(kid, "apply", result["ref"], status=409)
     with engine.begin() as c:
         assert c.scalar(text("select ends_at from child_managers where child_id=:p"), params)
 
@@ -167,13 +190,27 @@ def test_care_is_scoped(client, engine, primary):
         for voter in (successor, user):
             post(client, voter, url, {"ref": ref, "action": "agree"})
     else:
+        view = client.get("/v1/bindings/independent", headers=bearer(user)).json()["items"][0]
+        assert len(view["care"]) == 2
+        assert all("绑定后已失效" in row["label"] for row in view["care"])
         receipt = approve(client.app, user["profile"]["yangyangId"], "independent")
-        post(
-            client,
-            user,
-            "/v1/bindings/independent",
-            {"action": "apply", "ref": "", "receipt": receipt},
-        )
+        url = "/v1/bindings/independent"
+        body = {"action": "apply", "ref": "", "receipt": receipt, "preview": view["preview"]}
+        with engine.begin() as c:
+            c.execute(
+                text("update care_grants set ends_at=ends_at+interval '1 hour' where grant_id=:g"),
+                params,
+            )
+        post(client, user, url, body, 409)
+        fresh = client.get(url, headers=bearer(user)).json()["items"][0]
+        assert fresh["state"] == "ready"
+        post(client, user, url, body | {"preview": fresh["preview"]})
+        assert client.get(url, headers=bearer(user)).json()["items"][0]["care"] == []
+        with engine.begin() as c:
+            assert (
+                c.scalar(text("select status from care_grants where grant_id=:g"), params)
+                == "stale"
+            )
     answer(client, gran, pending, status=409)
     post(client, gran, VIEW, first, 409)
     post(client, gran, SAMPLE, first | {"requestId": str(uuid4())}, 409)
@@ -265,3 +302,48 @@ def test_shared_without_account(client, engine):
         )
         c.execute(text("update child_managers set ends_at=now() where child_id=:p"), {"p": kid})
     assert not child()["sharedTarget"] and not child()["ageMode"]
+
+
+def test_preview_lifetime(client, engine, monkeypatch):
+    from datetime import timedelta
+
+    from yangyang.children import independent
+
+    kid, parent = register(client, 9054), register(client, 9055)
+    url = "/v1/bindings/independent"
+
+    def read():
+        return client.get(url, headers=bearer(kid)).json()["items"][0]
+
+    with engine.begin() as c:
+        p = c.scalar(
+            text("select person_id from people where account_id=:k"), {"k": actor_id(c, kid)}
+        )
+        params = {"p": p, "a": actor_id(c, parent)}
+        c.execute(text("insert into child_origins(child_id,created_by) values (:p,:a)"), params)
+    assert read()["state"] == "unknown"
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update child_origins set birth_date=current_date-interval '18 years' where child_id=:p"
+            ),
+            params,
+        )
+    assert read()["state"] == "empty"
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "insert into child_managers(child_id,account_id,role,starts_at) values (:p,:a,'primary',now()+interval '1 day')"
+            ),
+            params,
+        )
+    clock = independent.now
+    with monkeypatch.context() as past:
+        past.setattr(independent, "now", lambda db: clock(db) - timedelta(minutes=11))
+        view = read()
+    assert "尚未生效" in view["management"][0]["label"]
+    proof = approve(client.app, kid["profile"]["yangyangId"], "independent")
+    body = {"action": "apply", "preview": view["preview"], "receipt": proof, "ref": ""}
+    post(client, kid, url, body, 409)
+    assert post(client, kid, url, body | {"preview": read()["preview"]})["state"] == "done"
+    post(client, kid, url, body, 409)
