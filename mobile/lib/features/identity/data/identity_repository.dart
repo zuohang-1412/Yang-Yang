@@ -1,3 +1,4 @@
+import '../../goal.dart';
 import '../../habit_values.dart';
 import '../../week_book.dart';
 import '../../health_log.dart';
@@ -727,6 +728,51 @@ class IdentityRepository {
 
   String _dayPrefix(String owner) =>
       '$_scope.privateDay.${sha256.convert(utf8.encode(owner))}.';
+
+  Future<List<Goal>> personalGoals(
+    String owner,
+    int revision,
+    int scope, {
+    List<Goal>? previous,
+    List<Goal>? save,
+  }) async {
+    void check() {
+      if (revision != sessionRevision.value || scope != receiptScope.value) {
+        throw StateError('视角已变化');
+      }
+    }
+
+    check();
+    final mode = await authenticatedOwner(
+      owner,
+      (api, token) => api.myAgeMode(token),
+    );
+    if (mode.owner != owner ||
+        !{'school', 'teen', 'ordinary'}.contains(mode.mode)) {
+      throw const ApiFailure('sign_in_required');
+    }
+    final key = '${_dayPrefix(owner)}goals.v1';
+    late List<Goal> result;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      check();
+      final raw = await _store.read(key: key) ?? '[]';
+      result = (jsonDecode(raw) as List)
+          .cast<Map<String, dynamic>>()
+          .map(Goal.fromJson)
+          .toList();
+      if (save != null) {
+        if (jsonEncode(previous) != raw) throw StateError('目标已变化');
+        await _verifyOwner(owner, revision);
+        check();
+        await _store.write(key: key, value: jsonEncode(save));
+        result = save;
+      }
+      await _verifyOwner(owner, revision);
+      check();
+    });
+    return result;
+  }
 
   Future<Map<String, String>> privateDay(
     String owner,

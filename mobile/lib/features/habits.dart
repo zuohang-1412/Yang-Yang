@@ -1,3 +1,5 @@
+import 'goals.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +40,7 @@ class DayLink extends StatelessWidget {
               body: ListView(
                 children: [
                   link('私人日记', const Diary()),
+                  link('我的目标', Goals(repo, owner)),
                   link('心情与习惯', HabitsScreen(repo, owner)),
                   link('学习计划', CourseSchedule(repo, owner)),
                   ReadingLink(repo, owner),
