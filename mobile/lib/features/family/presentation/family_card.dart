@@ -1,3 +1,5 @@
+import '../../children/presentation/growth_screen.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/design.dart';
@@ -412,6 +414,25 @@ class _ChildRowState extends State<_ChildRow> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(role, style: Leaf.caption),
+                if (child.ageMode.isNotEmpty)
+                  Text(switch (child.ageMode) {
+                    'shared' => '亲子共读 · 家长代记，无需开户',
+                    'school' => '成长模式 · 没有本人手机可继续代管，有手机可从原档案授权绑定',
+                    'teen' => '青少年模式 · 本人可申请独立管理，需全部有效监护人确认',
+                    'ordinary' => '普通模式 · 成年不自动结束代管',
+                    _ => '生日待核实',
+                  }, style: Leaf.caption),
+                if (child.sharedTarget.isNotEmpty)
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            GrowthScreen(readingTarget: child.sharedTarget),
+                      ),
+                    ),
+                    child: const Text('一起共读并代记'),
+                  ),
                 for (final parent in child.otherParents)
                   Text(
                     '${parent.nickname}是${parent.role == "mother" ? "妈妈" : "爸爸"}',

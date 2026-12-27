@@ -27,6 +27,11 @@ Future<void> openFamily(
   var overview = true;
   var readingInvites = false;
   final client = MockClient((request) async {
+    // 首页恢复时独立核对分龄，不消耗家庭子页面的模拟响应。
+    if (request.method == 'GET' &&
+        request.url.path == '/v1/bindings/age-mode') {
+      return Response('{"code":"trusted_device_required"}', 409);
+    }
     if (request.method == 'GET' &&
         request.url.path == '/v1/partner-invitations' &&
         (overview || entry != '家人')) {

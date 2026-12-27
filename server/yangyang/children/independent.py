@@ -2,7 +2,7 @@ import secrets
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select, update
 
 from yangyang.care.models import CareGrant
@@ -10,6 +10,7 @@ from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Challenge, Person
 from yangyang.identity.schema import Model, Problem
 
+from .age_mode import age_mode, completed_years
 from .binding import stop
 from .joins import now
 from .models import ChildManager, ChildOrigin
@@ -39,7 +40,7 @@ class Transfers(Model):
 
 
 def age(db, o):
-    return db.scalar(select(func.date_part("year", func.age(o.birth_date)))) if o.birth_date else 0
+    return db.scalar(select(completed_years(o.birth_date))) if o.birth_date else -1
 
 
 def item(p, o, years, owner):
@@ -225,3 +226,21 @@ def transfer(body: TransferAction, current: Current, db: DB, request: Request) -
     result = item(p, o, years, own)
     db.commit()
     return result
+
+
+class MyAgeMode(Model):
+    owner: str
+    mode: str
+    independent: bool
+
+
+@router.get("/age-mode", operation_id="myAgeMode")
+def my_age_mode(current: Current, db: DB) -> MyAgeMode:
+    if not current[0].trusted:
+        raise HTTPException(409, "trusted_device_required")
+    origin = db.get(ChildOrigin, current[2].person_id)
+    return MyAgeMode(
+        owner=current[1].public_id,
+        mode=age_mode(age(db, origin)) if origin else "",
+        independent=bool(origin and (origin.transfer or {}).get("state") == "done"),
+    )

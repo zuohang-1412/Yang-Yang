@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
-from sqlalchemy import JSON, DateTime, ForeignKey, delete, func, select
+from sqlalchemy import JSON, DateTime, ForeignKey, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,7 @@ from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.passwords import hash_password, verify_password
 from yangyang.identity.schema import Model, PhonePassword, Problem
 
+from .age_mode import age_mode, completed_years
 from .joins import JoinChoice, now
 from .models import ChildManager, ChildOrigin
 from .parents import guardian_versions, valid_manager
@@ -101,17 +102,12 @@ def context(db, kid, actor):
             .with_for_update()
         )
     }
-    age = (
-        db.scalar(select(func.date_part("year", func.age(o.birth_date))))
-        if o and o.birth_date
-        else None
-    )
+    age = db.scalar(select(completed_years(o.birth_date))) if o and o.birth_date else None
     if (
         not homes
         or not valid_manager(m, now(db))
         or actor not in guardians
-        or age is None
-        or not 7 <= age < 18
+        or age_mode(age) not in ("school", "teen")
     ):
         stop()
     legacy = {}

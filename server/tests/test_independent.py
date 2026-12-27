@@ -38,7 +38,26 @@ def test_transfer(client, engine, age):
     if age < 14:
         act(kid, "apply", status=409)
         return
-    if age == 18:
+    if age == 17:
+        ref = act(kid, "apply")["ref"]
+        act(a, "agree", ref)
+        with engine.begin() as c:
+            c.execute(
+                text(
+                    "update child_origins set birth_date=current_date-interval '18 years' where child_id=:p"
+                ),
+                params,
+            )
+        act(b, "agree", ref, status=409)
+        act(kid, "apply", ref, status=409)
+        with engine.begin() as c:
+            assert not c.scalar(
+                text("select ends_at from child_managers where child_id=:p"), params
+            )
+        result = act(
+            kid, "apply", ref, approve(client.app, kid["profile"]["yangyangId"], "independent")
+        )
+    elif age == 18:
         act(kid, "apply", status=409)
         result = act(
             kid, "apply", receipt=approve(client.app, kid["profile"]["yangyangId"], "independent")
@@ -164,3 +183,85 @@ def test_care_is_scoped(client, engine, primary):
     sibling_scope = {"grantId": sibling["grantId"], "category": "sleep"}
     post(client, gran, SAMPLE, sibling_scope | {"requestId": str(uuid4())})
     assert len(post(client, gran, VIEW, sibling_scope)["samples"]) == 1
+
+
+@pytest.mark.parametrize(
+    "years,mode",
+    [
+        (0, "shared"),
+        (6, "shared"),
+        (7, "school"),
+        (13, "school"),
+        (14, "teen"),
+        (17, "teen"),
+        (18, "ordinary"),
+        (None, "unknown"),
+    ],
+)
+def test_age_mode(years, mode):
+    from yangyang.children.age_mode import age_mode
+
+    assert age_mode(years) == mode
+
+
+def test_birthday_boundaries(client, engine):
+    kid, parent = register(client, 9051), register(client, 9052)
+    url = "/v1/bindings/age-mode"
+    headers = bearer(kid)
+    with engine.begin() as c:
+        a = actor_id(c, kid)
+        p = c.scalar(text("select person_id from people where account_id=:a"), {"a": a})
+        params = {"p": p, "a": actor_id(c, parent)}
+        c.execute(text("insert into child_origins(child_id,created_by) values(:p,:a)"), params)
+    assert client.get(url, headers=headers).json()["mode"] == "unknown"
+    for years, before, after in [
+        (7, "shared", "school"),
+        (14, "school", "teen"),
+        (18, "teen", "ordinary"),
+    ]:
+        for offset, mode in [(1, before), (0, after), (-1, after)]:
+            with engine.begin() as c:
+                c.execute(
+                    text(
+                        "update child_origins set birth_date=current_date-make_interval(years=>:years,days=>:days) where child_id=:p"
+                    ),
+                    params | {"years": years, "days": -offset},
+                )
+            response = client.get(url, headers=headers)
+            assert response.json() == {
+                "owner": kid["profile"]["yangyangId"],
+                "mode": mode,
+                "independent": False,
+            }
+            assert client.get(url, headers=bearer(parent)).json()["mode"] == ""
+    with engine.begin() as c:
+        c.execute(text("update device_sessions set trusted=false where account_id=:a"), {"a": a})
+    assert client.get(url, headers=headers).status_code == 409
+
+
+def test_shared_without_account(client, engine):
+    from .test_solo import SOLO, families, permit
+
+    parent = register(client, 9053)
+    post(client, parent, SOLO, permit(engine, parent) | {"nickname": "小芽"})
+    with engine.begin() as c:
+        a = actor_id(c, parent)
+        for_age = text(
+            "update child_origins set birth_date=current_date-interval '6 years' where created_by=:a returning child_id"
+        )
+        kid = c.scalar(for_age, {"a": a})
+        verify(c, kid, a)
+
+    def child():
+        return families(client, parent)[0]["children"][0]
+
+    assert child()["ageMode"] == "shared"
+    assert child()["sharedTarget"]
+    ref = client.get("/v1/home-joins", headers=bearer(parent)).json()["choices"][0]["authorization"]
+    post(client, parent, "/v1/bindings", {"authorization": ref}, 409)
+    with engine.begin() as c:
+        assert (
+            c.scalar(text("select account_id from people where person_id=:p"), {"p": kid}) is None
+        )
+        c.execute(text("update child_managers set ends_at=now() where child_id=:p"), {"p": kid})
+    assert not child()["sharedTarget"] and not child()["ageMode"]
