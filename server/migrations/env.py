@@ -19,6 +19,7 @@ from yangyang.family import (
     excerpts,  # noqa: F401
     expenses,  # noqa: F401
     focus,  # noqa: F401
+    gift_api,  # noqa: F401
     interests,  # noqa: F401
     life,  # noqa: F401
     medicine,  # noqa: F401

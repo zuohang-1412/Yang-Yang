@@ -227,6 +227,12 @@ class _PersonalSpace extends StatelessWidget {
                   detail: narrow ? null : '家长协助范围',
                   onTap: () => open(myProfile(repo, owner)),
                 ),
+              if (serverRecordsEnabled)
+                _Setting(
+                  Icons.card_giftcard,
+                  "家人选礼",
+                  onTap: () => open(FamilyGift(repo, owner)),
+                ),
               _Setting(
                 Icons.timeline,
                 '人生档案库',

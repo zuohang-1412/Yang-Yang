@@ -1,0 +1,645 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
+
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/client.g.dart';
+import 'identity/data/identity_repository.dart';
+import 'interests.dart' show validRecording;
+import 'reminders.dart' show vault;
+
+Future<XFile?> Function(String)? giftPicker;
+const kinds = ['影像', '成长里程碑', '身高体重变化', '家书', '语音'];
+bool validGiftText(String kind, String text) {
+  if (kind == '身高体重变化') {
+    final pair = RegExp(
+      r'^(\d{1,3}(?:\.\d+)?)/(\d{1,3}(?:\.\d+)?) → (\d{1,3}(?:\.\d+)?)/(\d{1,3}(?:\.\d+)?)$',
+    ).firstMatch(text);
+    return pair != null &&
+        [1, 2, 3, 4].every((i) => double.parse(pair[i]!) > 0);
+  }
+  return ['家书', '成长里程碑'].contains(kind) && text.trim().isNotEmpty;
+}
+
+class FamilyGift extends StatefulWidget {
+  const FamilyGift(this.repo, this.owner, {super.key});
+  final IdentityRepository repo;
+  final String owner;
+  @override
+  State<FamilyGift> createState() => _FamilyGiftState();
+}
+
+class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
+  final session = IdentityRepository.sessionRevision.value;
+  final body = TextEditingController();
+  final date = TextEditingController(
+    text: DateTime.now().toIso8601String().substring(0, 10),
+  );
+  List<GiftHome> homes = [];
+  List<GiftItem> items = [];
+  GiftHome? home;
+  GiftMember? target;
+  String subject = '';
+  final people = <String>{};
+  final chosen = <String, String>{};
+  final pages = <String, String>{};
+  String kind = kinds.first, event = '成年', message = '';
+  int epoch = 0;
+  bool busy = false;
+  String get prefix =>
+      'gift.v1.${widget.owner}.${home!.familyId}.${target!.ref}';
+  bool get current =>
+      mounted && session == IdentityRepository.sessionRevision.value;
+  @override
+  void initState() {
+    super.initState();
+    IdentityRepository.sessionRevision.addListener(reset);
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
+  }
+
+  void reset() {
+    epoch++;
+    if (!mounted) return;
+    setState(() {
+      homes = [];
+      items = [];
+      home = null;
+      target = null;
+      busy = false;
+      clear();
+      message = '请重新核对家庭和授权';
+    });
+  }
+
+  void clear() {
+    chosen.clear();
+    pages.clear();
+    subject = '';
+    people.clear();
+    body.clear();
+    event = '成年';
+    message = '';
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    IdentityRepository.sessionRevision.removeListener(reset);
+    WidgetsBinding.instance.removeObserver(this);
+    body.dispose();
+    date.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<void> Function(bool Function()) action) async {
+    if (!current || busy) return;
+    final id = ++epoch;
+    bool live() => current && epoch == id;
+    setState(() {
+      busy = true;
+      message = '';
+      pages.clear();
+    });
+    try {
+      await action(live);
+    } catch (_) {
+      if (live()) {
+        items = [];
+        chosen.clear();
+        pages.clear();
+        message = '资料、名单或授权已变化，请刷新后重新选择';
+      }
+    } finally {
+      if (live()) {
+        setState(() {
+          busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> refresh() => run((live) async {
+    final data = await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) async => api.giftBoard(t),
+    );
+    if (!live()) return;
+    homes = data.homes;
+    items = data.items;
+    home = homes.where((h) => h.familyId == home?.familyId).firstOrNull;
+    target = home?.people.where((p) => p.ref == target?.ref).firstOrNull;
+    if (target == null) {
+      clear();
+    } else {
+      chosen.removeWhere(
+        (d, s) => !items.any((i) => i.digest == d && i.ready && i.stamp == s),
+      );
+    }
+  });
+  Future<void> select(GiftMember p) => run((live) async {
+    clear();
+    target = p;
+    final saved = await vault.read(key: '$prefix.draft');
+    if (!live() || saved == null) return;
+    final data = jsonDecode(saved);
+    event = data['event'];
+    final entries = Map<String, String>.from(data['entries']);
+    for (final i in items) {
+      if (i.mine &&
+          i.ready &&
+          i.recipient == p.ref &&
+          entries[i.digest] == i.stamp) {
+        chosen[i.digest] = i.stamp;
+      }
+    }
+    message = chosen.length == entries.length
+        ? (data['confirmed'] == true ? '已确认选礼，尚未发送' : '已恢复本机草稿')
+        : '授权发生变化，请重新选材';
+  });
+  Future<void> submit(GiftAction action) async {
+    await run((live) async {
+      await widget.repo.authenticatedOwner(
+        widget.owner,
+        (api, t) => api.giftAction(action, t),
+      );
+    });
+    if (current && message.isEmpty) await refresh();
+  }
+
+  Future<void> register() async {
+    await run((live) async {
+      final key = prefix;
+      final type = kind;
+      if (type == '身高体重变化' && subject.isEmpty) {
+        message = '请选择被记录人';
+        return;
+      }
+      final day = date.text.trim();
+      final refs = people.map((r) => GiftPerson(ref: r)).toList();
+      var text = body.text.trim();
+      var bytes = utf8.encode(text);
+      if (type == '影像' || type == '语音') {
+        final f =
+            await (giftPicker?.call(type) ??
+                openFile(
+                  acceptedTypeGroups: [
+                    XTypeGroup(
+                      label: type,
+                      extensions: type == '影像'
+                          ? ['png', 'jpg', 'jpeg']
+                          : ['wav'],
+                      uniformTypeIdentifiers: type == '影像'
+                          ? ['public.png', 'public.jpeg']
+                          : ['com.microsoft.waveform-audio'],
+                    ),
+                  ],
+                ));
+        if (!live() || f == null) return;
+        if (await f.length() > 1048576) throw FormatException();
+        bytes = await f.readAsBytes();
+        if (type == '语音') {
+          if (!validRecording(bytes)) throw FormatException();
+        } else {
+          final codec = await ui.instantiateImageCodec(bytes, targetWidth: 240);
+          try {
+            final frame = await codec.getNextFrame();
+            frame.image.dispose();
+          } finally {
+            codec.dispose();
+          }
+        }
+        text = base64Encode(bytes);
+      } else if (!validGiftText(type, text)) {
+        message = '请填写完整的原始记录';
+        return;
+      }
+      if (!live()) return;
+      final digest = sha256.convert(bytes).toString();
+      final request = GiftAction(
+        family: home!.familyId,
+        recipient: target!.ref,
+        digest: digest,
+        subject: type == '身高体重变化' ? subject : '',
+        action: 'register',
+        people: refs,
+        kind: type,
+        occurred: day,
+      );
+      await vault.write(key: '$key.$digest', value: text);
+      if (!live()) return;
+      await widget.repo.authenticatedOwner(
+        widget.owner,
+        (api, t) => api.giftAction(request, t),
+      );
+      if (live()) {
+        body.clear();
+        subject = '';
+        people.clear();
+      }
+    });
+    if (current && message.isEmpty) await refresh();
+  }
+
+  Future<void> review(String mode) => run((live) async {
+    final key = prefix;
+    final selection = Map.of(chosen);
+    final originals = <String, String>{};
+    for (final i in items.where(
+      (i) =>
+          i.mine &&
+          i.recipient == target!.ref &&
+          selection.containsKey(i.digest),
+    )) {
+      final raw = await vault.read(key: '$key.${i.digest}');
+      if (!live()) return;
+      if (raw == null ||
+          sha256
+                  .convert(
+                    ['影像', '语音'].contains(i.kind)
+                        ? base64Decode(raw)
+                        : utf8.encode(raw),
+                  )
+                  .toString() !=
+              i.digest) {
+        throw StateError('source');
+      }
+      originals[i.digest] = raw;
+    }
+    if (originals.length != selection.length) throw StateError('missing');
+    final request = GiftReview(
+      family: home!.familyId,
+      recipient: target!.ref,
+      confirm: mode == '确认',
+      entries: selection.entries
+          .map((e) => GiftSelection(digest: e.key, stamp: e.value))
+          .toList(),
+    );
+    final result = await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.reviewGift(request, t),
+    );
+    if (!live()) return;
+    if (result.items.length != selection.length ||
+        result.items.any((i) => selection[i.digest] != i.stamp)) {
+      throw StateError('changed');
+    }
+    if (mode == '预览') {
+      pages.addAll(originals);
+      return;
+    }
+    await vault.write(
+      key: '$key.draft',
+      value: jsonEncode({
+        'event': event,
+        'entries': selection,
+        'confirmed': request.confirm,
+      }),
+    );
+    if (live()) message = request.confirm ? '已确认选礼，尚未发送' : '已存本机草稿';
+  });
+  @override
+  Widget build(BuildContext context) {
+    final selected =
+        items
+            .where(
+              (i) =>
+                  i.mine &&
+                  i.recipient == target?.ref &&
+                  chosen.containsKey(i.digest),
+            )
+            .toList()
+          ..sort((a, b) => a.occurred.compareTo(b.occurred));
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('家人选礼'),
+        actions: [
+          IconButton(
+            onPressed: busy || !current ? null : refresh,
+            icon: const Icon(Icons.refresh),
+            tooltip: '刷新授权',
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: AbsorbPointer(
+          absorbing: busy,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (busy) const LinearProgressIndicator(),
+              if (message.isNotEmpty) Text(message),
+              const Text('选择家庭和收礼人。仅整理本机原作，不发送邀请或原件。'),
+              for (final h in homes)
+                ChoiceChip(
+                  label: Text(h.name),
+                  selected: h == home,
+                  onSelected: (_) => setState(() {
+                    clear();
+                    home = h;
+                    target = null;
+                  }),
+                ),
+              if (home != null) ...[
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final p in home!.people.where((p) => !p.mine))
+                      ChoiceChip(
+                        label: Text('送给${p.name} · ${p.ref.substring(0, 8)}'),
+                        selected: target == p,
+                        onSelected: (_) => select(p),
+                      ),
+                  ],
+                ),
+                for (final i in items.where(
+                  (i) => i.family == home!.familyId && !i.mine,
+                ))
+                  tile(i),
+              ],
+              if (target != null) ...[
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final e in ['成年', '毕业', '结婚', '其他纪念日'])
+                      ChoiceChip(
+                        label: Text(e),
+                        selected: e == event,
+                        onSelected: (_) => setState(() {
+                          event = e;
+                          pages.clear();
+                        }),
+                      ),
+                  ],
+                ),
+                const Divider(),
+                const Text(
+                  '登记本人原创并记录的素材 · 勾选所有出镜人、资料涉及者与共同作者。相关人员可核对日期、类型、指纹和接收人。',
+                ),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final k in kinds)
+                      ChoiceChip(
+                        label: Text(k),
+                        selected: kind == k,
+                        onSelected: (_) => setState(() {
+                          subject = '';
+                          kind = k;
+                          body.clear();
+                        }),
+                      ),
+                  ],
+                ),
+                if (kind == '身高体重变化') ...[
+                  const Text('请选择被记录人，健康资料须逐项单独同意'),
+                  for (final p in home!.people)
+                    ChoiceChip(
+                      label: Text('被记录人 ${p.name} · ${p.ref.substring(0, 8)}'),
+                      selected: subject == p.ref,
+                      onSelected: (_) => setState(() {
+                        subject = p.ref;
+                      }),
+                    ),
+                ],
+                TextField(
+                  controller: date,
+                  decoration: const InputDecoration(
+                    labelText: '原始日期 YYYY-MM-DD',
+                  ),
+                ),
+                if (!['影像', '语音'].contains(kind))
+                  TextField(
+                    controller: body,
+                    maxLength: 2000,
+                    decoration: InputDecoration(
+                      labelText: kind == '身高体重变化'
+                          ? '身高 cm/体重 kg，例如 120/24 → 127/26'
+                          : kind,
+                    ),
+                  ),
+                for (final p in home!.people.where((p) => !p.mine))
+                  CheckboxListTile(
+                    title: Text('涉及${p.name} · ${p.ref.substring(0, 8)}'),
+                    value: people.contains(p.ref),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        people.add(p.ref);
+                      } else {
+                        people.remove(p.ref);
+                      }
+                    }),
+                  ),
+                OutlinedButton(
+                  onPressed: register,
+                  child: Text(
+                    kind == '影像'
+                        ? '选择原创照片'
+                        : kind == '语音'
+                        ? '选择原创 WAV'
+                        : '登记原作',
+                  ),
+                ),
+                const Divider(),
+                const Text('逐人核对转交意愿 · 查看、下载或导出均不能代替转交'),
+                for (final i in items.where(
+                  (i) =>
+                      i.mine &&
+                      i.recipient == target!.ref &&
+                      i.family == home!.familyId,
+                ))
+                  tile(i),
+                if (selected.isNotEmpty) ...[
+                  if (!selected.first.bound)
+                    const Text('收礼人暂无本人账号，仅存草稿，绑定后不会自动送出'),
+                  Wrap(
+                    children: [
+                      TextButton(
+                        onPressed: () => review('保存'),
+                        child: const Text('保存草稿'),
+                      ),
+                      FilledButton(
+                        onPressed: () => review('预览'),
+                        child: const Text('预览回忆录'),
+                      ),
+                    ],
+                  ),
+                  if (pages.isNotEmpty) ...[
+                    Text(
+                      '$event · 给${target!.name}',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    for (final i in selected) ...[
+                      Text(
+                        '${i.occurred} · ${i.kind} · 原作者与记录人 ${i.author} · 本机原作',
+                      ),
+                      if (i.kind == '影像')
+                        Image.memory(
+                          base64Decode(pages[i.digest]!),
+                          height: 180,
+                        )
+                      else if (i.kind == '语音')
+                        _GiftAudio(pages[i.digest]!, key: ValueKey(i.digest))
+                      else
+                        Text(pages[i.digest]!),
+                    ],
+                    if (selected.first.bound)
+                      FilledButton(
+                        onPressed: () => review('确认'),
+                        child: const Text('确认选礼'),
+                      ),
+                  ],
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget tile(GiftItem i) {
+    final self = i.signers.firstWhere((p) => p.mine);
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(
+              '${i.author} · ${i.creator.substring(0, 8)} → ${i.target} · ${i.recipient.substring(0, 8)} · ${i.kind}',
+            ),
+            subtitle: Text(
+              '${i.measured.isEmpty ? '' : '被记录人 ${i.measured}\n'}${i.occurred} · ${i.digest.substring(0, 12)}\n${i.signers.map((p) => "${p.name} ${p.allowed ? "已同意" : "待核对"}").join("、")}',
+            ),
+          ),
+          TextButton(
+            onPressed: () => submit(
+              GiftAction(
+                creator: i.creator,
+                family: i.family,
+                recipient: i.recipient,
+                digest: i.digest,
+                action: self.allowed
+                    ? 'revoke'
+                    : i.measured.isEmpty
+                    ? 'allow'
+                    : 'healthAllow',
+                stamp: i.stamp,
+              ),
+            ),
+            child: Text(
+              self.allowed
+                  ? '撤销转交'
+                  : i.measured.isEmpty
+                  ? '同意转交'
+                  : '单独同意健康资料转交',
+            ),
+          ),
+          if (i.mine && i.ready)
+            CheckboxListTile(
+              title: Text('选入${i.kind}'),
+              value: chosen.containsKey(i.digest),
+              onChanged: (v) => setState(() {
+                pages.clear();
+                if (v == true) {
+                  chosen[i.digest] = i.stamp;
+                } else {
+                  chosen.remove(i.digest);
+                }
+              }),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GiftAudio extends StatefulWidget {
+  const _GiftAudio(this.data, {super.key});
+  final String data;
+  @override
+  State<_GiftAudio> createState() => _GiftAudioState();
+}
+
+class _GiftAudioState extends State<_GiftAudio> {
+  VideoPlayerController? player;
+  Directory? dir;
+  bool loading = false, failed = false;
+
+  Future<void> play() async {
+    if (loading) return;
+    if (player != null) {
+      await player!.play();
+      return;
+    }
+    setState(() {
+      loading = true;
+      failed = false;
+    });
+    Directory? temp;
+    VideoPlayerController? next;
+    try {
+      temp = await (await getTemporaryDirectory()).createTemp('gift-audio-');
+      final file = await File('${temp.path}/review.wav')
+          .writeAsBytes(base64Decode(widget.data));
+      next = VideoPlayerController.file(file);
+      await next.initialize();
+      if (!mounted) return;
+      player = next;
+      dir = temp;
+      await next.play();
+    } catch (_) {
+      failed = true;
+    } finally {
+      if (player != next || next == null) {
+        await next?.dispose();
+        await temp?.delete(recursive: true);
+      }
+      if (mounted) {
+        setState(() {
+          loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    final folder = dir;
+    player?.dispose().then((_) async {
+      await folder?.delete(recursive: true);
+    });
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      TextButton(onPressed: loading ? null : play, child: const Text('播放核对')),
+      if (failed) const Text('录音无法播放，请复核原件'),
+      if (player != null)
+        ValueListenableBuilder<VideoPlayerValue>(
+          key: const Key('gift-playback'),
+          valueListenable: player!,
+          builder: (_, v, child) => Text(
+            '${v.position.inMilliseconds} / ${v.duration.inMilliseconds} 毫秒',
+          ),
+        ),
+    ],
+  );
+}
