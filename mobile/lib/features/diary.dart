@@ -230,6 +230,7 @@ class _DraftMedia {
 class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   late final updates = ref.read(_updatesProvider);
   void redrawUpdates() => setState(() {});
+  bool readingNote = false;
   final title = TextEditingController();
   final body = TextEditingController(), subject = TextEditingController();
   final revision = IdentityRepository.sessionRevision.value;
@@ -599,6 +600,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   }
 
   void clearDetails() {
+    readingNote = false;
     title.clear();
     _clearMedia();
     detail.clear();
@@ -924,6 +926,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           event == null &&
           subject.text.isEmpty &&
           selected == null) {
+        readingNote = false;
         final target = kindToCreate ?? category;
         if (target == MomentKind.todo) todoKey = GlobalKey<TodosState>();
         date = target == MomentKind.date;
@@ -2563,9 +2566,22 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
       return;
     }
     final now = DateTime.now();
+    if (readingNote &&
+        (kind != '日记' ||
+            date ||
+            photo != null ||
+            _media.isNotEmpty ||
+            clip != null ||
+            selected != null ||
+            !{'', '自己'}.contains(subject.text.trim()) ||
+            body.text.trim().isEmpty)) {
+      setState(() => status = '读书笔记请选自己，写下自己的感想');
+      return;
+    }
     final journal = kind == '时光日记';
     final entry = <String, dynamic>{
       'author': id,
+      if (readingNote && kind == '日记' && !date) 'readingNote': true,
       '_clip': ?clip,
       if (serverRecordsEnabled &&
           kind == '日记' &&
@@ -2969,6 +2985,17 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           ),
         ],
         if (kind == '日记' && !date) ...[
+          if (creating && serverRecordsEnabled)
+            CheckboxListTile(
+              title: const Text('记为读书笔记'),
+              subtitle: readingNote
+                  ? const Text('只写自己的感想，不粘贴原文。保存后在时光的「我的摘记」中查找。')
+                  : null,
+              value: readingNote,
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => readingNote = v == true),
+            ),
           if (creating && owner != null)
             Text('本人署名 · $owner', style: Leaf.title),
           const SizedBox(height: 14),
@@ -3074,18 +3101,25 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     ];
   }
 
-  Future<void> openWorks() async {
+  Future<void> openWorks({bool notes = false}) async {
     final id = owner;
     if (id == null || !active) return;
     final repo = ref.read(identityProvider);
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => _ChildWorks(repo, id, entries)),
+      MaterialPageRoute<void>(
+        builder: (_) => _ChildWorks(repo, id, entries, notes: notes),
+      ),
     );
     if (!active || owner != id) return;
     familyTimelineEpoch++;
     readingFamilyTimeline = false;
-    await refreshFamilyTimeline();
+    if (notes) {
+      setState(() => entries = []);
+      await load(reloading: true);
+    } else {
+      await refreshFamilyTimeline();
+    }
   }
 
   Widget _actionsFor(
@@ -4106,6 +4140,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             if (scroll.hasClients) scroll.jumpTo(0);
                           case 'life':
                             showLife();
+                          case 'notes':
+                            unawaited(openWorks(notes: true));
                           case 'works':
                             unawaited(openWorks());
                           case 'artwork':
@@ -4136,6 +4172,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       },
                       itemBuilder: (_) => [
                         if (historyPage) ...[
+                          if (serverRecordsEnabled)
+                            const PopupMenuItem(
+                              value: 'notes',
+                              child: Text('我的摘记'),
+                            ),
                           if (serverRecordsEnabled)
                             const PopupMenuItem(
                               value: 'works',

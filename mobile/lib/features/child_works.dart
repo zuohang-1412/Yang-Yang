@@ -9,8 +9,9 @@ class _ChildWorks extends StatefulWidget {
     this.owner,
     this.entries, {
     this.profile = false,
+    this.notes = false,
   });
-  final bool profile;
+  final bool profile, notes;
   final IdentityRepository repo;
   final String owner;
   final List<Map<String, dynamic>> entries;
@@ -21,6 +22,8 @@ class _ChildWorks extends StatefulWidget {
 class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
   final session = IdentityRepository.sessionRevision.value;
   int epoch = 0;
+  String query = '';
+  bool visible = true;
   WorkBoard? board;
   List<HealthMoment> growth = const [];
   List<Map<String, dynamic>> personal = const [];
@@ -44,6 +47,8 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
   }
 
   void clear() {
+    visible = false;
+    query = '';
     expanded = widget.profile;
     epoch++;
     timer?.cancel();
@@ -64,6 +69,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) {
       clear();
     } else if (current) {
+      visible = true;
       load();
     }
   }
@@ -80,9 +86,14 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
     if (!current || busy) return;
     timer?.cancel();
     final ticket = ++epoch;
+    final selected = record == null
+        ? null
+        : personal.where((r) => r['id'] == record).firstOrNull;
     setState(() {
       busy = true;
+      if (widget.notes) personal = const [];
       message = '';
+      if (source != null) query = '';
       source = null;
       retry = null;
       chosen = null;
@@ -94,6 +105,13 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
             change == null ? api.childWorks(t) : api.changeChildWork(change, t),
       );
       if (!current || ticket != epoch) return;
+      if (widget.notes && record == null) {
+        final rows = await diaryRows(widget.owner);
+        if (!current || ticket != epoch) return;
+        personal = rows
+            .where((r) => matchesReadingNote(r, widget.owner, ''))
+            .toList();
+      }
       if (widget.profile) {
         final history = await widget.repo.authenticatedOwner(
           widget.owner,
@@ -120,8 +138,16 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
               ),
             );
       if (!current || ticket != epoch) return;
-      if (item != null && !eligible(jsonDecode(item.payload))) {
-        throw StateError('changed');
+      if (item != null) {
+        final latest = jsonDecode(item.payload) as Map<String, dynamic>;
+        if (!eligible(latest) ||
+            (widget.notes &&
+                (selected == null ||
+                    !matchesReadingNote(latest, widget.owner, query) ||
+                    latest['title'] != selected['title'] ||
+                    latest['body'] != selected['body']))) {
+          throw StateError('changed');
+        }
       }
       setState(() {
         board = result;
@@ -132,12 +158,14 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
               : '已分享给${change.reader.single.nickname}';
         }
       });
-      if ((widget.profile || result.received.isNotEmpty) && item == null) {
+      if ((widget.profile || widget.notes || result.received.isNotEmpty) &&
+          item == null) {
         timer = Timer(const Duration(seconds: 10), () => load());
       }
     } catch (e) {
       if (!current || ticket != epoch) return;
       setState(() {
+        query = '';
         board = null;
         growth = const [];
         personal = const [];
@@ -155,29 +183,32 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
     }
   }
 
-  bool eligible(Map<String, dynamic> row) =>
-      row['author'] == widget.owner &&
-      row['subject'] == '自己' &&
-      (row['kind'] ?? '日记') == '日记' &&
-      row['journalFamily'] == null &&
-      row['trashedAt'] == null &&
-      row['date'] != true &&
-      row['journal'] != true &&
-      row['memberKey'] == null &&
-      row['photo'] == null &&
-      row['video'] == null &&
-      (row['recipients'] as List? ?? []).isEmpty &&
-      (row['body'] as String? ?? '').trim().isNotEmpty;
+  bool eligible(Map<String, dynamic> row) => _ownText(row, widget.owner);
 
   @override
   Widget build(BuildContext context) {
     final b = board;
+    final notes = widget.notes && visible && current && source == null
+        ? personal
+              .where((row) => matchesReadingNote(row, widget.owner, query))
+              .toList()
+        : const <Map<String, dynamic>>[];
+    final grants = {
+      for (final g in b?.sent ?? const <WorkCommand>[])
+        if (g.reader.isNotEmpty) g.record: g,
+    };
     final item = source;
     final data = item == null ? null : jsonDecode(item.payload) as Map;
     final sent = b?.sent.where((s) => s.record == item?.record).firstOrNull;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.profile ? '我的档案' : '作品分享'),
+        title: Text(
+          widget.notes
+              ? '我的摘记'
+              : widget.profile
+              ? '我的档案'
+              : '作品分享',
+        ),
         actions: [
           IconButton(
             tooltip: '刷新作品',
@@ -208,6 +239,47 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                 },
                 child: const Text('前往验证设备'),
               ),
+            if (widget.notes &&
+                current &&
+                visible &&
+                item == null &&
+                (b != null || busy)) ...[
+              TextField(
+                key: const ValueKey('readingQuery'),
+                enableSuggestions: false,
+                autocorrect: false,
+                enableIMEPersonalizedLearning: false,
+                decoration: const InputDecoration(labelText: '搜索本人自写的标题和感想'),
+                onChanged: (value) => setState(() => query = value),
+              ),
+              if (!busy && notes.isEmpty)
+                const Text('没有匹配的摘记。新建日记时可勾选「记为读书笔记」。'),
+              for (final row in notes)
+                ListTile(
+                  title: Text(row['title'] ?? '未命名读书笔记'),
+                  subtitle: Text('${row["body"]}\n本人署名 · ${widget.owner}'),
+                  trailing: busy || b == null
+                      ? null
+                      : grants.containsKey(row['id'])
+                      ? TextButton(
+                          onPressed: () => load(
+                            change: WorkCommand(
+                              record: row['id'],
+                              version: grants[row['id']]!.version,
+                              revision: grants[row['id']]!.revision,
+                              reader: const [],
+                            ),
+                          ),
+                          child: const Text('撤回分享'),
+                        )
+                      : b.readers.isEmpty
+                      ? null
+                      : TextButton(
+                          onPressed: () => load(record: row['id']),
+                          child: const Text('单篇预览'),
+                        ),
+                ),
+            ],
             if (b != null && current && !busy)
               if (widget.profile) ...[
                 if (b.assistance.isNotEmpty)
@@ -289,7 +361,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                   child: const Text('确认分享这篇'),
                 ),
                 TextButton(onPressed: () => load(), child: const Text('取消预览')),
-              ] else ...[
+              ] else if (!widget.notes) ...[
                 const Text('收到的作品', style: Leaf.title),
                 if (b.received.isEmpty) const Text('还没有收到作品'),
                 for (final w in b.received)
@@ -346,4 +418,27 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+bool _ownText(Map<String, dynamic> row, String owner) =>
+    row['author'] == owner &&
+    row['subject'] == '自己' &&
+    (row['kind'] ?? '日记') == '日记' &&
+    row['journalFamily'] == null &&
+    row['trashedAt'] == null &&
+    row['date'] != true &&
+    row['journal'] != true &&
+    row['memberKey'] == null &&
+    row['photo'] == null &&
+    row['video'] == null &&
+    (row['recipients'] as List? ?? []).isEmpty &&
+    (row['body'] as String? ?? '').trim().isNotEmpty;
+
+bool matchesReadingNote(Map<String, dynamic> row, String owner, String query) {
+  if (row['readingNote'] != true || !_ownText(row, owner)) return false;
+  final term = query.trim().toLowerCase();
+  return [
+    row['title'],
+    row['body'],
+  ].whereType<String>().any((text) => text.toLowerCase().contains(term));
 }

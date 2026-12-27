@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:yangyang/api/transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -54,9 +56,10 @@ void main() {
 
     const title = '蓝豆苗的秘密';
     const body = '我给它画了三颗星';
-    Future<void> write(String name, String text) async {
+    Future<void> write(String name, String text, {bool reading = false}) async {
       await tap(find.byTooltip('新建'));
       await tap(find.text('日记'));
+      if (reading) await tap(find.text('记为读书笔记'));
       for (final entry in {'entryTitle': name, 'entryBody': text}.entries) {
         final f = find.byKey(ValueKey(entry.key));
         await t.ensureVisible(f);
@@ -110,6 +113,13 @@ void main() {
     final kid = fixture + 2;
     const name = '读书笔记';
     const note = '小熊去旅行';
+    if (const bool.fromEnvironment('NOTES_OFFLINE')) {
+      expect(find.text('重新连接'), findsOneWidget);
+      for (final text in [title, body, note, '星星']) {
+        expect(find.textContaining(text), findsNothing);
+      }
+      return;
+    }
     if (!const bool.fromEnvironment('READ_BACK')) {
       if (find.byTooltip('个人空间').evaluate().isNotEmpty) await logout();
       if (const bool.fromEnvironment('BIND_IN_APP')) {
@@ -150,7 +160,7 @@ void main() {
       await login(kid);
       await trust(kid);
       await write(title, body);
-      await write(name, note);
+      await write(name, note, reading: true);
       final childId = (await accountStorage.diaryOwner())!;
       await accountStorage.authenticatedOwner(childId, (api, t) async {
         expect((await api.preferencePolicy(t)).allowed, isFalse);
@@ -172,6 +182,7 @@ void main() {
       expect(find.textContaining(body), findsOneWidget);
       expect(find.textContaining(note), findsOneWidget);
       await back();
+      await write('另一篇感想', '小熊也想看星星', reading: true);
       await open();
       await tap(find.text(title));
       await tap(find.text('家人${fixture + 1}'));
@@ -198,7 +209,27 @@ void main() {
         await trigger('restore');
         await tap(find.byTooltip('刷新作品'));
       }
-      await tap(find.text(name));
+      await back();
+      await tap(find.byTooltip('更多时光选项'));
+      await tap(find.text('我的摘记'));
+      final query = find.byKey(const ValueKey('readingQuery'));
+      for (final e in {
+        '小熊': 2,
+        '豆苗': 0,
+        '三颗星': 0,
+        '靠岸': 0,
+        '家人': 0,
+        '星星': 1,
+        '读书笔记': 1,
+        '旅行': 1,
+      }.entries) {
+        await t.enterText(query, e.key);
+        await settle();
+        expect(find.text('单篇预览'), findsNWidgets(e.value), reason: e.key);
+        expect(find.textContaining(body), findsNothing);
+      }
+      await tap(find.text('单篇预览'));
+      expect(find.textContaining('星星'), findsNothing);
       expect(find.text(note), findsOneWidget);
       await tap(find.text('家人${fixture + 1}'));
       await tap(find.text('家人$fixture'));
@@ -220,8 +251,67 @@ void main() {
       await back();
       return;
     }
-    await open();
+    await tap(find.text('时光').last);
+    await tap(find.byTooltip('更多时光选项'));
+    await tap(find.text('我的摘记'));
+    final search = find.byKey(const ValueKey('readingQuery'));
+    await t.enterText(search, '小熊');
+    await settle();
+    expect(find.textContaining(note), findsOneWidget);
+    expect(find.textContaining('星星'), findsOneWidget);
+    expect(find.textContaining(body), findsNothing);
     expect(find.text('撤回分享'), findsOneWidget);
+    final self = (await accountStorage.diaryOwner())!;
+    // Simulate a concurrent editor through the authenticated record API.
+    Future<void> modify(bool trash) =>
+        accountStorage.authenticatedOwner(self, (api, token) async {
+          for (final stamp in (await api.privateRecordIndex(token)).items) {
+            if (stamp.kind != 'diary' || stamp.deleted) continue;
+            final row = await api.readPrivateRecord(
+              RecordKey(kind: 'diary', record: stamp.record),
+              token,
+            );
+            final fields = jsonDecode(row.payload) as Map<String, dynamic>;
+            if (fields['title'] != '另一篇感想') continue;
+            if (trash) {
+              fields['trashedAt'] = DateTime.now().toIso8601String();
+            } else {
+              fields['body'] = '小熊看见了月亮';
+            }
+            await api.writePrivateRecords(
+              RecordChanges(
+                importing: false,
+                items: [
+                  RecordUpdate(
+                    kind: 'diary',
+                    record: row.record,
+                    version: row.version,
+                    payload: jsonEncode(fields),
+                  ),
+                ],
+              ),
+              token,
+            );
+            return;
+          }
+          fail('缺少另一篇笔记');
+        });
+    await modify(false);
+    await tap(find.text('单篇预览'));
+    expect(find.text('确认分享这篇'), findsNothing);
+    expect(find.textContaining('星星'), findsNothing);
+    await tap(find.byTooltip('刷新作品'));
+    expect(find.textContaining('月亮'), findsOneWidget);
+    await tap(find.text('单篇预览'));
+    expect(find.text('小熊看见了月亮'), findsOneWidget);
+    await tap(find.text('取消预览'));
+    await modify(true);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle();
+    expect(find.textContaining('月亮'), findsNothing);
+    expect(find.textContaining(note), findsOneWidget);
     await back();
     await logout();
     var withdrawn = false;
@@ -236,6 +326,7 @@ void main() {
         if (n != fixture || withdrawn) {
           expect(find.text('还没有收到作品'), findsOneWidget);
         }
+        expect(find.textContaining('星星'), findsNothing);
         expect(find.text(title), findsNothing);
         expect(find.textContaining(body), findsNothing);
         expect(
