@@ -201,7 +201,7 @@ class _BindingState extends ConsumerState<BindingScreen> {
         children: [
           const Note(
             Icons.lock_outline_rounded,
-            '绑定后档案号不变，父母继续协助，不能读取私人日记。',
+            '开通前，家长只能用自己的账号代记。全部有效监护人确认后，孩子用本人手机号登录，在「我的」设置头像和昵称，从首页进入「我的助手」，点「新建」选「日记」以本人署名写作。原档案和历史保留，家长可继续协助，不能读取私人日记。',
             title: '沿用孩子的成长档案',
             tone: Leaf.lake,
             tint: Leaf.sky,

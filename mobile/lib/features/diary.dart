@@ -2946,6 +2946,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           ),
         ],
         if (kind == '日记' && !date) ...[
+          if (creating && owner != null)
+            Text('本人署名 · $owner', style: Leaf.title),
           const SizedBox(height: 14),
           TextField(
             key: const ValueKey('entryTitle'),
@@ -3309,6 +3311,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         hasDraft: row['draft'] != null,
         actions: _actionsFor(row, locked, media, reader: reader),
         children: [
+          if (serverRecordsEnabled &&
+              kind == MomentKind.diary &&
+              owner != null &&
+              row['author'] == owner)
+            Text('本人署名 · $owner', style: Leaf.caption),
           if (kind == MomentKind.diary || longNote)
             Text(body, style: const TextStyle(fontSize: 18, height: 1.8)),
           if (row['place'] case final String place when place.isNotEmpty)

@@ -1,3 +1,5 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -135,6 +137,22 @@ def test_binding(client, engine, monkeypatch):
     assert growth()["teeth"] == teeth
     child = client.post("/v1/sessions", json=login).json()
     assert child["profile"]["yangyangId"] == vote["target"]
+    # Replaying a lost response must not create a second first entry.
+    root = "/v1/me/records"
+    key = {"kind": "diary", "record": str(uuid4())}
+    payload = json.dumps({"author": vote["target"], "body": "我的第一条"})
+    change = {"importing": False, "items": [key | {"version": 0, "payload": payload}]}
+
+    def save(user):
+        return client.put(root, headers=bearer(user), json=change)
+
+    assert save(parent).status_code == 422
+    with ThreadPoolExecutor(2) as pool:
+        for response in pool.map(save, [child, child]):
+            assert response.status_code == 200
+            assert response.json()["items"][0]["version"] == 1
+    assert client.post(root + "/read", headers=bearer(parent), json=key).status_code == 404
+    assert client.post(root + "/read", headers=bearer(child), json=key).json()["payload"] == payload
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
     assert not client.get("/v1/preference-policy", headers=bearer(parent)).json()["allowed"]
     ids = [u["profile"]["yangyangId"] for u in (parent, child)]
