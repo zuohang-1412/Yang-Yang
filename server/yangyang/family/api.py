@@ -249,6 +249,8 @@ def overview(
     me: tuple[Account, Person],
     partner: tuple[Account, Person] | None,
     ended=False,
+    *,
+    trusted=False,
 ) -> FamilyOverview:
     def member(account, person, relation):
         return FamilyMember(
@@ -292,7 +294,7 @@ def overview(
     ).all()
     return FamilyOverview(
         roster_version=home.roster_version,
-        children=children_for(db, home, profile(*me)),
+        children=children_for(db, home, profile(*me), trusted=trusted),
         family_id=home.family_id,
         name=home.name,
         members=[
@@ -339,9 +341,10 @@ def families(current: Current, db: DB) -> FamilyList:
     )
     return FamilyList(
         items=[
-            overview(db, home, me, (a, p), end is not None) for home, a, p, end in db.execute(stmt)
+            overview(db, home, me, (a, p), end is not None, trusted=current[0].trusted)
+            for home, a, p, end in db.execute(stmt)
         ]
-        + [overview(db, home, me, None) for home in db.scalars(solo)]
+        + [overview(db, home, me, None, trusted=current[0].trusted) for home in db.scalars(solo)]
     )
 
 

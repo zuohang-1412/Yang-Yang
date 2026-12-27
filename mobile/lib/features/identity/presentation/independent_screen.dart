@@ -5,6 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../api/client.g.dart';
 import '../data/identity_repository.dart';
 
+String ageTitle(String mode) => switch (mode) {
+  'shared' => '亲子共读',
+  'school' => '成长模式',
+  'teen' => '青少年模式',
+  'ordinary' => '普通模式',
+  _ => '生日待核实',
+};
+
 class IndependentScreen extends ConsumerStatefulWidget {
   const IndependentScreen({super.key});
   @override
@@ -12,6 +20,18 @@ class IndependentScreen extends ConsumerStatefulWidget {
 }
 
 class _IndependentState extends ConsumerState<IndependentScreen> {
+  final revision = IdentityRepository.sessionRevision.value;
+  void invalidate() {
+    receipt.clear();
+    setState(() {
+      items = [];
+      busy = false;
+      message = '账号已变化，请返回。';
+    });
+  }
+
+  bool get current =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
   final receipt = TextEditingController();
   List<TransferItem> items = [];
   bool busy = false;
@@ -19,17 +39,19 @@ class _IndependentState extends ConsumerState<IndependentScreen> {
   @override
   void initState() {
     super.initState();
+    IdentityRepository.sessionRevision.addListener(invalidate);
     load();
   }
 
   @override
   void dispose() {
+    IdentityRepository.sessionRevision.removeListener(invalidate);
     receipt.dispose();
     super.dispose();
   }
 
   Future<void> load([TransferItem? row, String action = '']) async {
-    if (busy) return;
+    if (busy || !current) return;
     setState(() {
       busy = true;
       message = '';
@@ -47,17 +69,19 @@ class _IndependentState extends ConsumerState<IndependentScreen> {
             key,
           ),
         );
-        if (!mounted) return;
+        if (!current) return;
         receipt.clear();
         message = result.state == 'done' ? '交接完成' : '已提交';
       }
       final data = await repo.authenticated((api, key) => api.transfers(key));
-      if (mounted) items = data.items;
+      if (current) items = data.items;
     } catch (_) {
+      if (!current) return;
+      receipt.clear();
       items = [];
       message = '未能核实结果，请刷新后核对资格或本人凭证。';
     } finally {
-      if (mounted) {
+      if (current) {
         setState(() {
           busy = false;
         });
@@ -99,7 +123,7 @@ class _IndependentState extends ConsumerState<IndependentScreen> {
           button(row, 'apply', '核验并结束代管'),
         ] else if (state != 'waiting')
           button(row, 'apply', '申请独立管理'),
-        if (['waiting', 'denied', 'blocked'].contains(state))
+        if (!row.adult && ['waiting', 'denied', 'blocked'].contains(state))
           button(row, 'appeal', '申请人工复核'),
       ],
     ];

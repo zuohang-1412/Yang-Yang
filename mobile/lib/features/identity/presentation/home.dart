@@ -1,5 +1,6 @@
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
+import '../../reading_plan.dart';
 import '../../child_home.dart';
 import '../../personal_tools.dart';
 import '../../receipt.dart';
@@ -10,6 +11,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'profile_avatar.dart';
+import 'independent_screen.dart';
 import '../../family/presentation/invitations_screen.dart';
 import '../../today_checklist.dart';
 
@@ -49,6 +51,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final _revision = IdentityRepository.sessionRevision.value;
   Timer? _midnight;
   Timer? _poll;
+  MyAgeMode? _age;
   bool _verified = false;
   Set<String> _knownMarks = {};
   DateTime _now = DateTime.now();
@@ -101,6 +104,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _poll?.cancel();
     _request++;
     setState(() {
+      _age = null;
       _summary = null;
       _inbox = [];
       _failed = true;
@@ -117,6 +121,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!polling) {
       setState(() {
         _now = now;
+        _age = null;
         _summary = null;
         _failed = false;
         _verified = false;
@@ -156,6 +161,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (!polling && _tab == 0) unawaited(_invitations(request, id));
         if (!_checkingLegacyRecords && !_checkedLegacyRecords) {
           unawaited(_migrateAndRefresh(id));
+        }
+        try {
+          final mode = await repo.authenticated(
+            (api, token) => api.myAgeMode(token),
+          );
+          if (!current()) return;
+          if (mode.owner != id) return _lock();
+          setState(() => _age = mode);
+        } catch (_) {
+          if (!current()) return;
+          setState(() => _age = null);
         }
         await publish(true);
         return;
@@ -543,6 +559,48 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (_age case final mode? when mode.mode.isNotEmpty)
+                          if (mode.mode == 'school') ...[
+                            Text(ageTitle(mode.mode), style: Leaf.title),
+                            ReadingLink(widget.repository, profile.yangyangId),
+                          ] else
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(ageTitle(mode.mode)),
+                              subtitle: Text(
+                                mode.independent
+                                    ? '已由本人独立管理'
+                                    : switch (mode.mode) {
+                                        'school' => '用本人账号登录，家长仍可按授权协助。',
+                                        'teen' => '可申请独立管理，需全部有效监护人确认。',
+                                        'ordinary' => '原记录和管理状态保留。本人核验后可结束代管。',
+                                        'shared' => '和家长一起读，成长由家长代记。',
+                                        _ => '请先核对档案生日。',
+                                      },
+                              ),
+                              trailing:
+                                  mode.mode == 'teen' || mode.mode == 'ordinary'
+                                  ? const Icon(Icons.chevron_right)
+                                  : null,
+                              onTap:
+                                  mode.mode != 'teen' && mode.mode != 'ordinary'
+                                  ? null
+                                  : () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const IndependentScreen(),
+                                        ),
+                                      );
+                                      if (mounted &&
+                                          _revision ==
+                                              IdentityRepository
+                                                  .sessionRevision
+                                                  .value) {
+                                        await _refresh();
+                                      }
+                                    },
+                            ),
                         // The local-only build has no central add button or My tab.
                         if (!serverRecordsEnabled) ...[
                           const SizedBox(height: 9),

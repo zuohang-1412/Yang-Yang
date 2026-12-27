@@ -2264,6 +2264,8 @@ final class ChildSelection {
 
 final class ChildSummary {
   const ChildSummary({
+    this.ageMode = '',
+    this.sharedTarget = '',
     required this.childRef,
     required this.nickname,
     required this.parentNickname,
@@ -2278,6 +2280,8 @@ final class ChildSummary {
     this.jointNeedsVerification = false,
     required this.parentInvitations,
   });
+  final String ageMode;
+  final String sharedTarget;
   final String childRef;
   final String nickname;
   final String parentNickname;
@@ -2292,6 +2296,8 @@ final class ChildSummary {
   final bool jointNeedsVerification;
   final List<ParentNotice> parentInvitations;
   factory ChildSummary.fromJson(Map<String, dynamic> data) => ChildSummary(
+    ageMode: (data['ageMode'] ?? '') as String,
+    sharedTarget: (data['sharedTarget'] ?? '') as String,
     childRef: data['childRef'] as String,
     nickname: data['nickname'] as String,
     parentNickname: data['parentNickname'] as String,
@@ -2320,6 +2326,8 @@ final class ChildSummary {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'ageMode': ageMode,
+    'sharedTarget': sharedTarget,
     'childRef': childRef,
     'nickname': nickname,
     'parentNickname': parentNickname,
@@ -6663,6 +6671,27 @@ final class MovieFrame {
     'revision': revision,
     'subject': subject,
     'allow': allow,
+  };
+}
+
+final class MyAgeMode {
+  const MyAgeMode({
+    required this.owner,
+    required this.mode,
+    required this.independent,
+  });
+  final String owner;
+  final String mode;
+  final bool independent;
+  factory MyAgeMode.fromJson(Map<String, dynamic> data) => MyAgeMode(
+    owner: data['owner'] as String,
+    mode: data['mode'] as String,
+    independent: data['independent'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'mode': mode,
+    'independent': independent,
   };
 }
 
@@ -11761,6 +11790,12 @@ final class ApiClient {
         body: body.toJson(),
         token: token,
       ),
+    );
+  }
+
+  Future<MyAgeMode> myAgeMode(String token) async {
+    return MyAgeMode.fromJson(
+      await transport.send('GET', '/v1/bindings/age-mode', token: token),
     );
   }
 

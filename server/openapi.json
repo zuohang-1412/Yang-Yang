@@ -3069,6 +3069,11 @@
       "ChildSummary": {
         "additionalProperties": false,
         "properties": {
+          "ageMode": {
+            "default": "",
+            "title": "Agemode",
+            "type": "string"
+          },
           "canInviteElder": {
             "title": "Caninviteelder",
             "type": "boolean"
@@ -3143,6 +3148,11 @@
             },
             "title": "Pendingelderinvitations",
             "type": "array"
+          },
+          "sharedTarget": {
+            "default": "",
+            "title": "Sharedtarget",
+            "type": "string"
           }
         },
         "required": [
@@ -9069,6 +9079,30 @@
           "digest"
         ],
         "title": "MovieFrame",
+        "type": "object"
+      },
+      "MyAgeMode": {
+        "additionalProperties": false,
+        "properties": {
+          "independent": {
+            "title": "Independent",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "mode",
+          "independent"
+        ],
+        "title": "MyAgeMode",
         "type": "object"
       },
       "Nickname": {
@@ -16824,6 +16858,59 @@
           }
         },
         "summary": "Accept"
+      }
+    },
+    "/v1/bindings/age-mode": {
+      "get": {
+        "operationId": "myAgeMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAgeMode"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Age Mode"
       }
     },
     "/v1/bindings/independent": {

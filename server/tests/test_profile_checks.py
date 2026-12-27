@@ -102,6 +102,8 @@ def test_two_same_name_same_birthday_profiles_stay_distinct_and_sources_are_read
     seed(engine, public, family)
     with pytest.raises(ValueError):
         seed(engine, public, family)
+    # 注入生日会改变分龄入口，读操作的基线必须取自注入之后。
+    house = home(client, owner)
     before = snapshot(engine, house)
     review = post(client, owner, CHECK, request_for(house, 1, 0))
     assert [r["childRef"] for r in review["items"]] == refs[::-1]

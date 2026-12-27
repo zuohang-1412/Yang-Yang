@@ -9,6 +9,7 @@ from yangyang.family.models import Family, Membership
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Profile
 
+from .age_mode import age_mode, completed_years
 from .guardian_reviews import reviewable_ids
 from .models import ChildManager, ChildOrigin, HomeJoin, ParentInvitation, ParentLink
 from .parents import ParentNotice, Role, can_start_joint, guardian_versions, valid_manager
@@ -65,6 +66,8 @@ class PendingElderInvitation(Model):
 
 
 class ChildSummary(Model):
+    age_mode: str = ""
+    shared_target: str = ""
     child_ref: UUID
     nickname: str
     parent_nickname: str
@@ -80,7 +83,7 @@ class ChildSummary(Model):
     parent_invitations: list[ParentNotice]
 
 
-def children_for(db: Session, home: Family, me: Profile):
+def children_for(db: Session, home: Family, me: Profile, *, trusted=False):
     child, parent = aliased(Person), aliased(Person)
     primary, joint = aliased(ChildManager), aliased(ChildManager)
     other, adult = aliased(ParentLink), aliased(Person)
@@ -111,6 +114,7 @@ def children_for(db: Session, home: Family, me: Profile):
             viewer.account_id,
             identity.public_id,
             contact.nickname,
+            completed_years(ChildOrigin.birth_date),
             func.statement_timestamp(),
         )
         .select_from(ParentLink)
@@ -187,6 +191,7 @@ def children_for(db: Session, home: Family, me: Profile):
         viewer_id,
         public_id,
         contact_name,
+        years,
         now,
     ) in db.execute(stmt):
         can_send = (
@@ -210,9 +215,22 @@ def children_for(db: Session, home: Family, me: Profile):
                     can_review=reviewable is not None and invite.invitation_id in reviewable,
                 )
             )
+        active = next(
+            (
+                m
+                for m in (manager, co)
+                if trusted and valid_manager(m, now) and m.account_id == viewer_id
+            ),
+            None,
+        )
+        mode = age_mode(years) if active else ""
         result.append(
             ChildSummary(
                 child_ref=ref,
+                age_mode=mode,
+                shared_target=f"{home.family_id}/{ref}/{active.authorization_ref}"
+                if mode == "shared"
+                else "",
                 nickname=name,
                 parent_nickname=owner,
                 parent_role=role,
