@@ -164,6 +164,65 @@ final class AllowMedicine {
   };
 }
 
+final class AllowanceBoard {
+  const AllowanceBoard({
+    required this.choices,
+    required this.tasks,
+    required this.entries,
+  });
+  final List<ChorePeer> choices;
+  final List<ChoreCard> tasks;
+  final List<AllowanceChange> entries;
+  factory AllowanceBoard.fromJson(Map<String, dynamic> data) => AllowanceBoard(
+    choices: (data['choices'] as List)
+        .map((item) => ChorePeer.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    tasks: (data['tasks'] as List)
+        .map((item) => ChoreCard.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    entries: (data['entries'] as List)
+        .map((item) => AllowanceChange.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'choices': choices.map((item) => item.toJson()).toList(),
+    'tasks': tasks.map((item) => item.toJson()).toList(),
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class AllowanceChange {
+  const AllowanceChange({
+    required this.key,
+    required this.peer,
+    required this.action,
+    required this.title,
+    required this.cents,
+  });
+  final String key;
+  final List<WorkReader> peer;
+  final String action;
+  final String title;
+  final int cents;
+  factory AllowanceChange.fromJson(Map<String, dynamic> data) =>
+      AllowanceChange(
+        key: data['key'] as String,
+        peer: (data['peer'] as List)
+            .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        action: data['action'] as String,
+        title: data['title'] as String,
+        cents: data['cents'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'peer': peer.map((item) => item.toJson()).toList(),
+    'action': action,
+    'title': title,
+    'cents': cents,
+  };
+}
+
 final class AnniversaryState {
   const AnniversaryState({required this.version, required this.payload});
   final int version;
@@ -2278,6 +2337,56 @@ final class ChildSummary {
     'parentInvitations': parentInvitations
         .map((item) => item.toJson())
         .toList(),
+  };
+}
+
+final class ChoreCard {
+  const ChoreCard({
+    required this.key,
+    required this.partner,
+    required this.title,
+    required this.state,
+    required this.mine,
+  });
+  final String key;
+  final ChorePeer partner;
+  final String title;
+  final String state;
+  final bool mine;
+  factory ChoreCard.fromJson(Map<String, dynamic> data) => ChoreCard(
+    key: data['key'] as String,
+    partner: ChorePeer.fromJson(data['partner'] as Map<String, dynamic>),
+    title: data['title'] as String,
+    state: data['state'] as String,
+    mine: data['mine'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'partner': partner.toJson(),
+    'title': title,
+    'state': state,
+    'mine': mine,
+  };
+}
+
+final class ChorePeer {
+  const ChorePeer({
+    required this.link,
+    required this.name,
+    required this.asChild,
+  });
+  final WorkReader link;
+  final String name;
+  final bool asChild;
+  factory ChorePeer.fromJson(Map<String, dynamic> data) => ChorePeer(
+    link: WorkReader.fromJson(data['link'] as Map<String, dynamic>),
+    name: data['name'] as String,
+    asChild: data['asChild'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'link': link.toJson(),
+    'name': name,
+    'asChild': asChild,
   };
 }
 
@@ -11721,6 +11830,43 @@ final class ApiClient {
     );
   }
 
+  Future<WeekendBoard> weekendBoard(String token) async {
+    return WeekendBoard.fromJson(
+      await transport.send('GET', '/v1/weekend', token: token),
+    );
+  }
+
+  Future<WeekendBoard> changeWeekend(WeekendChange body, String token) async {
+    return WeekendBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/weekend',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AllowanceBoard> allowanceBoard(String token) async {
+    return AllowanceBoard.fromJson(
+      await transport.send('GET', '/v1/allowance', token: token),
+    );
+  }
+
+  Future<AllowanceBoard> changeAllowance(
+    AllowanceChange body,
+    String token,
+  ) async {
+    return AllowanceBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/allowance',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<LifeScope> changeLifeScope(LifeScope body, String token) async {
     return LifeScope.fromJson(
       await transport.send(
@@ -11976,23 +12122,6 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<WeekendBoard> weekendBoard(String token) async {
-    return WeekendBoard.fromJson(
-      await transport.send('GET', '/v1/weekend', token: token),
-    );
-  }
-
-  Future<WeekendBoard> changeWeekend(WeekendChange body, String token) async {
-    return WeekendBoard.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/weekend',
         body: body.toJson(),
         token: token,
       ),

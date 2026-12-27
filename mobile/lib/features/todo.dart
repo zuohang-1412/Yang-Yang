@@ -1,3 +1,4 @@
+import 'allowance.dart';
 import 'weekend.dart';
 import "card_opening.dart";
 import "pickups.dart";
@@ -1973,6 +1974,7 @@ class TodosState extends State<Todos> with WidgetsBindingObserver {
             const SizedBox(height: 12),
             const Text('待完成', style: Leaf.title),
             if (serverRecordsEnabled) WeekendLink(widget.repo, widget.owner),
+            if (serverRecordsEnabled) AllowanceLink(widget.repo, widget.owner),
             if (serverRecordsEnabled) PickupLink(widget.repo, widget.owner),
             if (serverRecordsEnabled) EnrollmentLink(widget.repo, widget.owner),
             if (message.isNotEmpty) Text(message),

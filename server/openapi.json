@@ -218,6 +218,82 @@
         "title": "AllowMedicine",
         "type": "object"
       },
+      "AllowanceBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChorePeer"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AllowanceChange"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ChoreCard"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices",
+          "tasks",
+          "entries"
+        ],
+        "title": "AllowanceBoard",
+        "type": "object"
+      },
+      "AllowanceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "cents": {
+            "maximum": 999999999.0,
+            "minimum": 0.0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "key": {
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "peer": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "maxItems": 1,
+            "title": "Peer",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 48,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "peer",
+          "action",
+          "title",
+          "cents"
+        ],
+        "title": "AllowanceChange",
+        "type": "object"
+      },
       "AnniversaryState": {
         "additionalProperties": false,
         "properties": {
@@ -3084,6 +3160,63 @@
           "parentInvitations"
         ],
         "title": "ChildSummary",
+        "type": "object"
+      },
+      "ChoreCard": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/ChorePeer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "partner",
+          "title",
+          "state",
+          "mine"
+        ],
+        "title": "ChoreCard",
+        "type": "object"
+      },
+      "ChorePeer": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "title": "Aschild",
+            "type": "boolean"
+          },
+          "link": {
+            "$ref": "#/components/schemas/WorkReader"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "name",
+          "asChild"
+        ],
+        "title": "ChorePeer",
         "type": "object"
       },
       "ClinicInput": {
@@ -14960,6 +15093,140 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/allowance": {
+      "get": {
+        "operationId": "allowanceBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "changeAllowance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowanceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
+      }
+    },
     "/v1/archive/texts": {
       "get": {
         "operationId": "archiveTexts",
