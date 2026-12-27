@@ -1,3 +1,4 @@
+import '../../habit_values.dart';
 import '../../week_book.dart';
 import '../../health_log.dart';
 import '../../preparation_record.dart';
@@ -722,6 +723,42 @@ class IdentityRepository {
       return null;
     }
     return binding.substring(prefix.length);
+  }
+
+  String _dayPrefix(String owner) =>
+      '$_scope.privateDay.${sha256.convert(utf8.encode(owner))}.';
+
+  Future<Map<String, String>> privateDay(
+    String owner,
+    String day, {
+    String? field,
+    String? value,
+  }) async {
+    final revision = sessionRevision.value;
+    final mode = await authenticatedOwner(
+      owner,
+      (api, token) => api.myAgeMode(token),
+    );
+    if (mode.owner != owner ||
+        !{'school', 'teen', 'ordinary'}.contains(mode.mode)) {
+      throw const ApiFailure('sign_in_required');
+    }
+    final key = '${_dayPrefix(owner)}$day';
+    late Map<String, String> data;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final raw = await _store.read(key: key);
+      data = raw == null
+          ? <String, String>{}
+          : Map<String, String>.from(jsonDecode(raw) as Map);
+      await _verifyOwner(owner, revision);
+      if (field != null && value != null) {
+        data = habitValues(data, field, value);
+        await _store.write(key: key, value: jsonEncode(data));
+        await _verifyOwner(owner, revision);
+      }
+    });
+    return data;
   }
 
   Future<PersonalStage> personalStage(
@@ -2601,8 +2638,20 @@ class IdentityRepository {
         await _store.delete(key: _localKey(owner));
       }
     } finally {
-      // A delayed closure receipt belongs to the submitting account only.
-      if (clearChatFor != null) await ChatVault.eraseFor(clearChatFor);
+      try {
+        if (closed && clearChatFor != null) {
+          final prefix = _dayPrefix(clearChatFor);
+          for (final key
+              in (await _store.readAll()).keys
+                  .where((key) => key.startsWith(prefix))
+                  .toList()) {
+            await _store.delete(key: key);
+          }
+        }
+      } finally {
+        // A delayed closure receipt belongs to the submitting account only.
+        if (clearChatFor != null) await ChatVault.eraseFor(clearChatFor);
+      }
     }
   });
 
