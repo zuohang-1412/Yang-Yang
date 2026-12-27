@@ -85,6 +85,11 @@ class _Closure extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path == '/v1/bindings/age-mode') {
+      expect(method, 'GET');
+      expect(body, isNull);
+      return {'owner': 'owner', 'mode': 'teen', 'independent': false};
+    }
     expect(path, '/v1/me/closure/decision');
     return {'submitted': true, 'report': 'fixture'};
   }
@@ -164,6 +169,10 @@ class _Vault implements FlutterSecureStorage {
   final pending = Completer<void>();
   @override
   dynamic noSuchMethod(Invocation call) {
+    if (call.memberName == #readAll) {
+      if (failure == #readAll) throw StateError('fixture');
+      return Future.value(Map.of(data));
+    }
     final key = call.namedArguments[#key] as String;
     if (key.endsWith(target) && call.memberName == failure) {
       throw StateError('fixture');
@@ -778,6 +787,27 @@ void main() {
     repo = IdentityRepository(ApiClient(link), vault);
     revision = IdentityRepository.sessionRevision.value;
   });
+
+  for (final failure in [#readAll, #delete]) {
+    test('注销后手记清理故障仍清除会话并报告错误 $failure', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = _Closure();
+      addTearDown(api.close);
+      final closing = IdentityRepository(ApiClient(api), vault);
+      await closing.privateDay('owner', '2026-12-25', field: '心情', value: '轻松');
+      vault.target = '.2026-12-25';
+      vault.failure = failure;
+      await expectLater(
+        closing.decideClosure(
+          const Decision(ticket: 'fixture', confirmed: true),
+        ),
+        throwsStateError,
+      );
+      expect(vault.data.containsKey(IdentityRepository.sessionKey), isFalse);
+      expect(vault.data.containsKey(IdentityRepository.bindingKey), isFalse);
+      expect(vault.data['personal.record'], 'keep');
+    });
+  }
 
   testWidgets('同步刷新保留输入并在确认前核对另一作者相近记录', (t) async {
     final link = _Choices();

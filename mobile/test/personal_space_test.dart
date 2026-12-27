@@ -38,6 +38,16 @@ void main() {
     requests = [];
     var nickname = '小明', avatar = '';
     final client = MockClient((request) async {
+      if (request.url.path.endsWith('/age-mode')) {
+        return Response(
+          jsonEncode({
+            'owner': await repository.diaryOwner(),
+            'mode': 'ordinary',
+            'independent': true,
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/v1/me/records/overview' &&
           request.method == 'POST') {
         return Response('{"todayTasks":0,"tasks":[],"recent":[]}', 200);
@@ -108,11 +118,20 @@ void main() {
   });
   test('收到注销成功回执后清理当前账号资料，不影响他人', () async {
     await bind(other);
+    const day = '2026-12-26';
+    await repository.privateDay(other, day, field: '心情', value: '平静');
     await repository.pickupRule(other, save: 'other');
     await repository.saveLocalProfile(other, const LocalProfile(city: '另一个城市'));
     await bind(owner);
     await repository.saveLocalProfile(owner, const LocalProfile(city: '原城市'));
     expect(await repository.pickupRule(owner), isNull);
+    await repository.privateDay(
+      owner,
+      '2026-12-25',
+      field: '运动实际',
+      value: '37',
+    );
+    await repository.privateDay(owner, day, field: '心情', value: '开心');
     await repository.pickupRule(owner, save: 'owner');
     await repository.decideClosure(
       const Decision(ticket: 'fixture', confirmed: true),
@@ -120,8 +139,11 @@ void main() {
     expect(await repository.diaryOwner(), isNull);
     await bind(owner);
     expect(await repository.pickupRule(owner), isNull);
+    expect(await repository.privateDay(owner, '2026-12-25'), isEmpty);
+    expect(await repository.privateDay(owner, day), isEmpty);
     expect((await repository.localProfile(owner)).city, isEmpty);
     await bind(other);
+    expect((await repository.privateDay(other, day))['心情'], '平静');
     expect(await repository.pickupRule(other), 'other');
     expect((await repository.localProfile(other)).city, '另一个城市');
   });

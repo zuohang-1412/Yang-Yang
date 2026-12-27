@@ -1,3 +1,4 @@
+import '../../habits.dart';
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
 import '../../reading_plan.dart';
@@ -601,6 +602,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       }
                                     },
                             ),
+                        if (const {
+                          'school',
+                          'teen',
+                          'ordinary',
+                        }.contains(_age?.mode))
+                          DayLink(widget.repository, profile.yangyangId),
                         // The local-only build has no central add button or My tab.
                         if (!serverRecordsEnabled) ...[
                           const SizedBox(height: 9),
