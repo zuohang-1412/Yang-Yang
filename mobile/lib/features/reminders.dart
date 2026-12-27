@@ -17,6 +17,7 @@ import 'backup_manifest.dart';
 import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
+import 'envelope.dart';
 import 'diary.dart'
     show
         videoCover,
@@ -314,10 +315,13 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     _watchTodoSession();
     watchAnniversarySession();
     letterChanges.addListener(checkLetters);
+    envelopeChanges.addListener(checkEnvelopes);
+    IdentityRepository.receiptScope.addListener(hideEnvelopes);
     load();
   }
 
   void clear() {
+    hideEnvelopes();
     timer?.cancel();
     setState(() {
       generation++;
@@ -337,6 +341,8 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   @override
   void dispose() {
     letterChanges.removeListener(checkLetters);
+    envelopeChanges.removeListener(checkEnvelopes);
+    IdentityRepository.receiptScope.removeListener(hideEnvelopes);
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(clear);
@@ -346,6 +352,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
+      hideEnvelopes();
       checkId++;
       setState(() => hasLetter = false);
       generation++;
@@ -699,6 +706,33 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   }
 
   int checkId = 0;
+  bool hasEnvelope = false;
+  int envelopeTicket = 0;
+  void hideEnvelopes() {
+    envelopeTicket++;
+    if (hasEnvelope) {
+      setState(() => hasEnvelope = false);
+      changed?.call();
+    }
+  }
+
+  Future<void> checkEnvelopes() async {
+    hideEnvelopes();
+    if (!active) return;
+    final id = envelopeTicket, owner = widget.owner;
+    try {
+      if (await envelopesDue(widget.repo, owner) &&
+          active &&
+          envelopeTicket == id &&
+          widget.owner == owner) {
+        setState(() => hasEnvelope = true);
+        changed?.call();
+      }
+    } catch (_) {
+      return;
+    }
+  }
+
   bool hasLetter = false;
   Future<void> checkLetters() async {
     if (!active) return;
@@ -722,6 +756,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   Future<void> refresh() async {
     checkLetters();
+    checkEnvelopes();
     if (!active || !ready || busy) return;
     final ticket = controls;
     busy = true;
@@ -825,7 +860,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     onPressed: ready && valid ? open : null,
     icon: Badge(
       isLabelVisible:
-          (valid && hasLetter) ||
+          (valid && (hasLetter || hasEnvelope)) ||
           pendingDrafts.isNotEmpty ||
           counts.values.any((n) => n > 0),
       child: const Icon(Icons.notifications_outlined),
@@ -993,6 +1028,20 @@ class _SettingsState extends State<_Settings> {
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (b.hasEnvelope)
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            Envelopes(b.widget.repo, b.widget.owner),
+                      ),
+                    );
+                    if (mounted) b.checkEnvelopes();
+                  },
+                  child: const Text('有信封到期，请本人核对'),
+                ),
               if (b.hasLetter)
                 TextButton(
                   onPressed: () async {

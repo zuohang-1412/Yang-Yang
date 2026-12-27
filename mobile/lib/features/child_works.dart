@@ -397,6 +397,15 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                   ),
                   child: const Text('兴趣档案'),
                 ),
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => Envelopes(widget.repo, widget.owner),
+                    ),
+                  ),
+                  child: const Text('未来信封'),
+                ),
                 const Text('收到的作品', style: Leaf.title),
                 if (b.received.isEmpty) const Text('还没有收到作品'),
                 for (final w in b.received)
