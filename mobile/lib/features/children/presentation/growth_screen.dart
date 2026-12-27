@@ -81,15 +81,41 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
   final vaccinations = <String, VaccinationInput>{};
   static const labels = {'walk': '散步', 'read': '共读'};
 
-  Future<void> teeth(GrowthCard c) async {
+  Future<void> teeth(GrowthCard c, {bool change = false}) async {
     late ToothInput input;
-    if (!await confirm((_) => TeethDialog(c, (v) => input = v))) return;
+    if (!await confirm(
+      (_) => TeethDialog(c, (v) => input = v, change: change),
+    )) {
+      return;
+    }
+    if (change &&
+        !await confirm(
+          (context) => AlertDialog(
+            title: const Text('核对换牙记录'),
+            content: Text(
+              '${c.child} · ${toothName(input.position)}\n${input.event == "loss" ? "乳牙脱落" : "恒牙萌出"} ${input.day}\n保存后无法修改日期或牙位。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('确认保存'),
+              ),
+            ],
+          ),
+        )) {
+      return;
+    }
     await refresh(
       submit: () async {
         try {
           await ref
               .read(identityProvider)
               .authenticated((api, t) => api.saveTooth(input, t));
+          if (change) return '已保存换牙，请在乳牙图核对';
           return '已保存长牙，请在乳牙图核对';
         } on ApiFailure catch (e) {
           if (e.code == 'growth_unavailable') return '牙位或权限已变化，请重开核对';
@@ -472,6 +498,12 @@ class _GrowthState extends ReviewScreenState<GrowthScreen, GrowthList> {
                             OutlinedButton(
                               onPressed: busy ? null : () => teeth(c),
                               child: const Text('记长牙'),
+                            ),
+                            OutlinedButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => teeth(c, change: true),
+                              child: const Text('记换牙'),
                             ),
                             OutlinedButton(
                               onPressed: busy ? null : () => clinic(c),

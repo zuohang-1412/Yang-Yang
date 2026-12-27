@@ -42,7 +42,7 @@ void main() {
   setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
   });
-  testWidgets('乳牙定位、更正、丢回执与冷启', (t) async {
+  testWidgets('乳牙更正、脱落、冷启补填恒牙与丢回执', (t) async {
     t.testTextInput.register();
     addTearDown(t.testTextInput.unregister);
     const vault = FlutterSecureStorage(
@@ -194,11 +194,59 @@ void main() {
     await hit('上右2✓');
     await see('原日期 2025-03-02');
     await hit('关闭牙位图');
+    await hit('记换牙');
+    await hit('下右3✓');
+    await see('上左1 · 乳牙长出 2025-02-04 · 我');
+    await see('下右3 · 更正 2025-02-05 · 我');
+    if (!cold) {
+      await t.enterText(find.byType(TextFormField), '2025-02-03');
+      await hit('保存脱落');
+      await see('不能早于');
+      await t.enterText(find.byType(TextFormField), '2026-01-04');
+      await hit('保存脱落');
+      await see('保存后无法修改');
+      await hit('确认保存');
+      await see('已保存换牙');
+      await hit('记换牙');
+      await hit('下右3✓');
+    }
+    await see('下右3 · 乳牙脱落 2026-01-04 · 我');
+    await see('恒牙萌出可日后补填');
+    if (cold) {
+      await t.enterText(find.byType(TextFormField), '2026-02-10');
+      await hit('保存萌出');
+      await see('保存后无法修改');
+      await hit('确认保存');
+      await see('未收到回执');
+      await hit('记换牙');
+      await hit('下右3✓');
+      await see('下右3 · 恒牙萌出 2026-02-10 · 我');
+      await see('下右3 · 乳牙脱落 2026-01-04 · 我');
+      await see('上左1 · 乳牙长出 2025-02-04 · 我');
+    }
+    await hit('上右2✓');
+    expect(find.textContaining('2026-01-04'), findsNothing);
+    await see('保存脱落');
+    await hit('关闭牙位图');
     await hit('小麦');
     await see('小麦 · 代管中');
     await hit('记长牙');
     expect(find.text('下右3'), findsOneWidget);
     expect(find.text('上右2'), findsOneWidget);
     await hit('关闭牙位图');
+    if (cold) {
+      await repo.signOut();
+      await testAccount(
+        repo,
+        const String.fromEnvironment('OTHER_PHONE'),
+        '虚构阿禾',
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(
+        (await repo.authenticated((api, t) => api.myGrowth(t))).items,
+        isEmpty,
+      );
+    }
   });
 }

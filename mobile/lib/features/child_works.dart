@@ -3,6 +3,15 @@ part of 'diary.dart';
 Widget myProfile(IdentityRepository repo, String owner) =>
     _ChildWorks(repo, owner, const [], profile: true);
 
+String _growthDay(HealthMoment moment) {
+  for (final raw in [moment.occurred, moment.recorded]) {
+    if (raw.length >= 10 && DateTime.tryParse(raw) != null) {
+      return raw.substring(0, 10);
+    }
+  }
+  return '日期未记录';
+}
+
 class _ChildWorks extends StatefulWidget {
   const _ChildWorks(
     this.repo,
@@ -301,7 +310,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                         '基础资料 · 小名和出生日期在建档时填写。现在昵称由你自己改，家长不能在这里改生日、手机号或密码。',
                       ),
                       const Text(
-                        '本家成长代记 · 家长可按权限记录散步、阅读、身高、体重和接种情况。代记单独保存在家庭里。',
+                        '本家成长代记 · 家长可按权限记录散步、阅读、身高、体重、长牙、换牙和接种情况。代记单独保存在家庭里。',
                       ),
                       const Text(
                         '我的私人日记 · 代管不会让家长看到你的日记。撤回一篇分享后，你仍能读写，家长的代管权限不变。',
@@ -314,9 +323,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                 for (final m in growth)
                   ListTile(
                     title: Text(m.value),
-                    subtitle: Text(
-                      '${m.author} · ${m.recorded.substring(0, 10)}',
-                    ),
+                    subtitle: Text('${m.author} · ${_growthDay(m)}'),
                   ),
                 const Divider(),
                 const Text('本人文字日记', style: Leaf.title),

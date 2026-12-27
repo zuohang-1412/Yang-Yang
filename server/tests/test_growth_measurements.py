@@ -196,7 +196,7 @@ def test_clinic(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0091")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0109"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0110"
         assert conn.execute(
             text(
                 "select day from clinic_changes where member_ref=("
@@ -260,7 +260,7 @@ def test_teeth(client, engine):
         {"position": p, "day": first["day"]} for p in [moved["position"], "UL1"]
     ]
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0109"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0110"
         rows = conn.execute(
             text(
                 "select revision,source,position,day from tooth_changes where member_ref="
@@ -306,3 +306,130 @@ def test_reading_activity(client, engine):
     assert entry["fact"] == "亲子共读 · 猜猜下一页 · 孩子说「小熊在找家」"
     post(client, user, url, {"ticket": body["ticket"], "requestId": str(uuid4())})
     assert card()["entries"][0]["fact"] == "亲子共读 · 猜猜下一页"
+
+
+def test_tooth_change(client, engine):
+    other, user, _, kid, _ = setup_join(client, engine, 7239)
+
+    def card(who=user):
+        return client.get("/v1/growth", headers=bearer(who)).json()["items"][0]
+
+    url = "/v1/growth/tooth"
+    first = {
+        "ticket": card()["ticket"],
+        "requestId": str(uuid4()),
+        "revision": 0,
+        "source": "",
+        "position": "UL1",
+        "day": "2020-01-01",
+    }
+    post(client, user, url, first)
+    loss = first | {
+        "source": "UL1",
+        "revision": 1,
+        "event": "loss",
+        "requestId": str(uuid4()),
+        "day": "2025-02-01",
+    }
+    for bad in [{"event": "permanent"}, {"position": "UL2"}, {"source": ""}, {"day": "2019-12-31"}]:
+        post(client, user, url, loss | bad, 409)
+    for bad in [{"event": "unknown"}, {"day": "2025-02-29"}, {"day": "2099-01-01"}]:
+        post(client, user, url, loss | bad, 422)
+    post(client, other, url, loss, 409)
+    assert not card(other)["toothHistory"]
+
+    def send(body):
+        return client.post(url, json=body, headers=bearer(user)).status_code
+
+    attempts = [loss, loss | {"requestId": str(uuid4()), "day": "2025-02-02"}]
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(send, attempts))
+    assert sorted(codes) == [200, 409]
+    loss = attempts[codes.index(200)]
+    before = card()["toothHistory"]
+    assert [e["event"] for e in before] == ["milk", "loss"]
+    assert all(e["recorder"] for e in before)
+    new = loss | {
+        "requestId": str(uuid4()),
+        "revision": 2,
+        "event": "permanent",
+        "day": "2025-03-01",
+    }
+    for bad in [{"event": "loss"}, {"event": ""}, {"day": "2025-01-31"}, {"position": "UR2"}]:
+        post(client, user, url, new | bad, 409)
+    post(client, user, url, new)
+    post(client, user, url, loss)
+    post(client, user, url, new)
+    post(client, user, url, new | {"day": "2025-03-02"}, 409)
+    post(client, user, url, new | {"revision": 3, "requestId": str(uuid4())}, 409)
+    final = card()
+    assert final["toothHistory"][:-1] == before
+    assert final["toothHistory"][-1]["event"] == "permanent"
+    assert final["teeth"] == [{"position": "UL1", "day": first["day"]}]
+    with engine.begin() as conn:
+        conn.execute(text("update child_managers set ends_at=now() where child_id=:k"), {"k": kid})
+    post(client, user, url, new, 409)
+    assert not client.get("/v1/growth", headers=bearer(user)).json()["items"]
+
+
+def test_upgrade_teeth(client, engine):
+    cfg = Config("alembic.ini")
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0109")
+    _, user, _, kid, _ = setup_join(client, engine, 7239)
+    with engine.begin() as conn:
+        ref, actor = conn.execute(
+            text("""select m.member_ref,c.account_id from memberships m
+            join child_managers c on c.child_id=m.person_id where c.child_id=:kid"""),
+            {"kid": kid},
+        ).one()
+        for rev, (source, position, day) in enumerate(
+            [("", "UL1", "2019-01-01"), ("UL1", "UL2", "2019-02-01"), ("", "UL1", "2019-03-01")], 1
+        ):
+            conn.execute(
+                text("""insert into tooth_changes(member_ref,revision,author,operation,source,position,day)
+                values(:ref,:rev,:actor,:op,:source,:position,:day)"""),
+                {
+                    "ref": ref,
+                    "rev": rev,
+                    "actor": actor,
+                    "op": uuid4(),
+                    "source": source,
+                    "position": position,
+                    "day": day,
+                },
+            )
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+
+    def card():
+        return client.get("/v1/growth", headers=bearer(user)).json()["items"][0]
+
+    old = card()["toothHistory"]
+    assert [(e["currentPosition"], e["position"], e["day"], e["recorder"]) for e in old] == [
+        ("UL2", "UL1", "2019-01-01", "我"),
+        ("UL2", "UL2", "2019-02-01", "我"),
+        ("UL1", "UL1", "2019-03-01", "我"),
+    ]
+    for rev, event in enumerate(["loss", "permanent"], 3):
+        post(
+            client,
+            user,
+            "/v1/growth/tooth",
+            {
+                "ticket": card()["ticket"],
+                "requestId": str(uuid4()),
+                "source": "UL2",
+                "position": "UL2",
+                "event": event,
+                "revision": rev,
+                "day": "2025-01-01",
+            },
+        )
+        facts = card()["toothHistory"]
+        assert facts[:2] == old[:2] and facts[-1] == old[-1] and facts[-2]["event"] == event
+    with pytest.raises(RuntimeError, match="换牙"), engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0109")
+    assert card()["toothHistory"] == facts

@@ -50,7 +50,14 @@ class Tooth(Model):
     day: str
 
 
+class ToothEvent(Tooth):
+    current_position: str
+    event: str
+    recorder: str
+
+
 class GrowthCard(Model):
+    tooth_history: list[ToothEvent] = []  # noqa: RUF012 - Pydantic 为每张卡复制默认列表
     reading_target: str = ""
     teeth: list[Tooth]
     tooth_revision: int
@@ -303,12 +310,25 @@ def growth(request: Request, current: Current, db: DB) -> GrowthList:
             .where(Membership.person_id == member.person_id)
         )
         latest = latest_clinic(db, member.member_ref)
-        chart, revision = tooth_chart(db, member.member_ref)
+        chart, revision, paths = tooth_chart(db, member.member_ref)
         manager = db.get(ChildManager, (member.person_id, current[1].account_id))
         items.append(
             GrowthCard(
                 reading_target=f"{home.family_id}/{member.member_ref}/{manager.authorization_ref}",
-                teeth=list(chart.values()),
+                teeth=[Tooth(position=p, day=row.day.isoformat()) for p, row in chart.items()],
+                tooth_history=[
+                    ToothEvent(
+                        current_position=p,
+                        position=row.position,
+                        day=row.day.isoformat(),
+                        event=row.event,
+                        recorder=timeline_recorder(
+                            request.app.state.key, member, row.author, names
+                        ),
+                    )
+                    for p, rows in paths.items()
+                    for row in rows
+                ],
                 tooth_revision=revision,
                 clinic_day=latest.day.isoformat() if latest and latest.day else "",
                 clinic_revision=latest.revision if latest else 0,
@@ -591,23 +611,42 @@ def change_clinic(body: ClinicInput, request: Request, current: Current, db: DB)
 
 
 class ToothInput(ClinicInput):
+    event: str = ""
     source: str
     position: str
 
 
-def tooth_chart(db, ref, *, include_source=False):
+def tooth_chart(db, ref):
+    # 更正沿用原牙的路径，释放后再用的牙位从空历史开始。
     chart = {}
+    paths = {}
     revision = 0
     for row in db.scalars(
         select(ToothChange).where(ToothChange.member_ref == ref).order_by(ToothChange.revision)
     ):
-        if row.source:
-            del chart[row.source]
-        chart[row.position] = (
-            row if include_source else Tooth(position=row.position, day=row.day.isoformat())
-        )
+        if row.event == "milk":
+            if row.source:
+                del chart[row.source]
+            paths[row.position] = paths.pop(row.source) if row.source else []
+            chart[row.position] = row
+        paths[row.position].append(row)
         revision = row.revision
-    return chart, revision
+    return chart, revision, paths
+
+
+def valid_transition(body, paths, day):
+    if not body.source:
+        return not body.event and body.position not in paths
+    if body.source not in paths:
+        return False
+    last = paths[body.source][-1]
+    if not body.event:
+        return last.event == "milk" and (body.position == body.source or body.position not in paths)
+    return (
+        body.source == body.position
+        and day >= last.day
+        and (last.event, body.event) in {("milk", "loss"), ("loss", "permanent")}
+    )
 
 
 @router.post("/growth/tooth", operation_id="saveTooth")
@@ -622,6 +661,7 @@ def save_tooth(body: ToothInput, request: Request, current: Current, db: DB) -> 
         day.isoformat() != body.day
         or day.year < 1900
         or day > datetime.now(ZoneInfo("Asia/Shanghai")).date()
+        or body.event not in ("", "loss", "permanent")
         or not re.fullmatch("[UL][LR][1-5]", body.position)
     ):
         raise HTTPException(422, "invalid_tooth")
@@ -629,16 +669,14 @@ def save_tooth(body: ToothInput, request: Request, current: Current, db: DB) -> 
         if not hmac.compare_digest(ticket.encode(), body.ticket.encode()):
             continue
         ref = member.member_ref
-        chart, revision = tooth_chart(db, ref)
+        _, revision, paths = tooth_chart(db, ref)
+        event = body.event or "milk"
         # 同一张图每版只追加一次。旧回执只核对原操作，不回写当前位置。
-        if (
-            revision == body.revision
-            and (not body.source or body.source in chart)
-            and (body.position not in chart or body.position == body.source)
-        ):
+        if revision == body.revision and valid_transition(body, paths, day):
             db.execute(
                 insert(ToothChange)
                 .values(
+                    event=event,
                     member_ref=ref,
                     revision=revision + 1,
                     author=actor,
@@ -658,6 +696,7 @@ def save_tooth(body: ToothInput, request: Request, current: Current, db: DB) -> 
             saved
             and saved.member_ref == ref
             and saved.revision == body.revision + 1
+            and saved.event == event
             and saved.source == body.source
             and saved.position == body.position
             and saved.day == day

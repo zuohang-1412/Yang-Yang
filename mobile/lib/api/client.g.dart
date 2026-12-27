@@ -4150,6 +4150,7 @@ final class Grant {
 
 final class GrowthCard {
   const GrowthCard({
+    this.toothHistory = const [],
     this.readingTarget = '',
     required this.teeth,
     required this.toothRevision,
@@ -4163,6 +4164,7 @@ final class GrowthCard {
     required this.ticket,
     required this.entries,
   });
+  final List<ToothEvent> toothHistory;
   final String readingTarget;
   final List<Tooth> teeth;
   final int toothRevision;
@@ -4176,6 +4178,9 @@ final class GrowthCard {
   final String ticket;
   final List<GrowthRecord> entries;
   factory GrowthCard.fromJson(Map<String, dynamic> data) => GrowthCard(
+    toothHistory: ((data['toothHistory'] ?? const []) as List)
+        .map((item) => ToothEvent.fromJson(item as Map<String, dynamic>))
+        .toList(),
     readingTarget: (data['readingTarget'] ?? '') as String,
     teeth: (data['teeth'] as List)
         .map((item) => Tooth.fromJson(item as Map<String, dynamic>))
@@ -4194,6 +4199,7 @@ final class GrowthCard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'toothHistory': toothHistory.map((item) => item.toJson()).toList(),
     'readingTarget': readingTarget,
     'teeth': teeth.map((item) => item.toJson()).toList(),
     'toothRevision': toothRevision,
@@ -9920,12 +9926,42 @@ final class Tooth {
   Map<String, dynamic> toJson() => {'position': position, 'day': day};
 }
 
+final class ToothEvent {
+  const ToothEvent({
+    required this.position,
+    required this.day,
+    required this.currentPosition,
+    required this.event,
+    required this.recorder,
+  });
+  final String position;
+  final String day;
+  final String currentPosition;
+  final String event;
+  final String recorder;
+  factory ToothEvent.fromJson(Map<String, dynamic> data) => ToothEvent(
+    position: data['position'] as String,
+    day: data['day'] as String,
+    currentPosition: data['currentPosition'] as String,
+    event: data['event'] as String,
+    recorder: data['recorder'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'position': position,
+    'day': day,
+    'currentPosition': currentPosition,
+    'event': event,
+    'recorder': recorder,
+  };
+}
+
 final class ToothInput {
   const ToothInput({
     required this.ticket,
     required this.requestId,
     required this.revision,
     required this.day,
+    this.event = '',
     required this.source,
     required this.position,
   });
@@ -9933,6 +9969,7 @@ final class ToothInput {
   final String requestId;
   final int revision;
   final String day;
+  final String event;
   final String source;
   final String position;
   factory ToothInput.fromJson(Map<String, dynamic> data) => ToothInput(
@@ -9940,6 +9977,7 @@ final class ToothInput {
     requestId: data['requestId'] as String,
     revision: data['revision'] as int,
     day: data['day'] as String,
+    event: (data['event'] ?? '') as String,
     source: data['source'] as String,
     position: data['position'] as String,
   );
@@ -9948,6 +9986,7 @@ final class ToothInput {
     'requestId': requestId,
     'revision': revision,
     'day': day,
+    'event': event,
     'source': source,
     'position': position,
   };

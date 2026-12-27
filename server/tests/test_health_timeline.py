@@ -35,6 +35,21 @@ def test_person_history(client, engine):
             "confirmed": True,
         },
     )
+    for rev, event in enumerate(["", "loss", "permanent"]):
+        post(
+            client,
+            parent,
+            "/v1/growth/tooth",
+            {
+                "ticket": card()["ticket"],
+                "requestId": str(uuid4()),
+                "source": "UL2" if rev else "",
+                "position": "UL2",
+                "event": event,
+                "revision": rev,
+                "day": f"2025-0{rev + 1}-01",
+            },
+        )
     with engine.begin() as c:
         a = actor_id(c, kid)
         p = c.scalar(
@@ -63,7 +78,13 @@ def test_person_history(client, engine):
     }
     post(client, kid, "/v1/health", request)
     before = read(kid)["items"]
-    assert len(before) == 2
+    assert len(before) == 5
+    assert [e["occurred"] for e in before if "UL2" in e["value"]] == [
+        "2025-01-01",
+        "2025-02-01",
+        "2025-03-01",
+    ]
+    assert all(e["author"].startswith("记录人 ") for e in before if "UL2" in e["value"])
     post(
         client,
         kid,
