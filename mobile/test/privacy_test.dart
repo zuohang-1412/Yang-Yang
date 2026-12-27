@@ -11,6 +11,22 @@ import 'package:yangyang/app/yangyang_app.dart';
 void main() {
   const key = 'yangyang.device.display.v1';
   const app = ProviderScope(child: YangYangApp());
+  testWidgets('未开启应用锁也在会话切换时清除解码图片', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    final provider = MemoryImage(
+      (await rootBundle.load('assets/bud.png')).buffer.asUint8List(),
+    );
+    await t.runAsync(
+      () => precacheImage(provider, t.element(find.byType(MaterialApp))),
+    );
+    await t.pump();
+    expect(imageCache.containsKey(provider), isTrue);
+    IdentityRepository.sessionRevision.value++;
+    expect(imageCache.containsKey(provider), isFalse);
+    expect(imageCache.statusForKey(provider).live, isFalse);
+  });
   testWidgets('首次读取失败和已锁冷启动都不可见', (t) async {
     for (final value in ['invalid', '-1', '16', '1']) {
       FlutterSecureStorage.setMockInitialValues({key: value});

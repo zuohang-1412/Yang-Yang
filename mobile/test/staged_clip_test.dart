@@ -90,7 +90,7 @@ void main() {
   });
 
   test('选视频和预览不写记录，失败可从头重试，保存后释放同一暂存句柄', () async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     messenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

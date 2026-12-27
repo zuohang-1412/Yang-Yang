@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,8 @@ const _owner = 'YY0000000001';
 const _body = '正文只在阅读时可见';
 
 class _Board extends Transport {
+  Completer<void>? delay;
+  bool requested = false;
   bool received = false;
   String? receivedContent;
   List<LetterInfo> envelopes = const [];
@@ -33,6 +35,8 @@ class _Board extends Transport {
       return {'here': 'session', 'devices': [], 'items': []};
     }
     if (path != '/v1/life') throw const ApiFailure('network');
+    requested = true;
+    if (delay != null) await delay!.future;
     return {
       'items': [
         if (received)
@@ -65,7 +69,9 @@ class _Board extends Transport {
 }
 
 class _Account extends IdentityRepository {
-  _Account(this.api) : super(api, const FlutterSecureStorage());
+  final String id;
+  _Account(this.api, [this.id = _owner])
+    : super(api, const FlutterSecureStorage());
   final ApiClient api;
   @override
   Future<T> authenticatedOwner<T>(
@@ -73,7 +79,7 @@ class _Account extends IdentityRepository {
     Future<T> Function(ApiClient, String) request,
   ) => authenticated(request);
   @override
-  Future<String?> diaryOwner() async => _owner;
+  Future<String?> diaryOwner() async => id;
   @override
   Future<T> authenticated<T>(Future<T> Function(ApiClient, String) request) =>
       request(api, 'session');
@@ -90,7 +96,7 @@ Future<void> _start(
   bool tasks = false,
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
-  final dir = Directory.systemTemp.createTempSync();
+  final dir = createLocalRecordFixture();
   const channel = MethodChannel('yangyang/epoch');
   final messenger = t.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
@@ -204,6 +210,88 @@ Future<void> _hit(WidgetTester t, Finder target) async {
 }
 
 void main() {
+  if (serverRecordsEnabled) {
+    testWidgets('账号版换号关闭搜索并清除未提交查询，保留本人日记', checkPrivateSearch);
+    testWidgets('旧页迟到的家庭文字和缩略图不回显，新账号可阅读自己的记录', (t) async {
+      final pending = Completer<void>();
+      final old = _Board()
+        ..received = true
+        ..delay = pending;
+      final image = Completer<Uint8List?>();
+      final revision = IdentityRepository.sessionRevision.value;
+      await _start(t, old);
+      expect(old.requested, isTrue);
+      final bytes = (await rootBundle.load('assets/bud.png')).buffer
+          .asUint8List();
+      final oldPhoto = StoryPhoto(
+        photo: null,
+        digest: null,
+        thumbnail: true,
+        active: () => revision == IdentityRepository.sessionRevision.value,
+        loadBytes: (_) => image.future,
+      );
+      final photoKey = GlobalKey();
+      final overlay = Overlay.of(t.element(find.byType(Diary)));
+      final entry = OverlayEntry(
+        builder: (_) => SizedBox(key: photoKey, child: oldPhoto),
+      );
+      overlay.insert(entry);
+      await t.pump();
+      expect(find.byIcon(Icons.image_outlined), findsWidgets);
+      IdentityRepository.sessionRevision.value++;
+      await t.pump();
+      pending.complete();
+      image.complete(bytes);
+      await t.pumpAndSettle();
+      expect(find.text('纸船', skipOffstage: false), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(photoKey),
+          matching: find.byType(RawImage),
+        ),
+        findsNothing,
+      );
+      entry.remove();
+      entry.dispose();
+      const next = 'YY0000000002';
+      await diaryRows(
+        next,
+        append: {
+          'kind': '日记',
+          'title': '新家散步',
+          'body': '新家小桥',
+          'time': DateTime.now().toIso8601String(),
+          'author': next,
+          'subject': '自己',
+        },
+      );
+      final repo = _Account(ApiClient(_Board()), next);
+      await t.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            identityProvider.overrideWithValue(repo),
+            letterRepository.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            theme: yangTheme(),
+            home: ForegroundHost(
+              unlocked: () => true,
+              child: const Diary(
+                embedded: true,
+                initialView: DiaryView.history,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('纸船'), findsNothing);
+      await _hit(t, find.text('新家散步'));
+      expect(find.text('新家小桥'), findsOneWidget);
+      expect(find.text('家人的正文'), findsNothing);
+    });
+  }
   group('时光筛选', () {
     Finder key(String name) => find.byKey(ValueKey(name));
     testWidgets('记录方式仅出现在新建页，语音可追加且不会自行保存', (t) async {
@@ -755,4 +843,21 @@ void main() {
       expect(find.text('纸船'), findsNothing);
     });
   }, skip: !serverRecordsEnabled);
+}
+
+Future<void> checkPrivateSearch(WidgetTester t) async {
+  await _start(t, _Board(), title: '豆苗日记');
+  expect(find.text('豆苗日记'), findsOneWidget);
+  await _hit(t, find.byTooltip('搜索时光'));
+  await t.enterText(find.byType(TextField).last, '豆苗');
+  await _hit(t, find.text('搜索'));
+  expect(find.text('豆苗日记'), findsOneWidget);
+  await _hit(t, find.byTooltip('搜索时光'));
+  expect(find.text('豆苗'), findsWidgets);
+  IdentityRepository.sessionRevision.value++;
+  await t.pumpAndSettle();
+  expect(find.text('搜索当前时光'), findsNothing);
+  expect(find.textContaining('豆苗'), findsNothing);
+  expect((await diaryRows(_owner)).single['body'], _body);
+  expect(await diaryRows('YY0000000002'), isEmpty);
 }

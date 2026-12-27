@@ -5,7 +5,7 @@ from uuid import uuid4
 from sqlalchemy import text
 
 from .support import bearer, credentials
-from .test_child_roles import actor_id, verify
+from .test_child_roles import actor_id, manage, verify
 from .test_invitations import register
 from .test_parent_invitations import post
 from .test_solo import SOLO, permit
@@ -21,6 +21,7 @@ def test_binding(client, engine, monkeypatch):
         kid = c.scalar(text("select child_id from child_managers where account_id=:a"), {"a": a})
         verify(c, kid, a)
         verify(c, kid, actor_id(c, other))
+        manage(c, kid, actor_id(c, other), "joint")
         c.execute(
             text(
                 "update child_origins set birth_date=current_date-interval '7 years' where child_id=:k"
@@ -140,18 +141,42 @@ def test_binding(client, engine, monkeypatch):
     # Replaying a lost response must not create a second first entry.
     root = "/v1/me/records"
     key = {"kind": "diary", "record": str(uuid4())}
-    payload = json.dumps({"author": vote["target"], "body": "我的第一条"})
+    payload = json.dumps(
+        {
+            "author": vote["target"],
+            "body": "我的第一条",
+            "time": "2026-12-23T09:00:00",
+            "subject": "自己",
+            "date": False,
+        }
+    )
     change = {"importing": False, "items": [key | {"version": 0, "payload": payload}]}
 
     def save(user):
         return client.put(root, headers=bearer(user), json=change)
 
-    assert save(parent).status_code == 422
+    guardians = [bearer(parent), bearer(other)]
+    window = {"startMs": 1797984000000, "endMs": 1798070400000}
+
+    def surfaces(headers):
+        index = client.get(root, headers=headers)
+        overview = client.post(root + "/overview", headers=headers, json=window)
+        assert index.status_code == overview.status_code == 200
+        return index.json(), overview.json()
+
+    before_private = [surfaces(h) for h in guardians]
+    assert save(parent).status_code == save(other).status_code == 422
     with ThreadPoolExecutor(2) as pool:
         for response in pool.map(save, [child, child]):
             assert response.status_code == 200
             assert response.json()["items"][0]["version"] == 1
-    assert client.post(root + "/read", headers=bearer(parent), json=key).status_code == 404
+    assert len(surfaces(bearer(child))[1]["recent"]) == 1
+    assert [surfaces(h) for h in guardians] == before_private
+    for h in guardians:
+        known = client.post(root + "/read", headers=h, json=key)
+        absent = client.post(root + "/read", headers=h, json=key | {"record": str(uuid4())})
+        assert known.status_code == absent.status_code == 404
+        assert known.json() == absent.json()
     assert client.post(root + "/read", headers=bearer(child), json=key).json()["payload"] == payload
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
     assert not client.get("/v1/preference-policy", headers=bearer(parent)).json()["allowed"]

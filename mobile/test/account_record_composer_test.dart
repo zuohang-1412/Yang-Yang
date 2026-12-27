@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +29,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     FlutterSecureStorage.setMockInitialValues({});
-    final directory = Directory.systemTemp.createTempSync();
+    final directory = createLocalRecordFixture();
     final messenger = tester.binding.defaultBinaryMessenger;
     const channel = MethodChannel('yangyang/epoch');
     messenger.setMockMethodCallHandler(channel, (_) async => directory.path);

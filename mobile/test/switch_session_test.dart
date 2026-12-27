@@ -1,4 +1,5 @@
 import 'package:yangyang/features/anniversary.dart';
+import 'package:yangyang/features/account_storage.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -89,7 +90,41 @@ class _Spaces extends Transport {
 }
 
 void main() {
-  testWidgets('分享家庭仅在本次有效，换号后迟到的影像与文字结果不回显', (t) async {
+  testWidgets('账号版拒绝前一个令牌的迟到回执，新会话可用', (t) async {
+    final transport = _Spaces();
+    final repo = IdentityRepository(
+      ApiClient(transport),
+      const FlutterSecureStorage(),
+    );
+    void bind(String name) => FlutterSecureStorage.setMockInitialValues({
+      IdentityRepository.sessionKey: name,
+      IdentityRepository.bindingKey:
+          '${sha256.convert(utf8.encode(name))}:$name',
+    });
+    bind('旧家');
+    final started = Completer<void>();
+    final delayed = repo.authenticatedOwner('旧家', (api, token) {
+      expect(token, '旧家');
+      started.complete();
+      return transport.board.future;
+    });
+    await started.future;
+    final rejected = expectLater(
+      delayed,
+      throwsA(
+        isA<ApiFailure>().having((e) => e.code, 'code', 'session_changed'),
+      ),
+    );
+    IdentityRepository.sessionRevision.value++;
+    bind('新家');
+    transport.board.complete({'title': '豆苗日记', 'photo': '旧图'});
+    await rejected;
+    expect(
+      await repo.authenticatedOwner('新家', (_, token) async => token),
+      '新家',
+    );
+  }, skip: !serverRecordsEnabled);
+  testWidgets('本机版分享家庭仅在本次有效，换号后迟到的影像与文字结果不回显', (t) async {
     final root = Directory.systemTemp.createTempSync();
     addTearDown(() => root.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -180,5 +215,5 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('合影已隐藏'), findsOneWidget);
     expect(find.byType(RawImage), findsNothing);
-  });
+  }, skip: serverRecordsEnabled);
 }

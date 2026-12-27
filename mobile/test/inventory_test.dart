@@ -12,7 +12,7 @@ import 'package:yangyang/features/inventory.dart';
 
 void main() {
   testWidgets('只扣选中批次，未关联和护理不扣，拒绝超限图及护理扣片', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -82,7 +82,7 @@ void main() {
     expect(await localCare('甲', '家/娃/权', ok), hasLength(3));
   });
   testWidgets('混合一次，最后一片并发、丢回执重试、跨家换号及撤权回滚', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -153,7 +153,7 @@ void main() {
     );
   });
   testWidgets('同一建议只生成一张本人单，核对旧余量、撤权和发送竞争', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -307,7 +307,7 @@ void main() {
     expect(costSummary(null, 6000, 0, 40), contains('成本未知'));
   });
   testWidgets('收货事务失权回滚，重试一次入库，退货独立扣批次且不改订单', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -492,7 +492,7 @@ void main() {
     expect(itemQuantity('6'), 6);
   });
   testWidgets('失权回滚、重试去重、同名异地、遮挡不读取图片和换号隔离', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

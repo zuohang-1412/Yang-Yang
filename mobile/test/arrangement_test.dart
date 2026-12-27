@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +7,7 @@ void main() {
   Future<bool> ok() async => true;
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

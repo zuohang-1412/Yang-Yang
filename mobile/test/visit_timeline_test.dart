@@ -4,8 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/visit_timeline.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,7 +22,7 @@ void main() {
     DateTime? time,
   }) => Visit(kind, time ?? at, value, unit, source, previous: previous);
   setUp(() {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

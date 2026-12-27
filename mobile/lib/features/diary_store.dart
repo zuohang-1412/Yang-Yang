@@ -792,9 +792,25 @@ Future<List<TodoRow>> todoRows(
 });
 
 Future<T> _queued<T>(String owner, Future<T> Function(_Database) action) {
-  final task = (_tail ?? Future<void>.value()).then(
-    (_) => _access(owner, action),
-  );
+  final revision = IdentityRepository.sessionRevision.value;
+  void verifySession() {
+    if (serverRecordsEnabled &&
+        revision != IdentityRepository.sessionRevision.value) {
+      throw StateError('session changed');
+    }
+  }
+
+  final task = (_tail ?? Future<void>.value()).then((_) async {
+    verifySession();
+    final result = await _access(owner, (db) async {
+      verifySession();
+      final value = await action(db);
+      verifySession();
+      return value;
+    });
+    verifySession();
+    return result;
+  });
   final tail = task.then<void>((_) {}, onError: (Object _) {});
   _tail = tail;
   // 队列清空后释放上一次存取所在的 Zone，下一次使用调用方的调度环境。
@@ -802,6 +818,18 @@ Future<T> _queued<T>(String owner, Future<T> Function(_Database) action) {
     if (identical(_tail, tail)) _tail = null;
   });
   return task;
+}
+
+// 仅单元测试可以创建独立的本机样本。不能指定已有目录或切换真实账号库的模式。
+String? _fixtureDirectory;
+@visibleForTesting
+Directory createLocalRecordFixture() {
+  final dir = Directory.systemTemp.createTempSync();
+  assert(() {
+    _fixtureDirectory = dir.path;
+    return true;
+  }());
+  return dir;
 }
 
 Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
@@ -813,6 +841,16 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
   final directory = await const MethodChannel('yangyang/epoch')
       .invokeMethod<String>('diaryDirectory');
   if (directory == null || directory.isEmpty) throw StateError('directory');
+  final fixture = directory == _fixtureDirectory;
+  final records = fixture ? null : await _AccountRecords.open(owner);
+  if (serverRecordsEnabled && records == null && !fixture) {
+    // 同步视频分块使用当前令牌派生的独立命名空间，退出时也需要清理。
+    final token = await vault.read(key: IdentityRepository.sessionKey);
+    if (token == null ||
+        !owner.startsWith('${IdentityRepository.photoPrefix(token)}.video.')) {
+      throw StateError('session changed');
+    }
+  }
   final name = 'diary-development-${sha256.convert(utf8.encode(owner))}';
   final file = File('$directory/$name.db');
   var secret = await vault.read(key: name);
@@ -878,7 +916,6 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
           'CREATE TEMP TRIGGER invalidate_$op AFTER $op ON diary BEGIN INSERT OR IGNORE INTO invalidated VALUES(old.id); END',
         );
       }
-      final records = await _AccountRecords.open(owner);
       final before = await records?.prepare(db);
       await _sweep(db, owner, DateTime.now());
       final result = await action(db);

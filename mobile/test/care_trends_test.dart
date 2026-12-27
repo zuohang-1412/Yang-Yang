@@ -1,4 +1,6 @@
-import 'dart:io';
+import 'package:yangyang/features/diary_store.dart'
+    show createLocalRecordFixture;
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -84,7 +86,7 @@ class _Owner extends IdentityRepository {
 
 void main() {
   testWidgets('R03 同一日切换隐藏，实记统计、手设提醒及开关保持原样', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

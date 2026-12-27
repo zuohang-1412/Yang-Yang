@@ -12,7 +12,7 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
   testWidgets('归档先过滤首页再取两条，失联不推送，清理派生但保留原件', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -74,7 +74,7 @@ void main() {
   });
 
   testWidgets('同日纯图共用副本，最后一个回收站引用到期才清除', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -188,7 +188,7 @@ void main() {
     db.close();
   });
   testWidgets('同图两故事独立恢复，永久清除其中一个并保留撤销请求', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -293,7 +293,7 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
   testWidgets('旧发送回执不可覆盖本地修改，编辑后需重新确认', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -370,7 +370,7 @@ void main() {
     expect(expired, 3);
   });
   testWidgets('同步撤销独立于恢复、永久清除和换号', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -440,7 +440,7 @@ void main() {
     }
   });
   testWidgets('旧备份与离线回写、撤权回滚、引用和到期清理', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -601,7 +601,7 @@ void main() {
     db.close();
   });
   testWidgets('旧版库升级、指派回执不符和依法立即清除', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

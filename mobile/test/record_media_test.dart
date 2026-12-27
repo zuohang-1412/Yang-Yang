@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -172,7 +171,7 @@ Future<void> _start(
   bool video = false,
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
-  final directory = Directory.systemTemp.createTempSync();
+  final directory = createLocalRecordFixture();
   final messenger = t.binding.defaultBinaryMessenger;
   const channel = MethodChannel('yangyang/epoch');
   messenger.setMockMethodCallHandler(channel, (_) async => directory.path);

@@ -1,7 +1,5 @@
 import 'package:yangyang/api/client.g.dart';
 
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +13,7 @@ class OfflineRepo extends Fake implements IdentityRepository {}
 
 void main() {
   testWidgets('本人记录与代班分离，重复、过期或撤权时回滚', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

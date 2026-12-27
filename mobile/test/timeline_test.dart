@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +8,7 @@ import 'package:yangyang/features/timeline.dart';
 
 void main() {
   test('存档查询保留真实标题和约会标记，不读取完整长正文', () async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     final messenger =
         TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     const channel = MethodChannel('yangyang/epoch');

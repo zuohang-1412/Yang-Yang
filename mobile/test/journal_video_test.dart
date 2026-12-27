@@ -10,7 +10,7 @@ import 'package:yangyang/features/offline_record.dart';
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   test('短视频分块同事务保存，异常回滚，回收站和永久清除', () async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
