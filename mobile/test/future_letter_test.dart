@@ -30,6 +30,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          letterRepository.overrideWithValue(null),
           letterClock.overrideWithValue(() => DateTime(2028, 1, 1)),
           letterWrite.overrideWithValue((k, v) async {
             if (fail) throw StateError('模拟失败');
@@ -103,7 +104,10 @@ void main() {
     Future<void> start() async {
       await t.pumpWidget(
         ProviderScope(
-          overrides: [letterClock.overrideWithValue(() => now)],
+          overrides: [
+            letterRepository.overrideWithValue(null),
+            letterClock.overrideWithValue(() => now),
+          ],
           child: MaterialApp(
             home: Scaffold(body: ReminderBell('fixture', repo)),
           ),
@@ -165,10 +169,58 @@ void main() {
           {'state': state, 'day': state == '封存' ? '2028-02-29' : '2028-02-27'},
       ]),
     });
-    expect(await lettersDue('fixture', DateTime(2028, 2, 28, 23, 59)), isFalse);
+    expect(
+      await lettersDue(null, 'fixture', DateTime(2028, 2, 28, 23, 59)),
+      isFalse,
+    );
     for (var i = 0; i < 2; i++) {
-      expect(await lettersDue('fixture', DateTime(2028, 2, 29)), isTrue);
-      expect(await lettersDue('other', DateTime(2028, 3)), isFalse);
+      expect(await lettersDue(null, 'fixture', DateTime(2028, 2, 29)), isTrue);
+      expect(await lettersDue(null, 'other', DateTime(2028, 3)), isFalse);
     }
+  });
+  testWidgets('本机信件每次拆阅都要确认，收起后不显示正文', (t) async {
+    FlutterSecureStorage.setMockInitialValues({
+      letterScope('fixture', null, null): jsonEncode([
+        {'id': 'a', 'day': '2028-02-29', 'body': '虚构乙', 'state': '封存'},
+      ]),
+    });
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          letterRepository.overrideWithValue(null),
+          letterClock.overrideWithValue(() => DateTime(2028, 2, 29)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FutureLetters(
+                key: const Key('fixture'),
+                owner: 'fixture',
+                current: () => true,
+                expandedInitially: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> hit(String label) async {
+      final f = find.text(label);
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    for (var i = 0; i < 2; i++) {
+      await hit('拆阅');
+      expect(find.text('虚构乙'), findsNothing);
+      await hit('确认本人拆阅');
+      expect(find.text('虚构乙'), findsOneWidget);
+      await hit('收起信纸');
+      expect(find.text('虚构乙'), findsNothing);
+    }
+    await t.pumpWidget(const SizedBox());
   });
 }

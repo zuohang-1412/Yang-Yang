@@ -4,7 +4,9 @@ final letterWrite = Provider<Future<void> Function(String, String)>(
   (_) =>
       (key, value) => vault.write(key: key, value: value),
 );
-final letterRepository = Provider<IdentityRepository>((_) => accountStorage);
+final letterRepository = Provider<IdentityRepository?>(
+  (_) => serverRecordsEnabled ? accountStorage : null,
+);
 final letterClock = Provider<DateTime Function()>((_) => DateTime.now);
 String letterScope(String owner, String? family, String? member) =>
     'letters.${sha256.convert(utf8.encode(jsonEncode([owner, family, member])))}';
@@ -134,6 +136,7 @@ class FutureLetters extends ConsumerStatefulWidget {
 
 class _LettersState extends ConsumerState<FutureLetters>
     with WidgetsBindingObserver {
+  late final storage = ref.read(letterRepository);
   final body = TextEditingController();
   DateTime? draftDay, newDay;
   bool picking = false;
@@ -166,7 +169,7 @@ class _LettersState extends ConsumerState<FutureLetters>
 
   void refresh() {
     if (!live) return;
-    if (serverRecordsEnabled &&
+    if (storage != null &&
         !busy &&
         reading == null &&
         editing == null &&
@@ -225,8 +228,8 @@ class _LettersState extends ConsumerState<FutureLetters>
     tail = done.future;
     try {
       if (before != null) await before;
-      if (!live) return;
-      if (serverRecordsEnabled) {
+      if (!live || epoch != ticket) return;
+      if (storage != null) {
         await runOnAccount(action, target, row, date, ticket);
         return;
       }
@@ -271,7 +274,7 @@ class _LettersState extends ConsumerState<FutureLetters>
           }
           await ref.read(letterWrite)(widget.scope, jsonEncode(next));
           letterChanges.value++;
-          if (!live) return;
+          if (!live || epoch != ticket) return;
           if (action == '拆阅' && confirm == row!['id']) reading = confirm;
           if (action == '封存') {
             body.clear();
@@ -284,8 +287,14 @@ class _LettersState extends ConsumerState<FutureLetters>
       rows = next;
       ready = true;
     } catch (_) {
-      if (live) {
+      if (live && ticket == epoch) {
         ready = false;
+        if (storage != null) {
+          // A retry must start from the current account version, never a
+          // confirmation made against an older envelope.
+          rows = [];
+          resetEnvelope();
+        }
         if (!quiet) message = '未能读取或保存信件，请检查连接后重试';
       }
     } finally {
@@ -308,7 +317,7 @@ class _LettersState extends ConsumerState<FutureLetters>
     int ticket,
   ) async {
     final owner = widget.owner;
-    final storage = ref.read(letterRepository);
+    final storage = this.storage!;
     if (action == null) {
       final entries = await _accountLetters(owner, storage);
       if (!live || epoch != ticket) return;
@@ -503,7 +512,7 @@ class _LettersState extends ConsumerState<FutureLetters>
       if (reading == id) ...[
         if (!inTimeline) const Divider(),
         SelectableText(
-          serverRecordsEnabled ? openedBody ?? '' : row['body'],
+          storage != null ? openedBody ?? '' : row['body'],
           style: const TextStyle(fontSize: 17, height: 1.7),
         ),
         button('收起信纸', () => setState(resetEnvelope)),
@@ -672,6 +681,13 @@ class _LettersState extends ConsumerState<FutureLetters>
         if ((expanded || timeline != null) && ready) ...[
           if (composing && editing == null) ...[
             if (timeline == null) const SizedBox(height: 14),
+            Text(
+              storage == null
+                  ? '仅保存在本机。到期只提醒你，每次拆阅都要确认。'
+                  : '联网核对本人后查看。到期只提醒你，每次拆阅都要确认。',
+            ),
+            const Text('不会自动寄出，家人和监护人看不到信件。'),
+            const SizedBox(height: 12),
             TextField(
               key: const Key('letter-body'),
               controller: body,
@@ -733,10 +749,14 @@ Future<void> migrateAccountLetters(String owner) async {
 }
 
 final letterChanges = ValueNotifier(0);
-Future<bool> lettersDue(String owner, DateTime now) async {
-  if (serverRecordsEnabled) {
+Future<bool> lettersDue(
+  IdentityRepository? storage,
+  String owner,
+  DateTime now,
+) async {
+  if (storage != null) {
     try {
-      final data = await _accountLetters(owner, accountStorage);
+      final data = await _accountLetters(owner, storage);
       return data.items.any(
         (row) =>
             row.state == 'sealed' && row.opensMs <= now.millisecondsSinceEpoch,
