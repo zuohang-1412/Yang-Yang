@@ -816,6 +816,13 @@ def check_weekend(client, child, parent, other, family, mom, surfaces, root, eng
     assert act(other, yes) == act(child, yes) == 409
     assert act(parent, yes) == 200
     assert act(child, invite | {"task": str(uuid4()), "wish": "去公园"}) == 200
+    camp = invite | {"task": str(uuid4()), "wish": "露营"}
+    assert act(child, camp | {"wish": "露营 · 吉他"}) == 409
+    assert act(child, camp) == 200
+    assert plans(parent)[-1]["state"] == "pending"
+    assert act(child, camp | {"action": "cancel", "revision": 1}) == 200
+    assert act(parent, camp | {"action": "accept", "revision": 1}) == 409
+    assert plans(parent)[-1]["state"] == "cancelled"
     untouched = plans(child)[1]
     move = invite | {"action": "move", "revision": 2, "start": start + 86400000}
     with ThreadPoolExecutor(2) as pool:
@@ -826,7 +833,8 @@ def check_weekend(client, child, parent, other, family, mom, surfaces, root, eng
     agree = yes | {"revision": 3, "start": pending["proposal"]}
     assert act(parent, agree) == act(parent, agree) == 200
     for user in [parent, child]:
-        updated, second = plans(user)
+        updated, second, cancelled = plans(user)
+        assert cancelled["wish"] == "露营"
         assert updated["task"] == invite["task"] and updated["start"] == agree["start"]
         assert second["task"] == untouched["task"] and second["revision"] == 1
     applied = move | {"start": pending["proposal"]}
