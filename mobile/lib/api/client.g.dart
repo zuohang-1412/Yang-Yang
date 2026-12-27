@@ -7920,6 +7920,95 @@ final class QuotaUpload {
   Map<String, dynamic> toJson() => {'sample': sample, 'content': content};
 }
 
+final class ReadingBoard {
+  const ReadingBoard({
+    required this.revision,
+    required this.lessons,
+    required this.books,
+    required this.plans,
+  });
+  final String revision;
+  final List<ReadingLesson> lessons;
+  final List<ReadingBook> books;
+  final List<ReadingChange> plans;
+  factory ReadingBoard.fromJson(Map<String, dynamic> data) => ReadingBoard(
+    revision: data['revision'] as String,
+    lessons: (data['lessons'] as List)
+        .map((item) => ReadingLesson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    books: (data['books'] as List)
+        .map((item) => ReadingBook.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    plans: (data['plans'] as List)
+        .map((item) => ReadingChange.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'lessons': lessons.map((item) => item.toJson()).toList(),
+    'books': books.map((item) => item.toJson()).toList(),
+    'plans': plans.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ReadingBook {
+  const ReadingBook({
+    required this.title,
+    required this.page,
+    this.solo = 0,
+    this.joint = 0,
+  });
+  final String title;
+  final int page;
+  final int solo;
+  final int joint;
+  factory ReadingBook.fromJson(Map<String, dynamic> data) => ReadingBook(
+    title: data['title'] as String,
+    page: data['page'] as int,
+    solo: (data['solo'] ?? 0) as int,
+    joint: (data['joint'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'page': page,
+    'solo': solo,
+    'joint': joint,
+  };
+}
+
+final class ReadingChange {
+  const ReadingChange({
+    required this.operation,
+    required this.revision,
+    required this.action,
+    required this.title,
+    required this.page,
+    required this.slot,
+  });
+  final String operation;
+  final String revision;
+  final String action;
+  final String title;
+  final int page;
+  final String slot;
+  factory ReadingChange.fromJson(Map<String, dynamic> data) => ReadingChange(
+    operation: data['operation'] as String,
+    revision: data['revision'] as String,
+    action: data['action'] as String,
+    title: data['title'] as String,
+    page: data['page'] as int,
+    slot: data['slot'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'operation': operation,
+    'revision': revision,
+    'action': action,
+    'title': title,
+    'page': page,
+    'slot': slot,
+  };
+}
+
 final class ReadingInput {
   const ReadingInput({
     required this.ticket,
@@ -7939,6 +8028,17 @@ final class ReadingInput {
     'requestId': requestId,
     'quote': quote,
   };
+}
+
+final class ReadingLesson {
+  const ReadingLesson({required this.title, required this.slot});
+  final String title;
+  final String slot;
+  factory ReadingLesson.fromJson(Map<String, dynamic> data) => ReadingLesson(
+    title: data['title'] as String,
+    slot: data['slot'] as String,
+  );
+  Map<String, dynamic> toJson() => {'title': title, 'slot': slot};
 }
 
 final class Receipt {
@@ -12122,6 +12222,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ReadingBoard> readingBoard(String token) async {
+    return ReadingBoard.fromJson(
+      await transport.send('GET', '/v1/reading-plan', token: token),
+    );
+  }
+
+  Future<ReadingBoard> saveReading(ReadingChange body, String token) async {
+    return ReadingBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/reading-plan',
         body: body.toJson(),
         token: token,
       ),

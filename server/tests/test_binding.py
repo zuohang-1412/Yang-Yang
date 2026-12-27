@@ -341,6 +341,7 @@ def test_binding(client, engine, monkeypatch):
     assert not any(board(u)["received"] for u in [parent, other])
     mom = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
     assert send(sent | {"revision": 2, "reader": [mom]}) == 200
+    check_reading(client, child, parent, engine, kid)
     check_allowance(client, child, other, parent, next(r for r in options if r != mom), engine, kid)
     plans, act, invite = check_weekend(
         client, child, parent, other, family, mom, surfaces, root, engine, monkeypatch
@@ -779,3 +780,88 @@ def test_allowance_guard(engine, monkeypatch):
                 with pytest.raises(RuntimeError, match="不能降级有家务或零花钱的库"):
                     migration.downgrade()
                 assert conn.execute(stored).one() == before
+
+
+def check_reading(client, child, parent, engine, kid):
+    url = "/v1/reading-plan"
+    headers = bearer(child)
+
+    def save(data):
+        return client.post(url, headers=headers, json=data)
+
+    assert client.get(url, headers=bearer(parent)).status_code == 409
+    view = client.get(url, headers=headers).json()
+    assert view["plans"] == []
+    data = {
+        "operation": str(uuid4()),
+        "action": "solo",
+        "title": "纸船",
+        "page": 5,
+        "slot": "",
+        "revision": view["revision"],
+    }
+    assert save(data | {"draft": "私人草稿", "question": "私人提问"}).status_code == 422
+    solo = save(data).json()
+    assert save(data).json() == solo
+    joint = save(
+        data | {"operation": str(uuid4()), "action": "joint", "revision": solo["revision"]}
+    ).json()
+    assert {"title": "纸船", "page": 5, "solo": 1, "joint": 1} in joint["books"]
+    plan = data | {
+        "operation": str(uuid4()),
+        "action": "plan",
+        "slot": "2099-01-02 00:10",
+        "revision": joint["revision"],
+    }
+    assert save(plan | {"revision": solo["revision"]}).status_code == 409
+    assert save(plan | {"page": 6}).status_code == 409
+    assert client.get(url, headers=headers).json() == joint
+    assert client.post(url, headers=bearer(parent), json=plan).status_code == 409
+    semester = {
+        "operation": str(uuid4()),
+        "course": "",
+        "title": "跨日",
+        "first": "2099-01-01 23:30",
+        "end": "2099-01-01",
+    }
+    assert (
+        client.post("/v1/me/cards/lessons/schedule", headers=headers, json=semester).status_code
+        == 204
+    )
+    assert save(plan).status_code == 409
+    plan["revision"] = client.get(url, headers=headers).json()["revision"]
+    assert save(plan).status_code == 409
+    plan["slot"] = "2099-01-02 00:30"
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(save, [plan, plan]))
+    assert all(r.status_code == 200 for r in results)
+    result = save(plan).json()
+    assert len(result["plans"]) == 1 and result["books"] == joint["books"]
+    assert save(plan | {"slot": "2099-01-02 03:00"}).status_code == 409
+    assert (
+        save(plan | {"operation": str(uuid4()), "revision": result["revision"]}).status_code == 409
+    )
+    assert any(b["page"] == 0 for b in result["books"])
+    with engine.begin() as c:
+        c.execute(
+            text("update guardian_verifications set valid_until=now() where child_id=:k"),
+            {"k": kid},
+        )
+    try:
+        own = client.get(url, headers=headers).json()
+        assert own["plans"] == result["plans"]
+        assert [b["title"] for b in own["books"]] == ["纸船"]
+        assert client.get(url, headers=bearer(parent)).status_code == 409
+        fresh = plan | {
+            "slot": "2099-01-02 03:00",
+            "operation": str(uuid4()),
+            "revision": result["revision"],
+        }
+        assert save(fresh).status_code == 409
+        assert save(fresh | {"revision": own["revision"]}).status_code == 200
+    finally:
+        with engine.begin() as c:
+            c.execute(
+                text("update guardian_verifications set valid_until=null where child_id=:k"),
+                {"k": kid},
+            )

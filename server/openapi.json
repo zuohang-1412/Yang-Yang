@@ -10785,6 +10785,119 @@
         "title": "QuotaUpload",
         "type": "object"
       },
+      "ReadingBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/ReadingBook"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "lessons": {
+            "items": {
+              "$ref": "#/components/schemas/ReadingLesson"
+            },
+            "title": "Lessons",
+            "type": "array"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/ReadingChange"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "lessons",
+          "books",
+          "plans"
+        ],
+        "title": "ReadingBoard",
+        "type": "object"
+      },
+      "ReadingBook": {
+        "additionalProperties": false,
+        "properties": {
+          "joint": {
+            "default": 0,
+            "title": "Joint",
+            "type": "integer"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "solo": {
+            "default": 0,
+            "title": "Solo",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "page"
+        ],
+        "title": "ReadingBook",
+        "type": "object"
+      },
+      "ReadingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "page": {
+            "maximum": 99999.0,
+            "minimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "revision": {
+            "maxLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "slot": {
+            "maxLength": 16,
+            "title": "Slot",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 48,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "revision",
+          "action",
+          "title",
+          "page",
+          "slot"
+        ],
+        "title": "ReadingChange",
+        "type": "object"
+      },
       "ReadingInput": {
         "additionalProperties": false,
         "properties": {
@@ -10807,6 +10920,25 @@
           "requestId"
         ],
         "title": "ReadingInput",
+        "type": "object"
+      },
+      "ReadingLesson": {
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "slot"
+        ],
+        "title": "ReadingLesson",
         "type": "object"
       },
       "Receipt": {
@@ -29955,6 +30087,140 @@
           }
         ],
         "summary": "Preference Policy"
+      }
+    },
+    "/v1/reading-plan": {
+      "get": {
+        "operationId": "readingBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "saveReading",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save"
       }
     },
     "/v1/registrations": {
