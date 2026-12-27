@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import JSON, func, select
 from sqlalchemy.orm import Mapped, aliased, mapped_column
 
-from yangyang.children.models import ChildManager, GuardianVerification
+from yangyang.children.models import ChildManager, ChildOrigin, GuardianVerification
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Account, Person
@@ -53,7 +53,46 @@ class WorkText(Model):
     body: str
 
 
+class Assistance(Model):
+    home: str
+    nickname: str
+    public_id: str
+    role: str
+    school_age: bool
+
+
+def assistance(db, kid):
+    child, adult = aliased(Membership), aliased(Membership)
+    m = ChildManager
+    age = func.date_part("year", func.age(ChildOrigin.birth_date))
+    query = (
+        select(Family.name, Person.nickname, Account.public_id, m.role, age)
+        .select_from(m)
+        .join(ChildOrigin, ChildOrigin.child_id == m.child_id)
+        .join(Account, Account.account_id == m.account_id)
+        .join(Person, Person.account_id == Account.account_id)
+        .join(child, child.person_id == m.child_id)
+        .join(adult, (adult.family_id == child.family_id) & (adult.person_id == Person.person_id))
+        .join(Family, Family.family_id == child.family_id)
+        .where(
+            m.child_id == kid,
+            Account.active,
+            m.suspended_at.is_(None),
+            m.starts_at <= func.clock_timestamp(),
+            m.ends_at.is_(None) | (m.ends_at > func.clock_timestamp()),
+        )
+        .order_by(Family.family_id, Account.public_id)
+    )
+    return [
+        Assistance(
+            home=h, nickname=n, public_id=i, role=r, school_age=a is not None and 7 <= a < 14
+        )
+        for h, n, i, r, a in db.execute(query)
+    ]
+
+
 class WorkBoard(Model):
+    assistance: list[Assistance]
     readers: list[WorkReader]
     sent: list[WorkCommand]
     received: list[WorkText]
@@ -162,7 +201,12 @@ def board(current: Current, db: DB, response: Response) -> WorkBoard:
             value := note(row.PrivateRecord, row.Person)
         ):
             received.append(value)
-    return WorkBoard(readers=readers, sent=sent, received=received)
+    return WorkBoard(
+        assistance=assistance(db, current[2].person_id),
+        readers=readers,
+        sent=sent,
+        received=received,
+    )
 
 
 @router.post("/child-works", operation_id="changeChildWork")

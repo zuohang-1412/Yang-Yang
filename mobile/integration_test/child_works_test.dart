@@ -112,10 +112,66 @@ void main() {
     const note = '小熊去旅行';
     if (!const bool.fromEnvironment('READ_BACK')) {
       if (find.byTooltip('个人空间').evaluate().isNotEmpty) await logout();
+      if (const bool.fromEnvironment('BIND_IN_APP')) {
+        for (final adult in [fixture, fixture + 1]) {
+          await login(adult);
+          await tap(find.text('家人'));
+          await tap(find.text('家庭管理'));
+          await tap(find.text('孩子的档案'));
+          await tap(find.text('绑定账号或沿用档案'));
+          await tap(find.text('为原档案绑定本人账号'));
+          if (adult == fixture) {
+            await tap(find.textContaining('绑定本人手机号'));
+            Future<void> fill(String key, String value) async {
+              final f = find.byKey(ValueKey(key));
+              await t.ensureVisible(f);
+              await t.enterText(f, value);
+            }
+
+            await fill('档案昵称', '豆豆');
+            await tap(find.text('核对原档案'));
+            await fill('本人手机号', '1390000$kid');
+            await fill('设置密码（至少 10 位）', 'fictional-test-$kid');
+            await fill('再次输入密码', 'fictional-test-$kid');
+            await tap(find.text('同意绑定并设置密码'));
+          }
+          await tap(find.textContaining('确认绑定 YY'));
+          expect(
+            find.text(adult == fixture ? '等待其他监护人复核' : '已绑定，沿用原档案'),
+            findsOneWidget,
+          );
+          for (var i = 0; i < 3; i++) {
+            await back();
+          }
+          await tap(find.text('首页'));
+          await logout();
+        }
+      }
       await login(kid);
       await trust(kid);
       await write(title, body);
       await write(name, note);
+      final childId = (await accountStorage.diaryOwner())!;
+      await accountStorage.authenticatedOwner(childId, (api, t) async {
+        expect((await api.preferencePolicy(t)).allowed, isFalse);
+        expect((await api.chatEligibility(t)).eligible, isFalse);
+      });
+      await tap(find.text('我的').last);
+      await tap(find.text('我的档案'));
+      await tap(find.byTooltip('刷新作品'));
+      expect(find.textContaining('登录后仍由家长协助'), findsOneWidget);
+      expect(find.textContaining('主要代管'), findsOneWidget);
+      expect(find.textContaining('共同代管'), findsOneWidget);
+      await tap(find.text('家长协助范围').last);
+      if (const bool.fromEnvironment('BIND_IN_APP')) {
+        expect(find.text('身高 121.3 cm'), findsOneWidget);
+        expect(find.textContaining('记录人 '), findsOneWidget);
+      }
+      expect(find.textContaining('小船靠岸了'), findsNothing);
+      expect(find.textContaining('本人署名 · $childId'), findsNWidgets(2));
+      expect(find.textContaining(body), findsOneWidget);
+      expect(find.textContaining(note), findsOneWidget);
+      await back();
       await open();
       await tap(find.text(title));
       await tap(find.text('家人${fixture + 1}'));
@@ -207,6 +263,7 @@ void main() {
         if (n == fixture) withdrawn = true;
       }
       await back();
+      if (n == kid) await write('撤回之后', '我还可以继续写');
       await logout();
     }
   });

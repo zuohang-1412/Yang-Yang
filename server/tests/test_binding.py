@@ -203,6 +203,56 @@ def test_binding(client, engine, monkeypatch):
         "/v1/devices",
         {"password": login["password"], "code": device["code"], "recover": True},
     )
+    scope = board(child)["assistance"]
+    assert len(scope) == 2 and all(row["schoolAge"] for row in scope)
+    assert {row["role"] for row in scope} == {"primary", "joint"}
+    assert board(parent)["assistance"] == []
+    # 另一个家庭只有孩子时，不能把家长和家庭名交叉配对。
+    home = uuid4()
+    with engine.begin() as c:
+        c.execute(text("insert into families(family_id,name) values (:h,'第二个家')"), {"h": home})
+        c.execute(
+            text(
+                "insert into memberships(family_id,person_id,manages_roster) values (:h,:k,false)"
+            ),
+            {"h": home, "k": kid},
+        )
+    assert board(child)["assistance"] == scope
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "insert into memberships(family_id,person_id,manages_roster) select :h,person_id,false from people where account_id=:a"
+            ),
+            {"h": home, "a": a},
+        )
+    extra = [row for row in board(child)["assistance"] if row["home"] == "第二个家"]
+    assert len(extra) == 1 and extra[0]["publicId"] == parent["profile"]["yangyangId"]
+    with engine.begin() as c:
+        c.execute(text("delete from memberships where family_id=:h"), {"h": home})
+        c.execute(text("delete from families where family_id=:h"), {"h": home})
+    for years in (6, 13, 14, 7):
+        with engine.begin() as c:
+            c.execute(
+                text(
+                    "update child_origins set birth_date=current_date-make_interval(years=>:y) where child_id=:k"
+                ),
+                {"y": years, "k": kid},
+            )
+        assert [r["schoolAge"] for r in board(child)["assistance"]] == [7 <= years < 14] * 2
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update child_managers set suspended_at=clock_timestamp() where child_id=:k and role='joint'"
+            ),
+            {"k": kid},
+        )
+    assert board(child)["assistance"] == [r for r in scope if r["role"] == "primary"]
+    with engine.begin() as c:
+        c.execute(
+            text("update child_managers set suspended_at=null where child_id=:k and role='joint'"),
+            {"k": kid},
+        )
+    assert board(child)["assistance"] == scope
     options = board(child)["readers"]
     assert len(options) == 2
     commands = [
@@ -281,6 +331,7 @@ def test_binding(client, engine, monkeypatch):
             {"k": kid, "a": a},
         )
     assert not board(parent)["received"]
+    assert board(child)["assistance"] == scope
     assert send(stop | {"revision": 5, "version": 4}) == 200
     assert send(sent | {"revision": 6, "version": 4, "reader": [mom]}) == 409
     with engine.begin() as c:
