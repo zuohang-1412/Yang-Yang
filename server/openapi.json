@@ -14198,6 +14198,124 @@
         "title": "WeddingState",
         "type": "object"
       },
+      "WeekendBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekendTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices",
+          "tasks"
+        ],
+        "title": "WeekendBoard",
+        "type": "object"
+      },
+      "WeekendChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/WorkReader"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "task": {
+            "format": "uuid",
+            "title": "Task",
+            "type": "string"
+          },
+          "wish": {
+            "title": "Wish",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "peer",
+          "wish",
+          "start",
+          "action",
+          "revision"
+        ],
+        "title": "WeekendChange",
+        "type": "object"
+      },
+      "WeekendTask": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "incoming": {
+            "title": "Incoming",
+            "type": "boolean"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/WorkReader"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "format": "uuid",
+            "title": "Task",
+            "type": "string"
+          },
+          "wish": {
+            "title": "Wish",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "peer",
+          "artist",
+          "incoming",
+          "wish",
+          "start",
+          "proposal",
+          "state",
+          "revision"
+        ],
+        "title": "WeekendTask",
+        "type": "object"
+      },
       "WithParentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -30701,6 +30819,140 @@
           }
         ],
         "summary": "Confirm Wedding"
+      }
+    },
+    "/v1/weekend": {
+      "get": {
+        "operationId": "weekendBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeekendBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "changeWeekend",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeekendChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeekendBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     }
   }

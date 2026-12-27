@@ -33,6 +33,7 @@ from .family import (
     life,  # noqa: F401
     medicine,  # noqa: F401
     shared_review,  # noqa: F401
+    weekend,  # noqa: F401
 )
 from .family.admin import router as admin_router
 from .family.api import router as family_router
