@@ -1,5 +1,6 @@
 """Only disclose the current user's own shares and addressed requests."""
 
+from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from sqlalchemy import String, func, select
 from sqlalchemy.orm import Mapped, aliased, mapped_column
 
 from yangyang.care.models import CareGrant
+from yangyang.children.models import ChildOrigin, GrowthEntry
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Account, Person
@@ -112,6 +114,97 @@ def care_history(db, kid):
             share=False,
             revision=0,
         )
+
+
+def single_help(db, current, lock=False):
+    owner = current[1].account_id
+    kid, parent = aliased(Person), aliased(Person)
+    child, adult = aliased(Membership), aliased(Membership)
+    login = aliased(Account)
+    m = ChildManager
+    query = (
+        select(
+            ChildOrigin,
+            Family,
+            child.member_ref,
+            adult.member_ref,
+            kid,
+            parent,
+            login.public_id,
+            Account.public_id,
+            m,
+        )
+        .select_from(ChildOrigin)
+        .join(kid, kid.person_id == ChildOrigin.child_id)
+        .join(login, login.account_id == kid.account_id)
+        .join(m, m.child_id == kid.person_id)
+        .join(Account, Account.account_id == m.account_id)
+        .join(parent, parent.account_id == m.account_id)
+        .join(child, child.person_id == kid.person_id)
+        .join(adult, (adult.person_id == parent.person_id) & (adult.family_id == child.family_id))
+        .join(Family, Family.family_id == child.family_id)
+        .where(
+            ChildOrigin.transfer["state"].as_string() == "done",
+            login.active,
+            Account.active,
+            (kid.account_id == owner) | (m.account_id == owner),
+            kid.account_id != m.account_id,
+            m.ends_at <= func.clock_timestamp(),
+            m.suspended_at.is_(None),
+        )
+        .order_by(ChildOrigin.child_id, Family.family_id, m.account_id)
+    )
+    for origin, home, kref, pref, k, p, kid_id, parent_id, manager in db.execute(
+        query.with_for_update() if lock else query
+    ):
+        mine = k.account_id == owner
+        state = origin.transfer
+        if (
+            manager.ends_at != datetime.fromisoformat(state["completed"])
+            or manager.starts_at >= manager.ends_at
+        ):
+            continue
+        rev = state.get("helpRevision", 0)
+        for activity, label in (("walk", "散步"), ("read", "共读")):
+            # A fresh membership or roster cannot inherit an earlier grant.
+            identity = (
+                state["ref"],
+                home.family_id,
+                home.roster_version,
+                kref,
+                pref,
+                k.account_id,
+                p.account_id,
+                manager.authorization_ref,
+                activity,
+            )
+            scope = sha256(repr(identity).encode()).hexdigest()
+            active = state.get("help") == scope
+            if not mine and not active:
+                continue
+            token = sha256(
+                repr((scope, owner, k.nickname, p.nickname, home.name, rev, active)).encode()
+            ).hexdigest()
+            yield (
+                PermissionItem(
+                    token=token,
+                    revision=rev,
+                    adjust=active,
+                    saved=active,
+                    share=False,
+                    home=home.name,
+                    family=home.family_id,
+                    name=p.nickname if mine else k.nickname,
+                    kind="单项协助 · " + label,
+                    mine=mine,
+                    scope=f"{parent_id if mine else kid_id} · 仅代记{label}，不能查看历史或恢复代管。"
+                    + (f"本次授权已代记 {state.get('helpCount', 0)} 次" if active else ""),
+                ),
+                origin,
+                scope,
+                kref,
+                activity,
+            )
 
 
 def available(db, current, response, lock=False):
@@ -241,5 +334,43 @@ def review(
             excerpts.revoke(excerpts.ExcerptKey(ticket=grant.ticket), current, db, response)
         else:
             privacy.withdraw(grant, current, db, response)
+        return body
+    raise HTTPException(409, "permission_changed")
+
+
+class SingleHelpAction(Model):
+    token: str
+    revision: int
+    operation: str
+
+
+@router.get("/assistance", operation_id="assistanceBoard")
+def assistance(current: Current, db: DB, response: Response) -> PermissionList:
+    board = permissions(current, db, response)
+    board.items.extend(row for row, *_ in single_help(db, current))
+    return board
+
+
+@router.post("/assistance", operation_id="changeAssistance")
+def change_help(
+    body: SingleHelpAction, current: Current, db: DB, response: Response
+) -> SingleHelpAction:
+    check_device(current, response)
+    for row, origin, scope, member, activity in single_help(db, current, True):
+        if row.token != body.token:
+            continue
+        if row.revision != body.revision:
+            break
+        lock_self(db, current)
+        state = origin.transfer
+        if row.mine and body.operation == ("revoke" if row.saved else "grant"):
+            change = {"help": scope if not row.saved else None, "helpCount": 0}
+        elif not row.mine and body.operation == "record":
+            db.add(GrowthEntry(member_ref=member, author=current[1].account_id, activity=activity))
+            change = {"helpCount": state["helpCount"] + 1}
+        else:
+            break
+        origin.transfer = state | change | {"helpRevision": row.revision + 1}
+        db.commit()
         return body
     raise HTTPException(409, "permission_changed")
