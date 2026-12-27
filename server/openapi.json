@@ -12274,6 +12274,65 @@
         "title": "ScheduleCard",
         "type": "object"
       },
+      "ScheduleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "on",
+              "off",
+              "cancel",
+              "attend",
+              "undo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "course": {
+            "maxLength": 36,
+            "title": "Course",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "slot": {
+            "maxLength": 16,
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "course",
+          "slot",
+          "action"
+        ],
+        "title": "ScheduleChange",
+        "type": "object"
+      },
+      "SchedulePack": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "format": "uuid",
+            "title": "Course",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "course",
+          "remaining"
+        ],
+        "title": "SchedulePack",
+        "type": "object"
+      },
       "ScheduleRequest": {
         "additionalProperties": false,
         "properties": {
@@ -12297,6 +12356,45 @@
           "token"
         ],
         "title": "ScheduleRequest",
+        "type": "object"
+      },
+      "ScheduledSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "alert": {
+            "title": "Alert",
+            "type": "boolean"
+          },
+          "course": {
+            "title": "Course",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "course",
+          "title",
+          "slot",
+          "end",
+          "state",
+          "alert"
+        ],
+        "title": "ScheduledSlot",
         "type": "object"
       },
       "Selection": {
@@ -12334,6 +12432,46 @@
           "asset"
         ],
         "title": "Selection",
+        "type": "object"
+      },
+      "Semester": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "maxLength": 36,
+            "title": "Course",
+            "type": "string"
+          },
+          "end": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "first": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$",
+            "title": "First",
+            "type": "string"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 32,
+            "pattern": "\\S",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "course",
+          "title",
+          "first",
+          "end"
+        ],
+        "title": "Semester",
         "type": "object"
       },
       "SendTodo": {
@@ -13498,6 +13636,31 @@
           "download"
         ],
         "title": "TimelineItem",
+        "type": "object"
+      },
+      "Timetable": {
+        "additionalProperties": false,
+        "properties": {
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/SchedulePack"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduledSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "packs",
+          "slots"
+        ],
+        "title": "Timetable",
         "type": "object"
       },
       "TodoBoard": {
@@ -23562,6 +23725,42 @@
         "summary": "Buy Lessons"
       }
     },
+    "/v1/me/cards/lessons/change": {
+      "post": {
+        "operationId": "changeSchedule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Schedule"
+      }
+    },
     "/v1/me/cards/lessons/reminder": {
       "post": {
         "operationId": "lessonReminder",
@@ -23596,6 +23795,73 @@
           }
         ],
         "summary": "Lesson Reminder"
+      }
+    },
+    "/v1/me/cards/lessons/schedule": {
+      "get": {
+        "operationId": "timetable",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timetable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Timetable"
+      },
+      "post": {
+        "operationId": "addSemester",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Semester"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Semester"
       }
     },
     "/v1/me/cards/lessons/undo": {

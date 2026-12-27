@@ -474,6 +474,11 @@ class MainActivity : FlutterFragmentActivity() {
                             runOnUiThread { result.success(values) }
                         }.start()
                     }
+                    "setCourse" -> result.success(CourseAlarms(this).set(
+                        call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
+                    "courseRegistrations" -> result.success(CourseAlarms(this).registrations())
+                    "courseReminders" -> result.success(CourseAlarms(this).pending())
+                    "clearCourses" -> { CourseAlarms(this).clear(); result.success(null) }
                     "authorized" -> result.success(manager.areNotificationsEnabled())
                     "request" -> {
                         if (Build.VERSION.SDK_INT >= 33 && !manager.areNotificationsEnabled()) {

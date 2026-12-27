@@ -22,6 +22,9 @@ int? openingAmount(String input, bool money) {
   return amount <= 2147483647 ? amount : null;
 }
 
+String lessonUnitCost(int cents, int count) =>
+    yuan((cents + count ~/ 2) ~/ count);
+
 String yuan(int cents) =>
     '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, "0")} 元';
 
@@ -870,7 +873,10 @@ class _LessonState extends State<_Lessons> {
         children: [
           Text('与$peer · 课包 ${p.course.substring(0, 8)}'),
           Text('共 ${p.count} 次 · 余 ${p.remaining} 次'),
-          if (receipt != null) Text('购课时本人实付 ${yuan(receipt.cents)}'),
+          if (receipt != null) ...[
+            Text('购课时本人实付 ${yuan(receipt.cents)}'),
+            Text('购课单次成本约 ${lessonUnitCost(receipt.cents, p.count)}（按总次数）'),
+          ],
           if (latest == null) const Text('最近使用未知'),
           if (p.events.isNotEmpty)
             ExpansionTile(

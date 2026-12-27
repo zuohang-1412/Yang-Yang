@@ -2543,6 +2543,16 @@ class IdentityRepository {
     await _store.delete(key: prefix);
   }
 
+  Future<void> _clearCourses() async {
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    try {
+      await const MethodChannel('yangyang/reminders')
+          .invokeMethod<void>('clearCourses');
+    } catch (_) {
+      // The notification channel is optional on unsupported platforms.
+    }
+  }
+
   Future<void> _clear(
     int revision, {
     String? clearChatFor,
@@ -2554,6 +2564,7 @@ class IdentityRepository {
       await _clearPhotos();
       await _store.delete(key: sessionKey);
       sessionRevision.value++;
+      await _clearCourses();
       await _store.delete(key: bindingKey);
       if (owner != null) {
         await _store.delete(key: _letterKey(owner, 'prompt'));
@@ -2655,6 +2666,7 @@ class IdentityRepository {
         await _bind(session.token, session.profile);
         await _store.write(key: sessionKey, value: session.token);
         sessionRevision.value++;
+        await _clearCourses();
       });
     } catch (_) {
       await _api.signOut(session.token);

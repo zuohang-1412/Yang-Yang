@@ -8977,6 +8977,42 @@ final class ScheduleCard {
   };
 }
 
+final class ScheduleChange {
+  const ScheduleChange({
+    required this.operation,
+    required this.course,
+    required this.slot,
+    required this.action,
+  });
+  final String operation;
+  final String course;
+  final String slot;
+  final String action;
+  factory ScheduleChange.fromJson(Map<String, dynamic> data) => ScheduleChange(
+    operation: data['operation'] as String,
+    course: data['course'] as String,
+    slot: data['slot'] as String,
+    action: data['action'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'operation': operation,
+    'course': course,
+    'slot': slot,
+    'action': action,
+  };
+}
+
+final class SchedulePack {
+  const SchedulePack({required this.course, required this.remaining});
+  final String course;
+  final int remaining;
+  factory SchedulePack.fromJson(Map<String, dynamic> data) => SchedulePack(
+    course: data['course'] as String,
+    remaining: data['remaining'] as int,
+  );
+  Map<String, dynamic> toJson() => {'course': course, 'remaining': remaining};
+}
+
 final class ScheduleRequest {
   const ScheduleRequest({
     required this.owner,
@@ -8996,6 +9032,39 @@ final class ScheduleRequest {
     'owner': owner,
     'action': action,
     'token': token,
+  };
+}
+
+final class ScheduledSlot {
+  const ScheduledSlot({
+    required this.course,
+    required this.title,
+    required this.slot,
+    required this.end,
+    required this.state,
+    required this.alert,
+  });
+  final String course;
+  final String title;
+  final String slot;
+  final String end;
+  final String state;
+  final bool alert;
+  factory ScheduledSlot.fromJson(Map<String, dynamic> data) => ScheduledSlot(
+    course: data['course'] as String,
+    title: data['title'] as String,
+    slot: data['slot'] as String,
+    end: data['end'] as String,
+    state: data['state'] as String,
+    alert: data['alert'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'course': course,
+    'title': title,
+    'slot': slot,
+    'end': end,
+    'state': state,
+    'alert': alert,
   };
 }
 
@@ -9021,6 +9090,35 @@ final class Selection {
     'creator': creator,
     'recipient': recipient,
     'asset': asset,
+  };
+}
+
+final class Semester {
+  const Semester({
+    required this.operation,
+    required this.course,
+    required this.title,
+    required this.first,
+    required this.end,
+  });
+  final String operation;
+  final String course;
+  final String title;
+  final String first;
+  final String end;
+  factory Semester.fromJson(Map<String, dynamic> data) => Semester(
+    operation: data['operation'] as String,
+    course: data['course'] as String,
+    title: data['title'] as String,
+    first: data['first'] as String,
+    end: data['end'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'operation': operation,
+    'course': course,
+    'title': title,
+    'first': first,
+    'end': end,
   };
 }
 
@@ -9887,6 +9985,24 @@ final class TimelineItem {
     'title': title,
     'date': date,
     'download': download,
+  };
+}
+
+final class Timetable {
+  const Timetable({required this.packs, required this.slots});
+  final List<SchedulePack> packs;
+  final List<ScheduledSlot> slots;
+  factory Timetable.fromJson(Map<String, dynamic> data) => Timetable(
+    packs: (data['packs'] as List)
+        .map((item) => SchedulePack.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    slots: (data['slots'] as List)
+        .map((item) => ScheduledSlot.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'packs': packs.map((item) => item.toJson()).toList(),
+    'slots': slots.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -11054,6 +11170,34 @@ final class ApiClient {
     await transport.send(
       'POST',
       '/v1/me/cards/lessons/undo',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<Timetable> timetable(String token) async {
+    return Timetable.fromJson(
+      await transport.send(
+        'GET',
+        '/v1/me/cards/lessons/schedule',
+        token: token,
+      ),
+    );
+  }
+
+  Future<void> addSemester(Semester body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons/schedule',
+      body: body.toJson(),
+      token: token,
+    );
+  }
+
+  Future<void> changeSchedule(ScheduleChange body, String token) async {
+    await transport.send(
+      'POST',
+      '/v1/me/cards/lessons/change',
       body: body.toJson(),
       token: token,
     );

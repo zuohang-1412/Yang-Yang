@@ -44,6 +44,7 @@ import 'todo.dart';
 import 'receipt.dart';
 import 'child_home.dart';
 import 'task_week.dart';
+import 'course_schedule.dart';
 import 'anniversary.dart';
 import 'archive_marks.dart';
 import 'visibility.dart';
@@ -4766,6 +4767,23 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           showAll: () => _filterDay(null),
                           onScheduled: _followDay,
                         ),
+                      ),
+                    if (serverRecordsEnabled && (tasks || inlineTasks))
+                      TextButton.icon(
+                        icon: const Icon(Icons.school_outlined),
+                        label: const Text('课程与课次'),
+                        onPressed: locked || busy
+                            ? null
+                            : () {
+                                final repo = ref.read(identityProvider);
+                                final account = owner!;
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        CourseSchedule(repo, account),
+                                  ),
+                                );
+                              },
                       ),
                     if (tasks || taskRecords)
                       Todos(

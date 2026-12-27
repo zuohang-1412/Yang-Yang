@@ -587,3 +587,110 @@ def test_shared_lessons(client, engine):
             {"id": relation},
         )
     assert not get(b) and post(a, first) == undo(a) == 404
+
+
+def test_schedule(client, engine):
+    a, b, c = bootstrap(client, engine, 8811)
+    url = "/v1/me/cards/lessons"
+    rel = client.get("/v1/expenses", headers=bearer(a)).json()["books"][0]["relation"]
+
+    def post(user, path, **fields):
+        return client.post(url + path, headers=bearer(user), json=fields).status_code
+
+    def plans(user):
+        return client.get(url + "/schedule", headers=bearer(user)).json()["slots"]
+
+    assert post(a, "", operation=str(uuid4()), relation=rel, count=1, cents=100) == 204
+    pack = client.get(url, headers=bearer(b)).json()["courses"][0]["course"]
+    draft = {
+        "course": pack,
+        "title": "画画",
+        "first": "2025-01-01 09:00",
+        "end": "2025-01-15",
+        "operation": str(uuid4()),
+    }
+    assert post(c, "/schedule", **draft) == 404
+    assert post(a, "/schedule", **(draft | {"end": "2024-12-31"})) == 422
+    assert post(a, "/schedule", **draft) == post(a, "/schedule", **draft) == 204
+    assert len(plans(b)) == 3 and not plans(c)
+    assert post(b, "/schedule", **(draft | {"operation": str(uuid4())})) == 409
+    assert post(c, "/schedule", **(draft | {"course": ""})) == 204
+    assert len(plans(c)) == 3 and len(plans(a)) == 3
+
+    def act(user, i, action):
+        return post(
+            user,
+            "/change",
+            course=pack,
+            slot=plans(user)[i]["slot"],
+            action=action,
+            operation=str(uuid4()),
+        )
+
+    assert act(a, 0, "on") == 204 and plans(a)[0]["alert"] and not plans(b)[0]["alert"]
+
+    def use(i):
+        return post(b, "/use", course=pack, slot=plans(b)[i]["slot"], operation=str(uuid4()))
+
+    with ThreadPoolExecutor(2) as pool:
+        f = pool.submit(use, 0)
+        assert sorted([act(a, 0, "cancel"), f.result()]) == [204, 409]
+    if plans(a)[0]["state"] == "attended":
+        assert post(a, "/undo", course=pack, slot=draft["first"], reason="停课") == 204
+    assert use(0) == 409
+    assert act(a, 1, "attend") == use(1) == 204
+    assert act(b, 2, "attend") == 409
+    assert act(b, 2, "cancel") == 204 and use(2) == 409
+    assert post(a, "/undo", course=pack, slot=plans(a)[1]["slot"], reason="停课") == 204
+    assert act(a, 1, "attend") == 409
+    assert post(a, "/schedule", **(draft | {"operation": str(uuid4())})) == 409
+    assert post(a, "/schedule", **(draft | {"first": "2025-02-29 09:00"})) == 422
+    assert post(a, "/schedule", **(draft | {"end": "2026-01-03"})) == 422
+    assert post(a, "/schedule", **(draft | {"title": "另一门课"})) == 409
+    assert (
+        post(a, "/schedule", **(draft | {"operation": str(uuid4()), "first": "2024-12-25 09:00"}))
+        == 409
+    )
+    assert len(plans(a)) == 3
+    assert (
+        post(
+            a,
+            "/schedule",
+            **(
+                draft
+                | {"first": "2099-01-01 09:00", "end": "2099-01-01", "operation": str(uuid4())}
+            ),
+        )
+        == 204
+    )
+    assert act(a, 3, "attend") == 422
+    toggle = {
+        "course": pack,
+        "operation": str(uuid4()),
+        "action": "on",
+        "slot": plans(a)[3]["slot"],
+    }
+    assert post(a, "/change", **toggle) == act(a, 3, "off") == post(a, "/change", **toggle) == 204
+    assert not plans(a)[3]["alert"]
+    assert post(b, "/use", course=pack, operation=str(uuid4()), slot="2025-03-01 10:00") == 204
+    assert post(a, "/undo", course=pack, slot="2025-03-01 10:00", reason="误扣") == 204
+    assert (
+        post(
+            a,
+            "/schedule",
+            **(
+                draft
+                | {"first": "2025-03-01 10:00", "end": "2025-03-01", "operation": str(uuid4())}
+            ),
+        )
+        == 409
+    )
+    with ThreadPoolExecutor(2) as pool:
+        f = pool.submit(use, 3)
+        assert act(a, 3, "cancel") == 204 and f.result() == 422
+    with engine.begin() as conn:
+        conn.execute(
+            text("update partnerships set first_stopped=now() where invitation_id=:id"), {"id": rel}
+        )
+    assert not plans(a) and not plans(b) and len(plans(c)) == 3
+    assert post(a, "/change", **toggle) == 404
