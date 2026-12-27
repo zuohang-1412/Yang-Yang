@@ -4930,6 +4930,41 @@
         "title": "ExcerptBoard",
         "type": "object"
       },
+      "ExcerptHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "reader": {
+            "$ref": "#/components/schemas/WorkReader"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "ticket": {
+            "format": "uuid",
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "record",
+          "reader",
+          "text",
+          "active"
+        ],
+        "title": "ExcerptHistory",
+        "type": "object"
+      },
       "ExcerptInbox": {
         "additionalProperties": false,
         "properties": {
@@ -4963,6 +4998,31 @@
           "ticket"
         ],
         "title": "ExcerptKey",
+        "type": "object"
+      },
+      "ExcerptReview": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ExcerptHistory"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "recap": {
+            "items": {
+              "$ref": "#/components/schemas/RecapEntry"
+            },
+            "title": "Recap",
+            "type": "array"
+          }
+        },
+        "required": [
+          "history",
+          "recap"
+        ],
+        "title": "ExcerptReview",
         "type": "object"
       },
       "ExcerptSend": {
@@ -11261,6 +11321,30 @@
         "title": "ReadingLesson",
         "type": "object"
       },
+      "RecapEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artist",
+          "home",
+          "text"
+        ],
+        "title": "RecapEntry",
+        "type": "object"
+      },
       "Receipt": {
         "additionalProperties": false,
         "properties": {
@@ -12623,6 +12707,20 @@
           "reason"
         ],
         "title": "ReviewRequest",
+        "type": "object"
+      },
+      "ReviewScope": {
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "title": "Family",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family"
+        ],
+        "title": "ReviewScope",
         "type": "object"
       },
       "RiskFile": {
@@ -21941,6 +22039,79 @@
           }
         ],
         "summary": "Read"
+      }
+    },
+    "/v1/excerpts/review": {
+      "post": {
+        "operationId": "reviewExcerpts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExcerptReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review"
       }
     },
     "/v1/excerpts/revoke": {

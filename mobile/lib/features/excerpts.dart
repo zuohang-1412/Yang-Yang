@@ -23,6 +23,9 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
   WorkReader? reader;
   ExcerptSend? preview;
   ExcerptSent? revoke;
+  ExcerptReview? review;
+  List<LocalFamily>? homes;
+  LocalFamily? home;
   String? opened;
   String message = '';
   bool get current =>
@@ -50,6 +53,9 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
     preview = null;
     revoke = null;
     opened = null;
+    review = null;
+    homes = null;
+    home = null;
     message = '';
   }
 
@@ -87,6 +93,8 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
     ExcerptSend? send,
     ExcerptSent? withdraw,
     ExcerptInbox? open,
+    bool? showRecap,
+    LocalFamily? family,
   }) async {
     if (!current || busy) return;
     final n = ++epoch;
@@ -105,6 +113,31 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
         );
       }
       if (!valid()) return;
+      if (showRecap != null) {
+        if (showRecap && family == null) {
+          final list = await call((api, t) => api.localFamilies(t));
+          if (valid()) setState(() => homes = list.items);
+          return;
+        }
+        final works = showRecap
+            ? null
+            : await call((api, t) => api.childWorks(t));
+        if (!valid()) return;
+        final data = await call(
+          (api, t) => api.reviewExcerpts(
+            ReviewScope(family: family?.familyId ?? ""),
+            t,
+          ),
+        );
+        if (!valid()) return;
+        setState(() {
+          choices = works;
+          review = data;
+          home = family;
+        });
+        ttl = Timer(const Duration(seconds: 20), () => load());
+        return;
+      }
       if (open != null) {
         final value = await call(
           (api, t) => api.openExcerpt(ExcerptKey(ticket: open.ticket), t),
@@ -162,7 +195,8 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
 
   Widget button(String label, VoidCallback? action) =>
       OutlinedButton(onPressed: action, child: Text(label));
-  String who(WorkReader r) => '${r.home} · ${r.nickname} · ${r.publicId}';
+  String who(WorkReader r) =>
+      '${r.home} · ${r.family.substring(0, 8)} · ${r.nickname} · ${r.publicId}';
   String warning(String record) {
     final other =
         choices?.sent
@@ -210,7 +244,10 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
                   Text(r.text),
                   Text(who(r.reader)),
                   Text(warning(r.record)),
-                  button('确认撤回这段', () => load(withdraw: r)),
+                  button(
+                    message.isEmpty ? '确认撤回这段' : '重试同一次撤回',
+                    () => load(withdraw: r),
+                  ),
                   button('取消撤回', () => load()),
                 ] else if (item != null && c != null) ...[
                   const Text('选一段，附件不会发出'),
@@ -249,7 +286,55 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
                     ),
                   ],
                   button('取消选择', () => load()),
+                ] else if (homes != null) ...[
+                  const Text('选择回顾的家庭', style: Leaf.title),
+                  if (homes!.isEmpty) const Text('暂无家庭'),
+                  for (final h in homes!)
+                    button(
+                      '回顾 · ${h.name} · ${h.familyId.substring(0, 8)}',
+                      () => load(showRecap: true, family: h),
+                    ),
+                ] else if (review != null && home != null) ...[
+                  Text('${home!.name} · ${home!.familyId.substring(0, 8)}'),
+                  const Text('家庭回顾', style: Leaf.title),
+                  const Text('仅你收到且仍可读的近况。20 秒后自动关闭。'),
+                  if (review!.recap.isEmpty) const Text('暂无可回顾的近况'),
+                  for (final x in review!.recap)
+                    ListTile(
+                      title: Text(x.text),
+                      subtitle: Text('${x.home} · ${x.artist}'),
+                    ),
+                  button('刷新回顾', () => load(showRecap: true, family: home)),
+                  button('切换回顾家庭', () => load(showRecap: true)),
+                ] else if (review != null) ...[
+                  const Text('复核分享范围', style: Leaf.title),
+                  const Text(
+                    '每次只分享一段，不含附件。撤回后旧链接和家庭回顾都不能再读这次分享。已保存到外部的副本无法收回。',
+                  ),
+                  if (review!.history.isEmpty) const Text('尚未分享近况'),
+                  for (final x in review!.history)
+                    ListTile(
+                      title: Text(x.text.isEmpty ? '原文已变化或不可用' : x.text),
+                      subtitle: Text(
+                        '${who(x.reader)}\n${x.active ? "本次仅此人可读" : "已失效（撤回或权限、原文变化）"}',
+                      ),
+                      trailing: x.active
+                          ? button('撤回这段', () {
+                              ttl?.cancel();
+                              setState(
+                                () => revoke = ExcerptSent(
+                                  ticket: x.ticket,
+                                  record: x.record,
+                                  reader: x.reader,
+                                  text: x.text,
+                                ),
+                              );
+                            })
+                          : null,
+                    ),
                 ] else if (b != null) ...[
+                  button('复核分享范围', () => load(showRecap: false)),
+                  button('家庭回顾', () => load(showRecap: true)),
                   const Text('收到的近况', style: Leaf.title),
                   if (b.received.isEmpty) const Text('暂时没有近况'),
                   for (final x in b.received)
@@ -260,13 +345,19 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
                       subtitle: Text(who(x.reader)),
                       trailing: button(
                         '撤回这段',
-                        () => setState(() => revoke = x),
+                        () => setState(() {
+                          message = '';
+                          revoke = x;
+                        }),
                       ),
                     ),
                   for (final x in entries)
                     button(
                       '从《${jsonDecode(x.payload)["title"] ?? "日记"}》选一段',
-                      () => setState(() => selected = x),
+                      () => setState(() {
+                        message = '';
+                        selected = x;
+                      }),
                     ),
                 ],
                 if (!busy) button('刷新近况', () => load()),
