@@ -27,6 +27,7 @@ from .children.registration import router as registration_router
 from .children.solo import router as solo_router
 from .config import Settings
 from .family import (
+    allowance,  # noqa: F401
     backups,  # noqa: F401
     child_works,  # noqa: F401
     face,  # noqa: F401

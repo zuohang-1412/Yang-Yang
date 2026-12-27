@@ -237,9 +237,34 @@ def test_binding(client, engine, monkeypatch):
         )
     extra = [row for row in board(child)["assistance"] if row["home"] == "第二个家"]
     assert len(extra) == 1 and extra[0]["publicId"] == parent["profile"]["yangyangId"]
+    path = "/v1/allowance"
+    choices = client.get(path, headers=bearer(child)).json()["choices"]
+    second = next(p["link"] for p in choices if p["link"]["family"] == str(home))
+    first = next(
+        p["link"]
+        for p in choices
+        if p["link"]["family"] != str(home) and p["link"]["publicId"] == second["publicId"]
+    )
+    offer = {
+        "key": str(uuid4()),
+        "action": "offer",
+        "title": "第二个家收拾书桌",
+        "peer": [second],
+        "cents": 0,
+    }
+    assert client.post(path, headers=bearer(parent), json=offer).status_code == 200
+    assert (
+        client.post(
+            path, headers=bearer(child), json=offer | {"action": "accept", "peer": [first]}
+        ).status_code
+        == 409
+    )
+    assert not client.get(path, headers=bearer(other)).json()["tasks"]
     with engine.begin() as c:
         c.execute(text("delete from memberships where family_id=:h"), {"h": home})
         c.execute(text("delete from families where family_id=:h"), {"h": home})
+    assert not client.get(path, headers=bearer(child)).json()["tasks"]
+    assert client.post(path, headers=bearer(parent), json=offer).status_code == 409
     for years in (6, 13, 14, 7):
         with engine.begin() as c:
             c.execute(
@@ -316,6 +341,7 @@ def test_binding(client, engine, monkeypatch):
     assert not any(board(u)["received"] for u in [parent, other])
     mom = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
     assert send(sent | {"revision": 2, "reader": [mom]}) == 200
+    check_allowance(client, child, other, parent, next(r for r in options if r != mom), engine, kid)
     plans, act, invite = check_weekend(
         client, child, parent, other, family, mom, surfaces, root, engine, monkeypatch
     )
@@ -630,3 +656,126 @@ def test_weekend_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         with pytest.raises(RuntimeError, match="周末待办"):
             migration.downgrade()
+
+
+def check_allowance(client, child, parent, other, mom, engine, kid):
+    path = "/v1/allowance"
+
+    def act(user, data):
+        return client.post(path, headers=bearer(user), json=data)
+
+    def view(user):
+        return client.get(path, headers=bearer(user)).json()
+
+    def books(u):
+        return client.get("/v1/expenses", headers=bearer(u)).json()["books"]
+
+    from .test_families import ACCEPT, send
+
+    partner = register(client, 8731)
+    assert (
+        client.post(ACCEPT, json=send(client, parent, partner), headers=bearer(partner)).status_code
+        == 200
+    )
+    book = books(parent)[0]
+    purchase = {
+        "author": book["owner"],
+        "relation": book["relation"],
+        "operation": str(uuid4()),
+        "label": "私人车票",
+        "cents": 101,
+        "ownPaid": 101,
+        "peerPaid": 0,
+        "beneficiary": "self",
+        "uses": [{"label": "车票", "cents": 101}],
+    }
+    assert client.post("/v1/expenses", headers=bearer(parent), json=purchase).status_code == 200
+    before = [books(parent), books(child)]
+    assert "私人车票" in str(before[0]) and "私人车票" not in str(before[1])
+    assert client.post("/v1/expenses", headers=bearer(child), json=purchase).status_code == 404
+    task = {"key": str(uuid4()), "peer": [mom], "action": "offer", "title": "扫地", "cents": 0}
+    assert act(parent, task).status_code == 200
+    assert act(parent, task).status_code == 200
+    assert act(other, task).status_code == 409
+    assert act(parent, task | {"action": "accept"}).status_code == 409
+    assert act(child, task | {"action": "decline"}).status_code == 200
+    assert act(child, task | {"action": "accept"}).status_code == 409
+    task["key"] = str(uuid4())
+    for user, action in [
+        (child, "offer"),
+        (parent, "accept"),
+        (child, "done"),
+        (parent, "confirm"),
+    ]:
+        assert act(user, task | {"action": action}).status_code == 200
+    assert view(child)["entries"] == view(parent)["entries"] == []
+    assert [books(parent), books(child)] == before
+    race = task | {"key": str(uuid4())}
+    assert act(parent, race).status_code == 200
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(
+            pool.map(lambda a: act(child, race | {"action": a}).status_code, ["accept", "decline"])
+        ) == [200, 409]
+    assert not view(other)["tasks"]
+    assert act(child, task | {"peer": [mom | {"family": str(uuid4())}]}).status_code == 409
+    for action in ["income", "expense", "wish"]:
+        entry = {"key": str(uuid4()), "action": action, "peer": [], "title": "书", "cents": 101}
+        for bad in [0, -1, 1.2, True, "1", 1000000000]:
+            assert act(child, entry | {"cents": bad}).status_code == 422
+        with ThreadPoolExecutor(2) as pool:
+            assert list(
+                pool.map(lambda _, entry=entry: act(child, entry).status_code, range(2))
+            ) == [200, 200]
+        assert act(child, entry).status_code == 200
+        assert act(child, entry | {"cents": 102}).status_code == 409
+    assert len(view(child)["entries"]) == 3
+    assert view(parent)["entries"] == []
+
+    assert [books(parent), books(child)] == before
+    with engine.begin() as c:
+        c.execute(
+            text("update child_managers set suspended_at=now() where child_id=:k and role='joint'"),
+            {"k": kid},
+        )
+    assert not view(child)["tasks"] and not view(parent)["tasks"]
+    assert len(view(child)["entries"]) == 3 and not view(other)["entries"]
+    assert act(child, task).status_code == 409
+    with engine.begin() as c:
+        c.execute(text("update child_managers set suspended_at=null where child_id=:k"), {"k": kid})
+
+
+def test_allowance_guard(engine, monkeypatch):
+    from importlib import import_module
+
+    import pytest
+
+    migration = import_module("migrations.versions.0113_allowance")
+    with engine.connect() as conn:
+        monkeypatch.setattr(migration.op, "get_bind", lambda: conn)
+        monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
+        for parent, action in [(None, "income"), (uuid4(), "offer")]:
+            with conn.begin():
+                assert conn.scalar(text("select version_num from alembic_version")) == "0113"
+                # Use a transaction-local empty table so no other test can mask a missing guard.
+                conn.execute(
+                    text(
+                        "create temporary table chore_agreements (like chore_agreements including defaults) on commit drop"
+                    )
+                )
+                row = {
+                    "key": uuid4(),
+                    "child": uuid4(),
+                    "parent": parent,
+                    "data": json.dumps({"action": action, "cents": 0 if parent else 101}),
+                }
+                conn.execute(
+                    text(
+                        "insert into chore_agreements(key,child,parent,data) values(:key,:child,:parent,:data)"
+                    ),
+                    row,
+                )
+                stored = text("select key,child,parent,data from chore_agreements")
+                before = conn.execute(stored).one()
+                with pytest.raises(RuntimeError, match="不能降级有家务或零花钱的库"):
+                    migration.downgrade()
+                assert conn.execute(stored).one() == before
