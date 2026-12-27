@@ -23,6 +23,11 @@ class DayLink extends StatelessWidget {
     subtitle: const Text('心情、学习、阅读、运动和零花钱'),
     trailing: const Icon(Icons.chevron_right),
     onTap: () {
+      final revision = IdentityRepository.sessionRevision.value;
+      final scope = IdentityRepository.receiptScope.value;
+      bool current() =>
+          revision == IdentityRepository.sessionRevision.value &&
+          scope == IdentityRepository.receiptScope.value;
       Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -41,6 +46,31 @@ class DayLink extends StatelessWidget {
                 children: [
                   link('私人日记', const Diary()),
                   link('我的目标', Goals(repo, owner)),
+                  link(
+                    '写给未来的自己',
+                    Scaffold(
+                      appBar: AppBar(title: const Text('未来的信')),
+                      body: ListenableBuilder(
+                        listenable: Listenable.merge([
+                          IdentityRepository.sessionRevision,
+                          IdentityRepository.receiptScope,
+                        ]),
+                        builder: (_, _) => current()
+                            ? ListView(
+                                padding: const EdgeInsets.all(16),
+                                children: [
+                                  FutureLetters(
+                                    key: ValueKey(owner),
+                                    owner: owner,
+                                    current: current,
+                                    expandedInitially: true,
+                                  ),
+                                ],
+                              )
+                            : const Center(child: Text('视角已变化，请返回首页重新进入')),
+                      ),
+                    ),
+                  ),
                   link('心情与习惯', HabitsScreen(repo, owner)),
                   link('学习计划', CourseSchedule(repo, owner)),
                   ReadingLink(repo, owner),

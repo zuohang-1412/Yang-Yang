@@ -18,7 +18,14 @@ import 'backup_copy.dart' show MissingOriginals, BackupPlan;
 import 'offline_record.dart' show decodePhoto;
 
 import 'diary.dart'
-    show videoCover, lettersDue, letterChanges, letterClock, Diary, DiaryView;
+    show
+        videoCover,
+        letterRepository,
+        lettersDue,
+        letterChanges,
+        letterClock,
+        Diary,
+        DiaryView;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 
@@ -699,12 +706,10 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     final owner = widget.owner;
     bool found = false;
     try {
-      final now = ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).read(letterClock)();
+      final container = ProviderScope.containerOf(context, listen: false);
+      final now = container.read(letterClock)();
       found =
-          await lettersDue(owner, now) &&
+          await lettersDue(container.read(letterRepository), owner, now) &&
           await widget.repo.diaryOwner() == owner;
     } catch (_) {
       found = false;
