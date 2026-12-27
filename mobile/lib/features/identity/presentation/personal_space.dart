@@ -220,6 +220,13 @@ class _PersonalSpace extends StatelessWidget {
           const _Label('档案管理'),
           _Group(
             children: [
+              if (serverRecordsEnabled)
+                _Setting(
+                  Icons.person_outline,
+                  '我的档案',
+                  detail: narrow ? null : '家长协助范围',
+                  onTap: () => open(myProfile(repo, owner)),
+                ),
               _Setting(
                 Icons.timeline,
                 '人生档案库',

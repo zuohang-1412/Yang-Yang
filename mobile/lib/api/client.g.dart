@@ -588,6 +588,35 @@ final class AssignedTodo {
   };
 }
 
+final class Assistance {
+  const Assistance({
+    required this.home,
+    required this.nickname,
+    required this.publicId,
+    required this.role,
+    required this.schoolAge,
+  });
+  final String home;
+  final String nickname;
+  final String publicId;
+  final String role;
+  final bool schoolAge;
+  factory Assistance.fromJson(Map<String, dynamic> data) => Assistance(
+    home: data['home'] as String,
+    nickname: data['nickname'] as String,
+    publicId: data['publicId'] as String,
+    role: data['role'] as String,
+    schoolAge: data['schoolAge'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'home': home,
+    'nickname': nickname,
+    'publicId': publicId,
+    'role': role,
+    'schoolAge': schoolAge,
+  };
+}
+
 final class Attendance {
   const Attendance({
     required this.course,
@@ -10474,14 +10503,19 @@ final class WithdrawalRequest {
 
 final class WorkBoard {
   const WorkBoard({
+    required this.assistance,
     required this.readers,
     required this.sent,
     required this.received,
   });
+  final List<Assistance> assistance;
   final List<WorkReader> readers;
   final List<WorkCommand> sent;
   final List<WorkText> received;
   factory WorkBoard.fromJson(Map<String, dynamic> data) => WorkBoard(
+    assistance: (data['assistance'] as List)
+        .map((item) => Assistance.fromJson(item as Map<String, dynamic>))
+        .toList(),
     readers: (data['readers'] as List)
         .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -10493,6 +10527,7 @@ final class WorkBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'assistance': assistance.map((item) => item.toJson()).toList(),
     'readers': readers.map((item) => item.toJson()).toList(),
     'sent': sent.map((item) => item.toJson()).toList(),
     'received': received.map((item) => item.toJson()).toList(),

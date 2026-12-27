@@ -1,7 +1,16 @@
 part of 'diary.dart';
 
+Widget myProfile(IdentityRepository repo, String owner) =>
+    _ChildWorks(repo, owner, const [], profile: true);
+
 class _ChildWorks extends StatefulWidget {
-  const _ChildWorks(this.repo, this.owner, this.entries);
+  const _ChildWorks(
+    this.repo,
+    this.owner,
+    this.entries, {
+    this.profile = false,
+  });
+  final bool profile;
   final IdentityRepository repo;
   final String owner;
   final List<Map<String, dynamic>> entries;
@@ -13,11 +22,14 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
   final session = IdentityRepository.sessionRevision.value;
   int epoch = 0;
   WorkBoard? board;
+  List<HealthMoment> growth = const [];
+  List<Map<String, dynamic>> personal = const [];
   WorkCommand? retry;
   RecordUpdate? source;
   WorkReader? chosen;
   String message = '';
   bool busy = false;
+  late bool expanded = widget.profile;
   Timer? timer;
 
   bool get current =>
@@ -32,6 +44,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
   }
 
   void clear() {
+    expanded = widget.profile;
     epoch++;
     timer?.cancel();
     setState(() {
@@ -39,6 +52,8 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
       retry = null;
       chosen = null;
       board = null;
+      growth = const [];
+      personal = const [];
       busy = false;
       message = '';
     });
@@ -79,6 +94,22 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
             change == null ? api.childWorks(t) : api.changeChildWork(change, t),
       );
       if (!current || ticket != epoch) return;
+      if (widget.profile) {
+        final history = await widget.repo.authenticatedOwner(
+          widget.owner,
+          (api, t) => api.healthTimeline(
+            HealthSelection(owner: widget.owner, target: ''),
+            t,
+          ),
+        );
+        if (!current || ticket != epoch) return;
+        final rows = await diaryRows(widget.owner);
+        if (!current || ticket != epoch) return;
+        growth = history.items
+            .where((m) => m.category == '成长' && m.author.startsWith('记录人 '))
+            .toList();
+        personal = rows.where(eligible).toList();
+      }
       final item = record == null
           ? null
           : await widget.repo.authenticatedOwner(
@@ -101,13 +132,15 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
               : '已分享给${change.reader.single.nickname}';
         }
       });
-      if (result.received.isNotEmpty && item == null) {
+      if ((widget.profile || result.received.isNotEmpty) && item == null) {
         timer = Timer(const Duration(seconds: 10), () => load());
       }
     } catch (e) {
       if (!current || ticket != epoch) return;
       setState(() {
         board = null;
+        growth = const [];
+        personal = const [];
         if (change != null && e is ApiFailure && e.code == 'network') {
           retry = change;
         }
@@ -144,7 +177,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
     final sent = b?.sent.where((s) => s.record == item?.record).firstOrNull;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('作品分享'),
+        title: Text(widget.profile ? '我的档案' : '作品分享'),
         actions: [
           IconButton(
             tooltip: '刷新作品',
@@ -176,7 +209,52 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
                 child: const Text('前往验证设备'),
               ),
             if (b != null && current && !busy)
-              if (item != null && data != null) ...[
+              if (widget.profile) ...[
+                if (b.assistance.isNotEmpty)
+                  ExpansionTile(
+                    initiallyExpanded: expanded,
+                    onExpansionChanged: (value) => expanded = value,
+                    title: const Text('家长协助范围'),
+                    children: [
+                      if (b.assistance.first.schoolAge)
+                        const Text('7～13 岁登录后仍由家长协助。'),
+                      for (final a in b.assistance)
+                        ListTile(
+                          title: Text('${a.home} · ${a.nickname}'),
+                          subtitle: Text(
+                            '${a.publicId} · ${a.role == "primary" ? "主要代管" : "共同代管"}',
+                          ),
+                        ),
+                      const Text(
+                        '基础资料 · 小名和出生日期在建档时填写。现在昵称由你自己改，家长不能在这里改生日、手机号或密码。',
+                      ),
+                      const Text(
+                        '本家成长代记 · 家长可按权限记录散步、阅读、身高、体重和接种情况。代记单独保存在家庭里。',
+                      ),
+                      const Text(
+                        '我的私人日记 · 代管不会让家长看到你的日记。撤回一篇分享后，你仍能读写，家长的代管权限不变。',
+                      ),
+                    ],
+                  ),
+                if (b.assistance.isEmpty) const Text('当前没有同家且有效的代管人'),
+                const Text('获准查看的成长代记', style: Leaf.title),
+                if (growth.isEmpty) const Text('暂无可查看的成长实测'),
+                for (final m in growth)
+                  ListTile(
+                    title: Text(m.value),
+                    subtitle: Text(
+                      '${m.author} · ${m.recorded.substring(0, 10)}',
+                    ),
+                  ),
+                const Divider(),
+                const Text('本人文字日记', style: Leaf.title),
+                if (personal.isEmpty) const Text('暂无本机本人文字日记'),
+                for (final row in personal)
+                  ListTile(
+                    title: Text(row['title'] ?? '日记'),
+                    subtitle: Text('${row["body"]}\n本人署名 · ${widget.owner}'),
+                  ),
+              ] else if (item != null && data != null) ...[
                 const Text('预览我的作品', style: Leaf.title),
                 if (data['title'] != null)
                   Text(data['title'], style: Leaf.title),

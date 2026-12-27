@@ -784,6 +784,40 @@
         "title": "AssignedTodo",
         "type": "object"
       },
+      "Assistance": {
+        "additionalProperties": false,
+        "properties": {
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "publicId": {
+            "title": "Publicid",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "schoolAge": {
+            "title": "Schoolage",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "home",
+          "nickname",
+          "publicId",
+          "role",
+          "schoolAge"
+        ],
+        "title": "Assistance",
+        "type": "object"
+      },
       "Attendance": {
         "additionalProperties": false,
         "properties": {
@@ -14278,6 +14312,13 @@
       "WorkBoard": {
         "additionalProperties": false,
         "properties": {
+          "assistance": {
+            "items": {
+              "$ref": "#/components/schemas/Assistance"
+            },
+            "title": "Assistance",
+            "type": "array"
+          },
           "readers": {
             "items": {
               "$ref": "#/components/schemas/WorkReader"
@@ -14301,6 +14342,7 @@
           }
         },
         "required": [
+          "assistance",
           "readers",
           "sent",
           "received"
