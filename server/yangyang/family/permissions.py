@@ -15,7 +15,7 @@ from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model
 
-from . import excerpts, privacy
+from . import excerpts, interests, privacy
 from .api import router
 from .child_works import ChildManager, WorkReader, check_device
 from .models import Family, Membership
@@ -284,6 +284,20 @@ def available(db, current, response, lock=False):
                 ),
                 grant,
             )
+    query = select(interests.Interest).filter_by(owner=owner, active=True)
+    for grant in db.scalars(query.with_for_update() if lock else query):
+        if interests.live_artist(db, grant):
+            link = WorkReader(**grant.target)
+            yield (
+                item(
+                    link,
+                    link.nickname,
+                    "家庭精选",
+                    f"本人主动分享 · 文字副本「{grant.text}」",
+                    grant.ticket,
+                ),
+                grant,
+            )
     query = select(excerpts.Excerpt).filter_by(owner=owner, active=True)
     for grant in db.scalars(query.with_for_update() if lock else query):
         if value := excerpts.live(db, grant):
@@ -330,6 +344,10 @@ def review(
             db.commit()
         elif not body.adjust:
             break
+        elif isinstance(grant, interests.Interest):
+            interests.revoke_interest(
+                excerpts.ExcerptKey(ticket=grant.ticket), current, db, response
+            )
         elif isinstance(grant, excerpts.Excerpt):
             excerpts.revoke(excerpts.ExcerptKey(ticket=grant.ticket), current, db, response)
         else:
