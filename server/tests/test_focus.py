@@ -54,6 +54,26 @@ def exercise_focus(client, child, parent, other, board, engine, kid, login):
     act("分享", 4, 409, record=record, reader=[recipient | {"family": str(uuid4())}])
     for _ in range(2):
         act("分享", 4, record=record, reader=[recipient])
+
+    def annual(user):
+        return client.get("/v1/allowance", headers=bearer(user)).json()["memories"]
+
+    (source,) = annual(child)
+    assert source["kind"] == "专注" and not annual(parent) and not annual(other)
+    body = {"key": record, "kind": "专注", "peer": recipient, "year": source["year"]}
+    for revision, action in enumerate(("pick", "share")):
+        assert (
+            client.post(
+                "/v1/growth-memory",
+                headers=bearer(child),
+                json=body | {"revision": revision, "action": action},
+            ).status_code
+            == 200
+        )
+    with engine.begin() as c:
+        c.execute(text("update child_managers set role=role where child_id=:k"), {"k": kid})
+    assert annual(parent)[0]["title"] == "作业 · 练字"
+    assert not annual(other)
     (item,) = board(parent)["received"]
     assert item["title"] == "作业 · 练字" and item["body"].endswith("秒")
     assert "私密" not in str(item) and not board(other)["received"]
@@ -65,6 +85,7 @@ def exercise_focus(client, child, parent, other, board, engine, kid, login):
             {"kid": kid},
         )
     assert not board(parent)["received"]
+    assert not annual(parent) and not annual(child)
     stale = client.get(path, headers=bearer(child)).json()["items"][-1]
     assert stale["granted"] and not stale["reader"]
     for _ in range(2):
@@ -114,3 +135,40 @@ def exercise_focus(client, child, parent, other, board, engine, kid, login):
         )
     latest = client.get(path, headers=bearer(second)).json()
     assert latest["revision"] == 9 and latest["items"][-1]["state"] == "计时中"
+    new = next(
+        r for r in board(child)["readers"] if r["publicId"] == other["profile"]["yangyangId"]
+    )
+    act("分享", 9, record=record, reader=[new])
+    (fresh,) = annual(child)
+    assert fresh["state"] == "available"
+    assert not annual(parent) and not annual(other)
+    assert (
+        client.post(
+            "/v1/growth-memory",
+            headers=bearer(child),
+            json=body | {"revision": 1, "action": "share"},
+        ).status_code
+        == 409
+    )
+    for i, action in enumerate(("pick", "share")):
+        assert (
+            client.post(
+                "/v1/growth-memory",
+                headers=bearer(child),
+                json=body | {"peer": new, "revision": fresh["revision"] + i, "action": action},
+            ).status_code
+            == 200
+        )
+    assert annual(other) and not annual(parent)
+    act("撤回", 10, record=record)
+    assert not annual(child) and not annual(other)
+
+
+def test_annual_boundary():
+    from datetime import datetime
+
+    from yangyang.family.allowance import focus_year
+
+    midnight = int(datetime.fromisoformat("2026-01-01T00:00:00+08:00").timestamp() * 1000)
+    assert focus_year(midnight - 1) == 2025
+    assert focus_year(midnight) == 2026

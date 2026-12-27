@@ -44,8 +44,17 @@ def test_closure(client, engine):
         from accounts where public_id in (:recipient,:kid)"""),
             {"recipient": a["profile"]["yangyangId"], "kid": kid["profile"]["yangyangId"]},
         )
+        c.execute(
+            text("""insert into annual_selections(kind,key,child,parent,revision,state)
+            values ('专注',gen_random_uuid(),:p,:a,2,'shared'),
+                   ('专注',gen_random_uuid(),:p,:b,2,'shared')"""),
+            values,
+        )
     report = post("decision", data).json()["report"]
     with engine.begin() as c:
+        assert c.scalars(
+            text("select parent from annual_selections where child=:p"), values
+        ).all() == [values["b"]]
         assert not c.scalar(text("select count(*) from child_works where owner=:a"), values)
         assert tuple(
             c.execute(
