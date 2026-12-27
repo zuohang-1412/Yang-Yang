@@ -1841,6 +1841,14 @@
             "title": "Card",
             "type": "string"
           },
+          "cash": {
+            "title": "Cash",
+            "type": "integer"
+          },
+          "coupon": {
+            "title": "Coupon",
+            "type": "integer"
+          },
           "create": {
             "title": "Create",
             "type": "boolean"
@@ -1850,9 +1858,17 @@
             "title": "Operation",
             "type": "string"
           },
+          "original": {
+            "title": "Original",
+            "type": "integer"
+          },
           "payment": {
             "format": "uuid",
             "title": "Payment",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
             "type": "string"
           },
           "refunded": {
@@ -1873,9 +1889,86 @@
           "before",
           "amount",
           "create",
+          "original",
+          "coupon",
+          "cash",
+          "recorded",
           "refunded"
         ],
         "title": "CardReceipt",
+        "type": "object"
+      },
+      "CardRedemption": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "before": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Before",
+            "type": "integer"
+          },
+          "card": {
+            "format": "uuid",
+            "title": "Card",
+            "type": "string"
+          },
+          "cash": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Cash",
+            "type": "integer"
+          },
+          "coupon": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Coupon",
+            "type": "integer"
+          },
+          "create": {
+            "title": "Create",
+            "type": "boolean"
+          },
+          "operation": {
+            "format": "uuid",
+            "title": "Operation",
+            "type": "string"
+          },
+          "original": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Original",
+            "type": "integer"
+          },
+          "payment": {
+            "format": "uuid",
+            "title": "Payment",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card",
+          "operation",
+          "relation",
+          "payment",
+          "before",
+          "amount",
+          "create",
+          "original",
+          "coupon",
+          "cash"
+        ],
+        "title": "CardRedemption",
         "type": "object"
       },
       "CardReference": {
@@ -22559,6 +22652,42 @@
           }
         ],
         "summary": "Recharge"
+      }
+    },
+    "/v1/me/cards/redeem": {
+      "post": {
+        "operationId": "redeemCard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardRedemption"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Redeem"
       }
     },
     "/v1/me/chat-eligibility": {

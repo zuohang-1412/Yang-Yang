@@ -65,13 +65,59 @@ class _ShelfState extends State<_Shelf> {
   List<ExpenseBook> books = [];
   String? selected;
   CardCharge? charge;
+  CardRedemption? redemption;
+  bool redeeming = false;
+  final split = {
+    for (final label in ['原价', '券抵', '储值抵', '另付'])
+      label: TextEditingController(),
+  };
+  bool get waiting => charge != null || redemption != null;
+
+  void deduct(CardOpening c, ExpenseBook? book, [ExpenseInput? entry]) {
+    if (!current || busy || waiting) return;
+    final values = split.values
+        .map((v) => openingAmount(v.text, true))
+        .toList();
+    if (values.contains(null)) {
+      setState(() => message = '请填写四项非负金额，最多两位小数');
+      return;
+    }
+    final [price, coupon, amount, cash] = values.cast<int>();
+    if (price != coupon + amount + cash || amount <= 0 || amount > c.amount) {
+      setState(() => message = '三项合计须等于原价，储值抵扣须大于零且不能超过余额');
+      return;
+    }
+    if ((book == null) != (cash == 0) ||
+        (entry != null && entry.cents != cash)) {
+      setState(() => message = '另付为零请选仅扣卡，有实付请选择金额一致的付款或确认新增实付');
+      return;
+    }
+    redemption = CardRedemption(
+      card: c.card,
+      operation: const Uuid().v4(),
+      relation: book?.relation ?? '00000000-0000-0000-0000-000000000000',
+      payment: entry?.operation ?? const Uuid().v4(),
+      before: c.amount,
+      amount: amount,
+      create: entry == null,
+      original: price,
+      coupon: coupon,
+      cash: cash,
+    );
+    sync(sendCharge: true);
+  }
+
   String message = '';
 
-  Future<void> choose(CardOpening c) async {
-    if (!current || busy || charge != null) return;
+  Future<void> choose(CardOpening c, {bool redeem = false}) async {
+    if (!current || busy || waiting) return;
     setState(() {
       busy = true;
       selected = c.card;
+      redeeming = redeem;
+      for (final f in split.values) {
+        f.clear();
+      }
       books = [];
       message = '正在核对账本';
       topUp.clear();
@@ -85,14 +131,14 @@ class _ShelfState extends State<_Shelf> {
       books = data.books.where((b) => b.active).toList();
       message = books.isEmpty ? '暂无可用的共同账本' : '选本人全额付款，或录入尚未记账的新实付。不会发起支付。';
     } catch (_) {
-      message = '请联网后重新打开充值';
+      message = '请联网后重新核对账本';
     } finally {
       if (current) setState(() => busy = false);
     }
   }
 
   void submit(CardOpening c, ExpenseBook book, [ExpenseInput? entry]) {
-    if (!current || busy || charge != null) return;
+    if (!current || busy || waiting) return;
     final amount = entry?.cents ?? openingAmount(topUp.text, true);
     if (amount == null || amount <= 0 || amount + c.amount > 2147483647) {
       setState(() => message = '请输入正金额，最多两位小数，余额上限 21474836.47 元');
@@ -122,17 +168,32 @@ class _ShelfState extends State<_Shelf> {
         (r) => r.same && (r.author == b.owner ? r.mine : r.peer) == e.operation,
       );
 
+  String lastUse(CardOpening c) {
+    for (final r in history) {
+      if (r.card == c.card && r.original > 0) {
+        return '最近使用（按抵扣登记）：${DateTime.parse(r.recorded).toLocal().toString().substring(0, 16)}';
+      }
+    }
+    return '最近使用：未知';
+  }
+
   Iterable<Widget> controls(CardOpening c) sync* {
     for (final r in history.where((r) => r.card == c.card)) {
+      if (r.original > 0) {
+        yield Text(
+          '原价 ${yuan(r.original)} · 券抵 ${yuan(r.coupon)} · 储值抵 ${yuan(r.amount)} · 另付 ${yuan(r.cash)}\n余 ${yuan(r.before - r.amount)}${r.cash == 0 ? "" : " · 付款尾号 ${r.payment.substring(30)}"}${r.refunded ? " · 已有退款，请核对商家余额" : ""}',
+        );
+        continue;
+      }
       yield Text(
         '${r.create ? "新实付" : "关联付款"} +${yuan(r.amount)} · 余 ${yuan(r.before + r.amount)}\n付款尾号 ${r.payment.substring(30)}${r.refunded ? " · 已有退款，请核对商家余额" : ""}',
       );
     }
-    if (charge != null) {
-      if (charge!.card == c.card) {
+    if (waiting) {
+      if ((charge?.card ?? redemption?.card) == c.card) {
         yield TextButton(
           onPressed: busy ? null : () => sync(sendCharge: true),
-          child: const Text('核对并重试本次充值'),
+          child: Text(redemption == null ? '核对并重试本次充值' : '核对并重试本次抵扣'),
         );
       }
       return;
@@ -141,30 +202,56 @@ class _ShelfState extends State<_Shelf> {
       onPressed: busy || pending != null ? null : () => choose(c),
       child: const Text('记录储值充值'),
     );
+    yield TextButton(
+      onPressed: busy || pending != null ? null : () => choose(c, redeem: true),
+      child: const Text('组合抵扣'),
+    );
     if (selected != c.card) return;
+    if (redeeming) {
+      yield const Text('只记另付金额，已有付款请直接关联。零实付无需账本。');
+      for (final field in split.entries) {
+        yield TextField(
+          controller: field.value,
+          readOnly: busy,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: '${field.key}（元）'),
+        );
+      }
+      yield OutlinedButton(
+        onPressed: busy ? null : () => deduct(c, null),
+        child: const Text('仅扣卡 · 另付为零'),
+      );
+    }
+
     yield Text(message);
     if (books.isEmpty) return;
     yield const Text('已有付款 · 不再记账');
     for (final b in books) {
       for (final e in b.entries.where((e) => eligible(b, e))) {
         yield OutlinedButton(
-          onPressed: busy ? null : () => submit(c, b, e),
+          onPressed: busy
+              ? null
+              : () => redeeming ? deduct(c, b, e) : submit(c, b, e),
           child: Text(
             '关联 ${e.label} · ${yuan(e.cents)} · 尾号 ${e.operation.substring(30)}',
           ),
         );
       }
     }
-    yield const Text('新实付会在共同账本记一笔「储值充值」，不附卡片资料');
-    yield TextField(
-      controller: topUp,
-      readOnly: busy,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: const InputDecoration(labelText: '新实付金额（元）'),
-    );
+    if (redeeming) {
+      yield const Text('确认新增后共同账本仅显示「消费实付」和实付金额，不附卡片资料');
+    } else {
+      yield const Text('新实付会在共同账本记一笔「储值充值」，不附卡片资料');
+      yield TextField(
+        controller: topUp,
+        readOnly: busy,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: '新实付金额（元）'),
+      );
+    }
     for (final b in books) {
       yield FilledButton(
-        onPressed: busy ? null : () => submit(c, b),
+        onPressed: busy ? null : () => redeeming ? deduct(c, b) : submit(c, b),
         child: Text('确认新增实付 · 与${b.peer}的账本'),
       );
     }
@@ -186,6 +273,10 @@ class _ShelfState extends State<_Shelf> {
         books = [];
         selected = null;
         charge = null;
+        redemption = null;
+        for (final f in split.values) {
+          f.clear();
+        }
         topUp.clear();
         query = merchant = '';
         for (final field in [name, shop, balance, code]) {
@@ -204,6 +295,9 @@ class _ShelfState extends State<_Shelf> {
       c.dispose();
     }
     topUp.dispose();
+    for (final f in split.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
@@ -240,7 +334,9 @@ class _ShelfState extends State<_Shelf> {
       if (sendCharge) {
         await widget.repo.authenticatedOwner(
           widget.owner,
-          (api, t) => api.rechargeCard(charge!, t),
+          (api, t) => redemption != null
+              ? api.redeemCard(redemption!, t)
+              : api.rechargeCard(charge!, t),
         );
       }
       if (save) {
@@ -266,9 +362,15 @@ class _ShelfState extends State<_Shelf> {
       selected = null;
       books = [];
       topUp.clear();
-      if (charge != null &&
-          history.any((r) => r.operation == charge!.operation)) {
+      if (waiting &&
+          history.any(
+            (r) => r.operation == (charge?.operation ?? redemption?.operation),
+          )) {
         charge = null;
+        redemption = null;
+        for (final f in split.values) {
+          f.clear();
+        }
       }
       notice = '';
       if (pending != null && cards.any((c) => c.card == pending!.card)) {
@@ -284,11 +386,15 @@ class _ShelfState extends State<_Shelf> {
       if (sendCharge) {
         if (e is ApiFailure && e.code == 'charge_conflict') {
           charge = null;
+          redemption = null;
+          for (final f in split.values) {
+            f.clear();
+          }
           books = [];
           message = '余额或付款已变化，请刷新卡包并重新核对';
           notice = message;
         } else {
-          notice = '充值结果待核对，请联网重试';
+          notice = redemption != null ? '抵扣结果待核对，请联网重试' : '充值结果待核对，请联网重试';
         }
       } else if (e is ApiFailure && e.code == 'invalid_input') {
         pending = null;
@@ -456,7 +562,7 @@ class _ShelfState extends State<_Shelf> {
                               ),
                             ],
                           ),
-                          const Text('最近使用：未知'),
+                          Text(lastUse(c)),
                           if (c.unit == 'cent') ...controls(c),
                           if (c.face.isNotEmpty) _PrivateFace(c.face),
                           if (c.barcode.isNotEmpty) ...[
