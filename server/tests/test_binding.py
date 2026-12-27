@@ -187,7 +187,14 @@ def test_binding(client, engine, monkeypatch):
         return response.json()
 
     note = str(uuid4())
-    data = json.loads(payload) | {"title": "读书笔记", "body": "小熊去旅行"}
+    data = json.loads(payload) | {
+        "title": "读书笔记",
+        "body": "小熊去旅行",
+        "readingNote": True,
+        "restrictedText": "虚构受限片段",
+        "audio": "虚构录音",
+        "otherNotes": ["另一篇感想"],
+    }
     item = key | {"record": note, "version": 0, "payload": json.dumps(data)}
     assert (
         client.put(
