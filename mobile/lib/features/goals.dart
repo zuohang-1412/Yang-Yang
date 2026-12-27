@@ -98,16 +98,11 @@ class _GoalsState extends State<Goals> with WidgetsBindingObserver {
   void save() {
     final list = [...items!];
     final i = index;
-    final goal = Goal(
-      title.text.trim(),
-      category,
-      progress.text.trim(),
-      i == null ? '进行中' : list[i].status,
-    );
+    final name = title.text.trim(), detail = progress.text.trim();
     if (i == null) {
-      list.add(goal);
+      list.add(Goal(name, category, detail, '进行中').identified());
     } else {
-      list[i] = goal;
+      list[i] = list[i].edit(name, category, detail);
     }
     load(list);
   }
