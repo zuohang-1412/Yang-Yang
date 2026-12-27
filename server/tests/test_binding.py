@@ -313,6 +313,9 @@ def test_binding(client, engine, monkeypatch):
     assert not any(board(u)["received"] for u in [parent, other])
     mom = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
     assert send(sent | {"revision": 2, "reader": [mom]}) == 200
+    plans, act, invite = check_weekend(
+        client, child, parent, other, family, mom, surfaces, root, engine, monkeypatch
+    )
     assert send(stop) == 409
     assert board(parent)["received"] == [
         {"artist": "豆豆", "title": "读书笔记", "body": "小熊去旅行"}
@@ -338,6 +341,8 @@ def test_binding(client, engine, monkeypatch):
             {"k": kid, "a": a},
         )
     assert not board(parent)["received"]
+    assert not plans(parent) and not plans(child)
+    assert act(child, invite) == 409
     assert board(child)["assistance"] == scope
     assert send(stop | {"revision": 5, "version": 4}) == 200
     assert send(sent | {"revision": 6, "version": 4, "reader": [mom]}) == 409
@@ -490,3 +495,135 @@ def test_phone_paths_and_stale_authority(client, engine):
             assert post(client, parent, URL + "/review", vote)["status"] == "bound"
             result = client.post("/v1/sessions", json=proof).json()
             assert result["profile"]["yangyangId"] == vote["target"]
+
+
+def check_weekend(client, child, parent, other, family, mom, surfaces, root, engine, monkeypatch):
+    path = "/v1/weekend"
+
+    def plans(user):
+        return client.get(path, headers=bearer(user)).json()["tasks"]
+
+    def act(user, cmd):
+        return client.post(path, headers=bearer(user), json=cmd).status_code
+
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    day = now + timedelta(days=12 - now.weekday())
+    start = int(day.replace(hour=2, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    invite = {
+        "task": str(uuid4()),
+        "peer": mom,
+        "wish": "去图书馆",
+        "start": start,
+        "revision": 0,
+        "action": "invite",
+    }
+    private = [
+        {
+            "kind": "todos",
+            "record": str(uuid4()),
+            "version": 0,
+            "payload": json.dumps(
+                {
+                    "title": title,
+                    "due_ms": start,
+                    "mine": start - 86400000 if "练字" in title else 0,
+                    "peer": 0,
+                    "past": "",
+                    "deleted_ms": 0,
+                    "days": 30,
+                },
+                ensure_ascii=False,
+            ),
+        }
+        for title in ["私人目标：每天练字", "私人待办：给花浇水"]
+    ]
+    assert (
+        client.put(
+            root, headers=bearer(child), json={"items": private, "importing": False}
+        ).status_code
+        == 200
+    )
+    snapshot = surfaces(bearer(child))
+    assert act(child, invite | {"peer": mom | {"family": str(uuid4())}}) == 409
+    assert act(child, invite) == act(child, invite) == 200
+    assert not plans(other) and not plans(family[-1])
+    yes = invite | {"action": "accept", "revision": 1}
+    assert act(other, yes) == act(child, yes) == 409
+    assert act(parent, yes) == 200
+    assert act(child, invite | {"task": str(uuid4()), "wish": "去公园"}) == 200
+    untouched = plans(child)[1]
+    move = invite | {"action": "move", "revision": 2, "start": start + 86400000}
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(lambda d: act(child, d), [move, move | {"start": start + 3600000}]))
+    assert sorted(codes) == [200, 409]
+    pending = plans(parent)[0]
+    assert pending["start"] == start
+    agree = yes | {"revision": 3, "start": pending["proposal"]}
+    assert act(parent, agree) == act(parent, agree) == 200
+    for user in [parent, child]:
+        updated, second = plans(user)
+        assert updated["task"] == invite["task"] and updated["start"] == agree["start"]
+        assert second["task"] == untouched["task"] and second["revision"] == 1
+    applied = move | {"start": pending["proposal"]}
+    assert act(child, applied) == 200
+    assert plans(child)[1] == untouched
+    assert snapshot == surfaces(bearer(child))
+    for private_item in private:
+        ref = {k: private_item[k] for k in ("kind", "record")}
+        assert post(client, child, root + "/read", ref)["payload"] == private_item["payload"]
+        post(client, parent, root + "/read", ref, 404)
+    assert "练字" not in str(plans(parent))
+    for rev, who, action in [(4, parent, "decline"), (6, child, "withdraw")]:
+        assert act(child, move | {"revision": rev, "start": start}) == 200
+        assert act(who, invite | {"revision": rev + 1, "action": action}) == 200
+        assert plans(parent)[0]["start"] == agree["start"] and not plans(child)[0]["proposal"]
+    assert act(child, move | {"revision": 8, "start": start}) == 200
+    assert act(child, applied) == 409
+    with monkeypatch.context() as clock:
+        clock.setattr("yangyang.family.weekend.time", lambda: start / 1000 + 1)
+        assert act(parent, yes | {"revision": 9}) == 409
+        assert act(child, invite | {"revision": 9, "action": "withdraw"}) == 200
+        assert plans(parent)[0]["start"] == agree["start"]
+    assert act(child, move | {"revision": 10, "start": start}) == 200
+    second_home = uuid4()
+    with engine.begin() as c:
+        c.execute(
+            text("insert into families(family_id,name) values (:id,'第二个家')"),
+            {"id": second_home},
+        )
+        c.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :id,person_id,false from memberships where member_ref in (:childMember,:parentMember)"""),
+            mom | {"id": second_home},
+        )
+    second_peer = next(
+        p
+        for p in client.get(path, headers=bearer(child)).json()["choices"]
+        if p["family"] == str(second_home)
+    )
+    assert act(parent, yes | {"revision": 11, "peer": second_peer}) == 409
+    assert all(t["peer"]["family"] == mom["family"] for t in plans(parent))
+    with engine.begin() as c:
+        c.execute(text("delete from memberships where family_id=:id"), {"id": second_home})
+        c.execute(text("delete from families where family_id=:id"), {"id": second_home})
+    return plans, act, invite
+
+
+def test_weekend_guard(engine, monkeypatch):
+    """Exercise the migration guard without running DDL on populated tables."""
+    from importlib import import_module
+
+    import pytest
+
+    migration = import_module("migrations.versions.0109_weekends")
+    with engine.connect() as conn:
+        conn.execute(
+            text("""insert into weekends(task,child,parent,data)
+        values(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'{}')""")
+        )
+        monkeypatch.setattr(migration.op, "get_bind", lambda: conn)
+        monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
+        with pytest.raises(RuntimeError, match="周末待办"):
+            migration.downgrade()

@@ -10415,6 +10415,102 @@ final class WeddingState {
   };
 }
 
+final class WeekendBoard {
+  const WeekendBoard({required this.choices, required this.tasks});
+  final List<WorkReader> choices;
+  final List<WeekendTask> tasks;
+  factory WeekendBoard.fromJson(Map<String, dynamic> data) => WeekendBoard(
+    choices: (data['choices'] as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    tasks: (data['tasks'] as List)
+        .map((item) => WeekendTask.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'choices': choices.map((item) => item.toJson()).toList(),
+    'tasks': tasks.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class WeekendChange {
+  const WeekendChange({
+    required this.task,
+    required this.peer,
+    required this.wish,
+    required this.start,
+    required this.action,
+    required this.revision,
+  });
+  final String task;
+  final WorkReader peer;
+  final String wish;
+  final int start;
+  final String action;
+  final int revision;
+  factory WeekendChange.fromJson(Map<String, dynamic> data) => WeekendChange(
+    task: data['task'] as String,
+    peer: WorkReader.fromJson(data['peer'] as Map<String, dynamic>),
+    wish: data['wish'] as String,
+    start: data['start'] as int,
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'task': task,
+    'peer': peer.toJson(),
+    'wish': wish,
+    'start': start,
+    'action': action,
+    'revision': revision,
+  };
+}
+
+final class WeekendTask {
+  const WeekendTask({
+    required this.task,
+    required this.peer,
+    required this.artist,
+    required this.incoming,
+    required this.wish,
+    required this.start,
+    required this.proposal,
+    required this.state,
+    required this.revision,
+  });
+  final String task;
+  final WorkReader peer;
+  final String artist;
+  final bool incoming;
+  final String wish;
+  final int start;
+  final int proposal;
+  final String state;
+  final int revision;
+  factory WeekendTask.fromJson(Map<String, dynamic> data) => WeekendTask(
+    task: data['task'] as String,
+    peer: WorkReader.fromJson(data['peer'] as Map<String, dynamic>),
+    artist: data['artist'] as String,
+    incoming: data['incoming'] as bool,
+    wish: data['wish'] as String,
+    start: data['start'] as int,
+    proposal: data['proposal'] as int,
+    state: data['state'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'task': task,
+    'peer': peer.toJson(),
+    'artist': artist,
+    'incoming': incoming,
+    'wish': wish,
+    'start': start,
+    'proposal': proposal,
+    'state': state,
+    'revision': revision,
+  };
+}
+
 final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
@@ -11577,6 +11673,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WeekendBoard> weekendBoard(String token) async {
+    return WeekendBoard.fromJson(
+      await transport.send('GET', '/v1/weekend', token: token),
+    );
+  }
+
+  Future<WeekendBoard> changeWeekend(WeekendChange body, String token) async {
+    return WeekendBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/weekend',
         body: body.toJson(),
         token: token,
       ),

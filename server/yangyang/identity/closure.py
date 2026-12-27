@@ -15,6 +15,7 @@ from yangyang.family.admin import adult
 from yangyang.family.child_works import ChildWork
 from yangyang.family.content import KEYS, content_list
 from yangyang.family.models import Family, Membership
+from yangyang.family.weekend import Weekend
 
 from .api import (
     DB,
@@ -301,6 +302,11 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
             "待处理｜原账号素材如有留存，已限制访问，待核对期限。\n待处理｜各设备私密数据按账号隔离，待逐机清理。"
         )
         db.execute(delete(PrivateVideoBlock).where(PrivateVideoBlock.owner == account.account_id))
+        db.execute(
+            delete(Weekend).where(
+                (Weekend.child == current[2].person_id) | (Weekend.parent == account.account_id)
+            )
+        )
         db.execute(delete(ChildWork).where(ChildWork.owner == account.account_id))
         db.execute(
             update(ChildWork)

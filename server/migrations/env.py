@@ -19,6 +19,7 @@ from yangyang.family import (
     life,  # noqa: F401
     medicine,  # noqa: F401
     shared_review,  # noqa: F401
+    weekend,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401
 from yangyang.identity import cards, models, personal_entries, records  # noqa: F401
