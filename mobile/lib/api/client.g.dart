@@ -7925,6 +7925,44 @@ final class PrimaryList {
   };
 }
 
+final class PrivacyBoard {
+  const PrivacyBoard({required this.grants});
+  final List<PrivacyGrant> grants;
+  factory PrivacyBoard.fromJson(Map<String, dynamic> data) => PrivacyBoard(
+    grants: (data['grants'] as List)
+        .map((item) => PrivacyGrant.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'grants': grants.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PrivacyGrant {
+  const PrivacyGrant({
+    required this.token,
+    required this.kind,
+    required this.title,
+    required this.partner,
+  });
+  final String token;
+  final String kind;
+  final String title;
+  final ChorePeer partner;
+  factory PrivacyGrant.fromJson(Map<String, dynamic> data) => PrivacyGrant(
+    token: data['token'] as String,
+    kind: data['kind'] as String,
+    title: data['title'] as String,
+    partner: ChorePeer.fromJson(data['partner'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'kind': kind,
+    'title': title,
+    'partner': partner.toJson(),
+  };
+}
+
 final class Problem {
   const Problem({required this.code});
   final String code;
@@ -12351,6 +12389,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PrivacyBoard> childPrivacy(String token) async {
+    return PrivacyBoard.fromJson(
+      await transport.send('GET', '/v1/child-privacy', token: token),
+    );
+  }
+
+  Future<PrivacyBoard> withdrawPrivacy(PrivacyGrant body, String token) async {
+    return PrivacyBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-privacy',
         body: body.toJson(),
         token: token,
       ),

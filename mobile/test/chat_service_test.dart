@@ -1127,6 +1127,14 @@ void main() {
     expect((await connection.load())?.enabled, isFalse);
     expect(requests, isEmpty);
   });
+  test('儿童不可沿用旧成人授权，查看设置、测试和发送均无外部请求', () async {
+    await configure();
+    eligible = false;
+    expect((await connection.load())?.enabled, isFalse);
+    await expectLater(connection.send(model, question), fails);
+    await expectLater(configure(test: true), fails);
+    expect(requests, isEmpty);
+  });
   test('拒绝未确认、关联儿童、身份不符和敏感粘贴内容', () async {
     await expectLater(
       connection.configure(model, fake, adultConsent: false, test: true),

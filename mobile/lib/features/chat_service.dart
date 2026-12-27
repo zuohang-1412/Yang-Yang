@@ -281,6 +281,7 @@ class ChatConnection {
     _clearReplies();
     if (choice?.enabled == true) {
       try {
+        await _eligible(current);
         await _scope(current);
       } on ChatIssue {
         _check(current);
