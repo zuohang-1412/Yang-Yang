@@ -7351,6 +7351,94 @@ final class PendingElderInvitation {
   Map<String, dynamic> toJson() => {'invitationId': invitationId};
 }
 
+final class PermissionAction {
+  const PermissionAction({
+    required this.revision,
+    required this.token,
+    required this.adjust,
+  });
+  final int revision;
+  final String token;
+  final bool adjust;
+  factory PermissionAction.fromJson(Map<String, dynamic> data) =>
+      PermissionAction(
+        revision: data['revision'] as int,
+        token: data['token'] as String,
+        adjust: data['adjust'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'token': token,
+    'adjust': adjust,
+  };
+}
+
+final class PermissionItem {
+  const PermissionItem({
+    required this.revision,
+    required this.token,
+    required this.adjust,
+    required this.family,
+    required this.home,
+    required this.name,
+    required this.kind,
+    required this.scope,
+    required this.mine,
+    required this.saved,
+    required this.share,
+  });
+  final int revision;
+  final String token;
+  final bool adjust;
+  final String family;
+  final String home;
+  final String name;
+  final String kind;
+  final String scope;
+  final bool mine;
+  final bool saved;
+  final bool share;
+  factory PermissionItem.fromJson(Map<String, dynamic> data) => PermissionItem(
+    revision: data['revision'] as int,
+    token: data['token'] as String,
+    adjust: data['adjust'] as bool,
+    family: data['family'] as String,
+    home: data['home'] as String,
+    name: data['name'] as String,
+    kind: data['kind'] as String,
+    scope: data['scope'] as String,
+    mine: data['mine'] as bool,
+    saved: data['saved'] as bool,
+    share: data['share'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'token': token,
+    'adjust': adjust,
+    'family': family,
+    'home': home,
+    'name': name,
+    'kind': kind,
+    'scope': scope,
+    'mine': mine,
+    'saved': saved,
+    'share': share,
+  };
+}
+
+final class PermissionList {
+  const PermissionList({required this.items});
+  final List<PermissionItem> items;
+  factory PermissionList.fromJson(Map<String, dynamic> data) => PermissionList(
+    items: (data['items'] as List)
+        .map((item) => PermissionItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class PersonalArchive {
   const PersonalArchive({
     required this.owner,
@@ -12635,6 +12723,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/child-privacy',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PermissionList> familyPermissions(String token) async {
+    return PermissionList.fromJson(
+      await transport.send('GET', '/v1/family-permissions', token: token),
+    );
+  }
+
+  Future<PermissionAction> reviewPermission(
+    PermissionAction body,
+    String token,
+  ) async {
+    return PermissionAction.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/family-permissions',
         body: body.toJson(),
         token: token,
       ),

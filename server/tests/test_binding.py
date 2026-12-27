@@ -331,6 +331,65 @@ def test_binding(client, engine, monkeypatch):
         assert request(child, "send", share | bad).status_code == 409
     for _ in range(2):
         assert request(child, "send", share).status_code == 200
+    permissions = "/v1/family-permissions"
+
+    def rows(user):
+        response = client.get(permissions, headers=bearer(user))
+        assert response.status_code == 200
+        assert "私人目标" not in response.text
+        return response.json()["items"]
+
+    mine = rows(child)
+    private = key | {
+        "record": str(uuid4()),
+        "version": 0,
+        "payload": json.dumps(
+            json.loads(payload)
+            | {
+                "author": parent["profile"]["yangyangId"],
+                "title": "家长私人标题",
+                "body": "家长私人内容",
+            }
+        ),
+    }
+    assert (
+        client.put(
+            root, headers=bearer(parent), json={"importing": False, "items": [private]}
+        ).status_code
+        == 200
+    )
+    # The complete response must stay identical, including all counts.
+    assert rows(child) == mine
+    assert any(x["kind"] == "近况片段" for x in mine)
+    manager = next(
+        x
+        for x in mine
+        if x["kind"] == "家长协助"
+        and x["family"] == target["family"]
+        and x["name"] == target["nickname"]
+    )
+    adjustment = {"revision": 0, "token": manager["token"], "adjust": True}
+    assert client.post(permissions, headers=bearer(other), json=adjustment).status_code == 409
+    for adjust in (False, True, True):
+        assert (
+            client.post(
+                permissions,
+                headers=bearer(child),
+                json=dict(adjustment, revision=int(adjust), adjust=adjust),
+            ).status_code
+            == 200
+        )
+    assert sum(x["adjust"] for x in rows(parent)) == 1
+    assert check_ticket(parent).status_code == 200
+    keep = dict(adjustment, revision=2, adjust=False)
+    assert client.post(permissions, headers=bearer(child), json=keep).status_code == 200
+    assert (
+        client.post(
+            permissions, headers=bearer(child), json=dict(adjustment, revision=1)
+        ).status_code
+        == 409
+    )
+    assert not any(x["adjust"] for x in rows(parent))
     source_key = key | {"record": mixed["record"]}
     own = client.post(root + "/read", headers=bearer(child), json=source_key)
     decoded = json.loads(own.json()["payload"])
@@ -495,6 +554,10 @@ def test_binding(client, engine, monkeypatch):
     assert request(child, "send", separate).status_code == 200
     assert request(child, "revoke", {"ticket": separate["ticket"]}).status_code == 200
     assert board(recipient)["received"][0]["title"] == "读书笔记"
+    shared_work = next(x for x in rows(child) if x["kind"] == "日记作品")
+    assert "读书笔记" in shared_work["scope"]
+    assert not any(x["share"] for x in rows(recipient))
+
     grant = next(g for g in grants(recipient) if g["kind"] == "日记作品")
     assert grant["title"] == "读书笔记"
     assert not any(g["kind"] == "日记作品" for g in grants(outsider))
@@ -963,7 +1026,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0115"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0116"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -1095,4 +1158,4 @@ def test_annual_selection_guard(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="年度回忆"):
             migration.downgrade()
         assert conn.execute(stored).one() == before
-        assert conn.scalar(text("select version_num from alembic_version")) == "0115"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0116"

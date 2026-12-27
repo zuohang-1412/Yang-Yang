@@ -291,6 +291,16 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
             ],
             if (b != null && current && !busy)
               if (widget.profile) ...[
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          FamilyPermissions(widget.repo, widget.owner),
+                    ),
+                  ),
+                  child: const Text("核对家人仍能做的事"),
+                ),
                 if (b.assistance.isNotEmpty)
                   ExpansionTile(
                     initiallyExpanded: expanded,
