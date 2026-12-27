@@ -895,6 +895,7 @@ void main() {
     final stopped = <Map>[];
     await start(
       t,
+      localFixture: true,
       onRequest: (r) async {
         Response ok(Object body) =>
             Response.bytes(utf8.encode(jsonEncode(body)), 200);
@@ -980,12 +981,18 @@ void main() {
     }
 
     await hit(find.text('时光'));
-    await hit(find.byTooltip('写日记'));
+    if (serverRecordsEnabled) {
+      await hit(find.byTooltip('新建'));
+      await hit(find.text('日记'));
+    } else {
+      await hit(find.byTooltip('写日记'));
+    }
     expect(find.text('切换家庭'), findsNothing);
     await t.enterText(find.byKey(const ValueKey('entryBody')), '独立保存的测试记录');
-    await hit(find.text('保存到本机'));
+    await hit(find.text(serverRecordsEnabled ? '保存' : '保存到本机'));
+    if (serverRecordsEnabled) await hit(find.text('未命名日记'));
     expect((await diaryRows(owner)).single['recipients'], isNull);
-    await hit(find.text('分享给家人'));
+    await hit(find.text(serverRecordsEnabled ? '管理分享' : '分享给家人'));
     await hit(find.text('家人2'));
     await hit(find.text('预览分享（1 人）'));
     expect(sent, isEmpty);
@@ -999,7 +1006,7 @@ void main() {
     await t.pumpAndSettle();
 
     for (var i = 0; i < 3; i++) {
-      await hit(find.text('分享给家人'));
+      await hit(find.text(serverRecordsEnabled ? '管理分享' : '分享给家人'));
       await hit(find.text('家人2'));
       expect(
         t
@@ -1048,9 +1055,12 @@ void main() {
     expect(retained['textSharingStopped'], isTrue);
     expect(retained['recipients'], isNull);
     expect(retained['textSharedVersion'], isNull);
-    expect(find.text('管理分享'), findsNothing);
+    expect(
+      find.text('管理分享'),
+      serverRecordsEnabled ? findsOneWidget : findsNothing,
+    );
     for (final confirm in [false, true]) {
-      await hit(find.text('分享给家人'));
+      await hit(find.text(serverRecordsEnabled ? '管理分享' : '分享给家人'));
       expect(
         t
             .widget<CheckboxListTile>(
@@ -1099,6 +1109,7 @@ void main() {
 
     await start(
       t,
+      localFixture: true,
       onRequest: (r) async {
         Object response = {'items': [], 'history': []};
         switch (r.url.path) {
@@ -1113,12 +1124,15 @@ void main() {
                     'family': family,
                     'record': 'share-record',
                     'version': 0,
-                    'content': '日记 · 2026-12-23T15:19:12.540364\n今天做了一只纸风筝',
+                    'content':
+                        '日记 · ${DateTime.now().toIso8601String().split('T').first}T15:19:12.540364\n今天做了一只纸风筝',
                     'incoming': true,
                     'peer': '阿远 · YY0000000003 · 我们的小家 (fixture)',
                   },
               ],
             };
+          case '/v1/photos/media':
+            response = {'here': 'session-a', 'devices': [], 'items': []};
           case '/v1/life/scope':
             expect(jsonDecode(r.body), {...scope(), 'enabled': !enabled});
             enabled = !enabled;
@@ -1147,21 +1161,36 @@ void main() {
     shared = true;
     await t.pump(const Duration(seconds: 9));
     await t.pumpAndSettle();
+    if (serverRecordsEnabled) await hit(find.text('未命名日记'));
     expect(find.text('阿远分享给你'), findsOneWidget);
     expect(find.textContaining('今天做了一只纸风筝'), findsOneWidget);
     expect(find.textContaining('YY0000000003'), findsNothing);
     expect(find.textContaining('540364'), findsNothing);
     expect(find.byType(BottomSheet), findsNothing);
-    await hit(find.widgetWithText(ChoiceChip, '相册'));
-    expect(find.text('今天做了一只纸风筝'), findsNothing);
-    await hit(find.widgetWithText(ChoiceChip, '日记'));
-    expect(find.text('今天做了一只纸风筝'), findsOneWidget);
-
+    if (serverRecordsEnabled) {
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await hit(find.byTooltip('按分类'));
+      await hit(find.text('相册'));
+      expect(find.text('未命名日记'), findsNothing);
+      await hit(find.byTooltip('按分类'));
+      await hit(find.text('日记'));
+      expect(find.text('未命名日记'), findsOneWidget);
+    } else {
+      await hit(find.widgetWithText(ChoiceChip, '相册'));
+      expect(find.text('今天做了一只纸风筝'), findsNothing);
+      await hit(find.widgetWithText(ChoiceChip, '日记'));
+      expect(find.text('今天做了一只纸风筝'), findsOneWidget);
+    }
     await hit(find.byTooltip('更多时光选项'));
     await hit(find.text('分享接收设置'));
-    expect(find.text('今天做了一只纸风筝'), findsOneWidget);
+    expect(
+      find.text(serverRecordsEnabled ? '未命名日记' : '今天做了一只纸风筝'),
+      findsOneWidget,
+    );
     await hit(find.text('暂停接收'));
     expect(enabled, isFalse);
+    expect(find.text('未命名日记'), findsNothing);
     expect(find.text('今天做了一只纸风筝'), findsNothing);
   });
 }

@@ -37,7 +37,23 @@ def test_closure(client, engine):
     assert p["ready"]
     data = {"ticket": p["ticket"], "confirmed": True}
     assert post("decision", data, b).status_code == 401
+    with engine.begin() as c:
+        c.execute(
+            text("""insert into child_works(owner,record,revision,version,reader)
+        select account_id,gen_random_uuid(),1,1,json_build_object('publicId',cast(:recipient as text))
+        from accounts where public_id in (:recipient,:kid)"""),
+            {"recipient": a["profile"]["yangyangId"], "kid": kid["profile"]["yangyangId"]},
+        )
     report = post("decision", data).json()["report"]
+    with engine.begin() as c:
+        assert not c.scalar(text("select count(*) from child_works where owner=:a"), values)
+        assert tuple(
+            c.execute(
+                text("""select reader,revision from child_works join accounts on owner=account_id
+        where public_id=:kid"""),
+                {"kid": kid["profile"]["yangyangId"]},
+            ).one()
+        ) == ({}, 2)
     assert "密码摘要已删除" in report and "待处理" in report
     assert "已登记保护" in report
     with engine.begin() as c:
