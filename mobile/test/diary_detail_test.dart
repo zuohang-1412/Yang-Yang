@@ -640,6 +640,7 @@ void main() {
         expect(find.text('管理分享'), findsNothing);
         await _hit(t, inside(find.text('15:19')));
         expect(find.text(_body), findsOneWidget);
+        expect(find.text('本人署名 · $_owner'), findsOneWidget);
         final share = find.text('管理分享');
         final edit = find.text('修改记录');
         final remove = find.text('删除记录');

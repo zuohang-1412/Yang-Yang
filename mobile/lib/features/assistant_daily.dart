@@ -622,6 +622,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
               }
               return Scaffold(
                 appBar: AppBar(
+                  key: ValueKey(("assistant", id)),
                   toolbarHeight: 72,
                   actions: [
                     IconButton(
