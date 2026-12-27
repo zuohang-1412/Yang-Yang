@@ -65,6 +65,7 @@ import 'identity/data/local_profile.dart';
 part 'foreground.dart';
 part 'diary_share.dart';
 part 'child_works.dart';
+part 'focus_review.dart';
 part 'moment_cards.dart';
 part 'moment_media.dart';
 part 'archive_view.dart';
@@ -4159,6 +4160,17 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                 MaterialPageRoute<void>(builder: (_) => page),
                               );
                             }
+                          case 'focus':
+                            final id = owner;
+                            if (id != null) {
+                              final repo = ref.read(identityProvider);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => _FocusReview(repo, id),
+                                ),
+                              );
+                            }
                           case 'works':
                             unawaited(openWorks());
                           case 'artwork':
@@ -4198,6 +4210,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             const PopupMenuItem(
                               value: 'notes',
                               child: Text('我的摘记'),
+                            ),
+                          if (serverRecordsEnabled && owner != null)
+                            const PopupMenuItem(
+                              value: 'focus',
+                              child: Text('专注与学习回顾'),
                             ),
                           if (serverRecordsEnabled)
                             const PopupMenuItem(
