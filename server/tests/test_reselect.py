@@ -99,6 +99,36 @@ def test_reselect(client, engine):
         | {"record": record_id, "version": 1, "paragraph": 0, "text": "周末露营", "reader": target},
     )
     assert post(client, a, "/v1/excerpts/open", ticket)["text"] == "周末露营"
+    interests = "/v1/interests"
+
+    def picks(user):
+        return client.get(interests, headers=bearer(user)).json()["received"]
+
+    item = {"ticket": str(uuid4()), "text": "虚构精选", "reader": target}
+    post(client, kid, interests, item)
+    post(client, kid, interests, item)
+    assert [r["text"] for r in picks(a)] == ["虚构精选"]
+    assert not picks(b)
+    key = {"ticket": item["ticket"]}
+    post(client, b, interests + "/revoke", key, 404)
+
+    def impact():
+        return client.get("/v1/bindings/independent", headers=bearer(kid)).json()["items"][0]
+
+    pick_preview = impact()
+    assert "家庭精选" in str(pick_preview["management"]) and item["text"] not in str(pick_preview)
+    perms = "/v1/family-permissions"
+    choices = client.get("/v1/assistance", headers=bearer(kid)).json()["items"]
+    choice = next(x for x in choices if x["kind"] == "家庭精选")
+    assert choice["family"] == target["family"] and item["text"] in choice["scope"]
+    withdraw_pick = {"token": choice["token"], "revision": 0, "adjust": True}
+    post(client, kid, perms, withdraw_pick)
+    post(client, kid, perms, withdraw_pick, 409)
+    assert "家庭精选" not in str(impact()["management"])
+    post(client, kid, interests + "/revoke", key)
+    assert not picks(a)
+    post(client, kid, interests, item, 409)
+    post(client, kid, interests, item | {"ticket": str(uuid4())})
     old = {
         "ticket": client.get("/v1/growth", headers=bearer(a)).json()["items"][0]["ticket"],
         "activity": "read",
@@ -134,6 +164,7 @@ def test_reselect(client, engine):
     post(client, kid, url, grant, 409)
     post(client, a, "/v1/growth", old, 409)
     post(client, a, "/v1/growth", old | {"activity": "walk"}, 409)
+    assert not picks(a)
     post(client, a, "/v1/excerpts/open", ticket, 404)
     assert board()["items"] == shared
     assert not rows(b)
@@ -150,6 +181,7 @@ def test_reselect(client, engine):
     assert not rows(a)
     post(client, kid, url, action(pick(kid)))
     post(client, a, url, stale, 409)
+    assert not picks(a)
     post(client, a, "/v1/excerpts/open", ticket, 404)
     assert board()["items"] == shared
     assert client.get("/v1/me", headers=bearer(kid)).json() == profile

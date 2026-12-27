@@ -80,8 +80,21 @@ def scope(db, kid):
         .order_by(CareGrant.grant_id)
         .with_for_update()
     ).all()
+    from yangyang.family.interests import Interest, live_artist
+
+    picks = [
+        [str(row.ticket), str(row.recipient), row.target["home"]]
+        for row in db.scalars(
+            select(Interest)
+            .where(Interest.child == kid, Interest.active)
+            .order_by(Interest.ticket)
+            .with_for_update()
+        )
+        if live_artist(db, row)
+    ]
     at = now(db)
     return {
+        **({"interests": picks} if picks else {}),
         "management": [
             [
                 str(m.authorization_ref),
@@ -132,6 +145,9 @@ def describe(db, view, rights):
     for _, role, _, _, _, account, state in rights["management"]:
         title = "主要代管" if role == "primary" else "共同代管"
         view.management.append(Impact(label=f"{name(account)} · {title}（{state}）"))
+    if view.owner:
+        for _, account, home in rights.get("interests", []):
+            view.management.append(Impact(label=f"{home} · {name(account)} · 家庭精选副本将失效"))
     # 两类照护均要求未绑定档案。待清理记录不代表当前可访问。
     for _, status, account, category, access, *_ in rights["care"]:
         title = "睡眠" if category == "sleep" else "饮食"

@@ -5116,6 +5116,45 @@ final class IndexReport {
   Map<String, dynamic> toJson() => {'edition': edition, 'reason': reason};
 }
 
+final class InterestBoard {
+  const InterestBoard({required this.sent, required this.received});
+  final List<InterestCopy> sent;
+  final List<RecapEntry> received;
+  factory InterestBoard.fromJson(Map<String, dynamic> data) => InterestBoard(
+    sent: (data['sent'] as List)
+        .map((item) => InterestCopy.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => RecapEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'sent': sent.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class InterestCopy {
+  const InterestCopy({
+    required this.ticket,
+    required this.text,
+    required this.reader,
+  });
+  final String ticket;
+  final String text;
+  final WorkReader reader;
+  factory InterestCopy.fromJson(Map<String, dynamic> data) => InterestCopy(
+    ticket: data['ticket'] as String,
+    text: data['text'] as String,
+    reader: WorkReader.fromJson(data['reader'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'text': text,
+    'reader': reader.toJson(),
+  };
+}
+
 final class InvitationAction {
   const InvitationAction({required this.invitationId});
   final String invitationId;
@@ -12651,6 +12690,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<InterestBoard> interests(String token) async {
+    return InterestBoard.fromJson(
+      await transport.send('GET', '/v1/interests', token: token),
+    );
+  }
+
+  Future<ExcerptKey> sendInterest(InterestCopy body, String token) async {
+    return ExcerptKey.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/interests',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExcerptKey> revokeInterest(ExcerptKey body, String token) async {
+    return ExcerptKey.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/interests/revoke',
         body: body.toJson(),
         token: token,
       ),
