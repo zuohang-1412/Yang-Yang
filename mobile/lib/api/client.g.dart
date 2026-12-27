@@ -3626,6 +3626,35 @@ final class ExcerptBoard {
   };
 }
 
+final class ExcerptHistory {
+  const ExcerptHistory({
+    required this.ticket,
+    required this.record,
+    required this.reader,
+    required this.text,
+    required this.active,
+  });
+  final String ticket;
+  final String record;
+  final WorkReader reader;
+  final String text;
+  final bool active;
+  factory ExcerptHistory.fromJson(Map<String, dynamic> data) => ExcerptHistory(
+    ticket: data['ticket'] as String,
+    record: data['record'] as String,
+    reader: WorkReader.fromJson(data['reader'] as Map<String, dynamic>),
+    text: data['text'] as String,
+    active: data['active'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'record': record,
+    'reader': reader.toJson(),
+    'text': text,
+    'active': active,
+  };
+}
+
 final class ExcerptInbox {
   const ExcerptInbox({required this.ticket, required this.artist});
   final String ticket;
@@ -3643,6 +3672,24 @@ final class ExcerptKey {
   factory ExcerptKey.fromJson(Map<String, dynamic> data) =>
       ExcerptKey(ticket: data['ticket'] as String);
   Map<String, dynamic> toJson() => {'ticket': ticket};
+}
+
+final class ExcerptReview {
+  const ExcerptReview({required this.history, required this.recap});
+  final List<ExcerptHistory> history;
+  final List<RecapEntry> recap;
+  factory ExcerptReview.fromJson(Map<String, dynamic> data) => ExcerptReview(
+    history: (data['history'] as List)
+        .map((item) => ExcerptHistory.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    recap: (data['recap'] as List)
+        .map((item) => RecapEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'history': history.map((item) => item.toJson()).toList(),
+    'recap': recap.map((item) => item.toJson()).toList(),
+  };
 }
 
 final class ExcerptSend {
@@ -8291,6 +8338,27 @@ final class ReadingLesson {
   Map<String, dynamic> toJson() => {'title': title, 'slot': slot};
 }
 
+final class RecapEntry {
+  const RecapEntry({
+    required this.artist,
+    required this.home,
+    required this.text,
+  });
+  final String artist;
+  final String home;
+  final String text;
+  factory RecapEntry.fromJson(Map<String, dynamic> data) => RecapEntry(
+    artist: data['artist'] as String,
+    home: data['home'] as String,
+    text: data['text'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'artist': artist,
+    'home': home,
+    'text': text,
+  };
+}
+
 final class Receipt {
   const Receipt({required this.submitted, required this.report});
   final bool submitted;
@@ -9257,6 +9325,14 @@ final class ReviewRequest {
     'invitationId': invitationId,
     'reason': reason,
   };
+}
+
+final class ReviewScope {
+  const ReviewScope({required this.family});
+  final String family;
+  factory ReviewScope.fromJson(Map<String, dynamic> data) =>
+      ReviewScope(family: data['family'] as String);
+  Map<String, dynamic> toJson() => {'family': family};
 }
 
 final class RiskFile {
@@ -12415,6 +12491,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/excerpts/revoke',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExcerptReview> reviewExcerpts(ReviewScope body, String token) async {
+    return ExcerptReview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/excerpts/review',
         body: body.toJson(),
         token: token,
       ),

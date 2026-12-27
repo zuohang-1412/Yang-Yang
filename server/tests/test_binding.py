@@ -350,6 +350,47 @@ def test_binding(client, engine, monkeypatch):
     inbox = client.get(excerpt, headers=bearer(parent))
     assert inbox.headers["cache-control"] == "no-store"
     assert inbox.json() == {"sent": [], "received": [{"ticket": share["ticket"], "artist": "豆豆"}]}
+
+    def review(user, family=None):
+        response = client.post(
+            excerpt + "/review", headers=bearer(user), json={"family": family or ""}
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert photo not in response.text and "私人目标" not in response.text
+        return response.json()
+
+    # A second family with the same label and recipient must not inherit this grant.
+    twin = str(uuid4())
+    with engine.begin() as c:
+        c.execute(
+            text("insert into families(family_id,name) values (:id,:name)"),
+            {"id": twin, "name": target["home"]},
+        )
+        c.execute(
+            text("""insert into memberships(family_id,person_id,manages_roster)
+            select :id,person_id,true from memberships where member_ref=:ref"""),
+            {"id": twin, "ref": target["parentMember"]},
+        )
+    assert not review(parent, twin)["recap"]
+    with engine.begin() as c:
+        c.execute(text("delete from memberships where family_id=:id"), {"id": twin})
+        c.execute(text("delete from families where family_id=:id"), {"id": twin})
+    assert not review(parent)["recap"]
+    assert review(other, target["family"]) == {"history": [], "recap": []}
+    assert review(child)["history"] == [
+        {
+            "record": mixed["record"],
+            "ticket": share["ticket"],
+            "reader": target,
+            "text": "露营安排",
+            "active": True,
+        }
+    ]
+    assert review(parent, target["family"]) == {
+        "history": [],
+        "recap": [{"artist": "豆豆", "home": target["home"], "text": "露营安排"}],
+    }
     assert not board(parent)["received"]
     assert check_ticket(other).status_code == 404
     assert check_ticket(parent).json() == {"text": "露营安排"}
@@ -365,6 +406,8 @@ def test_binding(client, engine, monkeypatch):
     assert request(parent, "revoke", old).status_code == 404
     for _ in range(2):
         assert request(child, "revoke", old).status_code == 200
+    assert not review(parent, target["family"])["recap"]
+    assert not review(child)["history"][0]["active"]
     assert request(child, "send", share).status_code == 409
     share["ticket"] = str(uuid4())
     assert request(child, "send", share).status_code == 200
@@ -378,6 +421,7 @@ def test_binding(client, engine, monkeypatch):
                 {"state": state, "k": kid, "a": target["authorization"]},
             )
         assert check_ticket(parent).status_code == 404
+        assert not review(parent, target["family"])["recap"]
     assert target in board(child)["readers"]
     edited = mixed | {"version": 1, "payload": json.dumps(data | {"body": "私人目标\n换过的段落"})}
     assert (
@@ -387,6 +431,7 @@ def test_binding(client, engine, monkeypatch):
         == 200
     )
     assert request(child, "send", share | {"ticket": str(uuid4())}).status_code == 409
+    assert all(not row["text"] for row in review(child)["history"])
     commands = [
         {"record": note, "version": 1, "revision": 0, "reader": [reader]} for reader in options
     ]

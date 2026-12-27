@@ -193,3 +193,54 @@ def revoke(body: ExcerptKey, current: Current, db: DB, response: Response) -> Ex
     grant.active = False
     db.commit()
     return body
+
+
+class ExcerptHistory(ExcerptSent):
+    active: bool
+
+
+class RecapEntry(Model):
+    artist: str
+    home: str
+    text: str
+
+
+class ExcerptReview(Model):
+    history: list[ExcerptHistory]
+    recap: list[RecapEntry]
+
+
+class ReviewScope(Model):
+    family: str
+
+
+@router.post("/excerpts/review", operation_id="reviewExcerpts")
+def review(body: ReviewScope, current: Current, db: DB, response: Response) -> ExcerptReview:
+    check_device(current, response)
+    owner = current[1].account_id
+    result = ExcerptReview(history=[], recap=[])
+    query = select(Excerpt).order_by(Excerpt.ticket)
+    if body.family:
+        query = query.where(
+            Excerpt.recipient == owner,
+            Excerpt.active,
+            Excerpt.target["family"].as_string() == body.family,
+        )
+    else:
+        query = query.where(Excerpt.owner == owner)
+    for grant in db.scalars(query):
+        target = WorkReader(**grant.target)
+        value = live(db, grant)
+        if grant.owner == owner:
+            result.history.append(
+                ExcerptHistory(
+                    ticket=grant.ticket,
+                    record=grant.record,
+                    reader=target,
+                    text=value[1] if value else paragraph(db, owner, grant) or "",
+                    active=bool(value),
+                )
+            )
+        elif value:
+            result.recap.append(RecapEntry(artist=value[0], home=target.home, text=value[1]))
+    return result
