@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -42,7 +41,7 @@ void main() {
     }
   });
   test('只写已选正文，缺件不含无权资料，故障和失权关闭输出', () async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     messenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

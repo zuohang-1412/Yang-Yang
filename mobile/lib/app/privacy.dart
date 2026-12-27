@@ -88,6 +88,9 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
   }
 
   void changed() {
+    // 会话边界同样适用于未开启应用锁的共用设备。
+    imageCache.clear();
+    imageCache.clearLiveImages();
     epoch++;
     if (enabled || busy) {
       if (enabled) _lock();

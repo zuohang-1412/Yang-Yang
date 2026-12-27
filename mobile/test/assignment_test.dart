@@ -124,7 +124,7 @@ class OfflineRepo extends Fake implements IdentityRepository {
 
 void main() {
   testWidgets('指派待办整页编辑，私密草稿不会随改期发出，确认改名后使用新版本改期', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     const epoch = MethodChannel('yangyang/epoch');
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(epoch, (_) async => dir.path);
@@ -217,7 +217,7 @@ void main() {
   });
 
   testWidgets('响应丢失后只能重试原申请，资格失效不恢复未指派', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),

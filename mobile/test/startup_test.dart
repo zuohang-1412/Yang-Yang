@@ -26,6 +26,7 @@ void main() {
     MethodChannel? localModel,
     String? legacySettings,
     bool personal = false,
+    bool localFixture = false,
     Future<void>? gate,
   }) async {
     FlutterSecureStorage.setMockInitialValues({
@@ -45,7 +46,9 @@ void main() {
             '${sha256.convert(utf8.encode("fixture"))}:YY0000000001',
       },
     });
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = !localFixture
+        ? Directory.systemTemp.createTempSync()
+        : createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     var seeded = false;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -55,7 +58,7 @@ void main() {
         return dir.path;
       },
     );
-    if (gate != null) {
+    if (gate != null && (localFixture || !serverRecordsEnabled)) {
       const id = 'YY0000000001';
       Future<bool> verify() async => true;
       final row = (await todoRows(id, append: '旧账号标题', verify: verify)).first;
@@ -189,6 +192,7 @@ void main() {
   testWidgets('标准首页和日记无手动遮挡，个人空间直接显示应用锁', (t) async {
     await start(
       t,
+      localFixture: true,
       onRequest: (_) async =>
           Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
     );
@@ -214,12 +218,19 @@ void main() {
     for (final name in ['隐私与显示', '简明首页', '阅读显示', '增大字号', '高对比度']) {
       expect(find.text(name), findsNothing);
     }
-    await tap(find.byTooltip('返回首页'));
+    await tap(
+      serverRecordsEnabled ? find.text('首页').last : find.byTooltip('返回首页'),
+    );
     expect(find.text('私人日记'), findsNothing);
     await tap(find.text('时光'));
-    await tap(find.byTooltip('写日记'));
+    if (serverRecordsEnabled) {
+      await tap(find.byKey(const ValueKey('quick-add')));
+      await tap(find.byKey(const ValueKey('create-diary')));
+    } else {
+      await tap(find.byTooltip('写日记'));
+    }
     expectNoCover();
-    expect(find.text('保存到本机'), findsOneWidget);
+    expect(find.text(serverRecordsEnabled ? '保存' : '保存到本机'), findsOneWidget);
   });
 
   testWidgets('个人空间只复制当前秧秧 ID，剪贴板写入失败时可长按复制', (t) async {
@@ -389,6 +400,9 @@ void main() {
     await start(
       t,
       onRequest: (request) async {
+        if (request.url.path == '/v1/me/records/overview') {
+          return Response('{"todayTasks":0,"tasks":[],"recent":[]}', 200);
+        }
         if (request.url.path == '/v1/partner-invitations') {
           return Response('{"items":[],"history":[]}', 200);
         }
@@ -424,6 +438,7 @@ void main() {
     await start(
       t,
       personal: true,
+      localFixture: true,
       gate: Future.value(),
       onRequest: (_) async => throw const SocketException('离线'),
     );
@@ -447,6 +462,7 @@ void main() {
     );
     await start(
       t,
+      localFixture: true,
       gate: Future.value(),
       onRequest: (_) async => throw const SocketException('离线'),
     );
@@ -476,8 +492,35 @@ void main() {
       await start(
         t,
         gate: gate.future,
-        onRequest: (_) async =>
-            Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
+        onRequest: (r) async {
+          if (r.url.path == '/v1/me/records/overview') {
+            await gate.future;
+            return Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'todayTasks': 1,
+                  'tasks': [
+                    {
+                      'record': 'todo',
+                      'title': '旧账号标题',
+                      'dueMs': 0,
+                      'past': '',
+                    },
+                  ],
+                  'recent': [
+                    {
+                      'subject': '旧日记',
+                      'when': DateTime.now().toIso8601String(),
+                      'appointment': false,
+                    },
+                  ],
+                }),
+              ),
+              200,
+            );
+          }
+          return Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200);
+        },
       );
       await t.pumpAndSettle();
       expect(find.text('正在读取记录…'), findsWidgets);
@@ -490,6 +533,7 @@ void main() {
       gate.complete();
       await t.pumpAndSettle();
       expect(find.text('旧账号标题'), findsNothing);
+      expect(find.textContaining('旧日记'), findsNothing);
       expect(find.textContaining('今天记录'), findsNothing);
       expect(find.text('今天还没有待办'), findsNothing);
       expect(find.text('未能读取记录，点此重试'), findsWidgets);
@@ -497,7 +541,7 @@ void main() {
   }
 
   testWidgets('首页先按授权过滤再统计，预览只取三项', (t) async {
-    await start(t);
+    await start(t, localFixture: true);
     Future<bool> verify() async => true;
     final day = DateTime(2026, 12, 21);
     for (final title in ['共享缓存', '一', '二', '三', '四']) {
@@ -544,8 +588,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('私人日记'));
     await t.pumpAndSettle();
+    if (serverRecordsEnabled) {
+      expect(find.byKey(const ValueKey('entryBody')), findsNothing);
+      expect(find.byType(RawImage), findsNothing);
+    }
     expect(
-      find.text('保存到本机'),
+      find.text(serverRecordsEnabled ? '无法打开日记，请稍后重试' : '保存到本机'),
       findsOneWidget,
       reason: t.widgetList<Text>(find.byType(Text)).map((e) => e.data).join(),
     );
@@ -644,10 +692,15 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  Future<void> dailyStart(WidgetTester t, {MethodChannel? model}) async {
+  Future<void> dailyStart(
+    WidgetTester t, {
+    MethodChannel? model,
+    bool localFixture = false,
+  }) async {
     await start(
       t,
       localModel: model,
+      localFixture: localFixture || model != null,
       onRequest: (r) async {
         expect(r.method, 'GET');
         if (r.url.path == '/v1/me') {
@@ -660,26 +713,37 @@ void main() {
   }
 
   testWidgets('时光只展示记录，日记跨栏前选择继续或放弃', (t) async {
-    await dailyStart(t);
+    await dailyStart(t, localFixture: true);
     await t.tap(find.text('时光'));
     await t.pumpAndSettle();
     expect(find.byTooltip('搜索时光'), findsOneWidget);
     expect(find.text('纪念日'), findsNothing);
     expect(find.byTooltip('新建待办'), findsNothing);
-    await t.tap(find.byTooltip('写日记'));
+    if (serverRecordsEnabled) {
+      await t.tap(find.byKey(const ValueKey('quick-add')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('create-diary')));
+    } else {
+      await t.tap(find.byTooltip('写日记'));
+    }
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('entryBody')), '未保存的内容');
-    await t.tap(find.text('待办'));
+    await t.tap(serverRecordsEnabled ? find.byTooltip('返回') : find.text('待办'));
     await t.pumpAndSettle();
     await t.tap(find.text('继续编辑'));
     await t.pumpAndSettle();
     expect(find.text('未保存的内容'), findsOneWidget);
-    await t.tap(find.text('待办'));
+    await t.tap(serverRecordsEnabled ? find.byTooltip('返回') : find.text('待办'));
     await t.pumpAndSettle();
     await t.tap(find.text('放弃修改'));
     await t.pumpAndSettle();
-    expect(find.byTooltip('新建待办'), findsOneWidget);
-    expect(find.byTooltip('搜索时光'), findsNothing);
+    if (serverRecordsEnabled) {
+      expect(find.byTooltip('搜索时光'), findsOneWidget);
+      expect(find.byKey(const ValueKey('entryBody')), findsNothing);
+    } else {
+      expect(find.byTooltip('新建待办'), findsOneWidget);
+      expect(find.byTooltip('搜索时光'), findsNothing);
+    }
     expect(find.byTooltip('写日记'), findsNothing);
     expect(find.text('未保存的内容'), findsNothing);
   });

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoDatePicker, CupertinoDatePickerMode;
@@ -92,7 +91,7 @@ Future<TodosState> _start(
   DateTime Function()? clock,
   bool timeline = false,
 }) async {
-  final dir = Directory.systemTemp.createTempSync();
+  final dir = createLocalRecordFixture();
   final messenger = t.binding.defaultBinaryMessenger;
   const epoch = MethodChannel('yangyang/epoch');
   messenger.setMockMethodCallHandler(epoch, (_) async => dir.path);
@@ -480,6 +479,55 @@ void main() {
     expect(notices.scheduled, isEmpty);
     await t.pumpWidget(const SizedBox());
   }, variant: _ios);
+
+  testWidgets('家长的提醒和角标不包含孩子未分享的日记，家长到期待办仍会提醒', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final notices = _Notifications()..authorized = true;
+    await _start(t, notices);
+    final rules = List.generate(3, (_) => ReminderRule());
+    rules[1]
+      ..enabled = true
+      ..start = 0
+      ..end = 0;
+    await vault.write(
+      key: 'reminders.v1.$_owner',
+      value: jsonEncode({'rules': rules, 'seen': []}),
+    );
+    final now = DateTime.now().subtract(const Duration(minutes: 2));
+    final rows = await diaryRows(
+      '孩子',
+      append: {
+        'author': '孩子',
+        'title': '豆苗日记',
+        'body': '三颗星',
+        'time': now.toIso8601String(),
+        'kind': '日记',
+        'subject': '自己',
+      },
+    );
+    expect(rows.single['title'], '豆苗日记');
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: ReminderBell(_owner, _Offline())),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(t.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+    expect(notices.shown, 0);
+    expect(notices.writes, isEmpty);
+    await todoRows(
+      _owner,
+      append: '家长取件',
+      dueMs: now.millisecondsSinceEpoch,
+      verify: () async => true,
+    );
+    await t.pump(const Duration(minutes: 1));
+    await t.pumpAndSettle();
+    expect(t.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+    expect(notices.shown, 1);
+  });
 
   testWidgets('已显示的本机提醒只保留铃铛角标，清掉通知后也不重复提醒', (t) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

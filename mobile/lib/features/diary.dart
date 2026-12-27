@@ -858,14 +858,17 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     return confirmDiscardRecord(context);
   }
 
+  DialogRoute<String>? searchDialog;
+
   Future<void> _search() async {
     var query = search;
-    final result = await showDialog<String>(
+    final route = searchDialog = DialogRoute<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('搜索当前时光'),
         content: TextFormField(
           initialValue: query,
+          enableIMEPersonalizedLearning: false,
           autofocus: true,
           enableSuggestions: false,
           autocorrect: false,
@@ -892,7 +895,10 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (mounted && owner != null && result != null) {
+    final result = await Navigator.of(context, rootNavigator: true).push(route);
+    if (searchDialog != route) return;
+    searchDialog = null;
+    if (active && owner != null && result != null) {
       setState(() {
         search = result.trim();
       });
@@ -1058,10 +1064,17 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   }
 
   ModalRoute<LocalFamily>? familyDialog;
+  void _clearSearch() {
+    final query = searchDialog;
+    searchDialog = null;
+    if (query != null && query.isActive) query.navigator?.removeRoute(query);
+    search = '';
+  }
+
   void lock() {
+    _clearSearch();
     albumPerson = null;
     syncOptions = false;
-    search = '';
     category = MomentKind.all;
     sharing = MomentSharing.all;
     clearExport();
@@ -1658,6 +1671,10 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed &&
+        (searchDialog != null || search.isNotEmpty)) {
+      setState(_clearSearch);
+    }
     if (state == AppLifecycleState.resumed) {
       _checkMidnight();
       _refreshOverview();
@@ -2951,6 +2968,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           const SizedBox(height: 14),
           TextField(
             key: const ValueKey('entryTitle'),
+            enableSuggestions: false,
+            autocorrect: false,
+            enableIMEPersonalizedLearning: false,
             controller: title,
             enabled: !busy,
             maxLength: 60,
@@ -3010,6 +3030,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         const SizedBox(height: 14),
         TextField(
           key: const ValueKey('entryBody'),
+          enableSuggestions: false,
+          autocorrect: false,
+          enableIMEPersonalizedLearning: false,
           controller: body,
           enabled: !busy,
           minLines: kind == '日记' ? (date ? 3 : 6) : 1,

@@ -17,7 +17,7 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 void main() {
   testWidgets('已发送待办核对删除回执、撤权回滚、旧指派隔离', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -77,7 +77,7 @@ void main() {
     }
   });
   testWidgets('回收站期限、撤权、换号和重复恢复', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -133,7 +133,7 @@ void main() {
     }
   });
   testWidgets('保存期限限定本人本机，预览变化或撤权回滚', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
@@ -202,7 +202,67 @@ void main() {
       contains('本人待办'),
     );
   });
-  testWidgets('独自记事、备份逐篇另选、换号锁定', (t) async {
+  testWidgets('账号缓存不能在退出或换号时退回本机模式读取', (t) async {
+    final dir = createLocalRecordFixture();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (_) async => dir.path,
+    );
+    FlutterSecureStorage.setMockInitialValues({});
+    const vault = FlutterSecureStorage();
+    const owner = 'YY0000000264';
+    final row = (await diaryRows(
+      owner,
+      append: {
+        'author': owner,
+        'body': '秘密',
+        'time': DateTime.now().toIso8601String(),
+        'subject': '自己',
+      },
+    )).single;
+    expect(row['body'], '秘密');
+    final restored = Directory.systemTemp.createTempSync();
+    addTearDown(() => restored.deleteSync(recursive: true));
+    final source = dir.listSync().single as File;
+    final copy = source.copySync(
+      '${restored.path}/${source.uri.pathSegments.last}',
+    );
+    final original = copy.readAsBytesSync();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('yangyang/epoch'),
+      (_) async => restored.path,
+    );
+    await expectLater(diaryRows(owner), throwsStateError);
+    await expectLater(
+      diaryRows(owner, append: {'author': owner, 'body': '冒写'}),
+      throwsStateError,
+    );
+    await vault.write(key: IdentityRepository.sessionKey, value: 'parent');
+    await vault.write(
+      key: IdentityRepository.bindingKey,
+      value: '${sha256.convert(utf8.encode("parent"))}:YY0000000265',
+    );
+    await expectLater(diaryRows(owner, recordId: row['id']), throwsStateError);
+    await expectLater(timelineRows(owner), throwsStateError);
+    await expectLater(homeSummary(owner, DateTime.now()), throwsStateError);
+    await expectLater(
+      diaryRows(owner, append: {'author': owner, 'body': '冒写'}),
+      throwsStateError,
+    );
+    expect(copy.readAsBytesSync(), original);
+    final key = (await vault.readAll()).entries
+        .singleWhere((e) => e.key.startsWith('diary-development-'))
+        .value;
+    final db = sqlite3.open(copy.path);
+    db.execute("PRAGMA key = '$key'");
+    db.execute('BEGIN');
+    db.execute('CREATE TABLE account_record_import(done INTEGER NOT NULL)');
+    db.execute('ROLLBACK');
+    db.close();
+    await expectLater(diaryRows(owner), throwsStateError);
+  }, skip: !serverRecordsEnabled);
+  testWidgets('本机版独自记事、备份逐篇另选、换号锁定', (t) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -660,5 +720,5 @@ void main() {
     expect(edited['body'], '新');
     expect(await diaryRows('乙'), isEmpty);
     expect(await diaryRows('后来加入的同名成员'), isEmpty);
-  });
+  }, skip: serverRecordsEnabled);
 }

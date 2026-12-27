@@ -35,7 +35,7 @@ void main() {
   });
 
   testWidgets('八类离线记录按账号重开，原图只留本机，发生时间不随重试变化', (t) async {
-    final dir = Directory.systemTemp.createTempSync();
+    final dir = createLocalRecordFixture();
     addTearDown(() => dir.deleteSync(recursive: true));
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('yangyang/epoch'),
