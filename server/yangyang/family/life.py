@@ -15,6 +15,7 @@ from yangyang.identity.schema import Model
 
 from .api import families, router
 from .assign import roster
+from .child_works import ChildWork
 from .models import Family, Membership
 
 
@@ -160,7 +161,12 @@ class LifeShareState(Model):
     share_generation: int = ShareGeneration
 
 
+class WorkGrant(Model):
+    record: UUID
+
+
 class LifeBoard(Model):
+    work_grants: list[WorkGrant] = Field(default=[], exclude_if=lambda values: not values)
     items: list[LifeItem]
     scopes: list[LifeScope]
     shares: list[LifeShareState] = Field(default=[], exclude_if=lambda values: not values)
@@ -184,7 +190,11 @@ def life_board(current: Current, db: DB) -> LifeBoard:
         )
         for row, family, incoming, peer in visible_copies(current, db, pairs, own)
     ]
-    sent = set(db.scalars(select(LifeCopy.record).where(LifeCopy.sender.in_(own)).distinct()))
+    # Authors can still stop old shares after losing permission to send new ones.
+    sender_refs = select(Membership.member_ref).where(Membership.person_id == current[2].person_id)
+    sent = set(
+        db.scalars(select(LifeCopy.record).where(LifeCopy.sender.in_(sender_refs)).distinct())
+    )
     generations = dict(
         db.execute(
             select(LifeStop.record, LifeStop.generation).where(
@@ -193,6 +203,15 @@ def life_board(current: Current, db: DB) -> LifeBoard:
         ).all()
     )
     return LifeBoard(
+        work_grants=[
+            WorkGrant(record=record)
+            for record in db.scalars(
+                select(ChildWork.record).where(
+                    ChildWork.owner == current[1].account_id,
+                    ChildWork.reader["publicId"].as_string().is_not(None),
+                )
+            )
+        ],
         items=items,
         scopes=[s for s, _ in choices],
         shares=[
@@ -291,7 +310,11 @@ def member_grants(current: Current, db: DB) -> MemberGrants:
 def checked_targets(body: LifeCheck, current, db):
     if not current[0].trusted:
         raise HTTPException(409, "trusted_device_required")
-    stop = db.get(LifeStop, lock_participants(body, current, db))
+    key = lock_participants(body, current, db)
+    work = db.get(ChildWork, key)
+    if work and work.reader:
+        raise HTTPException(409, "work_changed")
+    stop = db.get(LifeStop, key)
     if body.share_generation != (stop.generation if stop else 0):
         raise HTTPException(409, "sharing_stopped")
     # Older local-only records have no server row. Once one exists, its deletion

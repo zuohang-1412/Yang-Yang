@@ -7034,6 +7034,14 @@
             },
             "title": "Shares",
             "type": "array"
+          },
+          "workGrants": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WorkGrant"
+            },
+            "title": "Workgrants",
+            "type": "array"
           }
         },
         "required": [
@@ -14266,6 +14274,170 @@
         ],
         "title": "WithdrawalRequest",
         "type": "object"
+      },
+      "WorkBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "readers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/WorkText"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "sent": {
+            "items": {
+              "$ref": "#/components/schemas/WorkCommand"
+            },
+            "title": "Sent",
+            "type": "array"
+          }
+        },
+        "required": [
+          "readers",
+          "sent",
+          "received"
+        ],
+        "title": "WorkBoard",
+        "type": "object"
+      },
+      "WorkCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "reader": {
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "maxItems": 1,
+            "title": "Reader",
+            "type": "array"
+          },
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "revision",
+          "reader"
+        ],
+        "title": "WorkCommand",
+        "type": "object"
+      },
+      "WorkGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "record": {
+            "format": "uuid",
+            "title": "Record",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "title": "WorkGrant",
+        "type": "object"
+      },
+      "WorkReader": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization": {
+            "format": "uuid",
+            "title": "Authorization",
+            "type": "string"
+          },
+          "childMember": {
+            "format": "uuid",
+            "title": "Childmember",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "parentMember": {
+            "format": "uuid",
+            "title": "Parentmember",
+            "type": "string"
+          },
+          "publicId": {
+            "title": "Publicid",
+            "type": "string"
+          },
+          "roster": {
+            "title": "Roster",
+            "type": "integer"
+          },
+          "verification": {
+            "title": "Verification",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "publicId",
+          "nickname",
+          "family",
+          "home",
+          "roster",
+          "childMember",
+          "parentMember",
+          "authorization",
+          "verification"
+        ],
+        "title": "WorkReader",
+        "type": "object"
+      },
+      "WorkText": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artist",
+          "title",
+          "body"
+        ],
+        "title": "WorkText",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -18513,6 +18685,140 @@
           }
         ],
         "summary": "Child Roles"
+      }
+    },
+    "/v1/child-works": {
+      "get": {
+        "operationId": "childWorks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "changeChildWork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change"
       }
     },
     "/v1/content": {

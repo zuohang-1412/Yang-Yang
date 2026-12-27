@@ -5123,14 +5123,19 @@ final class LetterResult {
 
 final class LifeBoard {
   const LifeBoard({
+    this.workGrants = const [],
     required this.items,
     required this.scopes,
     this.shares = const [],
   });
+  final List<WorkGrant> workGrants;
   final List<LifeItem> items;
   final List<LifeScope> scopes;
   final List<LifeShareState> shares;
   factory LifeBoard.fromJson(Map<String, dynamic> data) => LifeBoard(
+    workGrants: ((data['workGrants'] ?? const []) as List)
+        .map((item) => WorkGrant.fromJson(item as Map<String, dynamic>))
+        .toList(),
     items: (data['items'] as List)
         .map((item) => LifeItem.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -5142,6 +5147,7 @@ final class LifeBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'workGrants': workGrants.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
     'scopes': scopes.map((item) => item.toJson()).toList(),
     'shares': shares.map((item) => item.toJson()).toList(),
@@ -10466,6 +10472,134 @@ final class WithdrawalRequest {
   };
 }
 
+final class WorkBoard {
+  const WorkBoard({
+    required this.readers,
+    required this.sent,
+    required this.received,
+  });
+  final List<WorkReader> readers;
+  final List<WorkCommand> sent;
+  final List<WorkText> received;
+  factory WorkBoard.fromJson(Map<String, dynamic> data) => WorkBoard(
+    readers: (data['readers'] as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    sent: (data['sent'] as List)
+        .map((item) => WorkCommand.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => WorkText.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'readers': readers.map((item) => item.toJson()).toList(),
+    'sent': sent.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class WorkCommand {
+  const WorkCommand({
+    required this.record,
+    required this.version,
+    required this.revision,
+    required this.reader,
+  });
+  final String record;
+  final int version;
+  final int revision;
+  final List<WorkReader> reader;
+  factory WorkCommand.fromJson(Map<String, dynamic> data) => WorkCommand(
+    record: data['record'] as String,
+    version: data['version'] as int,
+    revision: data['revision'] as int,
+    reader: (data['reader'] as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'record': record,
+    'version': version,
+    'revision': revision,
+    'reader': reader.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class WorkGrant {
+  const WorkGrant({required this.record});
+  final String record;
+  factory WorkGrant.fromJson(Map<String, dynamic> data) =>
+      WorkGrant(record: data['record'] as String);
+  Map<String, dynamic> toJson() => {'record': record};
+}
+
+final class WorkReader {
+  const WorkReader({
+    required this.publicId,
+    required this.nickname,
+    required this.family,
+    required this.home,
+    required this.roster,
+    required this.childMember,
+    required this.parentMember,
+    required this.authorization,
+    required this.verification,
+  });
+  final String publicId;
+  final String nickname;
+  final String family;
+  final String home;
+  final int roster;
+  final String childMember;
+  final String parentMember;
+  final String authorization;
+  final int verification;
+  factory WorkReader.fromJson(Map<String, dynamic> data) => WorkReader(
+    publicId: data['publicId'] as String,
+    nickname: data['nickname'] as String,
+    family: data['family'] as String,
+    home: data['home'] as String,
+    roster: data['roster'] as int,
+    childMember: data['childMember'] as String,
+    parentMember: data['parentMember'] as String,
+    authorization: data['authorization'] as String,
+    verification: data['verification'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'publicId': publicId,
+    'nickname': nickname,
+    'family': family,
+    'home': home,
+    'roster': roster,
+    'childMember': childMember,
+    'parentMember': parentMember,
+    'authorization': authorization,
+    'verification': verification,
+  };
+}
+
+final class WorkText {
+  const WorkText({
+    required this.artist,
+    required this.title,
+    required this.body,
+  });
+  final String artist;
+  final String title;
+  final String body;
+  factory WorkText.fromJson(Map<String, dynamic> data) => WorkText(
+    artist: data['artist'] as String,
+    title: data['title'] as String,
+    body: data['body'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'artist': artist,
+    'title': title,
+    'body': body,
+  };
+}
+
 final class ApiClient {
   const ApiClient(this.transport);
   final Transport transport;
@@ -11147,6 +11281,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/personal-archive',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WorkBoard> childWorks(String token) async {
+    return WorkBoard.fromJson(
+      await transport.send('GET', '/v1/child-works', token: token),
+    );
+  }
+
+  Future<WorkBoard> changeChildWork(WorkCommand body, String token) async {
+    return WorkBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/child-works',
         body: body.toJson(),
         token: token,
       ),

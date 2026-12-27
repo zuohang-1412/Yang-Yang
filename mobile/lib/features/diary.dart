@@ -60,6 +60,7 @@ import 'identity/data/local_profile.dart';
 
 part 'foreground.dart';
 part 'diary_share.dart';
+part 'child_works.dart';
 part 'moment_cards.dart';
 part 'moment_media.dart';
 part 'archive_view.dart';
@@ -1659,6 +1660,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   List<_FamilyMedia> familyMedia = const [];
   int familyTimelineEpoch = 0;
   bool readingFamilyTimeline = false;
+  Set<String> workGrants = {};
   final shareStates = <String, LifeShareState>{};
 
   void clearFamilyTimeline() {
@@ -1724,7 +1726,10 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         }
       }
       final next = allowed.values.toList();
-      if (states.length != shareStates.length ||
+      final grants = board.workGrants.map((g) => g.record).toSet();
+      if (grants.length != workGrants.length ||
+          !grants.containsAll(workGrants) ||
+          states.length != shareStates.length ||
           states.values.any((share) {
             final old = shareStates[share.record];
             return old?.stopped != share.stopped ||
@@ -1737,6 +1742,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 jsonEncode(familyTimeline[entry.key].toJson()),
           )) {
         setState(() {
+          workGrants = grants;
           shareStates
             ..clear()
             ..addAll(states);
@@ -3068,6 +3074,20 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     ];
   }
 
+  Future<void> openWorks() async {
+    final id = owner;
+    if (id == null || !active) return;
+    final repo = ref.read(identityProvider);
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => _ChildWorks(repo, id, entries)),
+    );
+    if (!active || owner != id) return;
+    familyTimelineEpoch++;
+    readingFamilyTimeline = false;
+    await refreshFamilyTimeline();
+  }
+
   Widget _actionsFor(
     Map<String, dynamic> row,
     bool locked,
@@ -3077,6 +3097,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     final textActive = shareSent(row) && !shareStopped(row);
     final canShare = row['draft'] == null || textActive;
     void manageText() {
+      if (workGrants.contains(row['id'])) {
+        Navigator.of(reader).pop();
+        unawaited(openWorks());
+        return;
+      }
       if (textActive) {
         unawaited(
           showShareDetails(
@@ -3267,11 +3292,14 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     final video = row['video'] != null;
     final recipients = media ? mediaRecipients(row) : const <String>[];
     final stopped = shareStopped(row) && recipients.isEmpty;
-    final shared = recipients.isNotEmpty || !stopped && shareSent(row);
+    final work = workGrants.contains(row['id']);
+    final shared = work || recipients.isNotEmpty || !stopped && shareSent(row);
     final names = shared
         ? (recipients.isNotEmpty ? recipients : _recipientNames(row)).join('、')
         : '';
-    final visibility = stopped
+    final visibility = work
+        ? '已设置作品分享，当前权限请到「作品分享」核对'
+        : stopped
         ? (media ? '文字分享已停止' : '分享已停止，仅自己可见')
         : shared
         ? '${media && recipients.isEmpty ? "文字" : ""}已分享${names.isEmpty ? "" : "给$names"}'
@@ -3780,7 +3808,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
               (unrestricted ||
                   sentOnly &&
                       row['author'] == owner &&
-                      (shareSent(row) || sentMediaIds.contains(row['id']))) &&
+                      (workGrants.contains(row['id']) ||
+                          shareSent(row) ||
+                          sentMediaIds.contains(row['id']))) &&
               (selectedPerson == null ||
                   journalPeople(row).containsKey(selectedPerson)) &&
               matchesMoment(row, category, search),
@@ -4059,7 +4089,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       onPressed: busy ? null : () => _show(DiaryView.history),
                       child: const Text('时光'),
                     ),
-                  if (!serverRecordsEnabled)
+                  if (!serverRecordsEnabled || regularHistory)
                     PopupMenuButton<String>(
                       tooltip: '更多时光选项',
                       enabled: !busy || readingBoard,
@@ -4076,6 +4106,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                             if (scroll.hasClients) scroll.jumpTo(0);
                           case 'life':
                             showLife();
+                          case 'works':
+                            unawaited(openWorks());
                           case 'artwork':
                             final account = owner;
                             if (account != null) {
@@ -4104,7 +4136,12 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                       },
                       itemBuilder: (_) => [
                         if (historyPage) ...[
-                          if (marks != null)
+                          if (serverRecordsEnabled)
+                            const PopupMenuItem(
+                              value: 'works',
+                              child: Text('作品分享'),
+                            ),
+                          if (!serverRecordsEnabled && marks != null)
                             const PopupMenuItem(
                               value: 'archive',
                               child: Text('往事归档'),
@@ -4114,16 +4151,18 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                               value: 'artwork',
                               child: Text('作品集'),
                             ),
-                          const PopupMenuItem(
-                            value: 'journal',
-                            child: Text(
-                              serverRecordsEnabled ? '时光日记与导出' : '时光日记',
+                          if (!serverRecordsEnabled)
+                            const PopupMenuItem(
+                              value: 'journal',
+                              child: Text(
+                                serverRecordsEnabled ? '时光日记与导出' : '时光日记',
+                              ),
                             ),
-                          ),
-                          const PopupMenuItem(
-                            value: 'letters',
-                            child: Text('未来的信'),
-                          ),
+                          if (!serverRecordsEnabled)
+                            const PopupMenuItem(
+                              value: 'letters',
+                              child: Text('未来的信'),
+                            ),
                           if (!serverRecordsEnabled) ...[
                             const PopupMenuItem(
                               value: 'refresh',

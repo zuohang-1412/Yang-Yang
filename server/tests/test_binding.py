@@ -178,6 +178,119 @@ def test_binding(client, engine, monkeypatch):
         assert known.status_code == absent.status_code == 404
         assert known.json() == absent.json()
     assert client.post(root + "/read", headers=bearer(child), json=key).json()["payload"] == payload
+    # 独立读书笔记，不能把前一篇私人日记带进接收列表。
+    works = "/v1/child-works"
+
+    def board(user):
+        response = client.get(works, headers=bearer(user))
+        assert response.status_code == 200
+        return response.json()
+
+    note = str(uuid4())
+    data = json.loads(payload) | {"title": "读书笔记", "body": "小熊去旅行"}
+    item = key | {"record": note, "version": 0, "payload": json.dumps(data)}
+    assert (
+        client.put(
+            root, headers=bearer(child), json={"importing": False, "items": [item]}
+        ).status_code
+        == 200
+    )
+    assert client.get(works, headers=bearer(child)).status_code == 409
+    device = client.get("/v1/devices", headers=bearer(child)).json()["here"]
+    post(
+        client,
+        child,
+        "/v1/devices",
+        {"password": login["password"], "code": device["code"], "recover": True},
+    )
+    options = board(child)["readers"]
+    assert len(options) == 2
+    commands = [
+        {"record": note, "version": 1, "revision": 0, "reader": [reader]} for reader in options
+    ]
+    assert not any(board(u)["received"] for u in family + [parent])
+    post(client, parent, works, commands[0], 409)
+    post(client, child, works, commands[0] | {"version": 2}, 409)
+
+    def send(command):
+        return client.post(works, headers=bearer(child), json=command).status_code
+
+    # Simulate an old generic share that has no local recipients metadata on this device.
+    with engine.begin() as c:
+        c.execute(
+            text("""insert into life_copies(sender,recipient,record,version,content)
+                       values (:childMember,:parentMember,:record,0,'旧副本')"""),
+            options[0] | {"record": note},
+        )
+    assert send(commands[1]) == 409
+    assert not board(child)["sent"]
+    assert any(
+        s["record"] == note and not s["stopped"]
+        for s in client.get("/v1/life", headers=bearer(child)).json()["shares"]
+    )
+    post(client, child, "/v1/life/stop", {"record": note, "author": vote["target"]})
+    with ThreadPoolExecutor(2) as pool:
+        statuses = list(pool.map(send, commands))
+    assert sorted(statuses) == [200, 409]
+    sent = commands[statuses.index(200)]
+    assert send(sent) == 200
+    generic = {
+        "record": note,
+        "author": vote["target"],
+        "family": options[0]["family"],
+        "rosterVersion": options[0]["roster"],
+        "readers": [{"publicId": options[0]["publicId"]}],
+        "content": "迟到的通用分享",
+        "version": 0,
+        "shareGeneration": 1,
+    }
+    denied = client.post("/v1/life", headers=bearer(child), json=generic)
+    assert denied.status_code == 409 and denied.json()["code"] == "work_changed"
+    assert client.get("/v1/life", headers=bearer(child)).json()["workGrants"] == [{"record": note}]
+    assert "workGrants" not in client.get("/v1/life", headers=bearer(parent)).json()
+    assert sum(len(board(u)["received"]) for u in [parent, other]) == 1
+    stop = sent | {"revision": 1, "reader": []}
+    assert send(stop) == send(stop) == 200
+    assert send(sent) == 409
+    assert "workGrants" not in client.get("/v1/life", headers=bearer(child)).json()
+    assert not any(board(u)["received"] for u in [parent, other])
+    mom = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
+    assert send(sent | {"revision": 2, "reader": [mom]}) == 200
+    assert send(stop) == 409
+    assert board(parent)["received"] == [
+        {"artist": "豆豆", "title": "读书笔记", "body": "小熊去旅行"}
+    ]
+    assert not any(board(u)["received"] for u in family)
+    assert send(sent | {"revision": 3, "reader": options}) == 422
+    for version, patch in enumerate([{"body": "新版"}, {"trashedAt": 123}, {}], start=1):
+        edited = item | {"version": version, "payload": json.dumps(data | patch)}
+        assert (
+            client.put(
+                root, headers=bearer(child), json={"importing": False, "items": [edited]}
+            ).status_code
+            == 200
+        )
+        assert not board(parent)["received"]
+    assert send(stop | {"revision": 3}) == 200
+    assert send(sent | {"revision": 4, "version": 4, "reader": [mom]}) == 200
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update guardian_verifications set state='suspended',version=version+1 where child_id=:k and account_id=:a"
+            ),
+            {"k": kid, "a": a},
+        )
+    assert not board(parent)["received"]
+    assert send(stop | {"revision": 5, "version": 4}) == 200
+    assert send(sent | {"revision": 6, "version": 4, "reader": [mom]}) == 409
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "update guardian_verifications set state='verified',version=version+1 where child_id=:k and account_id=:a"
+            ),
+            {"k": kid, "a": a},
+        )
+
     monkeypatch.delenv("YY_MOCK_ADULT_IDS", raising=False)
     assert not client.get("/v1/preference-policy", headers=bearer(parent)).json()["allowed"]
     ids = [u["profile"]["yangyangId"] for u in (parent, child)]

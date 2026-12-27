@@ -28,6 +28,7 @@ from .children.solo import router as solo_router
 from .config import Settings
 from .family import (
     backups,  # noqa: F401
+    child_works,  # noqa: F401
     face,  # noqa: F401
     life,  # noqa: F401
     medicine,  # noqa: F401
