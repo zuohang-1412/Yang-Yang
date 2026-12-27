@@ -10117,6 +10117,28 @@ final class SignIn {
   };
 }
 
+final class SingleHelpAction {
+  const SingleHelpAction({
+    required this.token,
+    required this.revision,
+    required this.operation,
+  });
+  final String token;
+  final int revision;
+  final String operation;
+  factory SingleHelpAction.fromJson(Map<String, dynamic> data) =>
+      SingleHelpAction(
+        token: data['token'] as String,
+        revision: data['revision'] as int,
+        operation: data['operation'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'revision': revision,
+    'operation': operation,
+  };
+}
+
 final class SleepEntry {
   const SleepEntry({
     this.notes = const [],
@@ -12771,6 +12793,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/family-permissions',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PermissionList> assistanceBoard(String token) async {
+    return PermissionList.fromJson(
+      await transport.send('GET', '/v1/assistance', token: token),
+    );
+  }
+
+  Future<SingleHelpAction> changeAssistance(
+    SingleHelpAction body,
+    String token,
+  ) async {
+    return SingleHelpAction.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/assistance',
         body: body.toJson(),
         token: token,
       ),
