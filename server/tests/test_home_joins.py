@@ -600,7 +600,22 @@ def test_vaccine_visibility(client, engine):
         },
     )
     assert records(client, m)["teeth"] == [{"position": "UR5", "day": "2025-03-01"}]
+    post(
+        client,
+        m,
+        "/v1/growth/tooth",
+        {
+            "ticket": records(client, m)["ticket"],
+            "requestId": str(uuid4()),
+            "revision": 1,
+            "source": "UR5",
+            "position": "UR5",
+            "day": "2025-04-01",
+            "event": "loss",
+        },
+    )
     assert not records(receiver, a)["teeth"]
+    assert not records(receiver, a)["toothHistory"]
     for rev, day in enumerate(["2030-01-01", "2030-01-04", ""]):
         post(
             client,

@@ -294,6 +294,13 @@ void main() {
         await tapText(t, '上左1✓');
         expect(find.text('原日期 2025-01-01'), findsOneWidget);
         await tapText(t, '关闭牙位图');
+        await tapText(t, '记换牙');
+        await tapText(t, '上左1✓');
+        await t.enterText(find.byType(TextFormField), '2025-02-01');
+        await tapText(t, '保存脱落');
+        expect(find.textContaining('乳牙脱落 2025-02-01'), findsOneWidget);
+        await tapText(t, '取消');
+        expect(writes, 0);
       }
       await tapText(t, '同名家 · 222222');
       expect(find.textContaining('2030-01-01'), findsNothing);

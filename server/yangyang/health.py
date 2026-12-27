@@ -246,16 +246,20 @@ def growth_moments(db, member, actor, key, names):
             occurred=clinic.day.isoformat(),
             appointment=True,
         )
-    chart, revision = tooth_chart(db, member.member_ref, include_source=True)
-    for tooth in chart.values():
-        yield HealthMoment(
-            category="成长",
-            value=f"乳牙 {tooth.position} · 牙图第 {revision} 版",
-            author=timeline_recorder(key, member, tooth.author, names),
-            recorded="",
-            occurred=tooth.day.isoformat(),
-            appointment=False,
-        )
+    chart, revision, paths = tooth_chart(db, member.member_ref)
+    labels = {"milk": "乳牙", "loss": "乳牙脱落", "permanent": "恒牙萌出"}
+    for position, milk in chart.items():
+        for tooth in paths[position]:
+            if tooth.event == "milk" and tooth is not milk:
+                continue
+            yield HealthMoment(
+                category="成长",
+                value=f"{labels[tooth.event]} {tooth.position} · 牙图第 {revision} 版",
+                author=timeline_recorder(key, member, tooth.author, names),
+                recorded="",
+                occurred=tooth.day.isoformat(),
+                appointment=False,
+            )
 
 
 @router.post("/v1/health/timeline", operation_id="healthTimeline")

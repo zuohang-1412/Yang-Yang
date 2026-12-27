@@ -5738,6 +5738,14 @@
             "title": "Ticket",
             "type": "string"
           },
+          "toothHistory": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ToothEvent"
+            },
+            "title": "Toothhistory",
+            "type": "array"
+          },
           "toothRevision": {
             "title": "Toothrevision",
             "type": "integer"
@@ -13544,11 +13552,50 @@
         "title": "Tooth",
         "type": "object"
       },
+      "ToothEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "currentPosition": {
+            "title": "Currentposition",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "recorder": {
+            "title": "Recorder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "day",
+          "currentPosition",
+          "event",
+          "recorder"
+        ],
+        "title": "ToothEvent",
+        "type": "object"
+      },
       "ToothInput": {
         "additionalProperties": false,
         "properties": {
           "day": {
             "title": "Day",
+            "type": "string"
+          },
+          "event": {
+            "default": "",
+            "title": "Event",
             "type": "string"
           },
           "position": {

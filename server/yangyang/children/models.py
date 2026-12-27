@@ -319,6 +319,7 @@ class ClinicChange(Base):
 
 
 class ToothChange(Base):
+    event: Mapped[str] = mapped_column(String(12), server_default="milk")
     __tablename__ = "tooth_changes"
     member_ref: Mapped[UUID] = mapped_column(ForeignKey("memberships.member_ref"), primary_key=True)
     revision: Mapped[int] = mapped_column(primary_key=True)
