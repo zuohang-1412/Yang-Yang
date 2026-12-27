@@ -29,7 +29,31 @@ final chatClientFactory = Provider<http.Client Function()>(
 
 const shiftPrompt = '请润色这份成人通用交班模板，只返回简短模板，保留空栏，不补充事实：已完成【】、待处理【】、请接班人确认【】。';
 
-enum _Purpose { normal, shift }
+enum _Purpose { normal, shift, memory }
+
+// The model never sees a source, a hit, or the user's free-form query.
+enum MemoryActivity {
+  run('跑步', ['慢跑', '晨跑', '夜跑', '长跑', '马拉松']),
+  read('阅读', ['读书', '书评', '书店', '读后感', '书摘']),
+  paint('绘画', ['水彩', '素描', '写生', '画画', '速写']),
+  swim('游泳', ['泳池', '蛙泳', '自由泳', '仰泳']),
+  hike('徒步', ['登山', '爬山', '远足', '步道']),
+  music('练乐器', ['练琴', '钢琴', '吉他', '排练', '演奏']);
+
+  const MemoryActivity(this.topic, this.words);
+  final String topic;
+  final List<String> words;
+  String get prompt =>
+      '成人本人活动：$topic。请从${words.join('、')}中选一到三个最有用的往事检索词，只用顿号分隔。';
+  List<String> suggestions(String reply) {
+    final terms = reply.split('、');
+    return terms.length <= 3 &&
+            terms.toSet().length == terms.length &&
+            terms.every(words.contains)
+        ? terms
+        : const [];
+  }
+}
 
 class ChatIssue implements Exception {
   const ChatIssue(this.message);
@@ -375,6 +399,13 @@ class ChatConnection {
     });
   }
 
+  Future<String> suggestMemoryTerms(
+    String model,
+    MemoryActivity activity,
+    Future<void> Function() recheck,
+  ) =>
+      _send(model, activity.prompt, purpose: _Purpose.memory, recheck: recheck);
+
   Future<String> polishShift(String model) =>
       _send(model, shiftPrompt, purpose: _Purpose.shift);
 
@@ -410,6 +441,7 @@ class ChatConnection {
     bool training = false,
     bool automatic = false,
     bool background = false,
+    Future<void> Function()? recheck,
     _Purpose purpose = _Purpose.normal,
   }) async {
     _check(_generation);
@@ -461,6 +493,7 @@ class ChatConnection {
         }
       }
       await _scope(current);
+      await recheck?.call();
       _check(current);
     }
 
@@ -486,7 +519,7 @@ class ChatConnection {
       throw const ChatIssue('已发出请求，无法重新核对权限，回复已丢弃。可能计费。');
     }
     _check(current);
-    if (purpose == _Purpose.shift) return answer;
+    if (purpose != _Purpose.normal) return answer;
     _lastReply = ChatReply._(
       answer,
       _conversation,
@@ -587,6 +620,8 @@ class ChatConnection {
         model,
         test
             ? '固定问候'
+            : purpose == _Purpose.memory
+            ? '成人本人活动检索词'
             : purpose == _Purpose.shift
             ? '成人通用交班模板'
             : training
@@ -600,7 +635,7 @@ class ChatConnection {
             : '本次问题 + ${source.label}',
         test
             ? '本人测试连接'
-            : purpose != _Purpose.shift &&
+            : purpose == _Purpose.normal &&
                   !voice &&
                   !shopping &&
                   !training &&
