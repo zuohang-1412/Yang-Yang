@@ -1,7 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/features/card_opening.dart';
 
 void main() {
+  test('最近一场撤销后回退到上一场，重新判断闲置', () {
+    LessonEvent event(String slot, {bool undone = false}) => LessonEvent(
+      slot: slot,
+      recorded: '2025-02-01',
+      mine: true,
+      both: true,
+      corrected: undone ? '2025-02-02' : '',
+    );
+    final now = DateTime.utc(2025, 2, 3);
+    final old = event('2025-01-01 10:00');
+    const recent = '2025-02-01 10:00';
+    expect(lessonDue(latestLesson([event(recent), old]), true, now), isFalse);
+    final cancelled = event(recent, undone: true);
+    expect(lessonDue(latestLesson([cancelled, old]), true, now), isTrue);
+    expect(latestLesson([cancelled]), isNull);
+  });
+
   test('北京时间第30天才提示，未知与关闭不提示', () {
     final boundary = DateTime.utc(2024, 3, 29, 16);
     const slot = '2024-02-29 09:30';

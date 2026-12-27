@@ -112,21 +112,50 @@ void main() {
     await hit('共同课次');
     await see('共享课次并记');
     if (cold) {
-      await see('余 11 次');
+      await see('余 12 次');
       final owner = (await repo.diaryOwner())!;
       await repo.authenticatedOwner(owner, (api, t) async {
         final rows = (await api.expenseBooks(t)).books.single.entries;
         expect(rows.single.cents, 120000);
         expect((await api.lessonList(t)).courses.single.events.length, 1);
       });
-      await hit('最近使用 2025');
-      await see(buyer ? '本人已确认' : '双方已确认');
+      await see('最近使用未知');
+      expect(find.textContaining('距上次记录'), findsNothing);
+      await hit('查看课次与更正记录');
+      await see('双方已确认');
+      await see(buyer ? '已撤销 · 对方' : '已撤销 · 本人');
+      await see('11 → 12 次 · 课程取消');
       await repo.saveSession(await login(8624));
       await t.pumpAndSettle();
-      expect(find.textContaining('余 11 次'), findsNothing);
+      expect(find.textContaining('余 12 次'), findsNothing);
+      expect(find.textContaining('课程取消'), findsNothing);
       await open();
       await hit('共同课次');
       await see('暂无有效共同关系');
+      final cardOwner = buyer ? 8615 : 8618;
+      await open(await login(cardOwner));
+      await see('没有匹配');
+      link.lose = false;
+      await hit('补录旧卡');
+      await type('卡名', '星云');
+      await type('商家或银行', '虚构小店');
+      await type('手填条码（可选）', '00123');
+      await type('剩余金额（元）', '80');
+      await hit('保存旧卡');
+      await see('80.00 元');
+      await hit('更正余额或余次');
+      await type('更正后金额（元）', '68');
+      await type('更正原因', '原卡核对');
+      await see('80.00 元 → 68.00 元');
+      link.lose = true;
+      await hit('确认更正');
+      await hit('按原请求重试更正');
+      await see('80.00 元 → 68.00 元 · 原卡核对');
+      await see('00123');
+      await open(await login(cardOwner + 1));
+      await see('没有匹配');
+      expect(find.textContaining('原卡核对'), findsNothing);
+      expect(find.textContaining('00123'), findsNothing);
       return;
     }
     if (buyer) {
@@ -156,6 +185,17 @@ void main() {
       await see('余 11 次');
       await hit('最近使用 2025');
       await see('双方已确认');
+      await hit('撤销误扣');
+      await type('更正原因', '课程取消');
+      link.offline = true;
+      await hit('确认恢复一次');
+      link.offline = false;
+      link.lose = true;
+      await hit('按原请求重试');
+      await see('回执待核对');
+      await hit('按原请求重试');
+      await see('余 12 次');
+      return;
     }
     await see('余 11 次');
   });
