@@ -4519,6 +4519,245 @@ final class FreeQuota {
   Map<String, dynamic> toJson() => {'owner': owner, 'freeGb': freeGb};
 }
 
+final class GiftAction {
+  const GiftAction({
+    this.subject = '',
+    this.creator = '',
+    required this.family,
+    required this.recipient,
+    required this.digest,
+    required this.action,
+    this.stamp = '',
+    this.people = const [],
+    this.kind = '',
+    this.occurred = '',
+  });
+  final String subject;
+  final String creator;
+  final String family;
+  final String recipient;
+  final String digest;
+  final String action;
+  final String stamp;
+  final List<GiftPerson> people;
+  final String kind;
+  final String occurred;
+  factory GiftAction.fromJson(Map<String, dynamic> data) => GiftAction(
+    subject: (data['subject'] ?? '') as String,
+    creator: (data['creator'] ?? '') as String,
+    family: data['family'] as String,
+    recipient: data['recipient'] as String,
+    digest: data['digest'] as String,
+    action: data['action'] as String,
+    stamp: (data['stamp'] ?? '') as String,
+    people: ((data['people'] ?? const []) as List)
+        .map((item) => GiftPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    kind: (data['kind'] ?? '') as String,
+    occurred: (data['occurred'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'subject': subject,
+    'creator': creator,
+    'family': family,
+    'recipient': recipient,
+    'digest': digest,
+    'action': action,
+    'stamp': stamp,
+    'people': people.map((item) => item.toJson()).toList(),
+    'kind': kind,
+    'occurred': occurred,
+  };
+}
+
+final class GiftBoard {
+  const GiftBoard({required this.homes, required this.items});
+  final List<GiftHome> homes;
+  final List<GiftItem> items;
+  factory GiftBoard.fromJson(Map<String, dynamic> data) => GiftBoard(
+    homes: (data['homes'] as List)
+        .map((item) => GiftHome.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => GiftItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'homes': homes.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GiftHome {
+  const GiftHome({
+    required this.familyId,
+    required this.name,
+    required this.people,
+  });
+  final String familyId;
+  final String name;
+  final List<GiftMember> people;
+  factory GiftHome.fromJson(Map<String, dynamic> data) => GiftHome(
+    familyId: data['familyId'] as String,
+    name: data['name'] as String,
+    people: (data['people'] as List)
+        .map((item) => GiftMember.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'name': name,
+    'people': people.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GiftItem {
+  const GiftItem({
+    required this.measured,
+    required this.creator,
+    required this.family,
+    required this.recipient,
+    required this.author,
+    required this.target,
+    required this.kind,
+    required this.occurred,
+    required this.digest,
+    required this.stamp,
+    required this.mine,
+    required this.ready,
+    required this.bound,
+    required this.signers,
+  });
+  final String measured;
+  final String creator;
+  final String family;
+  final String recipient;
+  final String author;
+  final String target;
+  final String kind;
+  final String occurred;
+  final String digest;
+  final String stamp;
+  final bool mine;
+  final bool ready;
+  final bool bound;
+  final List<GiftSigner> signers;
+  factory GiftItem.fromJson(Map<String, dynamic> data) => GiftItem(
+    measured: data['measured'] as String,
+    creator: data['creator'] as String,
+    family: data['family'] as String,
+    recipient: data['recipient'] as String,
+    author: data['author'] as String,
+    target: data['target'] as String,
+    kind: data['kind'] as String,
+    occurred: data['occurred'] as String,
+    digest: data['digest'] as String,
+    stamp: data['stamp'] as String,
+    mine: data['mine'] as bool,
+    ready: data['ready'] as bool,
+    bound: data['bound'] as bool,
+    signers: (data['signers'] as List)
+        .map((item) => GiftSigner.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'measured': measured,
+    'creator': creator,
+    'family': family,
+    'recipient': recipient,
+    'author': author,
+    'target': target,
+    'kind': kind,
+    'occurred': occurred,
+    'digest': digest,
+    'stamp': stamp,
+    'mine': mine,
+    'ready': ready,
+    'bound': bound,
+    'signers': signers.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GiftMember {
+  const GiftMember({required this.ref, required this.name, required this.mine});
+  final String ref;
+  final String name;
+  final bool mine;
+  factory GiftMember.fromJson(Map<String, dynamic> data) => GiftMember(
+    ref: data['ref'] as String,
+    name: data['name'] as String,
+    mine: data['mine'] as bool,
+  );
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name, 'mine': mine};
+}
+
+final class GiftPerson {
+  const GiftPerson({required this.ref});
+  final String ref;
+  factory GiftPerson.fromJson(Map<String, dynamic> data) =>
+      GiftPerson(ref: data['ref'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref};
+}
+
+final class GiftReview {
+  const GiftReview({
+    required this.family,
+    required this.recipient,
+    required this.confirm,
+    required this.entries,
+  });
+  final String family;
+  final String recipient;
+  final bool confirm;
+  final List<GiftSelection> entries;
+  factory GiftReview.fromJson(Map<String, dynamic> data) => GiftReview(
+    family: data['family'] as String,
+    recipient: data['recipient'] as String,
+    confirm: data['confirm'] as bool,
+    entries: (data['entries'] as List)
+        .map((item) => GiftSelection.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'recipient': recipient,
+    'confirm': confirm,
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GiftSelection {
+  const GiftSelection({required this.digest, required this.stamp});
+  final String digest;
+  final String stamp;
+  factory GiftSelection.fromJson(Map<String, dynamic> data) => GiftSelection(
+    digest: data['digest'] as String,
+    stamp: data['stamp'] as String,
+  );
+  Map<String, dynamic> toJson() => {'digest': digest, 'stamp': stamp};
+}
+
+final class GiftSigner {
+  const GiftSigner({
+    required this.name,
+    required this.mine,
+    required this.allowed,
+  });
+  final String name;
+  final bool mine;
+  final bool allowed;
+  factory GiftSigner.fromJson(Map<String, dynamic> data) => GiftSigner(
+    name: data['name'] as String,
+    mine: data['mine'] as bool,
+    allowed: data['allowed'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'mine': mine,
+    'allowed': allowed,
+  };
+}
+
 final class Grant {
   const Grant({required this.key, required this.revision});
   final String key;
@@ -12690,6 +12929,34 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GiftBoard> giftBoard(String token) async {
+    return GiftBoard.fromJson(
+      await transport.send('GET', '/v1/gifts', token: token),
+    );
+  }
+
+  Future<GiftItem> giftAction(GiftAction body, String token) async {
+    return GiftItem.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/gifts',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GiftBoard> reviewGift(GiftReview body, String token) async {
+    return GiftBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/gifts/review',
         body: body.toJson(),
         token: token,
       ),

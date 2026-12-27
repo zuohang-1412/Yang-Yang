@@ -6165,6 +6165,344 @@
         "title": "FreeQuota",
         "type": "object"
       },
+      "GiftAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "register",
+              "healthAllow",
+              "allow",
+              "revoke",
+              "preview",
+              "confirm"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "creator": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Creator",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "maxLength": 10,
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred": {
+            "default": "",
+            "maxLength": 10,
+            "title": "Occurred",
+            "type": "string"
+          },
+          "people": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GiftPerson"
+            },
+            "maxItems": 40,
+            "title": "People",
+            "type": "array"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "stamp": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Stamp",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "recipient",
+          "digest",
+          "action"
+        ],
+        "title": "GiftAction",
+        "type": "object"
+      },
+      "GiftBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/GiftHome"
+            },
+            "title": "Homes",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GiftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "homes",
+          "items"
+        ],
+        "title": "GiftBoard",
+        "type": "object"
+      },
+      "GiftHome": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GiftMember"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "familyId",
+          "name",
+          "people"
+        ],
+        "title": "GiftHome",
+        "type": "object"
+      },
+      "GiftItem": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "creator": {
+            "format": "uuid",
+            "title": "Creator",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "occurred": {
+            "title": "Occurred",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "signers": {
+            "items": {
+              "$ref": "#/components/schemas/GiftSigner"
+            },
+            "title": "Signers",
+            "type": "array"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measured",
+          "creator",
+          "family",
+          "recipient",
+          "author",
+          "target",
+          "kind",
+          "occurred",
+          "digest",
+          "stamp",
+          "mine",
+          "ready",
+          "bound",
+          "signers"
+        ],
+        "title": "GiftItem",
+        "type": "object"
+      },
+      "GiftMember": {
+        "additionalProperties": false,
+        "properties": {
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "mine"
+        ],
+        "title": "GiftMember",
+        "type": "object"
+      },
+      "GiftPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "GiftPerson",
+        "type": "object"
+      },
+      "GiftReview": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/GiftSelection"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "recipient",
+          "confirm",
+          "entries"
+        ],
+        "title": "GiftReview",
+        "type": "object"
+      },
+      "GiftSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "stamp": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "stamp"
+        ],
+        "title": "GiftSelection",
+        "type": "object"
+      },
+      "GiftSigner": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mine",
+          "allowed"
+        ],
+        "title": "GiftSigner",
+        "type": "object"
+      },
       "Grant": {
         "additionalProperties": false,
         "properties": {
@@ -23891,6 +24229,213 @@
           }
         ],
         "summary": "Change Focus"
+      }
+    },
+    "/v1/gifts": {
+      "get": {
+        "operationId": "giftBoard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Gift Board"
+      },
+      "post": {
+        "operationId": "giftAction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Gift Action"
+      }
+    },
+    "/v1/gifts/review": {
+      "post": {
+        "operationId": "reviewGift",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Gift"
       }
     },
     "/v1/growth": {
