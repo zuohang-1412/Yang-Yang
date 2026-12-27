@@ -3,6 +3,10 @@ import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/features/card_opening.dart';
 
 void main() {
+  test('购课按总次数分摊到分，独立于出席余次', () {
+    expect(lessonUnitCost(120000, 12), '100.00 元');
+    expect(lessonUnitCost(101, 2), '0.51 元');
+  });
   test('最近一场撤销后回退到上一场，重新判断闲置', () {
     LessonEvent event(String slot, {bool undone = false}) => LessonEvent(
       slot: slot,

@@ -14,6 +14,7 @@ from sqlalchemy import JSON, ForeignKey, ForeignKeyConstraint, UniqueConstraint,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.database import Base
+from yangyang.family.admin import adult
 from yangyang.family.expenses import (
     Expense,
     ExpenseInput,
@@ -432,6 +433,8 @@ def active_pairs(me):
 @router.get("/lessons", operation_id="lessonList")
 def lesson_list(current: Current, db: DB) -> LessonList:
     me = current[2].person_id
+    if not adult(db, current[2]):
+        return LessonList(courses=[])
     rows = db.scalars(
         select(LessonPack)
         .where(
@@ -473,6 +476,8 @@ def lesson_list(current: Current, db: DB) -> LessonList:
 def buy_lessons(body: LessonPurchase, current: Current, db: DB):
     _, person = lock_self(db, current)
     me = person.person_id
+    if not adult(db, person):
+        raise HTTPException(404, "lesson_unavailable")
     course = uuid5(me, str(body.operation))
     if not db.scalar(
         active_pairs(me).where(Partnership.invitation_id == body.relation).with_for_update()
@@ -518,6 +523,8 @@ def buy_lessons(body: LessonPurchase, current: Current, db: DB):
 def authorized_pack(db, current, course):
     _, person = lock_self(db, current)
     me = person.person_id
+    if not adult(db, person):
+        raise HTTPException(404, "lesson_unavailable")
     pair = db.scalar(
         active_pairs(me)
         .join(LessonPack, LessonPack.relation == Partnership.invitation_id)
@@ -533,6 +540,8 @@ def authorized_pack(db, current, course):
 def confirm_lesson(body: Attendance, current: Current, db: DB):
     row, actor = authorized_pack(db, current, body.course)
     d = row.data
+    if d.get("plans", {}).get(body.slot, {}).get("cancel"):
+        raise HTTPException(409, "lesson_conflict")
     requests = d["requests"]
     key = f"{actor}/{body.operation}"
     old = requests.get(key)
@@ -574,3 +583,186 @@ def undo_lesson(body: LessonUndo, current: Current, db: DB):
     }
     row.data = d | {"events": d["events"] | {body.slot: event | {"undo": undo}}}
     db.commit()
+
+
+class PersonalSchedule(Base):
+    __tablename__ = "personal_schedules"
+    owner: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.account_id", ondelete="CASCADE"), primary_key=True
+    )
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class ScheduleTarget(Model):
+    operation: UUID
+    course: str = Field(max_length=36)
+
+    @field_validator("course")
+    @classmethod
+    def canonical(cls, value):
+        if value and str(UUID(value)) != value:
+            raise ValueError
+        return value
+
+
+class Semester(ScheduleTarget):
+    title: str = Field(max_length=32, pattern=r"\S")
+    first: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$")
+    end: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+class ScheduleChange(ScheduleTarget):
+    slot: str = Field(max_length=16)
+    action: Literal["on", "off", "cancel", "attend", "undo"]
+
+
+class ScheduledSlot(Model):
+    course: str
+    title: str
+    slot: str
+    end: str
+    state: str
+    alert: bool
+
+
+class SchedulePack(Model):
+    course: UUID
+    remaining: int
+
+
+class Timetable(Model):
+    packs: list[SchedulePack]
+    slots: list[ScheduledSlot]
+
+
+def plan_state(data, slot):
+    event = data.get("events", {}).get(slot)
+    if event:
+        return "undone" if "undo" in event else "attended"
+    return "cancelled" if data["plans"][slot].get("cancel") else "planned"
+
+
+@router.get("/lessons/schedule", operation_id="timetable")
+def timetable(current: Current, db: DB) -> Timetable:
+    _, account, person = current
+    me = person.person_id
+    sources = []
+    private = db.get(PersonalSchedule, account.account_id)
+    if private:
+        sources.append(("", private.data))
+    packs = []
+    if adult(db, person):
+        for row in db.scalars(
+            select(LessonPack)
+            .where(
+                LessonPack.relation.in_(
+                    active_pairs(me).with_only_columns(Partnership.invitation_id)
+                )
+            )
+            .order_by(LessonPack.course)
+        ):
+            packs.append(SchedulePack(course=row.course, remaining=remaining(row.data)))
+            sources.append((str(row.course), row.data))
+    slots = []
+    for course, data in sources:
+        for slot, plan in data.get("plans", {}).items():
+            state = plan_state(data, slot)
+            slots.append(
+                ScheduledSlot(
+                    course=course,
+                    slot=slot,
+                    title=plan["title"],
+                    end=plan["end"],
+                    state=state,
+                    alert=state == "planned" and plan.get("alerts", {}).get(str(me), False),
+                )
+            )
+    return Timetable(packs=packs, slots=sorted(slots, key=lambda x: x.slot))
+
+
+def schedule_target(body, current, db):
+    if body.course:
+        return authorized_pack(db, current, UUID(body.course))
+    account, person = lock_self(db, current)
+    row = db.get(PersonalSchedule, account.account_id)
+    if not row:
+        row = PersonalSchedule(owner=account.account_id, data={})
+        db.add(row)
+    return row, str(person.person_id)
+
+
+def replay(row, actor, body):
+    key = f"{actor}/{body.operation}"
+    requests = row.data.get("plan_requests", {})
+    payload = body.model_dump(mode="json")
+    if key in requests:
+        if requests[key] != payload:
+            raise HTTPException(409, "lesson_conflict")
+        return True
+    row.data = row.data | {"plan_requests": requests | {key: payload}}
+    return False
+
+
+@router.post("/lessons/schedule", operation_id="addSemester", status_code=204)
+def add_semester(body: Semester, current: Current, db: DB):
+    try:
+        first = datetime.strptime(body.first, "%Y-%m-%d %H:%M")
+        end = datetime.strptime(body.end, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(422, "invalid_term") from None
+    days = (end.date() - first.date()).days
+    if not 0 <= days <= 366:
+        raise HTTPException(422, "invalid_term")
+    row, actor = schedule_target(body, current, db)
+    if replay(row, actor, body):
+        return
+    plans = row.data.get("plans", {}).copy()
+    for offset in range(0, days + 1, 7):
+        slot = (first + timedelta(days=offset)).isoformat(" ", timespec="minutes")
+        if slot in plans or slot in row.data.get("events", {}):
+            raise HTTPException(409, "lesson_conflict")
+        plans[slot] = {"title": body.title.strip(), "end": body.end}
+    row.data = row.data | {"plans": plans}
+    db.commit()
+
+
+@router.post("/lessons/change", operation_id="changeSchedule", status_code=204)
+def change_schedule(body: ScheduleChange, current: Current, db: DB):
+    row, actor = schedule_target(body, current, db)
+    slot = body.slot
+    plan = row.data.get("plans", {}).get(slot)
+    if not plan:
+        raise HTTPException(404, "lesson_unavailable")
+    if body.action == "attend" and body.course:
+        return confirm_lesson(attendance(body), current, db)
+    if replay(row, actor, body):
+        return
+    state = plan_state(row.data, slot)
+    if body.action == "undo" and not body.course and state == "attended":
+        row.data = row.data | {"events": row.data["events"] | {slot: {"undo": True}}}
+    elif state != "planned":
+        raise HTTPException(409, "lesson_conflict")
+    elif body.action == "attend":
+        attendance(body)
+        row.data = row.data | {"events": row.data.get("events", {}) | {slot: {"attended": True}}}
+    elif body.action in ("on", "off", "cancel"):
+        updated = plan | (
+            {"cancel": True}
+            if body.action == "cancel"
+            else {"alerts": plan.get("alerts", {}) | {actor: body.action == "on"}}
+        )
+        row.data = row.data | {"plans": row.data["plans"] | {slot: updated}}
+    else:
+        raise HTTPException(409, "lesson_conflict")
+    db.commit()
+
+
+def attendance(body):
+    try:
+        return Attendance(
+            course=UUID(body.course) if body.course else UUID(int=0),
+            slot=body.slot,
+            operation=body.operation,
+        )
+    except ValueError:
+        raise HTTPException(422, "future_slot") from None
