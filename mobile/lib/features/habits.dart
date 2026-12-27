@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'allowance.dart';
+import 'child_privacy.dart';
 import 'course_schedule.dart';
 import 'diary.dart';
 import 'identity/data/identity_repository.dart';
@@ -41,6 +42,7 @@ class DayLink extends StatelessWidget {
                   link('学习计划', CourseSchedule(repo, owner)),
                   ReadingLink(repo, owner),
                   AllowanceLink(repo, owner),
+                  PrivacyLink(repo, owner),
                   const Padding(
                     padding: EdgeInsets.all(16),
                     child: Text('在家务和零花钱里查看储蓄目标。'),

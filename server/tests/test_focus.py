@@ -160,7 +160,23 @@ def exercise_focus(client, child, parent, other, board, engine, kid, login):
             == 200
         )
     assert annual(other) and not annual(parent)
-    act("撤回", 10, record=record)
+    privacy = "/v1/child-privacy"
+
+    def grants(user):
+        return client.get(privacy, headers=bearer(user)).json()["grants"]
+
+    assert not grants(parent)
+    shared = grants(other)
+    assert len(shared) == 2 and "私密" not in str(shared)
+    annual_grant = next(g for g in shared if g["kind"].startswith("年度"))
+    assert client.post(privacy, headers=bearer(other), json=annual_grant).status_code == 200
+    assert not annual(other) and board(other)["received"]
+    (source_grant,) = grants(child)
+    assert client.post(privacy, headers=bearer(child), json=source_grant).status_code == 200
+    assert not board(other)["received"] and not grants(child)
+    act("分享", 11, record=record, reader=[new])
+    assert client.post(privacy, headers=bearer(child), json=source_grant).status_code == 409
+    act("撤回", 12, record=record)
     assert not annual(child) and not annual(other)
 
 

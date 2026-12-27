@@ -82,6 +82,7 @@ def advance(rows, cmd, now):
             or bool(cmd.reader) != (action == "分享")
         ):
             raise conflict
+        row["grantRevision"] = cmd.revision
         row["reader"] = cmd.model_dump(mode="json", by_alias=True)["reader"]
     else:
         if (
@@ -163,6 +164,7 @@ def run_clock(db, current, response, cmd=None):
     items = []
     for entry in data["items"]:
         item = dict(entry)
+        item.pop("grantRevision", None)
         item["granted"] = bool(item["reader"])
         if item["reader"] and item["reader"][0] not in eligible:
             item["reader"] = []

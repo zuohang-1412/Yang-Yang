@@ -334,6 +334,23 @@ def test_binding(client, engine, monkeypatch):
     assert client.get("/v1/life", headers=bearer(child)).json()["workGrants"] == [{"record": note}]
     assert "workGrants" not in client.get("/v1/life", headers=bearer(parent)).json()
     assert sum(len(board(u)["received"]) for u in [parent, other]) == 1
+    privacy = "/v1/child-privacy"
+
+    def grants(user):
+        reply = client.get(privacy, headers=bearer(user))
+        assert reply.status_code == 200
+        assert "小熊去旅行" not in reply.text
+        return reply.json()["grants"]
+
+    recipient, outsider = (parent, other) if board(parent)["received"] else (other, parent)
+    grant = next(g for g in grants(recipient) if g["kind"] == "日记作品")
+    assert grant["title"] == "读书笔记"
+    assert not any(g["kind"] == "日记作品" for g in grants(outsider))
+    post(client, outsider, privacy, grant, 409)
+    post(client, recipient, privacy, grant | {"token": "stale"}, 409)
+    post(client, recipient, privacy, grant)
+    assert not board(recipient)["received"]
+    assert not any(g["kind"] == "日记作品" for g in grants(child))
     stop = sent | {"revision": 1, "reader": []}
     assert send(stop) == send(stop) == 200
     assert send(sent) == 409
@@ -341,6 +358,7 @@ def test_binding(client, engine, monkeypatch):
     assert not any(board(u)["received"] for u in [parent, other])
     mom = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
     assert send(sent | {"revision": 2, "reader": [mom]}) == 200
+    post(client, recipient, privacy, grant, 409)
     check_reading(client, child, parent, engine, kid)
     check_allowance(client, child, other, parent, next(r for r in options if r != mom), engine, kid)
     plans, act, invite = check_weekend(
