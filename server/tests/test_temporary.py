@@ -246,3 +246,107 @@ def test_history_and_private_spaces(client, engine):
         manifest(owner, b"z" * 262144, child["familyId"]) | {"action": "get"},
         403,
     )
+
+
+@pytest.mark.parametrize("temporary", [False, True])
+def test_binding_ends_care_scope(client, engine, temporary):
+    from .support import credentials
+    from .test_binding import URL
+    from .test_care_grants import GRANTS, SAMPLE, VIEW, bootstrap, request_for
+    from .test_child_roles import actor_id
+
+    if temporary:
+        owner, _, worker, _, _, body = arrange(client, engine, 9530)
+        sent = post(client, owner, INVITE, body)
+        post(client, worker, CLAIM, {"code": sent["code"]})
+        g = sent["invitation"]
+    else:
+        owner, _, worker = bootstrap(client, engine, 9540)
+        g = post(client, owner, GRANTS, request_for(client, owner, worker))
+    scope = {"grantId": g["grantId"], "category": "sleep"}
+    sample = scope | {
+        "requestId": str(uuid4()),
+        "occurredMs": int(datetime.now(UTC).timestamp() * 1000) - 1000,
+    }
+    answer(client, worker, g, take=False)
+    post(client, worker, VIEW, scope)
+    post(client, worker, SAMPLE, sample, 409)
+    post(client, worker, GRANTS + "/take", {"grantId": g["grantId"]})
+    post(client, worker, SAMPLE, sample)
+    with engine.begin() as c:
+        a = actor_id(c, owner)
+        k = c.scalar(text("select child_id from child_managers where account_id=:a"), {"a": a})
+        c.execute(
+            text(
+                "insert into guardian_verifications(child_id,account_id,state,version,verified_at) values (:k,:a,'verified',1,now()) on conflict do nothing"
+            ),
+            {"k": k, "a": a},
+        )
+        c.execute(
+            text(
+                "update child_origins set birth_date=current_date-interval '8 years' where child_id=:k"
+            ),
+            {"k": k},
+        )
+    ref = client.get("/v1/home-joins", headers=bearer(owner)).json()["choices"][0]["authorization"]
+    start = post(client, owner, URL, {"authorization": ref})
+    login = credentials(9561 if temporary else 9562)
+    result = client.post(
+        URL + "/accept",
+        json={
+            "ref": start["ref"],
+            "code": start["code"],
+            "existing": False,
+            "consent": True,
+            "phone": login["phone"],
+            "password": login["password"],
+        },
+    )
+    assert (
+        post(
+            client,
+            owner,
+            URL + "/review",
+            {"ref": start["ref"], "target": result.json()["target"], "approve": True},
+        )["status"]
+        == "bound"
+    )
+    with engine.begin() as c:
+        assert (
+            c.scalar(
+                text("select status from care_grants where grant_id=:g and ends_at>now()"),
+                {"g": g["grantId"]},
+            )
+            == "accepted"
+        )
+    post(client, worker, VIEW, scope, 409)
+    post(client, worker, SAMPLE, sample, 409)
+    assert not items(client, worker)
+    child = client.post("/v1/sessions", json=login).json()
+    device = client.get("/v1/devices", headers=bearer(child)).json()["here"]
+    post(
+        client,
+        child,
+        "/v1/devices",
+        {"password": login["password"], "code": device["code"], "recover": True},
+    )
+
+    def check():
+        manager, history = items(client, child, "/v1/family-permissions")
+        assert manager["kind"] == "家长协助"
+        assert history["kind"] == "家人照护" and history["name"] == worker["profile"]["nickname"]
+        assert "绑定账号" in history["scope"] and "现在不能查看或代记" in history["scope"]
+        assert "睡眠" in history["scope"] and not history["mine"]
+        assert ("临时照护" in history["scope"]) == temporary
+        post(
+            client,
+            child,
+            "/v1/family-permissions",
+            {"token": history["token"], "revision": 0, "adjust": True},
+            409,
+        )
+
+    check()
+    with engine.begin() as c:
+        c.execute(text("delete from guardian_verifications where child_id=:k"), {"k": k})
+    check()

@@ -35,6 +35,7 @@ from .family import (
     focus,  # noqa: F401
     life,  # noqa: F401
     medicine,  # noqa: F401
+    permissions,  # noqa: F401
     privacy,  # noqa: F401
     reading_plan,  # noqa: F401
     shared_review,  # noqa: F401

@@ -1,3 +1,4 @@
+import "family_permissions.dart";
 import 'memory_search.dart';
 import 'chat_service.dart' show chatClientFactory;
 
