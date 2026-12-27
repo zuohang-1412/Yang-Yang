@@ -141,7 +141,7 @@ def change(body: WeekendChange, current: Current, db: DB, response: Response) ->
             incoming
             or body.action != "invite"
             or body.revision != 0
-            or body.wish not in ("去图书馆", "去公园", "一起骑车")
+            or body.wish not in ("去图书馆", "去公园", "一起骑车", "露营")
         ):
             raise conflict
         w = Weekend(task=body.task, child=row.person_id, parent=row.account_id)

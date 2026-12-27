@@ -54,6 +54,34 @@ void main() {
     await tap('重新开始');
     expect(calls, isEmpty);
   });
+  testWidgets('进行中且处于练习时段才提示，关闭后保留时间和进展', (t) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final g = Goal(
+      '吉他',
+      '练习',
+      '第三段',
+      '进行中',
+      'g',
+      now - 3600000,
+      now + 3600000,
+      true,
+    );
+    final repo = DelayedGoals();
+    repo.response.complete([g]);
+    await t.pumpWidget(MaterialApp(home: Goals(repo, '豆豆')));
+    await t.pumpAndSettle();
+    final range = find.text('${goalStamp(g.start)} 至 ${goalStamp(g.end)}');
+    expect(range, findsOneWidget);
+    expect(find.text('到了安排的时间'), findsOneWidget);
+    await t.ensureVisible(find.text('目标提醒'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('目标提醒'));
+    await t.pumpAndSettle();
+    expect(find.text('到了安排的时间'), findsNothing);
+    expect(find.text('第三段'), findsOneWidget);
+    expect(range, findsOneWidget);
+    expect(repo.saved!.single.toJson(), g.plan(g.start, g.end, false).toJson());
+  });
   for (final scope in [
     IdentityRepository.sessionRevision,
     IdentityRepository.receiptScope,
@@ -68,6 +96,31 @@ void main() {
       expect(find.textContaining('视角已变化'), findsOneWidget);
       expect(find.text('练习星河曲'), findsNothing);
       expect(find.text('七段'), findsNothing);
+    });
+    testWidgets('$name后露营预览不接收迟到的私人时段', (t) async {
+      final repo = DelayedGoals();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Goals.compare(repo, '豆豆', (
+              100,
+              200,
+            ), key: const ValueKey('camp')),
+          ),
+        ),
+      );
+      expect(find.textContaining('吉他'), findsNothing);
+      await t.tap(find.text('仅本机对照我的目标'));
+      await t.pump();
+      scope.value++;
+      repo.response.complete([
+        const Goal('吉他', '练习', '第三段', '进行中', 'id', 100, 200, true),
+      ]);
+      await t.pumpAndSettle();
+      expect(find.textContaining('视角已变化'), findsOneWidget);
+      expect(find.textContaining('吉他'), findsNothing);
+      expect(find.textContaining('重叠'), findsNothing);
+      expect(find.text('目标提醒'), findsNothing);
     });
     testWidgets('$name清除编辑内容', (t) async {
       final repo = DelayedGoals();

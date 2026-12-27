@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
+import 'goals.dart';
 import 'identity/data/identity_repository.dart';
 
 class WeekendLink extends StatelessWidget {
@@ -40,6 +41,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   int start = 0, epoch = 0, generation = 0;
   bool foreground = true, busy = false;
   Timer? timer;
+  static const campDuration = 2 * 60 * 60 * 1000;
   static const offset = Duration(hours: 8);
   DateTime local(int ms) =>
       DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).add(offset);
@@ -181,6 +183,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
               '${r.wish} · ${const {"pending": "等待确认", "accepted": "已约好", "declined": "已拒绝", "cancelled": "已取消"}[r.state]}',
             ),
             Text(stamp(r.start)),
+            if (r.wish == '露营') Text('至 ${stamp(r.start + campDuration)}'),
             if (r.proposal != 0) Text('提议改到 ${stamp(r.proposal)}，确认前保留原时间'),
             Wrap(
               spacing: 8,
@@ -263,13 +266,17 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                   Wrap(
                     spacing: 6,
                     children: [
-                      for (final w in ['去图书馆', '去公园', '一起骑车'])
+                      for (final w in ['去图书馆', '去公园', '一起骑车', '露营'])
                         ChoiceChip(
                           label: Text(w),
                           selected: wish == w,
                           onSelected: busy
                               ? null
-                              : (_) => setState(() => wish = w),
+                              : (_) => setState(() {
+                                  wish = w;
+                                  start = 0;
+                                  peer = null;
+                                }),
                         ),
                     ],
                   ),
@@ -285,11 +292,18 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                 ],
               ],
               if (peer != null && wish.isNotEmpty) ...[
-                Text('和${peer!.nickname}$wish · 选未来四周的周末'),
+                Text('和${peer!.nickname}一起选时间 · $wish · 选未来四周的周末'),
                 if (start != 0) ...[
                   Text(
                     '${peer!.home}（${peer!.family.substring(0, 8)}） · ${peer!.nickname} · ${peer!.publicId}\n$wish · ${stamp(start)}',
                   ),
+                  if (wish == '露营') ...[
+                    Text('至 ${stamp(start + campDuration)} · 两小时'),
+                    Goals.compare(widget.repo, widget.owner, (
+                      start,
+                      start + campDuration,
+                    ), key: ValueKey((peer!.authorization, start, generation))),
+                  ],
                   button(
                     editing == null ? '确认邀请' : '发送改期提议',
                     () => load(
