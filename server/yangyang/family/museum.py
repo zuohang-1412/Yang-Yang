@@ -24,6 +24,7 @@ from .child_works import check_device
 from .elder_models import ElderLink
 from .gift_api import locked_roster
 from .models import Partnership
+from .museum_sources import sources
 from .photos import preview
 
 
@@ -44,6 +45,7 @@ class MuseumRequest(Model):
         "list",
         "manage",
         "create",
+        "link",
         "share",
         "display",
         "include",
@@ -54,7 +56,9 @@ class MuseumRequest(Model):
         "detail",
         "inbox",
         "read",
+        "original",
     ]
+    source: str = ""
     ref: str = ""
     version: int = 0
     peer: str = ""
@@ -62,6 +66,7 @@ class MuseumRequest(Model):
     title: str = Field(default="", max_length=60)
     day: str = ""
     story: str = Field(default="", max_length=2000)
+    restoration: str = Field(default="", max_length=1000)
     photo: str = Field(default="", max_length=5592408)
 
 
@@ -72,6 +77,7 @@ class MuseumPeer(Model):
 
 
 class MuseumItem(Model):
+    contents: str = ""
     ref: str
     version: int
     path: str
@@ -81,11 +87,21 @@ class MuseumItem(Model):
     grants: list[MuseumPeer]
 
 
+class MuseumSource(Model):
+    ref: str
+    title: str
+
+
 class MuseumBoard(Model):
+    sources: list[MuseumSource] = Field(default=[])
+    audio: str = ""
     items: list[MuseumItem]
     peers: list[MuseumPeer]
     story: str
     photo: str
+    original: str = ""
+    restoration: str = ""
+    credit: str = ""
 
 
 def require(ok):
@@ -119,7 +135,7 @@ def museum(
 ) -> MuseumBoard:
     check_device(current, response)
     family = body.family
-    _, members, me = locked_roster(db, family, current)
+    home, members, me = locked_roster(db, family, current)
     actor = me.member_ref
     people = {}
     for k, m in sorted(members.items()):
@@ -161,8 +177,17 @@ def museum(
             if k != actor and path(k, actor)
         ]
 
+    cache = {}
+
+    def available(author):
+        if author not in cache:
+            cache[author] = sources(
+                db, request.app.state.key, (home, members, members[author]), people
+            )
+        return cache[author]
+
     op = body.action
-    detail = op in ("detail", "read")
+    detail = op in ("detail", "read", "original")
     manage = op not in ("list", "detail", "inbox", "read")
     if op not in ("list", "manage", "inbox"):
         try:
@@ -170,7 +195,14 @@ def museum(
         except ValueError:
             require(False)
         r = db.get(Original, (family, ref))
-        if op == "create":
+        if op == "link":
+            require(not r and body.source in available(actor))
+            r = Original(family=family, ref=ref, author=actor, owner=owner, grants={}, revision=1)
+            nonce = os.urandom(12)
+            raw = json.dumps({"source": body.source}).encode()
+            r.payload = nonce + cipher.encrypt(nonce, raw, aad(r))
+            db.add(r)
+        elif op == "create":
             require(not r and body.title.strip() and body.story.strip())
             try:
                 day = date.fromisoformat(body.day)
@@ -181,7 +213,7 @@ def museum(
                 )
             except ValueError:
                 require(False)
-            require(day <= date.today())
+            require(day <= date.today() and (photo or not body.restoration.strip()))
             r = Original(family=family, ref=ref, author=actor, owner=owner, grants={}, revision=1)
             nonce = os.urandom(12)
             raw = json.dumps(
@@ -190,6 +222,9 @@ def museum(
                     "title": body.title.strip(),
                     "story": body.story.strip(),
                     "photo": photo,
+                    "original": body.photo,
+                    "restoration": body.restoration.strip(),
+                    "credit": people[actor][1],
                 }
             ).encode()
             r.payload = nonce + cipher.encrypt(nonce, raw, aad(r))
@@ -206,6 +241,9 @@ def museum(
                 r.payload = b""
                 r.grants = {}
             else:
+                payload = json.loads(cipher.decrypt(r.payload[:12], r.payload[12:], aad(r)))
+                if "source" in payload:
+                    require(payload["source"] in available(actor))
                 peer = next((k for k in people if k != actor and ticket(k) == body.peer), None)
                 require(peer and people[peer][1] == body.expected and path(peer, actor))
                 state = grant(r, peer)
@@ -228,6 +266,11 @@ def museum(
             r.revision += 1
         db.flush()
     board = MuseumBoard(items=[], peers=peers() if manage else [], story="", photo="")
+    if manage and not detail:
+        board.sources = [
+            MuseumSource(ref=k, title=v["day"] + " · " + v["title"])
+            for k, v in available(actor).items()
+        ]
     q = select(Original).filter_by(family=family)
     if detail:
         q = q.filter_by(ref=ref, revision=body.version)
@@ -241,20 +284,40 @@ def museum(
         if not mine and (not state or (op in ("detail", "list") and state == "shared")):
             continue
         data = json.loads(cipher.decrypt(row.payload[:12], row.payload[12:], aad(row)))
+        linked = "source" in data
+        if linked:
+            data = available(row.author).get(data["source"])
+            if not data:
+                continue
+        contents = "故事全文"
+        if data.get("audio"):
+            contents = "原声、文字、讲述人和整理人署名"
+        elif linked:
+            contents = "作品全文" if data["title"].startswith("人生档案库") else "信件全文"
+        elif data["photo"]:
+            contents += "、照片预览"
+            if data.get("restoration"):
+                contents += "、修复记录"
         board.items.append(
             MuseumItem(
                 ref=str(row.ref),
                 version=row.revision,
                 path="本人" if mine else path(actor, row.author)[0] + " · " + people[row.author][1],
                 title=data["title"],
+                contents=contents,
                 day=data["day"],
                 event=state == "event",
                 grants=peers(row) if mine else [],
             )
         )
         if detail:
+            board.audio = data.get("audio", "")
             board.story = data["story"]
             board.photo = data["photo"]
+            board.credit = data.get("credit", people[row.author][1])
+            board.restoration = data.get("restoration", "")
+            if mine:
+                board.original = data.get("original", "")
     require(not detail or board.items)
     board.items.sort(key=lambda x: (x.day, x.ref))
     db.commit()

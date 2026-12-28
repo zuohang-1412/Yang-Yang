@@ -59,10 +59,28 @@ def test_oral_history(client, engine):
         assert all(len(x) == 1 for x in pool.map(lambda _: call(speaker, "save", **clip), range(2)))
     assert not call(stranger)
     call(editor, "preview", 409, selection=[{"ref": ref}])
+
+    def museum(user, action, status=200, **kw):
+        response = client.post(
+            "/v1/museum", headers=bearer(user), json=dict(family=family, action=action, **kw)
+        )
+        assert response.status_code == status
+        return response.json()
+
+    assert not museum(speaker, "manage")["sources"]
     call(speaker, "museum")
+    (source,) = museum(speaker, "manage")["sources"]
+    assert not museum(editor, "manage")["sources"]
+    entry = str(uuid4())
+    museum(editor, "link", 409, ref=entry, source=source["ref"])
+    museum(speaker, "link", ref=entry, source=source["ref"])
+    assert museum(speaker, "original", ref=entry, version=1)["audio"] == clip["audio"]
+    assert not museum(editor, "list")["items"]
     call(editor, "preview", 409, selection=[{"ref": ref}])
     call(editor, "allow", 409)
     call(speaker, "allow", revision=1)
+    assert not museum(speaker, "manage")["items"]
+    museum(speaker, "original", 409, ref=entry, version=1)
     call(stranger, "preview", 409, selection=[{"ref": ref}])
     assert call(editor, "preview", selection=[{"ref": ref}])[0]["audio"] == clip["audio"]
     call(speaker, "deny", revision=2)

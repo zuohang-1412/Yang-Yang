@@ -7847,16 +7847,30 @@ final class MovieFrame {
 
 final class MuseumBoard {
   const MuseumBoard({
+    this.sources = const [],
+    this.audio = '',
     required this.items,
     required this.peers,
     required this.story,
     required this.photo,
+    this.original = '',
+    this.restoration = '',
+    this.credit = '',
   });
+  final List<MuseumSource> sources;
+  final String audio;
   final List<MuseumItem> items;
   final List<MuseumPeer> peers;
   final String story;
   final String photo;
+  final String original;
+  final String restoration;
+  final String credit;
   factory MuseumBoard.fromJson(Map<String, dynamic> data) => MuseumBoard(
+    sources: ((data['sources'] ?? const []) as List)
+        .map((item) => MuseumSource.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    audio: (data['audio'] ?? '') as String,
     items: (data['items'] as List)
         .map((item) => MuseumItem.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -7865,17 +7879,26 @@ final class MuseumBoard {
         .toList(),
     story: data['story'] as String,
     photo: data['photo'] as String,
+    original: (data['original'] ?? '') as String,
+    restoration: (data['restoration'] ?? '') as String,
+    credit: (data['credit'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
+    'sources': sources.map((item) => item.toJson()).toList(),
+    'audio': audio,
     'items': items.map((item) => item.toJson()).toList(),
     'peers': peers.map((item) => item.toJson()).toList(),
     'story': story,
     'photo': photo,
+    'original': original,
+    'restoration': restoration,
+    'credit': credit,
   };
 }
 
 final class MuseumItem {
   const MuseumItem({
+    this.contents = '',
     required this.ref,
     required this.version,
     required this.path,
@@ -7884,6 +7907,7 @@ final class MuseumItem {
     required this.event,
     required this.grants,
   });
+  final String contents;
   final String ref;
   final int version;
   final String path;
@@ -7892,6 +7916,7 @@ final class MuseumItem {
   final bool event;
   final List<MuseumPeer> grants;
   factory MuseumItem.fromJson(Map<String, dynamic> data) => MuseumItem(
+    contents: (data['contents'] ?? '') as String,
     ref: data['ref'] as String,
     version: data['version'] as int,
     path: data['path'] as String,
@@ -7903,6 +7928,7 @@ final class MuseumItem {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'contents': contents,
     'ref': ref,
     'version': version,
     'path': path,
@@ -7934,6 +7960,7 @@ final class MuseumRequest {
   const MuseumRequest({
     required this.family,
     required this.action,
+    this.source = '',
     this.ref = '',
     this.version = 0,
     this.peer = '',
@@ -7941,10 +7968,12 @@ final class MuseumRequest {
     this.title = '',
     this.day = '',
     this.story = '',
+    this.restoration = '',
     this.photo = '',
   });
   final String family;
   final String action;
+  final String source;
   final String ref;
   final int version;
   final String peer;
@@ -7952,10 +7981,12 @@ final class MuseumRequest {
   final String title;
   final String day;
   final String story;
+  final String restoration;
   final String photo;
   factory MuseumRequest.fromJson(Map<String, dynamic> data) => MuseumRequest(
     family: data['family'] as String,
     action: data['action'] as String,
+    source: (data['source'] ?? '') as String,
     ref: (data['ref'] ?? '') as String,
     version: (data['version'] ?? 0) as int,
     peer: (data['peer'] ?? '') as String,
@@ -7963,11 +7994,13 @@ final class MuseumRequest {
     title: (data['title'] ?? '') as String,
     day: (data['day'] ?? '') as String,
     story: (data['story'] ?? '') as String,
+    restoration: (data['restoration'] ?? '') as String,
     photo: (data['photo'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'family': family,
     'action': action,
+    'source': source,
     'ref': ref,
     'version': version,
     'peer': peer,
@@ -7975,8 +8008,18 @@ final class MuseumRequest {
     'title': title,
     'day': day,
     'story': story,
+    'restoration': restoration,
     'photo': photo,
   };
+}
+
+final class MuseumSource {
+  const MuseumSource({required this.ref, required this.title});
+  final String ref;
+  final String title;
+  factory MuseumSource.fromJson(Map<String, dynamic> data) =>
+      MuseumSource(ref: data['ref'] as String, title: data['title'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'title': title};
 }
 
 final class MyAgeMode {

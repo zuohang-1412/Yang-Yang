@@ -314,6 +314,29 @@ def test_invitation_response(client, engine):
     with ThreadPoolExecutor(2) as pool:
         first, second = pool.map(send, [entries[:2], entries[1::-1]])
     assert first == second
+
+    def museum(user, action, **fields):
+        result = client.post(
+            "/v1/museum",
+            headers=bearer(user),
+            json=dict(family=home["familyId"], action=action, **fields),
+        )
+        assert result.status_code == 200
+        return result.json()
+
+    sources = museum(a, "manage")["sources"]
+    assert len(sources) == 2
+    assert not museum(b, "manage")["sources"]
+    link = str(uuid4())
+    linked = museum(a, "link", ref=link, source=sources[0]["ref"])
+    peer = next(p for p in linked["peers"] if b["profile"]["yangyangId"] in p["name"])
+    fields = {"ref": link, "peer": peer["ref"], "expected": peer["name"]}
+    museum(a, "share", version=1, **fields)
+    assert not museum(b, "list")["items"]
+    museum(a, "display", version=2, **fields)
+    assert museum(b, "detail", ref=link, version=3)["story"] in ("信", "另一封信")
+    museum(a, "hide", version=3, **fields)
+    assert not museum(b, "list")["items"]
     assert not board(c)["invitations"]
     call(c, "view", 409, ref=first)
     call(b, "view", 409, ref=first, family=str(uuid4()))
@@ -327,6 +350,7 @@ def test_invitation_response(client, engine):
     assert board(b)["invitations"][0]["later"]
     call(b, "view", ref=first)
     call(b, "decline", ref=first)
+    assert not museum(a, "manage")["items"]
     assert send(entries[1::-1]) == first
     assert not board(b)["invitations"]
     call(b, "view", 409, ref=first)
