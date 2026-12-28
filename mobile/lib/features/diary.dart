@@ -74,6 +74,7 @@ part 'excerpts.dart';
 part 'focus_review.dart';
 part 'moment_cards.dart';
 part 'moment_media.dart';
+part 'on_this_day.dart';
 part 'archive_view.dart';
 part 'photo_sync.dart';
 part 'couple.dart';
@@ -4533,6 +4534,27 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                   setState(() => status = '暂时无法核对小家，请重试。');
                                 }
                               }
+                            },
+                    ),
+                  if (historyPage &&
+                      modern &&
+                      album &&
+                      serverRecordsEnabled &&
+                      owner != null)
+                    TextButton.icon(
+                      icon: const Icon(Icons.history),
+                      label: const Text('回看往年今天'),
+                      onPressed: locked
+                          ? null
+                          : () {
+                              final account = owner!;
+                              final repo = ref.read(identityProvider);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => _Recall(account, repo),
+                                ),
+                              );
                             },
                     ),
                   if (historyPage && modern && album)

@@ -103,6 +103,7 @@ class _Media extends Transport {
         expect(body, {
           'family': 'family',
           'member': 'me',
+          'recall': false,
           'photoTargets': isA<bool>(),
         });
         if (body!['photoTargets'] == true) requestedPhotoTargets = true;
