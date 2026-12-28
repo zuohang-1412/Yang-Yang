@@ -7845,6 +7845,140 @@ final class MovieFrame {
   };
 }
 
+final class MuseumBoard {
+  const MuseumBoard({
+    required this.items,
+    required this.peers,
+    required this.story,
+    required this.photo,
+  });
+  final List<MuseumItem> items;
+  final List<MuseumPeer> peers;
+  final String story;
+  final String photo;
+  factory MuseumBoard.fromJson(Map<String, dynamic> data) => MuseumBoard(
+    items: (data['items'] as List)
+        .map((item) => MuseumItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    peers: (data['peers'] as List)
+        .map((item) => MuseumPeer.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    story: data['story'] as String,
+    photo: data['photo'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'peers': peers.map((item) => item.toJson()).toList(),
+    'story': story,
+    'photo': photo,
+  };
+}
+
+final class MuseumItem {
+  const MuseumItem({
+    required this.ref,
+    required this.version,
+    required this.path,
+    required this.title,
+    required this.day,
+    required this.event,
+    required this.grants,
+  });
+  final String ref;
+  final int version;
+  final String path;
+  final String title;
+  final String day;
+  final bool event;
+  final List<MuseumPeer> grants;
+  factory MuseumItem.fromJson(Map<String, dynamic> data) => MuseumItem(
+    ref: data['ref'] as String,
+    version: data['version'] as int,
+    path: data['path'] as String,
+    title: data['title'] as String,
+    day: data['day'] as String,
+    event: data['event'] as bool,
+    grants: (data['grants'] as List)
+        .map((item) => MuseumPeer.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'version': version,
+    'path': path,
+    'title': title,
+    'day': day,
+    'event': event,
+    'grants': grants.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class MuseumPeer {
+  const MuseumPeer({
+    required this.ref,
+    required this.name,
+    required this.state,
+  });
+  final String ref;
+  final String name;
+  final String state;
+  factory MuseumPeer.fromJson(Map<String, dynamic> data) => MuseumPeer(
+    ref: data['ref'] as String,
+    name: data['name'] as String,
+    state: data['state'] as String,
+  );
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name, 'state': state};
+}
+
+final class MuseumRequest {
+  const MuseumRequest({
+    required this.family,
+    required this.action,
+    this.ref = '',
+    this.version = 0,
+    this.peer = '',
+    this.expected = '',
+    this.title = '',
+    this.day = '',
+    this.story = '',
+    this.photo = '',
+  });
+  final String family;
+  final String action;
+  final String ref;
+  final int version;
+  final String peer;
+  final String expected;
+  final String title;
+  final String day;
+  final String story;
+  final String photo;
+  factory MuseumRequest.fromJson(Map<String, dynamic> data) => MuseumRequest(
+    family: data['family'] as String,
+    action: data['action'] as String,
+    ref: (data['ref'] ?? '') as String,
+    version: (data['version'] ?? 0) as int,
+    peer: (data['peer'] ?? '') as String,
+    expected: (data['expected'] ?? '') as String,
+    title: (data['title'] ?? '') as String,
+    day: (data['day'] ?? '') as String,
+    story: (data['story'] ?? '') as String,
+    photo: (data['photo'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'action': action,
+    'ref': ref,
+    'version': version,
+    'peer': peer,
+    'expected': expected,
+    'title': title,
+    'day': day,
+    'story': story,
+    'photo': photo,
+  };
+}
+
 final class MyAgeMode {
   const MyAgeMode({
     required this.owner,
@@ -14029,6 +14163,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MuseumBoard> museum(MuseumRequest body, String token) async {
+    return MuseumBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/museum',
         body: body.toJson(),
         token: token,
       ),
