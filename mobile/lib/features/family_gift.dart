@@ -17,7 +17,7 @@ import 'interests.dart' show validRecording;
 import 'reminders.dart' show vault;
 
 Future<XFile?> Function(String)? giftPicker;
-const kinds = ['影像', '成长里程碑', '身高体重变化', '家书', '语音'];
+const kinds = ['影像', '成长里程碑', '身高体重变化', '家书', '语音', '视频'];
 bool validGiftText(String kind, String text) {
   if (kind == '身高体重变化') {
     final pair = RegExp(
@@ -272,17 +272,21 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       final refs = people.map((r) => GiftPerson(ref: r)).toList();
       var text = body.text.trim();
       var bytes = utf8.encode(text);
-      if (type == '影像' || type == '语音') {
+      if (['影像', '语音', '视频'].contains(type)) {
         final f =
             await (giftPicker?.call(type) ??
                 openFile(
                   acceptedTypeGroups: [
                     XTypeGroup(
                       label: type,
-                      extensions: type == '影像'
+                      extensions: type == '视频'
+                          ? ['mp4']
+                          : type == '影像'
                           ? ['png', 'jpg', 'jpeg']
                           : ['wav'],
-                      uniformTypeIdentifiers: type == '影像'
+                      uniformTypeIdentifiers: type == '视频'
+                          ? ['public.mpeg-4']
+                          : type == '影像'
                           ? ['public.png', 'public.jpeg']
                           : ['com.microsoft.waveform-audio'],
                     ),
@@ -291,7 +295,12 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
         if (!live() || f == null) return;
         if (await f.length() > 1048576) throw FormatException();
         bytes = await f.readAsBytes();
-        if (type == '语音') {
+        if (type == '视频') {
+          if (bytes.length < 32 ||
+              ascii.decode(bytes.sublist(4, 8)) != 'ftyp') {
+            throw FormatException();
+          }
+        } else if (type == '语音') {
           if (!validRecording(bytes)) throw FormatException();
         } else {
           final codec = await ui.instantiateImageCodec(bytes, targetWidth: 240);
@@ -350,7 +359,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       if (raw == null ||
           sha256
                   .convert(
-                    ['影像', '语音'].contains(i.kind)
+                    ['影像', '语音', '视频'].contains(i.kind)
                         ? base64Decode(raw)
                         : utf8.encode(raw),
                   )
@@ -695,7 +704,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                     labelText: '原始日期 YYYY-MM-DD',
                   ),
                 ),
-                if (!['影像', '语音'].contains(kind))
+                if (!['影像', '语音', '视频'].contains(kind))
                   TextField(
                     controller: body,
                     maxLength: 2000,
@@ -724,6 +733,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                         ? '选择原创照片'
                         : kind == '语音'
                         ? '选择原创 WAV'
+                        : kind == '视频'
+                        ? '选择原创 MP4'
                         : '登记原作',
                   ),
                 ),
@@ -782,9 +793,10 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                             base64Decode(pages[i.digest]!),
                             height: 180,
                           )
-                        else if (i.kind == '语音')
+                        else if (i.kind == '语音' || i.kind == '视频')
                           ContributionPlayer(
                             pages[i.digest]!,
+                            video: i.kind == '视频',
                             key: ValueKey(i.digest),
                           )
                         else

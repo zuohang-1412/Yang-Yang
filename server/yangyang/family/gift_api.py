@@ -421,7 +421,7 @@ def gift_action(body: GiftAction, current: Current, db: DB, response: Response) 
             row
             or day > date.today()
             or day.isoformat() != body.occurred
-            or body.kind not in ("影像", "成长里程碑", "身高体重变化", "家书", "语音")
+            or body.kind not in ("影像", "视频", "成长里程碑", "身高体重变化", "家书", "语音")
             or me == body.recipient
         ):
             changed()
@@ -809,7 +809,7 @@ def gift_invite(
             try:
                 raw = (
                     base64.b64decode(entry.value, validate=True)
-                    if items[entry.digest].kind in ("影像", "语音")
+                    if items[entry.digest].kind in ("影像", "语音", "视频")
                     else entry.value.encode()
                 )
             except ValueError:

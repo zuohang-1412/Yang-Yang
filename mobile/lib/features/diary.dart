@@ -2,6 +2,7 @@ import 'interests.dart';
 import 'envelope.dart';
 import "family_permissions.dart";
 import 'memory_search.dart';
+import 'legacy.dart';
 import 'chat_service.dart' show chatClientFactory;
 
 import 'dart:io' show Platform;
@@ -4147,6 +4148,18 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           case 'updates':
                             setState(() => syncOptions = !syncOptions);
                             if (scroll.hasClients) scroll.jumpTo(0);
+                          case 'legacy':
+                            final id = owner;
+                            if (id != null) {
+                              final page = LegacyPage(
+                                ref.read(identityProvider),
+                                id,
+                              );
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(builder: (_) => page),
+                              );
+                            }
                           case 'life':
                             showLife();
                           case 'notes':
@@ -4270,6 +4283,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           PopupMenuItem(
                             value: 'updates',
                             child: Text(syncOptions ? '收起自动更新设置' : '前台自动更新设置'),
+                          ),
+                        if (serverRecordsEnabled && owner != null)
+                          const PopupMenuItem(
+                            value: 'legacy',
+                            child: Text('时光传承'),
                           ),
                         const PopupMenuItem(
                           value: 'life',
