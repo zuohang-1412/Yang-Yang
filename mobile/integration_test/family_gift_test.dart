@@ -219,9 +219,9 @@ void main() {
     await tap(find.byType(ChoiceChip).first);
     await tap(find.textContaining('送给$peer'));
     expect(find.text('已确认选礼，尚未发送'), findsOneWidget);
-    await tap(find.text('预览回忆录'));
+    await tap(find.text('请助手整理草稿'));
     await trigger('lost');
-    await tap(find.text('确认选礼'));
+    await tap(find.text('发送成长礼邀请'));
     expect(find.text('共同创作的信'), findsNothing);
     expect(find.textContaining('授权已变化'), findsOneWidget);
     await transport.send('POST', '/extra/$fixture/family');

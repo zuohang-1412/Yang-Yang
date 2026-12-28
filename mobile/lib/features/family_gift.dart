@@ -29,6 +29,18 @@ bool validGiftText(String kind, String text) {
   return ['家书', '成长里程碑'].contains(kind) && text.trim().isNotEmpty;
 }
 
+Map<String, List<T>> giftYears<T>(
+  Iterable<T> entries,
+  String Function(T) date,
+) {
+  final sorted = entries.toList()..sort((a, b) => date(a).compareTo(date(b)));
+  final result = <String, List<T>>{};
+  for (final entry in sorted) {
+    (result[date(entry).substring(0, 4)] ??= []).add(entry);
+  }
+  return result;
+}
+
 class FamilyGift extends StatefulWidget {
   const FamilyGift(this.repo, this.owner, {super.key});
   final IdentityRepository repo;
@@ -48,7 +60,10 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   List<GiftNotice> archives = [];
   final picks = <String>{};
   Timer? verification;
+  bool annual = false;
   void hidePreview() {
+    annual = false;
+    picks.clear();
     verification?.cancel();
     preview = null;
   }
@@ -128,6 +143,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     subject = '';
     people.clear();
     body.clear();
+    kind = kinds.first;
+    date.text = DateTime.now().toIso8601String().substring(0, 10);
     event = '成年';
     message = '';
   }
@@ -197,7 +214,15 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       clear();
     } else {
       chosen.removeWhere(
-        (d, s) => !items.any((i) => i.digest == d && i.ready && i.stamp == s),
+        (d, s) => !items.any(
+          (i) =>
+              i.mine &&
+              i.family == home?.familyId &&
+              i.recipient == target?.ref &&
+              i.digest == d &&
+              i.ready &&
+              i.stamp == s,
+        ),
       );
     }
   });
@@ -211,6 +236,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     final entries = Map<String, String>.from(data['entries']);
     for (final i in items) {
       if (i.mine &&
+          i.family == home?.familyId &&
           i.ready &&
           i.recipient == p.ref &&
           entries[i.digest] == i.stamp) {
@@ -315,6 +341,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     for (final i in items.where(
       (i) =>
           i.mine &&
+          i.family == home?.familyId &&
           i.recipient == target!.ref &&
           selection.containsKey(i.digest),
     )) {
@@ -378,7 +405,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       if (live()) message = '已处理发送请求。同一组选礼不会重复邀请。';
       return;
     }
-    if (mode == '预览') {
+    if (mode == '预览' || mode == '整理') {
+      annual = mode == '整理';
       pages.addAll(originals);
       return;
     }
@@ -451,32 +479,39 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   }
 
   List<Widget> contents(bool selectable) => [
-    for (final p in preview!.pages) ...[
-      Text('${p.occurred} · ${p.kind}'),
-      Text('创作者 ${p.author} · 记录人 ${p.recorder}'),
-      Text('来源 ${p.source}'),
-      if (selectable)
-        CheckboxListTile(
-          title: Text('接收${p.kind}'),
-          value: picks.contains(p.digest),
-          onChanged: (v) => setState(() {
-            if (v == true) {
-              picks.add(p.digest);
-            } else {
-              picks.remove(p.digest);
-            }
-          }),
-        ),
-      if (p.kind == '影像')
-        Image.memory(
-          base64Decode(p.value),
-          height: 180,
-          errorBuilder: (_, _, _) => const Text('无法预览画面'),
-        )
-      else if (p.kind == '语音' || p.kind == '视频')
-        ContributionPlayer(p.value, video: p.kind == "视频", key: ObjectKey(p))
-      else
-        Text(p.value),
+    for (final group
+        in (annual
+                ? giftYears(preview!.pages, (p) => p.occurred)
+                : {'': preview!.pages})
+            .entries) ...[
+      if (annual) Text('${group.key}年 · ${group.value.length} 件'),
+      for (final p in group.value) ...[
+        Text('${p.occurred} · ${p.kind}'),
+        Text('创作者 ${p.author} · 记录人 ${p.recorder}'),
+        Text('来源 ${p.source}'),
+        if (selectable)
+          CheckboxListTile(
+            title: Text('接收${p.kind}'),
+            value: picks.contains(p.digest),
+            onChanged: (v) => setState(() {
+              if (v == true) {
+                picks.add(p.digest);
+              } else {
+                picks.remove(p.digest);
+              }
+            }),
+          ),
+        if (p.kind == '影像')
+          Image.memory(
+            base64Decode(p.value),
+            height: 180,
+            errorBuilder: (_, _, _) => const Text('无法预览画面'),
+          )
+        else if (p.kind == '语音' || p.kind == '视频')
+          ContributionPlayer(p.value, video: p.kind == "视频", key: ObjectKey(p))
+        else
+          Text(p.value),
+      ],
     ],
   ];
   Widget invitation(GiftNotice n) => Card(
@@ -506,6 +541,11 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
               child: Text(n.later ? '再看成长礼' : '预览成长礼'),
             ),
             if (preview?.ref == n.ref) ...[
+              const Text('助手只在本机整理，不发给外部模型。预览不会保存副本。'),
+              TextButton(
+                onPressed: () => setState(() => annual = !annual),
+                child: Text(annual ? '逐件查看' : '请助手按年整理'),
+              ),
               ...contents(true),
               const Text('仅保存勾选的独立副本，其余内容将关闭。原件、可见范围和代管不变。'),
               FilledButton(
@@ -539,6 +579,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
             .where(
               (i) =>
                   i.mine &&
+                  i.family == home?.familyId &&
                   i.recipient == target?.ref &&
                   chosen.containsKey(i.digest),
             )
@@ -564,7 +605,9 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
             children: [
               if (busy) const LinearProgressIndicator(),
               if (message.isNotEmpty) Text(message),
-              for (final a in archives) ...[
+              for (final a in archives.where(
+                (a) => home == null || a.family == home?.familyId,
+              )) ...[
                 TextButton(
                   onPressed: () => respond(a, 'archive'),
                   child: Text('本人档案 · ${a.event} · ${a.ref.substring(0, 8)}'),
@@ -713,27 +756,40 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
+                  const Text('助手只按年份整理已选且获准转交的原作，不向模型外发，也不会自动发送。'),
+                  TextButton(
+                    onPressed: () => review('整理'),
+                    child: const Text('请助手整理草稿'),
+                  ),
                   if (pages.isNotEmpty) ...[
                     Text(
                       '$event · 给${target!.name}',
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
-                    for (final i in selected) ...[
-                      Text(
-                        '${i.occurred} · ${i.kind} · 原作者与记录人 ${i.author} · 本机原作',
-                      ),
-                      if (i.kind == '影像')
-                        Image.memory(
-                          base64Decode(pages[i.digest]!),
-                          height: 180,
-                        )
-                      else if (i.kind == '语音')
-                        ContributionPlayer(
-                          pages[i.digest]!,
-                          key: ValueKey(i.digest),
-                        )
-                      else
-                        Text(pages[i.digest]!),
+                    for (final group
+                        in (annual
+                                ? giftYears(selected, (i) => i.occurred)
+                                : {'': selected})
+                            .entries) ...[
+                      if (annual)
+                        Text('${group.key}年 · ${group.value.length} 件'),
+                      for (final i in group.value) ...[
+                        Text(
+                          '${i.occurred} · ${i.kind} · 原作者与记录人 ${i.author} · 本机原作',
+                        ),
+                        if (i.kind == '影像')
+                          Image.memory(
+                            base64Decode(pages[i.digest]!),
+                            height: 180,
+                          )
+                        else if (i.kind == '语音')
+                          ContributionPlayer(
+                            pages[i.digest]!,
+                            key: ValueKey(i.digest),
+                          )
+                        else
+                          Text(pages[i.digest]!),
+                      ],
                     ],
                     if (selected.first.bound)
                       FilledButton(
