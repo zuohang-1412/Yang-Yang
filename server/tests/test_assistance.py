@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from yangyang.children.models import ChildOrigin, ParentLink
 from yangyang.family.models import Family, Membership
-from yangyang.identity.models import Person
+from yangyang.identity.models import Account, Person
 
 from .support import bearer
 from .test_child_roles import actor_id
@@ -64,6 +64,9 @@ def test_parent_assistance(client, engine):
 
     private("代记", mom, 200, requestId=str(uuid4()), value="虚构旧档")
     now = int(time())
+    member_ref = ref
+    ref = call(mom)["children"][0]["ref"]
+    assert member_ref != ref
     invite = {
         "ref": str(uuid4()),
         "recipient": ref,
@@ -72,6 +75,19 @@ def test_parent_assistance(client, engine):
         "start": now - 10,
         "end": now + 600,
     }
+    call(mom, "invite", 409, **dict(invite, recipient=member_ref))
+    with Session(engine) as db:
+        person = db.get(Person, child)
+        original = person.account_id
+        replacement = Account(public_id="YY3040000001", password_hash=b"fixture")
+        db.add(replacement)
+        db.flush()
+        person.account_id = replacement.account_id
+        db.commit()
+        assert call(mom)["children"][0]["ref"] != ref
+        call(mom, "invite", 409, **invite)
+        person.account_id = original
+        db.commit()
     call(other, "invite", 409, **invite)
     call(mom, "invite", 422, **invite, notes="私密")
     with ThreadPoolExecutor(2) as pool:

@@ -7,6 +7,9 @@ import 'package:uuid/uuid.dart';
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 
+bool assistanceExpired(AssistanceRequest draft, int now) =>
+    draft.end <= now || draft.start < now - 300;
+
 class AssistanceButton extends StatelessWidget {
   const AssistanceButton({this.family, super.key});
   final String? family;
@@ -48,7 +51,90 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
   String kind = '复诊', place = '门诊大厅';
   DateTime? date;
   int minutes = 60;
-  String nonce = const Uuid().v4();
+  AssistanceRequest? preview;
+  Stopwatch serverAge = Stopwatch();
+  bool expired(AssistanceRequest draft) =>
+      board == null ||
+      assistanceExpired(draft, board!.now + serverAge.elapsed.inSeconds);
+  List<(int, int)>? times;
+  int generation = 0;
+
+  void clearDraft() {
+    generation++;
+    recipient = null;
+    preview = null;
+    times = null;
+    date = null;
+    minutes = 60;
+    kind = '复诊';
+    place = '门诊大厅';
+  }
+
+  Future<void> extract() async {
+    final target = recipient;
+    if (!active || target == null || busy) return;
+    final ticket = ++generation;
+    setState(() => times = null);
+    try {
+      final result = await repo
+          .authenticated((api, token) async {
+            final homes = await api.localFamilies(token);
+            final member = homes.items
+                .singleWhere((h) => h.familyId == family)
+                .member;
+            final calendars = await api.readCalendar(
+              const CalendarSearch(query: ''),
+              token,
+            );
+            final home = calendars.items.singleWhere(
+              (h) => h.selfRef == member,
+            );
+            return {
+              for (final e in home.events)
+                if (e.owner == member &&
+                    !e.day &&
+                    e.start % 60000 == 0 &&
+                    e.end % 60000 == 0 &&
+                    e.end > e.start &&
+                    e.end - e.start <= 86400000)
+                  (e.start ~/ 1000, e.end ~/ 1000),
+            }.toList()..sort((a, b) => a.$1.compareTo(b.$1));
+          })
+          .timeout(const Duration(seconds: 3));
+      if (active && ticket == generation && board != null) {
+        setState(
+          () => times = result
+              .where(
+                (v) => v.$1 > board!.now && v.$1 <= board!.now + 365 * 86400,
+              )
+              .toList(),
+        );
+      }
+    } catch (_) {
+      if (active && ticket == generation) lock();
+    }
+  }
+
+  void prepare() {
+    if (!active || busy || board == null || recipient == null) return;
+    final start = date == null
+        ? board!.now
+        : date!.millisecondsSinceEpoch ~/ 1000;
+    generation++;
+    times = null;
+    setState(
+      () => preview = AssistanceRequest(
+        family: family!,
+        action: 'invite',
+        ref: const Uuid().v4(),
+        recipient: recipient!,
+        kind: kind,
+        place: place,
+        start: start,
+        end: start + minutes * 60,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -72,8 +158,7 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
       homes = [];
       busy = false;
       failed = true;
-      recipient = null;
-      date = null;
+      clearDraft();
     });
   }
 
@@ -124,10 +209,10 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
         if (!valid()) return;
         if (watch.elapsedMilliseconds >= 3000) throw StateError('late');
         expiry?.cancel();
+        serverAge = watch;
         board = data;
         if (change != null || !data.children.any((c) => c.ref == recipient)) {
-          recipient = null;
-          nonce = const Uuid().v4();
+          clearDraft();
         }
         // Never extend an existing display beyond server time, even during a stalled poll.
         var ttl = 4000;
@@ -137,7 +222,12 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
         }
         if (ttl <= 0) board = null;
         expiry = Timer(Duration(milliseconds: ttl.clamp(1, 4000)), () {
-          if (mounted) setState(() => board = null);
+          if (mounted) {
+            setState(() {
+              board = null;
+              clearDraft();
+            });
+          }
         });
       }
       failed = false;
@@ -146,7 +236,7 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
       board = null;
       homes = [];
       failed = true;
-      recipient = null;
+      clearDraft();
     } finally {
       if (valid()) {
         setState(() => busy = false);
@@ -167,6 +257,7 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
     child: Text(title),
   );
   Future<void> pick() async {
+    final ticket = ++generation;
     final now = DateTime.now();
     final day = await showDatePicker(
       context: context,
@@ -174,12 +265,12 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
       lastDate: now.add(const Duration(days: 365)),
       initialDate: date ?? now,
     );
-    if (day == null || !mounted || !active) return;
+    if (day == null || ticket != generation || !mounted || !active) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.now(),
     );
-    if (time != null && active) {
+    if (time != null && ticket == generation && active) {
       setState(
         () => date = DateTime(
           day.year,
@@ -204,7 +295,7 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
           label: Text(v),
           selected: v == selected,
           onSelected: (_) => setState(() {
-            nonce = const Uuid().v4();
+            generation++;
             choose(v);
           }),
         ),
@@ -298,61 +389,105 @@ class _Page extends ConsumerState<_Assistance> with WidgetsBindingObserver {
                 ),
               if (!reminders && data.children.isNotEmpty) ...[
                 const Divider(),
-                const Text('邀请成年子女'),
-                for (final c in data.children)
-                  ChoiceChip(
-                    label: Text(c.name),
-                    selected: recipient == c.ref,
-                    onSelected: (_) => setState(() {
-                      recipient = c.ref;
-                      nonce = const Uuid().v4();
-                    }),
+                if (preview case final draft?) ...[
+                  const Text('本机草稿 · 尚未发送'),
+                  Text(
+                    data.children
+                        .singleWhere((c) => c.ref == draft.recipient)
+                        .name,
                   ),
-                if (recipient != null) ...[
-                  options(['复诊', '采购', '陪伴'], kind, (v) {
-                    kind = v;
-                    place = {'复诊': '门诊大厅', '采购': '超市入口', '陪伴': '小区门口'}[v]!;
-                  }),
-                  options(
-                    ['门诊大厅', '超市入口', '小区门口', '公园正门', '家中'],
-                    place,
-                    (v) => place = v,
+                  Text('${draft.kind} · ${draft.place}'),
+                  Text('${display(draft.start)} 至 ${display(draft.end)}'),
+                  const Text('只发送以上安排。对方接受后才接手，双方都能停止。'),
+                  TextButton(
+                    onPressed: () => setState(() => preview = null),
+                    child: const Text('修改邀请'),
                   ),
                   TextButton(
-                    onPressed: pick,
-                    child: Text(
-                      date == null
-                          ? '现在开始 · 更改时间'
-                          : date.toString().substring(0, 16),
-                    ),
+                    onPressed: () => setState(clearDraft),
+                    child: const Text('取消草稿'),
                   ),
-                  options(
-                    ['30 分钟', '60 分钟', '120 分钟'],
-                    '$minutes 分钟',
-                    (v) => minutes = int.parse(v.split(' ').first),
-                  ),
+                  if (expired(draft)) const Text('时段已失效，请点「修改邀请」重新选择时间。'),
                   FilledButton(
-                    onPressed: busy
+                    onPressed: busy || expired(draft)
                         ? null
                         : () {
-                            final start = date == null
-                                ? data.now
-                                : date!.millisecondsSinceEpoch ~/ 1000;
-                            load(
-                              AssistanceRequest(
-                                family: family!,
-                                action: 'invite',
-                                ref: nonce,
-                                recipient: recipient!,
-                                kind: kind,
-                                place: place,
-                                start: start,
-                                end: start + minutes * 60,
-                              ),
-                            );
+                            if (!active ||
+                                busy ||
+                                preview != draft ||
+                                expired(draft)) {
+                              if (active) setState(() {});
+                              return;
+                            }
+                            clearDraft();
+                            load(draft);
                           },
                     child: const Text('确认邀请一次'),
                   ),
+                ] else ...[
+                  const Text('邀请成年子女'),
+                  for (final c in data.children)
+                    ChoiceChip(
+                      label: Text(c.name),
+                      selected: recipient == c.ref,
+                      onSelected: (_) => setState(() {
+                        clearDraft();
+                        recipient = c.ref;
+                      }),
+                    ),
+                  if (recipient != null) ...[
+                    TextButton(
+                      onPressed: busy ? null : extract,
+                      child: const Text('请助手从本人日历取时'),
+                    ),
+                    const Text('仅列出本家本人未来一年内的非全天时段，地点和事项请自行选择。也可手填。'),
+                    if (times?.isEmpty == true) const Text('暂无可用时段'),
+                    for (final slot in times ?? <(int, int)>[]) ...[
+                      Text('${display(slot.$1)} 至 ${display(slot.$2)}'),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          generation++;
+                          date = DateTime.fromMillisecondsSinceEpoch(
+                            slot.$1 * 1000,
+                          );
+                          minutes = (slot.$2 - slot.$1) ~/ 60;
+                          times = null;
+                        }),
+                        child: const Text('采用此时段'),
+                      ),
+                    ],
+                    options(['复诊', '采购', '陪伴'], kind, (v) {
+                      kind = v;
+                      place = {'复诊': '门诊大厅', '采购': '超市入口', '陪伴': '小区门口'}[v]!;
+                    }),
+                    options(
+                      ['门诊大厅', '超市入口', '小区门口', '公园正门', '家中'],
+                      place,
+                      (v) => place = v,
+                    ),
+                    TextButton(
+                      onPressed: pick,
+                      child: Text(
+                        date == null
+                            ? '现在开始 · 更改时间'
+                            : date.toString().substring(0, 16),
+                      ),
+                    ),
+                    options(
+                      ['30 分钟', '60 分钟', '120 分钟'],
+                      '$minutes 分钟',
+                      (v) => minutes = int.parse(v.split(' ').first),
+                    ),
+                    Text('本次 $minutes 分钟'),
+                    FilledButton(
+                      onPressed: busy ? null : prepare,
+                      child: const Text('预览邀请'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(clearDraft),
+                      child: const Text('取消草稿'),
+                    ),
+                  ],
                 ],
               ],
             ],
