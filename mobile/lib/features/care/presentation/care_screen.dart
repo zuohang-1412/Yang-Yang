@@ -26,7 +26,8 @@ import 'checklist.dart';
 import 'temporary.dart';
 
 class CareScreen extends ConsumerStatefulWidget {
-  const CareScreen({super.key});
+  const CareScreen({super.key, this.family});
+  final String? family;
   @override
   ConsumerState<CareScreen> createState() => _CareScreenState();
 }
@@ -50,6 +51,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
     ),
   );
   String? slot;
+  bool legacy = false;
   ({
     String grantId,
     String category,
@@ -64,12 +66,15 @@ class _CareScreenState extends ConsumerState<CareScreen>
       session == IdentityRepository.sessionRevision.value;
   Future<void> restoreDraft() async {
     if (slot != null) return;
-    final key = await ref
+    final base = await ref
         .read(identityProvider)
         .authenticated(
           (_, token) async =>
               'care.pending.${sha256.convert(utf8.encode(token))}',
         );
+    // 旧版五字段草稿只在账号入口核对，不能从显示名称推断家庭。
+    final key = widget.family == null ? base : '$base.home.${widget.family}';
+    legacy = widget.family != null && await vault.containsKey(key: base);
     final data = await vault.read(key: key);
     if (!current) return;
     if (data != null) {
@@ -147,7 +152,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
       if (!mounted || _busy) return;
       final revision = _revision;
       try {
-        final result = await ref.read(careProvider).grants();
+        final result = await ref.read(careProvider).grants(widget.family);
         if (!mounted || revision != _revision) return;
         await remember(result.items);
         if (!current || revision != _revision) return;
@@ -262,7 +267,7 @@ class _CareScreenState extends ConsumerState<CareScreen>
         if (!current || revision != _revision) {
           throw const ApiFailure('network');
         }
-        final fresh = await repo.grants();
+        final fresh = await repo.grants(widget.family);
         await remember(fresh.items);
         if (!current || revision != _revision) {
           throw const ApiFailure('network');
@@ -366,6 +371,40 @@ class _CareScreenState extends ConsumerState<CareScreen>
     }
   }
 
+  Future<void> _sleepFor(CareOption child) async {
+    final repo = ref.read(identityProvider);
+    final revision = _revision;
+    try {
+      final children = await repo.authenticated(
+        (api, t) => api.managedChildren(t),
+      );
+      if (!current || revision != _revision || !mounted) return;
+      final c = children.items
+          .where(
+            (c) =>
+                c.familyId == child.familyId &&
+                c.childRef == child.childRef &&
+                c.rosterVersion == child.rosterVersion,
+          )
+          .firstOrNull;
+      if (c == null) throw const ApiFailure('roster_changed');
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SleepPage(
+            repo,
+            '${c.familyId}/${c.childRef}/${c.authorizationRef}',
+            '${c.familyName} · ${c.childName}',
+          ),
+        ),
+      );
+    } on ApiFailure {
+      if (current && revision == _revision) {
+        setState(() => _message = '请联网刷新，重新核对代管权限。');
+      }
+    }
+  }
+
   Future<void> _load({
     Future<Object> Function(CareRepository)? action,
     CareInvitation? inspect,
@@ -384,12 +423,14 @@ class _CareScreenState extends ConsumerState<CareScreen>
       await restoreDraft();
       if (!current || revision != _revision) return;
       if (action != null) await action(repo);
-      final grants = await repo.grants();
+      final grants = await repo.grants(widget.family);
       await remember(grants.items);
       final options = await repo.options();
       final view = inspect == null ? null : await repo.view(inspect);
       if (!mounted || revision != _revision) return;
-      _options = options.items;
+      _options = options.items
+          .where((c) => widget.family == null || c.familyId == widget.family)
+          .toList();
       _grants = grants.items;
       if (inspect != null &&
           _grants.any((g) => g.grantId == inspect.grantId && _live(g))) {
@@ -676,6 +717,8 @@ class _CareScreenState extends ConsumerState<CareScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_busy) const LinearProgressIndicator(),
+                  if (legacy && current)
+                    const Text('另有未分家的草稿，请到账号的「照护草稿」核对原授权。'),
                   if (_message case final message?)
                     Semantics(
                       liveRegion: true,
@@ -736,8 +779,10 @@ class _CareScreenState extends ConsumerState<CareScreen>
                             await Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) =>
-                                    TemporaryCare(ref.read(identityProvider)),
+                                builder: (_) => TemporaryCare(
+                                  ref.read(identityProvider),
+                                  family: widget.family,
+                                ),
                               ),
                             );
                             if (current) await _load();
@@ -760,6 +805,10 @@ class _CareScreenState extends ConsumerState<CareScreen>
                   for (final child in _options)
                     _panel([
                       Text('${child.familyName} · 档案 ${child.childNumber}'),
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _sleepFor(child),
+                        child: Text('记录${child.childName}的睡眠'),
+                      ),
                       const SizedBox(height: 8),
                       FilledButton(
                         onPressed: _busy ? null : () => _invite(child),

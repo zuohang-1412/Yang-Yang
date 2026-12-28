@@ -10,6 +10,30 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 import 'accounts.dart';
 
+class _Link extends Transport {
+  bool offline = false;
+
+  SleepRequest? saved;
+
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (offline) {
+      throw const ApiFailure('network');
+    }
+    // 模拟器时钟稍快。延迟投递，不改变实记时间或服务端验时。
+    if (path.endsWith('/sleep-start') || path.endsWith('/sleep-end')) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    if (path.endsWith('/sleep-start')) saved = SleepRequest.fromJson(body!);
+    return super.send(method, path, body: body, token: token);
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -21,7 +45,8 @@ void main() {
 
     const fixture = int.fromEnvironment('YY_FIXTURE');
     expect(fixture, inInclusiveRange(1000, 9999));
-    final link = Transport();
+    const newCare = bool.fromEnvironment('NEW_CARE');
+    final link = _Link();
     addTearDown(link.close);
     final api = ApiClient(link);
     Future<void> hit(String label) async {
@@ -143,6 +168,17 @@ void main() {
       await hit('接受并建家');
       await hit('确认接受并建家');
       await see('2 位家人');
+      if (newCare) {
+        await link.send(
+          'POST',
+          '/seed/$fixture',
+          body: {
+            'parent': await token(originalParent),
+            'me': await token(vault),
+            'peer': await token(peer),
+          },
+        );
+      }
     }
 
     final pair = (await api.localFamilies(await token(peer))).items.single;
@@ -194,18 +230,20 @@ void main() {
         await see('撤回代管邀请');
       }
 
-      await inviteJoint();
-      await hit('撤回代管邀请');
-      await hit('确认撤回');
-      await access(false);
-      await inviteJoint();
-      await mount(other);
-      await hit('暖暖有邀请待确认');
-      await hit('拒绝代管邀请');
-      await hit('确认拒绝');
-      await access(false);
-      await newHome();
-      await hit('管理');
+      if (!newCare) {
+        await inviteJoint();
+        await hit('撤回代管邀请');
+        await hit('确认撤回');
+        await access(false);
+        await inviteJoint();
+        await mount(other);
+        await hit('暖暖有邀请待确认');
+        await hit('拒绝代管邀请');
+        await hit('确认拒绝');
+        await access(false);
+        await newHome();
+        await hit('管理');
+      }
       await inviteJoint();
       await mount(other);
       await hit('暖暖有邀请待确认');
@@ -252,7 +290,12 @@ void main() {
             old.familyId,
           );
           expect((await api.managedChildren(login)).items, isEmpty);
-          expect((await api.careGrants(login)).items, isEmpty);
+          final grants = (await api.careGrants(login)).items;
+          if (newCare && i == 0 && accepted == 2) {
+            expect(grants.map((g) => g.status), ['revoked', 'revoked']);
+          } else {
+            expect(grants, isEmpty);
+          }
           final ties = (await api.myElderFamilies(login)).items;
           expect(ties, hasLength(i < accepted ? 1 : 0));
           if (i < accepted) {
@@ -284,17 +327,19 @@ void main() {
       }
 
       if (!cold) {
-        await check(0);
-        await send(grandma, momId);
-        await mount(me);
-        await hit('撤回长辈邀请');
-        await hit('确认撤回');
-        await check(0);
-        await send(grandma, momId);
-        await mount(parent);
-        await hit('拒绝长辈邀请');
-        await hit('确认拒绝');
-        await check(0);
+        if (!newCare) {
+          await check(0);
+          await send(grandma, momId);
+          await mount(me);
+          await hit('撤回长辈邀请');
+          await hit('确认撤回');
+          await check(0);
+          await send(grandma, momId);
+          await mount(parent);
+          await hit('拒绝长辈邀请');
+          await hit('确认拒绝');
+          await check(0);
+        }
         await send(grandma, momId);
         await check(0);
         expect(
@@ -306,6 +351,153 @@ void main() {
         await send(grandpa, fatherId);
         await check(1);
         await accept(father, grandpa);
+      }
+      if (newCare) {
+        final mom = await token(originalParent);
+        final own = await token(vault);
+        final dadToken = await token(fatherStore);
+        final original = (await api.localFamilies(own)).items
+            .singleWhere((e) => e.name == '七人原家');
+        Future<HomeView> read(String login, LocalFamily home) => api.homeView(
+          PhotoScope(family: home.familyId, member: home.member),
+          login,
+        );
+        final motherHome = (await api.localFamilies(mom)).items
+            .singleWhere((e) => e.familyId == original.familyId);
+        final old = await read(own, original);
+        expect(old.letters.single.author, '小禾');
+        expect(old.letters.single.text, contains('七岁的夏天'));
+        expect(old.photos, isNotEmpty);
+        final maternal = await read(mom, motherHome);
+        expect(maternal.letters, isEmpty);
+        expect(maternal.photos.single.asset, isNot(old.photos.single.asset));
+        expect((await read(await token(peer), pair)).letters, isEmpty);
+        Future<void> care(
+          IdentityRepository user, {
+          bool previous = false,
+        }) async {
+          await mount(user);
+          await hit('切换家庭');
+          await hit(previous ? '七人原家' : pair.name);
+          await hit('照护与共享');
+          await hit('照护权限');
+        }
+
+        Future<void> sleep() async {
+          await care(me);
+          await hit('记录暖暖的睡眠');
+        }
+
+        if (!cold) {
+          await sleep();
+          await hit('确认现在入睡');
+          await see('记录人 · 豆豆');
+          await hit('记录醒来');
+          await see('已记录醒来');
+          Future<void> inviteSleep() async {
+            await care(me);
+            await hit('为暖暖安排照护');
+            await hit('小禾 · $grandma');
+            await hit('查看和代记');
+            await hit('预览照护范围');
+            await hit('发送照护邀请');
+            await see('等待对方接受');
+            await care(parent);
+            expect(find.text('睡眠记录'), findsNothing);
+            await hit('接受照护');
+            await hit('确认接受');
+            await hit('确认接手');
+            await see('照护中');
+          }
+
+          await inviteSleep();
+          await see('照护中');
+          final g = (await api.careGrants(mom)).items.single;
+          expect((await api.careGrants(dadToken)).items, isEmpty);
+          await expectLater(
+            api.sleepCurrent(FeedScope(target: g.grantId), dadToken),
+            throwsA(isA<ApiFailure>()),
+          );
+          await care(parent, previous: true);
+          await see('目前没有可安排');
+          expect(find.textContaining('暖暖'), findsNothing);
+          await care(parent);
+          await hit('睡眠记录');
+          await hit('确认现在入睡');
+          await see('记录人 · 小禾');
+          final first = link.saved!;
+          await hit('记录醒来');
+          await see('已记录醒来');
+          link.offline = true;
+          await hit('确认现在入睡');
+          await see('本机草稿待核验');
+          final managerLink = Transport();
+          addTearDown(managerLink.close);
+          await ApiClient(managerLink)
+              .revokeCare(CareRevocation(grantId: g.grantId), own);
+          link.offline = false;
+          await hit('重新核权');
+          expect(find.text('按原时间重试'), findsNothing);
+          final pending = await parent.sleepDraft(
+            g.grantId,
+            IdentityRepository.sessionRevision.value,
+          );
+          expect(pending, isNotNull);
+
+          for (final request in [first, pending!.request]) {
+            await expectLater(
+              api.sleepStart(request, mom),
+              throwsA(
+                isA<ApiFailure>().having((e) => e.code, '撤权', 'care_inactive'),
+              ),
+            );
+          }
+          await inviteSleep();
+          await hit('睡眠记录');
+          await see('确认现在入睡');
+          expect(find.textContaining('待核验草稿'), findsNothing);
+          expect(
+            (await parent.sleepDraft(
+              g.grantId,
+              IdentityRepository.sessionRevision.value,
+            ))?.requestId,
+            pending.requestId,
+          );
+          await expectLater(
+            api.sleepStart(pending.request, mom),
+            throwsA(isA<ApiFailure>()),
+          );
+          await care(me);
+          await hit('撤销照护');
+          await hit('确认撤销');
+          await see('已撤销');
+        }
+        await care(parent);
+        await see('已撤销');
+        expect(find.text('睡眠记录'), findsNothing);
+        await care(father);
+        await see('目前没有可安排');
+        await sleep();
+        await see('当前没有可见的入睡记录');
+        expect(find.textContaining(' · 小禾'), findsWidgets);
+        expect(find.textContaining(' · 豆豆'), findsWidgets);
+        expect((await read(own, original)).toJson(), old.toJson());
+        expect((await read(mom, motherHome)).toJson(), maternal.toJson());
+        final newSpace = (await api.localFamilies(own)).items
+            .singleWhere((e) => e.familyId == pair.familyId);
+        final fresh = await read(own, newSpace);
+        expect(fresh.profileNumber, old.profileNumber);
+        expect(fresh.letters, isEmpty);
+        expect(fresh.photos, isEmpty);
+        expect(fresh.expenses, isNotEmpty);
+        await mount(me);
+        await hit('切换家庭');
+        await hit('七人原家');
+        await hit('核对并查看本家家书、相册和账本');
+        await see('原作者 · 小禾');
+        await see('七岁的夏天');
+        await see(old.profileNumber);
+        await check(2);
       }
       await check(2);
       for (final (user, role) in [(parent, grandma), (father, grandpa)]) {

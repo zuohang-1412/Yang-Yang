@@ -168,6 +168,7 @@ class _Panel extends State<HomeViewPanel> with WidgetsBindingObserver {
             const Text('本家暂无可查看的内容'),
           for (final l in data.letters) ...[
             const Text('家书 · 仅预览'),
+            if (l.author.isNotEmpty) Text('原作者 · ${l.author}'),
             Text(l.text),
           ],
           for (final p in data.photos) ...[

@@ -27,6 +27,7 @@ from .schema import (
     BowelRequest,
     CareCode,
     CareDecision,
+    CareHousehold,
     CareInvitation,
     CareInvitations,
     CareOption,
@@ -152,10 +153,26 @@ def present(grant, source, actor, now):
 
 @router.get("/care-grants", operation_id="careGrants")
 def care_grants(current: Current, db: DB) -> CareInvitations:
+    return list_grants(current, db)
+
+
+@router.post("/care-grants/household", operation_id="householdCare")
+def household_care(body: CareHousehold, current: Current, db: DB) -> CareInvitations:
+    if not db.scalar(
+        select(Membership.member_ref).where(
+            Membership.family_id == body.family_id, Membership.person_id == current[2].person_id
+        )
+    ):
+        return CareInvitations(items=[])
+    return list_grants(current, db, body.family_id)
+
+
+def list_grants(current, db, family=None):
     actor = current[1].account_id
     grants = db.scalars(
         select(CareGrant)
         .where((CareGrant.sender_id == actor) | (CareGrant.recipient_id == actor))
+        .where(CareGrant.family_id == family if family is not None else True)
         .order_by(CareGrant.created_at.desc(), CareGrant.grant_id)
     ).all()
     # 已失去关系或管理权限的记录不再返回家庭资料。

@@ -13,8 +13,11 @@ class CareRepository {
 
   Future<CareOptions> options() =>
       _identity.authenticated((api, token) => api.careOptions(token));
-  Future<CareInvitations> grants() =>
-      _identity.authenticated((api, token) => api.careGrants(token));
+  Future<CareInvitations> grants([String? family]) => _identity.authenticated(
+    (api, token) => family == null
+        ? api.careGrants(token)
+        : api.householdCare(CareHousehold(familyId: family), token),
+  );
   Future<CareInvitation> invite(CareRequest request) =>
       _identity.authenticated((api, token) => api.inviteCare(request, token));
   Future<CareInvitation> decide(CareInvitation grant, bool accept) =>
