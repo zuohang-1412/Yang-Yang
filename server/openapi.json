@@ -17487,6 +17487,154 @@
         "title": "WeekendTask",
         "type": "object"
       },
+      "WishBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WishItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "items"
+        ],
+        "title": "WishBoard",
+        "type": "object"
+      },
+      "WishEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "add",
+              "plan",
+              "accept",
+              "cancel",
+              "finish",
+              "link",
+              "unlink"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "day": {
+            "default": "",
+            "maxLength": 10,
+            "title": "Day",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "story": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Story",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "relation",
+          "action",
+          "ref"
+        ],
+        "title": "WishEdit",
+        "type": "object"
+      },
+      "WishItem": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "string"
+          },
+          "privateRevision": {
+            "title": "Privaterevision",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "story": {
+            "title": "Story",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "revision",
+          "privateRevision",
+          "proposed",
+          "mine",
+          "planned",
+          "done",
+          "story"
+        ],
+        "title": "WishItem",
+        "type": "object"
+      },
       "WithParentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -34756,6 +34904,79 @@
           }
         ],
         "summary": "Choose Question"
+      }
+    },
+    "/v1/questions/wishes": {
+      "post": {
+        "operationId": "coupleWishes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wishes"
       }
     },
     "/v1/reading-plan": {

@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -12,9 +13,18 @@ from sqlalchemy import delete, select
 from yangyang.children.eligibility import independent_adults
 from yangyang.identity.api import DB, Current, lock_self
 from yangyang.identity.models import Account, Person
+from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model, Problem
 
-from .models import DailyChoice, Family, Invitation, Membership, Partnership, QuestionAccess
+from .models import (
+    CoupleWish,
+    DailyChoice,
+    Family,
+    Invitation,
+    Membership,
+    Partnership,
+    QuestionAccess,
+)
 from .photos import PhotoScope
 
 router = APIRouter(
@@ -168,3 +178,180 @@ def choose_question(
     db.add(QuestionAccess(relation=relation, day=day, actor=actor, action=body.action))
     db.commit()
     return ChoiceReceipt(saved=True)
+
+
+class WishEdit(PhotoScope):
+    relation: UUID
+    action: Literal["list", "add", "plan", "accept", "cancel", "finish", "link", "unlink"]
+    ref: UUID
+    title: str = Field(default="", max_length=80)
+    day: str = Field(default="", max_length=10)
+    revision: int = 0
+    story: str = Field(default="", max_length=36)
+
+
+class WishItem(Model):
+    ref: UUID
+    title: str
+    revision: int
+    private_revision: int
+    proposed: str
+    mine: bool
+    planned: str
+    done: str
+    story: str
+
+
+class WishBoard(Model):
+    day: str
+    items: list[WishItem]
+
+
+def story_version(db, actor, story, done):
+    if not done or not story:
+        return False
+    try:
+        row = db.get(PrivateRecord, (actor, "diary", UUID(str(story))))
+        if not row or not row.payload:
+            return False
+        data = json.loads(row.payload)
+        if (
+            data.get("subject") != "自己"
+            or data.get("date")
+            or data.get("_privateDraft") is not None
+        ):
+            return 0
+        if data.get("author") != db.get(Account, actor).public_id or any(
+            k in data
+            for k in (
+                "memberKey",
+                "journalFamily",
+                "viewOnly",
+                "revoked",
+                "expiresAt",
+                "receivedFrom",
+                "sourceAuthor",
+                "copiedFrom",
+                "proxy",
+                "draft",
+                "recipients",
+                "received",
+                "copyOf",
+                "onBehalfOf",
+            )
+        ):
+            return 0
+        stamp = datetime.fromisoformat(data.get("occurredAt") or data["time"])
+        zone = timezone(timedelta(hours=8))
+        if stamp.tzinfo:
+            stamp = stamp.astimezone(zone)
+        return (
+            "trashedAt" not in data
+            and data.get("kind", "日记") in ("时光日记", "日记")
+            and stamp.date().isoformat() == done
+            and row.version
+        )
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+@router.post("/wishes", operation_id="coupleWishes")
+def wishes(
+    body: WishEdit, current: Current, db: DB, request: Request, response: Response
+) -> WishBoard:
+    response.headers["Cache-Control"] = "no-store"
+    relation, day, actor, peer, _, _ = context(body, current, db)
+    if body.relation != relation:
+        raise HTTPException(403, "partner_unavailable")
+    conflict = HTTPException(409, "wish_changed")
+    box = AESGCM(hmac.digest(request.app.state.key, b"couple-wish-v1", "sha256"))
+
+    def aad_for(w):
+        return f"{relation}/{w.ref}/{w.author}/{w.peer}".encode()
+
+    def title(w):
+        if {w.author, w.peer} != {actor, peer}:
+            raise HTTPException(403, "partner_unavailable")
+        return box.decrypt(w.sealed[:12], w.sealed[12:], aad_for(w)).decode()
+
+    w = db.get(CoupleWish, (relation, body.ref))
+    if body.action == "add":
+        value = body.title.strip()
+        if not value or "\x00" in value:
+            raise conflict
+        if w:
+            if w.author != actor or title(w) != value:
+                raise conflict
+        else:
+            w = CoupleWish(
+                relation=relation, ref=body.ref, author=actor, peer=peer, planned="", done=""
+            )
+            nonce = os.urandom(12)
+            w.sealed = nonce + box.encrypt(nonce, value.encode(), aad_for(w))
+            db.add(w)
+    elif body.action != "list":
+        if not w:
+            raise conflict
+        title(w)
+        if body.action in ("plan", "accept", "cancel", "finish"):
+            if body.revision != w.revision or w.done:
+                raise conflict
+            w.revision += 1
+        if body.action == "plan":
+            try:
+                planned = date.fromisoformat(body.day).isoformat()
+            except ValueError:
+                raise conflict
+            if w.planned or planned < day:
+                raise conflict
+            w.planned = planned
+            w.proposed_by = actor
+        elif body.action == "accept":
+            if w.proposed_by != peer or w.planned < day or body.day != w.planned:
+                raise conflict
+            w.proposed_by = None
+        elif body.action == "cancel":
+            if not w.planned:
+                raise conflict
+            w.planned = ""
+            w.proposed_by = None
+        elif body.action == "finish":
+            if not w.planned or w.proposed_by or w.planned > day:
+                raise conflict
+            w.done = day
+        else:
+            side = "author" if actor == w.author else "peer"
+            version = story_version(db, actor, body.story, w.done)
+            if not version or body.revision != getattr(w, side + "_revision"):
+                raise conflict
+            if body.action == "unlink" and str(getattr(w, side + "_story")) != body.story:
+                raise conflict
+            setattr(w, side + "_story", UUID(body.story) if body.action == "link" else None)
+            setattr(w, side + "_version", version if body.action == "link" else 0)
+            setattr(w, side + "_revision", body.revision + 1)
+    db.flush()
+    items = []
+    for row in db.scalars(
+        select(CoupleWish).where(CoupleWish.relation == relation).order_by(CoupleWish.ref)
+    ):
+        story = row.author_story if actor == row.author else row.peer_story
+        items.append(
+            WishItem(
+                ref=row.ref,
+                title=title(row),
+                revision=row.revision,
+                private_revision=row.author_revision if actor == row.author else row.peer_revision,
+                proposed=row.planned if row.proposed_by else "",
+                mine=row.proposed_by == actor,
+                planned="" if row.proposed_by else row.planned,
+                done=row.done,
+                story=str(story)
+                if story
+                and story_version(db, actor, story, row.done)
+                == (row.author_version if actor == row.author else row.peer_version)
+                else "",
+            )
+        )
+    db.add(QuestionAccess(relation=relation, day=day, actor=actor, action="wish_" + body.action))
+    db.commit()
+    return WishBoard(day=day, items=items)

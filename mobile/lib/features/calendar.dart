@@ -1,3 +1,5 @@
+import 'family/presentation/wishes.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -55,9 +57,13 @@ class SharedCalendar extends StatefulWidget {
     this.onOpen,
     this.onScopeChange,
     this.initiallyOpen = false,
+    this.initialMember,
+    this.initialDate,
   });
   final VoidCallback? onOpen, onScopeChange;
   final bool initiallyOpen;
+  final String? initialMember;
+  final DateTime? initialDate;
   final IdentityRepository repo;
   final Future<bool> Function() verify;
   @override
@@ -142,6 +148,7 @@ class _CalendarState extends State<SharedCalendar>
   @override
   void initState() {
     super.initState();
+    date = widget.initialDate ?? date;
     if (widget.initiallyOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -587,7 +594,12 @@ class _CalendarState extends State<SharedCalendar>
             query = '';
             search.clear();
           } else if (!needsChoice) {
-            choose(result.items.firstOrNull);
+            final target = widget.initialMember;
+            choose(
+              target == null
+                  ? result.items.firstOrNull
+                  : result.items.where((h) => h.selfRef == target).firstOrNull,
+            );
           }
         }
         pendingPlan = markers[ref];
@@ -781,6 +793,13 @@ class _CalendarState extends State<SharedCalendar>
             Colors.primaries.length];
     return [
       ...invitationView(h),
+      if (selected.contains(h.selfRef))
+        WishesPage(
+          widget.repo,
+          key: ValueKey(h.selfRef),
+          member: h.selfRef,
+          range: (a, b),
+        ),
       Wrap(
         children: [
           for (final p in h.people)

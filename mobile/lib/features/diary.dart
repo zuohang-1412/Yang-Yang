@@ -1,3 +1,4 @@
+import 'family/presentation/wishes.dart';
 import 'interests.dart';
 import 'envelope.dart';
 import "family_permissions.dart";
@@ -3163,6 +3164,32 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (serverRecordsEnabled &&
+            row['author'] == owner &&
+            row['trashedAt'] == null &&
+            row['subject'] == '自己' &&
+            row['date'] != true &&
+            row['memberKey'] == null &&
+            row['journalFamily'] == null &&
+            row['recipients'] == null &&
+            row['viewOnly'] != true &&
+            row['draft'] == null &&
+            (row['kind'] ?? '日记') == '日记' &&
+            editing == null)
+          TextButton(
+            onPressed: locked
+                ? null
+                : () => Navigator.push(
+                    reader,
+                    MaterialPageRoute(
+                      builder: (_) => WishesPage(
+                        ref.read(identityProvider),
+                        story: row['id'] as String,
+                      ),
+                    ),
+                  ),
+            child: const Text('关联共同心愿'),
+          ),
         if (media && textActive)
           TextButton(
             onPressed: locked ? null : manageText,
