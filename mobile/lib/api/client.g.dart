@@ -296,6 +296,86 @@ final class Appointment {
   };
 }
 
+final class AppointmentBoard {
+  const AppointmentBoard({
+    required this.relation,
+    required this.revision,
+    required this.mine,
+    required this.kind,
+    required this.due,
+    required this.mode,
+    required this.deliver,
+    required this.ready,
+  });
+  final String relation;
+  final int revision;
+  final bool mine;
+  final String kind;
+  final int due;
+  final String mode;
+  final bool deliver;
+  final bool ready;
+  factory AppointmentBoard.fromJson(Map<String, dynamic> data) =>
+      AppointmentBoard(
+        relation: data['relation'] as String,
+        revision: data['revision'] as int,
+        mine: data['mine'] as bool,
+        kind: data['kind'] as String,
+        due: data['due'] as int,
+        mode: data['mode'] as String,
+        deliver: data['deliver'] as bool,
+        ready: data['ready'] as bool,
+      );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'revision': revision,
+    'mine': mine,
+    'kind': kind,
+    'due': due,
+    'mode': mode,
+    'deliver': deliver,
+    'ready': ready,
+  };
+}
+
+final class AppointmentEdit {
+  const AppointmentEdit({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.revision,
+    required this.action,
+    required this.due,
+    required this.kind,
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final int revision;
+  final String action;
+  final int due;
+  final String kind;
+  factory AppointmentEdit.fromJson(Map<String, dynamic> data) =>
+      AppointmentEdit(
+        family: data['family'] as String,
+        member: data['member'] as String,
+        relation: data['relation'] as String,
+        revision: data['revision'] as int,
+        action: data['action'] as String,
+        due: data['due'] as int,
+        kind: data['kind'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'revision': revision,
+    'action': action,
+    'due': due,
+    'kind': kind,
+  };
+}
+
 final class Archive {
   const Archive({required this.data});
   final String data;
@@ -15404,6 +15484,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/seedling',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AppointmentBoard> coupleAppointment(
+    AppointmentEdit body,
+    String token,
+  ) async {
+    return AppointmentBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/appointment',
         body: body.toJson(),
         token: token,
       ),

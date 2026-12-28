@@ -1,3 +1,4 @@
+import 'appointment_alert.dart';
 import "parent_assistance.dart";
 import 'service_exit.dart';
 import 'capacity.dart';
@@ -314,6 +315,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     IdentityRepository.sessionRevision.addListener(clear);
     _watchTodoSession();
+    unawaited(AppointmentAlert.restore(widget.owner, widget.repo));
     watchAnniversarySession();
     letterChanges.addListener(checkLetters);
     envelopeChanges.addListener(checkEnvelopes);

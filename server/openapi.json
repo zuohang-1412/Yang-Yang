@@ -399,6 +399,116 @@
         "title": "Appointment",
         "type": "object"
       },
+      "AppointmentBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "deliver": {
+            "title": "Deliver",
+            "type": "boolean"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "relation",
+          "revision",
+          "mine",
+          "kind",
+          "due",
+          "mode",
+          "deliver",
+          "ready"
+        ],
+        "title": "AppointmentBoard",
+        "type": "object"
+      },
+      "AppointmentEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "send",
+              "withdraw",
+              "ring",
+              "mute",
+              "close",
+              "claim"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "wake",
+              "meet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "relation",
+          "revision",
+          "action",
+          "due",
+          "kind"
+        ],
+        "title": "AppointmentEdit",
+        "type": "object"
+      },
       "Archive": {
         "additionalProperties": false,
         "properties": {
@@ -35077,6 +35187,79 @@
           }
         ],
         "summary": "Read Question"
+      }
+    },
+    "/v1/questions/appointment": {
+      "post": {
+        "operationId": "coupleAppointment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Appointment"
       }
     },
     "/v1/questions/choose": {

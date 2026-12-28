@@ -200,6 +200,15 @@ import UserNotifications
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    if notification.request.identifier == "appointment" {
+      let end = notification.request.content.userInfo["end"] as? NSNumber
+      guard let end = end, Date().timeIntervalSince1970 * 1000 < end.doubleValue else {
+        completionHandler([])
+        return
+      }
+      completionHandler(notification.request.content.sound == nil ? [.alert] : [.alert, .sound])
+      return
+    }
     completionHandler([.alert, .sound])
   }
 
@@ -649,6 +658,31 @@ import UserNotifications
         case "request":
           center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async { result(allowed) }
+          }
+        case "clearAppointment":
+          center.removePendingNotificationRequests(withIdentifiers: ["appointment"])
+          center.removeDeliveredNotifications(withIdentifiers: ["appointment"])
+          result(nil)
+        case "appointmentStatus":
+          center.getPendingNotificationRequests { requests in
+            center.getDeliveredNotifications { delivered in
+              let pending = requests.contains { $0.identifier == "appointment" }
+              let shown = delivered.contains { $0.request.identifier == "appointment" }
+              DispatchQueue.main.async { result(pending ? "pending" : shown ? "delivered" : "none") }
+            }
+          }
+        case "showAppointment":
+          guard let args = call.arguments as? [String: Any],
+                let end = args["end"] as? NSNumber,
+                Date().timeIntervalSince1970 + 4 < end.doubleValue / 1000 else { result(false); return }
+          let content = UNMutableNotificationContent()
+          content.title = "秧秧"
+          content.body = "有新提醒，请打开应用查看"
+          content.userInfo = ["end": end]
+          if args["silent"] as? Bool == false { content.sound = .default }
+          let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 4, repeats: false)
+          center.add(UNNotificationRequest(identifier: "appointment", content: content, trigger: trigger)) { error in
+            DispatchQueue.main.async { result(error == nil) }
           }
         case "clearLocal":
           center.removePendingNotificationRequests(withIdentifiers: ["local"])

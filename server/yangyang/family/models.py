@@ -270,3 +270,16 @@ class Seedling(Base):
     revision: Mapped[int]
     first_revision: Mapped[int]
     second_revision: Mapped[int]
+
+
+class Appointment(Base):
+    __tablename__ = "appointment"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    author: Mapped[UUID]
+    recipient: Mapped[UUID]
+    kind: Mapped[str]
+    due: Mapped[int]
+    mode: Mapped[str]
+    revision: Mapped[int]
+    author_sent: Mapped[bool]
+    recipient_sent: Mapped[bool]

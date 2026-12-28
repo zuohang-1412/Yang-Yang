@@ -2684,6 +2684,8 @@ class IdentityRepository {
     try {
       await const MethodChannel('yangyang/reminders')
           .invokeMethod<void>('clearCourses');
+      await const MethodChannel('yangyang/reminders')
+          .invokeMethod<void>('clearAppointment');
     } catch (_) {
       // The notification channel is optional on unsupported platforms.
     }
