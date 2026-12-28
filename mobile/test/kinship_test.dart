@@ -94,7 +94,7 @@ void main() {
     expect(kin.title('a', elder), '家人');
     expect(kin.title('g', father), '家人');
   });
-  test('确认过的亲属随中心变化，个人备注不干预推算', () {
+  test('不同登录人看到各自的已确认称呼，个人备注不干预推算', () {
     final kin = graph([...parents, partnership, grandma]);
     expect(kin.title('c', mother), '妈妈');
     expect(kin.title('c', father), '爸爸');

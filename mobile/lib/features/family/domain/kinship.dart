@@ -1,6 +1,6 @@
 import '../../../api/client.g.dart';
 
-/// 称呼只用于展示。这里没有切换账号或取得其他人权限的入口。
+/// 依据登录成员与家人的已确认关系显示称呼。
 class Kinship {
   Kinship(this.graph);
   final RelationMap graph;
@@ -50,16 +50,16 @@ class Kinship {
         ((r.source == a && r.target == b) || (r.source == b && r.target == a)),
   );
 
-  String title(String center, RelationMember member) {
+  String title(String viewerRef, RelationMember member) {
     final target = member.memberRef;
-    if (center == target) return member.isMe ? '我' : '视角中心';
-    if (_partner(center, target)) return '伴侣';
+    if (viewerRef == target) return '我';
+    if (_partner(viewerRef, target)) return '伴侣';
     final names = <String>{};
     for (final link in graph.links) {
-      if (link.source == center && link.target == target) {
+      if (link.source == viewerRef && link.target == target) {
         names.add(_direct[link.kind] ?? '家人');
       }
-      if (link.source == target && link.target == center) {
+      if (link.source == target && link.target == viewerRef) {
         names.add(_reverse[link.kind] ?? '家人');
       }
     }
@@ -69,19 +69,19 @@ class Kinship {
     );
     if (parents.any(
       (r) =>
-          r.source == center &&
+          r.source == viewerRef &&
           parents.any((p) => p.target == r.target && p.source == target),
     )) {
       return '手足';
     }
     for (final p in parents) {
-      if (p.target != center && p.target != target) continue;
+      if (p.target != viewerRef && p.target != target) continue;
       final child = p.source;
       final side = parents.where((r) => r.source == child && r.kind == p.kind);
       if (side.length != 1) continue;
-      final forward = p.target == center;
+      final forward = p.target == viewerRef;
       for (final g in graph.links.where(
-        (r) => r.source == child && r.target == (forward ? target : center),
+        (r) => r.source == child && r.target == (forward ? target : viewerRef),
       )) {
         final title = forward
             ? (_byParent[p.kind]?[g.kind])

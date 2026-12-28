@@ -19,7 +19,7 @@ class RelationsScreen extends ConsumerStatefulWidget {
 
 class _RelationsScreenState extends ConsumerState<RelationsScreen> {
   RelationMap? _graph;
-  String? _center, _error;
+  String? _error;
   bool _list = false, _busy = false;
   final _scroll = ScrollController();
 
@@ -51,9 +51,6 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
       final graph = await repo.load(widget.familyId);
       if (!mounted) return;
       _graph = graph;
-      if (!graph.members.any((m) => m.memberRef == _center)) {
-        _center = graph.members.singleWhere((m) => m.isMe).memberRef;
-      }
       if (saved) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(value!.isEmpty ? '已清除个人备注' : '已保存个人备注')),
@@ -67,7 +64,6 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
       }
       if (failure.code != 'network' || saved) {
         _graph = null;
-        _center = null;
       }
       _error = switch (failure.code) {
         'roster_changed' => '成员名单有变化，请刷新后重新核对。',
@@ -81,53 +77,6 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _choose(RelationMap graph) async {
-    final selection = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              '从谁的视角看称呼？',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-          ),
-          for (final person in graph.members)
-            ListTile(
-              title: Text('选择${person.nickname}'),
-              subtitle: Text(_hint(person)),
-              trailing: person.memberRef == _center
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(context, person.memberRef),
-            ),
-          const SizedBox(height: 26),
-        ],
-      ),
-    );
-    if (selection != null && mounted) setState(() => _center = selection);
-  }
-
-  String _hint(RelationMember p) {
-    if (p.isMe) return '当前登录人';
-    return switch (p.kind) {
-      'child' => '孩子',
-      'elder' => '长辈',
-      _ =>
-        _graph!.links.any(
-              (link) =>
-                  link.kind == 'partner' &&
-                  (link.source == p.memberRef || link.target == p.memberRef),
-            )
-            ? '伴侣'
-            : '家长',
-    };
   }
 
   Future<void> _edit(RelationMember person) async {
@@ -226,12 +175,11 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
 
   List<Widget> _content(RelationMap graph) {
     final me = graph.members.singleWhere((m) => m.isMe);
-    final selected = graph.members.singleWhere((m) => m.memberRef == _center);
     final kin = Kinship(graph);
     Widget tile(RelationMember member) {
-      final title = kin.title(selected.memberRef, member);
+      final title = kin.title(me.memberRef, member);
       final label = member.personalLabel;
-      final accent = member.memberRef == selected.memberRef;
+      final accent = member.isMe;
       return Material(
         key: ValueKey('relation-${member.memberRef}'),
         borderRadius: BorderRadius.circular(16),
@@ -347,16 +295,6 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
           ],
         ),
       ),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(
-        onPressed: _busy ? null : () => _choose(graph),
-        icon: const Icon(Icons.swap_horiz_rounded),
-        label: Text('以${selected.nickname}为中心'),
-      ),
-      if (!selected.isMe) ...[
-        const SizedBox(height: 8),
-        const Text('切换视角只改变称呼。操作和权限仍属于登录人。', style: Leaf.caption),
-      ],
       const SizedBox(height: 18),
       SegmentedButton<bool>(
         segments: const [
@@ -377,7 +315,7 @@ class _RelationsScreenState extends ConsumerState<RelationsScreen> {
         RelationDiagram(
           key: const ValueKey('family-graph'),
           graph: graph,
-          center: selected.memberRef,
+          viewerRef: me.memberRef,
           tile: tile,
         ),
       const SizedBox(height: 12),

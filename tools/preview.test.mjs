@@ -358,9 +358,9 @@ test('review prototype keeps the six routes and isolates family members in the d
     assert.match(familyPage(),/姥姥 · 等待回应/);
     S.family.members.grandma='joined';
     assert.match(familyPage(),/4 位家人 · 3 个账号/);
-    assert.match(familyPage(),/姥姥 · 仅加入家庭/);
+    assert.match(familyPage(),/妈妈 · 仅加入家庭/);
     S.family.care.grandma={state:'off'};
-    assert.match(familyPage(),/姥姥 · 照护已撤销/);
+    assert.match(familyPage(),/妈妈 · 照护已撤销/);
     S.user='yuan';
     assert.doesNotMatch(familyPage(),/照护已撤销|核对授权/);
     familyPreview='';
@@ -372,11 +372,19 @@ test('review prototype keeps the six routes and isolates family members in the d
     S.family.members.grandma='joined';
     S.family.sibling=true;
     assert.match(familyPage(),/5 位家人 · 3 个账号/);
-    for(const [center,label] of [['dou','姥姥'],['he','妈妈'],['yuan','岳母']]){
-      S.family.center=center;
-      assert.equal(kinLabel('grandma'),label);
-      assert.equal(S.user,'he');
+    for(const [user,label] of [['yuan','岳母'],['he','妈妈']]){
+      S.user=user;
+      for(const view of ['a','b']){
+        familyPreview=view;
+        const html=familyPage();
+        assert.doesNotMatch(html,/kin-center|为中心|视角中心/);
+        assert.ok(html.includes(label));
+        assert.equal(kinLabel('grandma'),label);
+        assert.equal(kinLabel(user),'我');
+        assert.equal(kinLabel('dou'),'孩子');
+      }
     }
+    familyPreview='';
     const saved=S.logs.find(r=>r.id===8);
     assert.ok(milestones().includes(saved));
     saved.share=false;
@@ -389,13 +397,13 @@ test('review prototype keeps the six routes and isolates family members in the d
       assert.ok(!familyIds().includes('dou'));
       assert.ok(milestones().length>0);
       assert.ok(milestones().every(r=>S.family.albums[space].includes(r)));
-      assert.doesNotMatch(familyPage(),/豆豆|芽芽|照护授权/);
+      assert.doesNotMatch(familyPage(),/豆豆|芽芽|照护授权|kin-center|为中心/);
     }
     S.family.albums.yuan[0].revoked=true;
     assert.ok(!milestones().includes(S.family.albums.yuan[0]));
     S=start();
     assert.equal(S.family.space,'home');
-    assert.equal(S.family.center,'dou');
+    assert.doesNotMatch(familyPage(),/kin-center|为中心|视角中心/);
     assert.equal(S.family.sibling,false);
     assistantPreview='a';
     assert.match(assistantPage(),/bot-ideas/);

@@ -14,6 +14,9 @@ void main() {
     Future<Response> Function(Request) handler,
   ) async {
     await openFamily(tester, (req) async {
+      if (req.method == 'POST' && req.url.path == '/v1/me/records/overview') {
+        return ok({'todayTasks': 0, 'tasks': [], 'recent': []});
+      }
       if (req.url.path == '/v1/me') {
         return ok({'nickname': '小禾', 'yangyangId': 'YY0000000001'});
       }
@@ -66,13 +69,13 @@ void main() {
     expect(sent, 1);
   });
   testWidgets('返回前台时清除旧监护确认，不重放意见', (tester) async {
-    final methods = <String>[];
+    final requests = <String>[];
     await open(tester, (req) async {
-      methods.add(req.method);
+      requests.add('${req.method} ${req.url.path}');
       return ok({
         'choices': [],
         'items': [
-          if (methods.length == 1)
+          if (requests.length == 1)
             {
               'ref': 'ref',
               'title': '新家 · 小满',
@@ -86,11 +89,12 @@ void main() {
       });
     });
     await tapText(tester, '以监护人身份同意');
+    expect(find.text('确认'), findsOneWidget);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(methods, ['GET', 'GET']);
+    expect(requests, ['GET /v1/home-joins', 'GET /v1/home-joins']);
     expect(find.text('确认'), findsNothing);
     expect(find.textContaining('小满'), findsNothing);
   });
