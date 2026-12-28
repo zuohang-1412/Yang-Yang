@@ -2,15 +2,16 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/anniversary.dart';
+
+import 'anniversary_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('纪念日详情整页编辑，回填原日期和提醒，放弃不变，保存保留原 ID', (t) async {
     final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
-    FlutterSecureStorage.setMockInitialValues({
+    await seedAnniversaries({
       '$prefix.相识': '2021-02-03',
       '$prefix.lead.相识': '3',
     });

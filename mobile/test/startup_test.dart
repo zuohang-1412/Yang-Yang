@@ -372,6 +372,7 @@ void main() {
     await start(
       t,
       legacySettings: '14',
+      localFixture: true,
       onRequest: (_) async =>
           Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200),
     );
@@ -382,6 +383,26 @@ void main() {
     expect(find.byTooltip('提醒与免打扰'), findsOneWidget);
     await t.tap(find.text('时光'));
     await t.pumpAndSettle();
+    if (serverRecordsEnabled) {
+      for (final entry in ['diary', 'todo', 'anniversary']) {
+        await t.tap(find.byKey(const ValueKey('quick-add')));
+        await t.pumpAndSettle();
+        final item = find.byKey(ValueKey('create-$entry'));
+        await t.ensureVisible(item);
+        await t.pumpAndSettle();
+        await t.tap(item);
+        await t.pumpAndSettle();
+        expect(switch (entry) {
+          'diary' => find.byKey(const ValueKey('entryBody')),
+          'todo' => find.text('保存待办'),
+          _ => find.text('纪念日名称'),
+        }, findsOneWidget);
+        await t.tap(find.byTooltip('返回'));
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('quick-add')), findsOneWidget);
+      }
+      return;
+    }
     await t.tap(find.byTooltip('写日记'));
     await t.pumpAndSettle();
     await t.binding.handlePopRoute();
@@ -692,17 +713,41 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  Future<void> dailyStart(
-    WidgetTester t, {
-    MethodChannel? model,
-    bool localFixture = false,
-  }) async {
+  Future<void> dailyStart(WidgetTester t, {MethodChannel? model}) async {
     await start(
       t,
       localModel: model,
-      localFixture: localFixture || model != null,
+      localFixture: true,
       onRequest: (r) async {
-        expect(r.method, 'GET');
+        if (r.url.path == '/v1/me/records/overview') {
+          expectSync(r.method, 'POST');
+          // 账号首页按日期取摘要，测试用同一临时库中的实际待办返回结果。
+          final window = jsonDecode(r.body);
+          final tasks = [
+            for (final row in await todoRows('YY0000000001'))
+              if (row.mine == 0 &&
+                  row.peer == 0 &&
+                  row.due >= window['startMs'] &&
+                  row.due < window['endMs'])
+                {
+                  'record': row.id,
+                  'title': row.title,
+                  'dueMs': row.due,
+                  'past': row.past,
+                },
+          ];
+          return Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'todayTasks': tasks.length,
+                'tasks': tasks,
+                'recent': [],
+              }),
+            ),
+            200,
+          );
+        }
+        expectSync(r.method, 'GET');
         if (r.url.path == '/v1/me') {
           return Response('{"nickname":"A","yangyangId":"YY0000000001"}', 200);
         }
@@ -713,7 +758,7 @@ void main() {
   }
 
   testWidgets('时光只展示记录，日记跨栏前选择继续或放弃', (t) async {
-    await dailyStart(t, localFixture: true);
+    await dailyStart(t);
     await t.tap(find.text('时光'));
     await t.pumpAndSettle();
     expect(find.byTooltip('搜索时光'), findsOneWidget);
@@ -756,24 +801,37 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await touch(find.text('待办'));
-    await touch(find.byTooltip('新建待办'));
-    await t.enterText(find.byType(TextFormField), '给花浇水');
+    if (serverRecordsEnabled) {
+      await touch(find.byKey(const ValueKey('quick-add')));
+      await touch(find.byKey(const ValueKey('create-todo')));
+    } else {
+      await touch(find.text('待办'));
+      await touch(find.byTooltip('新建待办'));
+    }
+    await t.enterText(find.byType(TextField), '给花浇水');
     await touch(find.text('保存待办'));
     expect(find.text('给花浇水'), findsOneWidget);
-    expect(find.text('今天'), findsNothing);
-    expect(find.text('全部'), findsNothing);
-    expect(find.text('家庭日程与指派'), findsOneWidget);
     expect(find.text('刷新指派'), findsNothing);
-    final today = DateTime.now();
-    final another = today.day == 1 ? 2 : 1;
-    await touch(find.byTooltip('按日期'));
-    await touch(find.text('$another').last);
-    await touch(find.text('确定'));
-    expect(find.text('给花浇水'), findsNothing);
-    await touch(find.byTooltip('按日期'));
-    await touch(find.text('${today.day}').last);
-    await touch(find.text('确定'));
+    if (serverRecordsEnabled) {
+      await touch(find.byKey(const ValueKey('filter-date')));
+      await touch(find.byKey(const ValueKey('date-yesterday')));
+      expect(find.text('给花浇水'), findsNothing);
+      await touch(find.byKey(const ValueKey('filter-date')));
+      await touch(find.byKey(const ValueKey('date-today')));
+    } else {
+      expect(find.text('今天'), findsNothing);
+      expect(find.text('全部'), findsNothing);
+      expect(find.text('家庭日程与指派'), findsOneWidget);
+      final today = DateTime.now();
+      final another = today.day == 1 ? 2 : 1;
+      await touch(find.byTooltip('按日期'));
+      await touch(find.text('$another').last);
+      await touch(find.text('确定'));
+      expect(find.text('给花浇水'), findsNothing);
+      await touch(find.byTooltip('按日期'));
+      await touch(find.text('${today.day}').last);
+      await touch(find.text('确定'));
+    }
     expect(find.text('给花浇水'), findsOneWidget);
     await touch(find.text('首页'));
     await touch(find.text('整理今天的 1 项待办'));
@@ -782,9 +840,14 @@ void main() {
     await touch(find.byTooltip('关闭'));
     await touch(find.byTooltip('完成 · 给花浇水'));
     expect(find.text('给花浇水'), findsNothing);
-    await touch(find.text('待办'));
+    await touch(find.text(serverRecordsEnabled ? '全部待办' : '待办'));
     expect(find.text('已完成'), findsOneWidget);
     expect(find.textContaining('给花浇水'), findsWidgets);
+    if (serverRecordsEnabled) {
+      await touch(find.text('给花浇水'));
+      expect(find.text('已完成 · 未指派'), findsOneWidget);
+      expect(find.text('撤销完成 · 给花浇水'), findsOneWidget);
+    }
   });
 
   testWidgets('助手起草与改期在本机完成，取消确认不写入，保存一次后回首页', (t) async {
@@ -815,7 +878,8 @@ void main() {
     await tap(find.text('保存待办'));
     final rows = await todoRows('YY0000000001');
     expect(rows.single.title, '去公园');
-    expect(DateTime.fromMillisecondsSinceEpoch(rows.single.due).hour, 15);
+    final due = DateTime.fromMillisecondsSinceEpoch(rows.single.due);
+    expect((due.hour, due.minute), (15, 30));
     expect(find.text('已加入个人待办'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();

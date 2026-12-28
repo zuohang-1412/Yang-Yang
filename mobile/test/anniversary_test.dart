@@ -2,16 +2,17 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:yangyang/features/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yangyang/features/anniversary.dart';
+
+import 'anniversary_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('同日双提醒按本人合并，静默结束与重启去重', () async {
     final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
-    FlutterSecureStorage.setMockInitialValues({
+    await seedAnniversaries({
       for (final kind in ['相识', '领证']) ...{
         '$prefix.$kind': '2020-01-01',
         '$prefix.lead.$kind': '3',
@@ -47,7 +48,10 @@ void main() {
 
     await check(6);
     expect(shows, 0);
-    expect(await dueAnniversaries('B', DateTime(2026, 12, 30)), isEmpty);
+    expect(
+      await asOtherAccount(() => dueAnniversaries('B', DateTime(2026, 12, 30))),
+      isEmpty,
+    );
     await check(7);
     await check(8);
     expect(shows, 1);
@@ -95,7 +99,7 @@ void main() {
 
   testWidgets('旧日期和旧提醒保留，同日可添加多条，改名、删除仅影响所选条目', (t) async {
     final prefix = 'anniversary.${sha256.convert(utf8.encode("A"))}';
-    FlutterSecureStorage.setMockInitialValues({
+    await seedAnniversaries({
       '$prefix.相识': '2021-02-03',
       '$prefix.lead.相识': '3',
       '$prefix.领证': '2025-04-03',
@@ -140,7 +144,7 @@ void main() {
       )).length,
       greaterThanOrEqualTo(2),
     );
-    expect(await specialDays('B'), isEmpty);
+    expect(await asOtherAccount(() => specialDays('B')), isEmpty);
     await tap('搬家');
     await t.enterText(find.byType(TextField).first, '新家');
     await tap('保存纪念日');
