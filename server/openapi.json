@@ -6247,6 +6247,14 @@
       "GiftBoard": {
         "additionalProperties": false,
         "properties": {
+          "archives": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GiftNotice"
+            },
+            "title": "Archives",
+            "type": "array"
+          },
           "homes": {
             "items": {
               "$ref": "#/components/schemas/GiftHome"
@@ -6315,9 +6323,24 @@
               "later",
               "decline",
               "withdraw",
-              "check"
+              "check",
+              "accept",
+              "archive",
+              "letter"
             ],
             "title": "Action",
+            "type": "string"
+          },
+          "content": {
+            "default": "",
+            "maxLength": 1400000,
+            "title": "Content",
+            "type": "string"
+          },
+          "due": {
+            "default": "",
+            "maxLength": 10,
+            "title": "Due",
             "type": "string"
           },
           "entries": {
@@ -6340,6 +6363,28 @@
             "title": "Family",
             "type": "string"
           },
+          "kind": {
+            "default": "",
+            "maxLength": 4,
+            "title": "Kind",
+            "type": "string"
+          },
+          "proof": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^[a-f0-9]*$",
+            "title": "Proof",
+            "type": "string"
+          },
+          "readers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WorkReader"
+            },
+            "maxItems": 1,
+            "title": "Readers",
+            "type": "array"
+          },
           "recipient": {
             "format": "uuid",
             "title": "Recipient",
@@ -6355,6 +6400,12 @@
             "default": "",
             "maxLength": 36,
             "title": "Requestid",
+            "type": "string"
+          },
+          "selected": {
+            "default": "",
+            "maxLength": 2600,
+            "title": "Selected",
             "type": "string"
           }
         },
@@ -6479,6 +6530,21 @@
       "GiftNotice": {
         "additionalProperties": false,
         "properties": {
+          "delivered": {
+            "default": false,
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "due": {
+            "default": "",
+            "title": "Due",
+            "type": "string"
+          },
+          "envelope": {
+            "default": "",
+            "title": "Envelope",
+            "type": "string"
+          },
           "event": {
             "title": "Event",
             "type": "string"
@@ -6508,6 +6574,11 @@
           "ref": {
             "title": "Ref",
             "type": "string"
+          },
+          "withdrawn": {
+            "default": false,
+            "title": "Withdrawn",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6525,6 +6596,14 @@
       "GiftPage": {
         "additionalProperties": false,
         "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -6533,12 +6612,24 @@
             "title": "Occurred",
             "type": "string"
           },
+          "recorder": {
+            "title": "Recorder",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
           "value": {
             "title": "Value",
             "type": "string"
           }
         },
         "required": [
+          "digest",
+          "author",
+          "recorder",
+          "source",
           "kind",
           "occurred",
           "value"
@@ -6571,6 +6662,11 @@
             },
             "title": "Pages",
             "type": "array"
+          },
+          "proof": {
+            "default": "",
+            "title": "Proof",
+            "type": "string"
           },
           "ref": {
             "title": "Ref",

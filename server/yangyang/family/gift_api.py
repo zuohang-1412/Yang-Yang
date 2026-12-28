@@ -16,7 +16,7 @@ from sqlalchemy import JSON, String, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from yangyang.children.api import verified_guardians
-from yangyang.children.models import GuardianVerification
+from yangyang.children.models import ChildManager, GuardianVerification
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current, lock_account_session
 from yangyang.identity.models import Account, Person
@@ -25,7 +25,7 @@ from yangyang.identity.schema import Model
 
 from .admin import adult
 from .api import router
-from .child_works import check_device
+from .child_works import WorkReader, check_device, links, reader
 from .gift import Consent, Source, review
 from .models import CoupleGrant, Family, Membership, PhotoGrant, VideoGrant
 
@@ -105,7 +105,18 @@ class Invitation(Base):
     payload: Mapped[bytes] = mapped_column(deferred=True)
 
 
+class ReceivedGift(Base):
+    __tablename__ = "received_gifts"
+    ref: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner: Mapped[UUID] = mapped_column(index=True)
+    payload: Mapped[bytes] = mapped_column(deferred=True)
+
+
 class GiftNotice(Model):
+    delivered: bool = False
+    envelope: str = ""
+    due: str = ""
+    withdrawn: bool = False
     ref: str
     family: UUID
     recipient: UUID
@@ -116,6 +127,7 @@ class GiftNotice(Model):
 
 
 class GiftBoard(Model):
+    archives: list[GiftNotice] = Field(default=[])
     invitations: list[GiftNotice] = Field(default=[])
     homes: list[GiftHome]
     items: list[GiftItem]
@@ -325,12 +337,13 @@ def gift_board(current: Current, db: DB, response: Response) -> GiftBoard:
         for invite in db.scalars(
             select(Invitation).where(
                 Invitation.family == fid,
-                Invitation.state != "withdrawn",
+                (Invitation.state != "withdrawn")
+                | ((Invitation.event == "未来信") & (Invitation.author == me.member_ref)),
                 (Invitation.author == me.member_ref) | (Invitation.recipient == me.member_ref),
             )
         ):
             outgoing = invite.author == me.member_ref
-            if not outgoing and invite.state == "declined":
+            if not outgoing and invite.state in ("declined", "delivered"):
                 continue
             if not outgoing:
                 try:
@@ -348,11 +361,32 @@ def gift_board(current: Current, db: DB, response: Response) -> GiftBoard:
                     recipient=invite.recipient,
                     event=invite.event,
                     peer=f"{name} · {str(peer)[:8]}",
+                    envelope=invite.entries.get("envelope", "") if outgoing else "",
+                    due=invite.entries.get("due", ""),
+                    withdrawn=invite.state == "withdrawn",
                     outgoing=outgoing,
+                    delivered=invite.state == "delivered",
                     later=not outgoing and invite.state == "later",
                 )
             )
-    return GiftBoard(items=result, homes=homes, invitations=notices)
+    archives = [
+        GiftNotice(
+            ref=i.ref,
+            family=i.family,
+            recipient=i.recipient,
+            event=i.event,
+            peer=str(i.author)[:8],
+            outgoing=False,
+            later=False,
+            delivered=True,
+        )
+        for i in db.scalars(
+            select(Invitation)
+            .join(ReceivedGift, ReceivedGift.ref == Invitation.ref)
+            .where(ReceivedGift.owner == current[2].person_id)
+        )
+    ]
+    return GiftBoard(items=result, homes=homes, invitations=notices, archives=archives)
 
 
 @router.post("/gifts", operation_id="giftAction")
@@ -477,7 +511,15 @@ class GiftUpload(GiftSelection):
 class GiftInvite(Model):
     family: UUID
     recipient: UUID
-    action: Literal["send", "view", "later", "decline", "withdraw", "check"]
+    action: Literal[
+        "send", "view", "later", "decline", "withdraw", "check", "accept", "archive", "letter"
+    ]
+    proof: str = Field(default="", max_length=64, pattern="^[a-f0-9]*$")
+    selected: str = Field(default="", max_length=2600)
+    readers: list[WorkReader] = Field(default=[], max_length=1)
+    kind: str = Field(default="", max_length=4)
+    due: str = Field(default="", max_length=10)
+    content: str = Field(default="", max_length=1400000)
     ref: str = Field(default="", max_length=64)
     request_id: str = Field(default="", max_length=36)
     entries: list[GiftUpload] = Field(default=[], max_length=40)
@@ -485,17 +527,26 @@ class GiftInvite(Model):
 
 
 class GiftPage(Model):
+    digest: str
+    author: str
+    recorder: str
+    source: str
     kind: str
     occurred: str
     value: str
 
 
 class GiftReceipt(Model):
+    proof: str = ""
     ref: str
     pages: list[GiftPage] = Field(default=[])
 
 
 def checked_entries(db, scope, invite):
+    if invite.event == "未来信":
+        details = invite.entries
+        verify_reader(db, scope, invite.author, invite.recipient, WorkReader(**details["reader"]))
+        return {}
     result = {}
     for key, stamp in sorted(invite.entries.items()):
         row = db.get(
@@ -512,14 +563,150 @@ def checked_entries(db, scope, invite):
     return result
 
 
+def verify_reader(db, scope, author, target, expected):
+    home, rows, _ = scope
+    if author not in rows or target not in rows or author == target:
+        changed()
+    # Do not lock unrelated accounts after acquiring the family lock.
+    # The recipient holds their own account lock when accepting.
+    for r in db.execute(
+        links()
+        .where(
+            Family.family_id == home.family_id,
+            ChildManager.child_id == rows[author].person_id,
+            Account.public_id == expected.public_id,
+        )
+        .with_for_update(read=True, of=[ChildManager, GuardianVerification, Person])
+    ):
+        if r.child_member == author and r.parent_member == target and reader(r) == expected:
+            return
+    changed()
+
+
+def seal(cipher, ref, value):
+    nonce = os.urandom(12)
+    return nonce + cipher.encrypt(nonce, json.dumps(value).encode(), ref.encode())
+
+
+def unpack(cipher, inv):
+    data = inv.payload
+    return json.loads(cipher.decrypt(data[:12], data[12:], inv.ref.encode()))
+
+
+def send_letter(db, scope, body, cipher):
+    me = scope[2].member_ref
+    if (
+        len(body.readers) != 1
+        or body.kind not in ("文字", "语音", "视频")
+        or not body.content.strip()
+    ):
+        changed()
+    verify_reader(db, scope, me, body.recipient, body.readers[0])
+    try:
+        due = date.fromisoformat(body.due)
+        raw = (
+            body.content.encode()
+            if body.kind == "文字"
+            else base64.b64decode(body.content, validate=True)
+        )
+    except ValueError:
+        changed()
+    if due.isoformat() != body.due or due > date.today() or len(raw) > 1048576:
+        changed()
+    digest = sha256(raw).hexdigest()
+    if len(body.request_id) != 32 or any(c not in "0123456789abcdef" for c in body.request_id):
+        changed()
+    ref = sha256(repr(("letter", scope[2].person_id, body.request_id)).encode()).hexdigest()
+    details = {
+        "envelope": body.request_id,
+        "reader": body.readers[0].model_dump(mode="json"),
+        "digest": digest,
+        "kind": body.kind,
+        "due": body.due,
+    }
+    old = db.get(Invitation, ref)
+    if old:
+        if old.entries != details or old.state == "withdrawn":
+            changed()
+        return GiftReceipt(ref=ref)
+    db.add(
+        Invitation(
+            ref=ref,
+            author=me,
+            family=body.family,
+            recipient=body.recipient,
+            entries=details,
+            event="未来信",
+            state="pending",
+            payload=seal(cipher, ref, {digest: body.content}),
+        )
+    )
+    db.commit()
+    return GiftReceipt(ref=ref)
+
+
+def pages_for(db, scope, invite, items, cipher):
+    values = unpack(cipher, invite)
+    name = db.get(Person, scope[1][invite.author].person_id).nickname
+    source = f"{scope[0].name} · {invite.family} · {invite.event} · {invite.author} · {invite.ref}"
+    result = []
+    for k, value in values.items():
+        if invite.event == "未来信":
+            kind, when = invite.entries["kind"], invite.entries["due"]
+        else:
+            kind, when = items[k].kind, items[k].occurred
+        result.append(
+            GiftPage(
+                kind=kind,
+                occurred=when,
+                value=value,
+                digest=k,
+                author=name,
+                recorder=name,
+                source=source,
+            )
+        )
+    return result
+
+
 @router.post("/gifts/invite", operation_id="giftInvite")
 def gift_invite(
     body: GiftInvite, current: Current, db: DB, response: Response, request: Request
 ) -> GiftReceipt:
     check_device(current, response)
+    copy_cipher = AESGCM(hmac.digest(request.app.state.key, b"gift-copy-v1", "sha256"))
+    chosen = body.selected.split(",")
+    if body.action in ("archive", "accept"):
+        lock_account_session(db, current)
+        db.refresh(current[0])
+        if not current[0].trusted:
+            changed()
+        saved = db.get(ReceivedGift, body.ref)
+        if saved:
+            db.refresh(current[2], with_for_update={"read": True})
+            if (
+                current[2].account_id != current[1].account_id
+                or saved.owner != current[2].person_id
+            ):
+                changed()
+            data = unpack(copy_cipher, saved)
+            if str(body.family) != data["family"] or str(body.recipient) != data["recipient"]:
+                changed()
+            if body.action == "archive":
+                return GiftReceipt(ref=body.ref, pages=data["pages"])
+            if (
+                sorted(chosen) != sorted(p["digest"] for p in data["pages"])
+                or body.proof != data["proof"]
+            ):
+                changed()
+            return GiftReceipt(ref=body.ref)
+        if body.action == "archive":
+            changed()
     scope = locked_roster(db, body.family, current)
     me = scope[2].member_ref
     cipher = AESGCM(hmac.digest(request.app.state.key, b"gift-preview-v1", "sha256"))
+    if body.action == "letter":
+        return send_letter(db, scope, body, cipher)
     if body.action == "send":
         entries = {e.digest: e.stamp for e in body.entries}
         if (
@@ -565,6 +752,8 @@ def gift_invite(
         invite = db.get(Invitation, body.ref, with_for_update=True)
         if not invite or invite.family != body.family or invite.recipient != body.recipient:
             changed()
+        if invite.state == "delivered":
+            changed()
         if body.action == "withdraw":
             if me != invite.author:
                 changed()
@@ -578,16 +767,42 @@ def gift_invite(
                     changed()
                 return GiftReceipt(ref=invite.ref)
             items = checked_entries(db, scope, invite)
-            if body.action == "view":
-                data = invite.payload
-                values = json.loads(cipher.decrypt(data[:12], data[12:], invite.ref.encode()))
-                return GiftReceipt(
-                    ref=invite.ref,
-                    pages=[
-                        GiftPage(kind=i.kind, occurred=i.occurred, value=values[k])
-                        for k, i in items.items()
-                    ],
+            if body.action in ("view", "accept"):
+                pages = pages_for(db, scope, invite, items, cipher)
+                proof = hmac.digest(
+                    request.app.state.key,
+                    (
+                        "preview:"
+                        + invite.ref
+                        + str(current[2].person_id)
+                        + json.dumps([p.model_dump() for p in pages])
+                    ).encode(),
+                    "sha256",
+                ).hex()
+                if body.action == "view":
+                    return GiftReceipt(ref=invite.ref, pages=pages, proof=proof)
+                selected = [p.model_dump() for p in pages if p.digest in chosen]
+                if (
+                    not selected
+                    or len(selected) != len(chosen)
+                    or not hmac.compare_digest(body.proof, proof)
+                ):
+                    changed()
+                archive = {
+                    "family": str(invite.family),
+                    "recipient": str(me),
+                    "proof": proof,
+                    "pages": selected,
+                }
+                db.add(
+                    ReceivedGift(
+                        ref=invite.ref,
+                        owner=current[2].person_id,
+                        payload=seal(copy_cipher, invite.ref, archive),
+                    )
                 )
+                invite.payload = b""
+                invite.state = "delivered"
             if body.action == "later":
                 invite.state = "later"
             if body.action == "decline":

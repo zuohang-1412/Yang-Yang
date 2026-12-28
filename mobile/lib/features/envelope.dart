@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 import 'interests.dart' show validRecording;
 import 'reminders.dart' show vault;
@@ -20,35 +22,62 @@ String get envelopeToday =>
     envelopeClock().toLocal().toIso8601String().substring(0, 10);
 Future<bool> envelopesDue(IdentityRepository repo, String owner) async {
   final raw = await vault.read(key: envelopeKey(owner));
-  if (raw == null ||
-      !(jsonDecode(raw) as List).any(
-        (r) => Envelope.decode(r).status(envelopeToday) == '到期',
-      )) {
-    return false;
-  }
-  await repo.authenticatedOwner(owner, (api, t) => api.childWorks(t));
-  return await repo.diaryOwner() == owner;
+  if (raw == null) return false;
+  final due = (jsonDecode(raw) as List)
+      .map((a) => Envelope.decode(a))
+      .where((e) => e.status(envelopeToday) == '到期')
+      .toList();
+  if (due.isEmpty) return false;
+  final board = await repo.authenticatedOwner(
+    owner,
+    (api, t) => api.giftBoard(t),
+  );
+  final sent = board.invitations
+      .where((n) => n.outgoing && n.envelope.isNotEmpty)
+      .map((n) => n.envelope)
+      .toSet();
+  return await repo.diaryOwner() == owner &&
+      due.any((e) => !sent.contains(e.id));
 }
 
 class Envelope {
-  const Envelope(this.kind, this.body, this.day, [this.review = '']);
-  final String kind, body, day, review;
+  const Envelope(
+    this.kind,
+    this.body,
+    this.day, [
+    this.review = '',
+    this.id = '',
+  ]);
+  final String kind, body, day, review, id;
   String status(String today) => body.isEmpty
       ? '已撤回'
       : day.compareTo(today) <= 0
       ? '到期'
       : '草稿';
-  Envelope reschedule(String date) => Envelope(kind, body, date);
-  Envelope withdraw() => Envelope(kind, '', day);
+  Envelope reschedule(String date) => Envelope(kind, body, date, '', id);
+  Envelope withdraw() => Envelope(kind, '', day, '', id);
   Envelope confirm(String reader, String today) {
     if (status(today) != '到期' || reader.isEmpty) throw StateError('请重新核对');
-    return Envelope(kind, body, day, reader);
+    final rng = Random.secure();
+    return Envelope(
+      kind,
+      body,
+      day,
+      reader,
+      id.isEmpty
+          ? List.generate(
+              16,
+              (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+            ).join()
+          : id,
+    );
   }
 
   bool matches(String reader) =>
       body.isNotEmpty && reader.isNotEmpty && review == reader;
-  List<String> toJson() => [kind, body, day, review];
-  factory Envelope.decode(List<dynamic> a) => Envelope(a[0], a[1], a[2], a[3]);
+  List<String> toJson() => [kind, body, day, review, id];
+  factory Envelope.decode(List<dynamic> a) =>
+      Envelope(a[0], a[1], a[2], a[3], a.length > 4 ? a[4] : '');
 }
 
 class Envelopes extends StatefulWidget {
@@ -66,6 +95,36 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
   String get keyName => envelopeKey(widget.owner);
   String get today => envelopeToday;
   String day = '', kind = '文字', message = '', raw = '[]';
+  Map<String, GiftNotice> sent = {};
+  Future<void> loadStatus(bool Function() live) async {
+    final board = await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.giftBoard(t),
+    );
+    if (live()) {
+      sent = {
+        for (final n in board.invitations)
+          if (n.outgoing && n.envelope.isNotEmpty) n.envelope: n,
+      };
+    }
+  }
+
+  Future<void> recall(GiftNotice n) => run((live) async {
+    await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.giftInvite(
+        GiftInvite(
+          family: n.family,
+          recipient: n.recipient,
+          ref: n.ref,
+          action: 'withdraw',
+        ),
+        t,
+      ),
+    );
+    if (live()) await loadStatus(live);
+    if (live()) reset();
+  });
   List<Envelope> rows = [];
   List<String> readers = [];
   int? selected;
@@ -185,8 +244,11 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
     if (!live()) return;
     raw = value;
     rows = [for (final a in jsonDecode(raw)) Envelope.decode(a)];
+    if (rows.any((r) => r.id.isNotEmpty)) await loadStatus(live);
+    if (!live()) return;
     day = today;
     ready = true;
+    if (sent.isNotEmpty) envelopeChanges.value++;
   });
   bool valid(String d) {
     final parsed = DateTime.tryParse(d);
@@ -317,6 +379,43 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
     selected = i;
     readers = options;
   });
+  Future<void> send(int index, Envelope item, String reader) =>
+      run((live) async {
+        final latest = await verify();
+        if (!live()) return;
+        if (selected != index ||
+            !identical(item, rows[index]) ||
+            !item.matches(reader) ||
+            !latest.contains(reader) ||
+            item.status(today) != '到期' ||
+            await vault.read(key: keyName) != raw) {
+          throw StateError('请重新核对');
+        }
+        if (!live()) return;
+        final who = WorkReader.fromJson(jsonDecode(reader));
+        await widget.repo.authenticatedOwner(
+          widget.owner,
+          (api, t) => api.giftInvite(
+            GiftInvite(
+              family: who.family,
+              recipient: who.parentMember,
+              action: 'letter',
+              requestId: item.id,
+              readers: [who],
+              kind: item.kind,
+              due: item.day,
+              content: item.body,
+            ),
+            t,
+          ),
+        );
+        if (!live()) return;
+        reset();
+        await loadStatus(live);
+        if (!live()) return;
+        envelopeChanges.value++;
+        message = '发送请求已处理，请在家人选礼查看或撤回邀请。同一封信不会重复发送。';
+      });
   VoidCallback confirmAction(int i, Envelope item, String reader) {
     final ticket = epoch;
     return () {
@@ -356,7 +455,9 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
                   const Text('仅本人在这台设备联网核验后查看。到期在此提醒，不自动发送。'),
                   if (message.isNotEmpty) Text(message),
                   if (ready) ...[
-                    if (rows.any((r) => r.status(day) == '到期'))
+                    if (rows.any(
+                      (r) => !sent.containsKey(r.id) && r.status(day) == '到期',
+                    ))
                       const Text('有信到期，请重新核对内容、账号和对方意愿'),
                     TextField(
                       controller: date,
@@ -390,26 +491,50 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
                     ),
                     for (final (i, r) in rows.indexed) ...[
                       const Divider(),
-                      Text('${r.kind} · ${r.day} · ${r.status(day)}'),
+                      Text(
+                        '${r.kind} · ${r.day} · ${sent.containsKey(r.id) ? (r.body.isEmpty ? '本机已清除' : '已发邀请') : r.status(day)}',
+                      ),
+                      if (r.id.isNotEmpty) Text('信封编号 ${r.id.substring(0, 8)}'),
+                      if (sent[r.id] case final n?) ...[
+                        Text(
+                          '${n.due} · ${n.peer} · ${n.withdrawn
+                              ? "邀请已撤回"
+                              : n.delivered
+                              ? "已交付"
+                              : "待接收"}',
+                        ),
+                        if (!n.withdrawn && !n.delivered)
+                          TextButton(
+                            onPressed: () => recall(n),
+                            child: Text('撤回邀请 · ${n.envelope.substring(0, 8)}'),
+                          ),
+                      ],
                       if (r.body.isNotEmpty) ...[
-                        const Text('未发出邀请'),
+                        const Text('本机原件 · 清除本机内容不会撤回邀请'),
                         Wrap(
                           children: [
-                            TextButton(
-                              onPressed: () => save(
-                                r.reschedule(date.text.trim()),
-                                index: i,
+                            if (!sent.containsKey(r.id))
+                              TextButton(
+                                onPressed: () => save(
+                                  r.reschedule(date.text.trim()),
+                                  index: i,
+                                ),
+                                child: const Text('改期'),
                               ),
-                              child: const Text('改期'),
-                            ),
                             TextButton(
                               onPressed: () => save(r.withdraw(), index: i),
-                              child: const Text('撤回并清除内容'),
+                              child: Text(
+                                sent.containsKey(r.id) ? '仅清除本机原件' : '撤回并清除内容',
+                              ),
                             ),
                             if (r.status(day) == '到期')
                               TextButton(
                                 onPressed: () => review(i),
-                                child: const Text('核对内容与收信人'),
+                                child: Text(
+                                  sent.containsKey(r.id)
+                                      ? '查看本机原件'
+                                      : '核对内容与收信人',
+                                ),
                               ),
                           ],
                         ),
@@ -437,20 +562,32 @@ class _EnvelopesState extends State<Envelopes> with WidgetsBindingObserver {
                               child: const Text('播放核对'),
                             ),
                           ],
-                          const Text('请先向对方核实当前账号和意愿。仅记录本机核对结果。'),
-                          for (final reader in readers)
-                            OutlinedButton(
-                              onPressed: confirmAction(i, r, reader),
-                              child: Text(
-                                '${r.matches(reader) ? '已核对' : '确认'} · ${jsonDecode(reader)['nickname']} · ${jsonDecode(reader)['publicId']}',
+                          if (!sent.containsKey(r.id)) ...[
+                            const Text('请先向对方核实当前账号和意愿。核对后需另行发送。'),
+                            for (final reader in readers)
+                              OutlinedButton(
+                                onPressed: confirmAction(i, r, reader),
+                                child: Text(
+                                  '${r.matches(reader) ? '已核对' : '确认'} · ${jsonDecode(reader)['home']} · ${jsonDecode(reader)['nickname']} · ${jsonDecode(reader)['publicId']}',
+                                ),
                               ),
-                            ),
-                          for (final reason in ['已换号', '关系变化', '对方拒收'])
-                            TextButton(
-                              onPressed: () =>
-                                  save(r.reschedule(r.day), index: i),
-                              child: Text('$reason，停止核对'),
-                            ),
+                            for (final reader in readers)
+                              if (r.id.isNotEmpty &&
+                                  !sent.containsKey(r.id) &&
+                                  r.matches(reader))
+                                FilledButton(
+                                  onPressed: () => send(i, r, reader),
+                                  child: Text(
+                                    '向 ${jsonDecode(reader)['publicId']} 发出未来信邀请',
+                                  ),
+                                ),
+                            for (final reason in ['已换号', '关系变化', '对方拒收'])
+                              TextButton(
+                                onPressed: () =>
+                                    save(r.reschedule(r.day), index: i),
+                                child: Text('$reason，停止核对'),
+                              ),
+                          ],
                         ],
                       ],
                     ],

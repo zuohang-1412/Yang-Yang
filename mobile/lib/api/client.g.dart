@@ -4572,14 +4572,19 @@ final class GiftAction {
 
 final class GiftBoard {
   const GiftBoard({
+    this.archives = const [],
     this.invitations = const [],
     required this.homes,
     required this.items,
   });
+  final List<GiftNotice> archives;
   final List<GiftNotice> invitations;
   final List<GiftHome> homes;
   final List<GiftItem> items;
   factory GiftBoard.fromJson(Map<String, dynamic> data) => GiftBoard(
+    archives: ((data['archives'] ?? const []) as List)
+        .map((item) => GiftNotice.fromJson(item as Map<String, dynamic>))
+        .toList(),
     invitations: ((data['invitations'] ?? const []) as List)
         .map((item) => GiftNotice.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -4591,6 +4596,7 @@ final class GiftBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'archives': archives.map((item) => item.toJson()).toList(),
     'invitations': invitations.map((item) => item.toJson()).toList(),
     'homes': homes.map((item) => item.toJson()).toList(),
     'items': items.map((item) => item.toJson()).toList(),
@@ -4625,6 +4631,12 @@ final class GiftInvite {
     required this.family,
     required this.recipient,
     required this.action,
+    this.proof = '',
+    this.selected = '',
+    this.readers = const [],
+    this.kind = '',
+    this.due = '',
+    this.content = '',
     this.ref = '',
     this.requestId = '',
     this.entries = const [],
@@ -4633,6 +4645,12 @@ final class GiftInvite {
   final String family;
   final String recipient;
   final String action;
+  final String proof;
+  final String selected;
+  final List<WorkReader> readers;
+  final String kind;
+  final String due;
+  final String content;
   final String ref;
   final String requestId;
   final List<GiftUpload> entries;
@@ -4641,6 +4659,14 @@ final class GiftInvite {
     family: data['family'] as String,
     recipient: data['recipient'] as String,
     action: data['action'] as String,
+    proof: (data['proof'] ?? '') as String,
+    selected: (data['selected'] ?? '') as String,
+    readers: ((data['readers'] ?? const []) as List)
+        .map((item) => WorkReader.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    kind: (data['kind'] ?? '') as String,
+    due: (data['due'] ?? '') as String,
+    content: (data['content'] ?? '') as String,
     ref: (data['ref'] ?? '') as String,
     requestId: (data['requestId'] ?? '') as String,
     entries: ((data['entries'] ?? const []) as List)
@@ -4652,6 +4678,12 @@ final class GiftInvite {
     'family': family,
     'recipient': recipient,
     'action': action,
+    'proof': proof,
+    'selected': selected,
+    'readers': readers.map((item) => item.toJson()).toList(),
+    'kind': kind,
+    'due': due,
+    'content': content,
     'ref': ref,
     'requestId': requestId,
     'entries': entries.map((item) => item.toJson()).toList(),
@@ -4741,6 +4773,10 @@ final class GiftMember {
 
 final class GiftNotice {
   const GiftNotice({
+    this.delivered = false,
+    this.envelope = '',
+    this.due = '',
+    this.withdrawn = false,
     required this.ref,
     required this.family,
     required this.recipient,
@@ -4749,6 +4785,10 @@ final class GiftNotice {
     required this.outgoing,
     required this.later,
   });
+  final bool delivered;
+  final String envelope;
+  final String due;
+  final bool withdrawn;
   final String ref;
   final String family;
   final String recipient;
@@ -4757,6 +4797,10 @@ final class GiftNotice {
   final bool outgoing;
   final bool later;
   factory GiftNotice.fromJson(Map<String, dynamic> data) => GiftNotice(
+    delivered: (data['delivered'] ?? false) as bool,
+    envelope: (data['envelope'] ?? '') as String,
+    due: (data['due'] ?? '') as String,
+    withdrawn: (data['withdrawn'] ?? false) as bool,
     ref: data['ref'] as String,
     family: data['family'] as String,
     recipient: data['recipient'] as String,
@@ -4766,6 +4810,10 @@ final class GiftNotice {
     later: data['later'] as bool,
   );
   Map<String, dynamic> toJson() => {
+    'delivered': delivered,
+    'envelope': envelope,
+    'due': due,
+    'withdrawn': withdrawn,
     'ref': ref,
     'family': family,
     'recipient': recipient,
@@ -4778,19 +4826,35 @@ final class GiftNotice {
 
 final class GiftPage {
   const GiftPage({
+    required this.digest,
+    required this.author,
+    required this.recorder,
+    required this.source,
     required this.kind,
     required this.occurred,
     required this.value,
   });
+  final String digest;
+  final String author;
+  final String recorder;
+  final String source;
   final String kind;
   final String occurred;
   final String value;
   factory GiftPage.fromJson(Map<String, dynamic> data) => GiftPage(
+    digest: data['digest'] as String,
+    author: data['author'] as String,
+    recorder: data['recorder'] as String,
+    source: data['source'] as String,
     kind: data['kind'] as String,
     occurred: data['occurred'] as String,
     value: data['value'] as String,
   );
   Map<String, dynamic> toJson() => {
+    'digest': digest,
+    'author': author,
+    'recorder': recorder,
+    'source': source,
     'kind': kind,
     'occurred': occurred,
     'value': value,
@@ -4806,16 +4870,23 @@ final class GiftPerson {
 }
 
 final class GiftReceipt {
-  const GiftReceipt({required this.ref, this.pages = const []});
+  const GiftReceipt({
+    this.proof = '',
+    required this.ref,
+    this.pages = const [],
+  });
+  final String proof;
   final String ref;
   final List<GiftPage> pages;
   factory GiftReceipt.fromJson(Map<String, dynamic> data) => GiftReceipt(
+    proof: (data['proof'] ?? '') as String,
     ref: data['ref'] as String,
     pages: ((data['pages'] ?? const []) as List)
         .map((item) => GiftPage.fromJson(item as Map<String, dynamic>))
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'proof': proof,
     'ref': ref,
     'pages': pages.map((item) => item.toJson()).toList(),
   };
