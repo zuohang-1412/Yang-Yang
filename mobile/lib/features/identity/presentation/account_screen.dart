@@ -20,6 +20,7 @@ import '../../diary.dart';
 import '../../diary_store.dart' show serverRecordsEnabled;
 import '../../timeline.dart';
 import '../../family_gift.dart';
+import '../../take_story.dart';
 import '../../reminders.dart' show ReminderBell;
 import '../../startup/presentation/startup_screen.dart';
 import 'home.dart';

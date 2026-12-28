@@ -4935,19 +4935,23 @@ final class GiftSigner {
     required this.name,
     required this.mine,
     required this.allowed,
+    this.exportAllowed = false,
   });
   final String name;
   final bool mine;
   final bool allowed;
+  final bool exportAllowed;
   factory GiftSigner.fromJson(Map<String, dynamic> data) => GiftSigner(
     name: data['name'] as String,
     mine: data['mine'] as bool,
     allowed: data['allowed'] as bool,
+    exportAllowed: (data['exportAllowed'] ?? false) as bool,
   );
   Map<String, dynamic> toJson() => {
     'name': name,
     'mine': mine,
     'allowed': allowed,
+    'exportAllowed': exportAllowed,
   };
 }
 

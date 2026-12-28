@@ -6174,6 +6174,8 @@
               "healthAllow",
               "allow",
               "revoke",
+              "allowExport",
+              "revokeExport",
               "preview",
               "confirm"
             ],
@@ -6326,6 +6328,7 @@
               "check",
               "accept",
               "archive",
+              "export",
               "letter"
             ],
             "title": "Action",
@@ -6741,6 +6744,11 @@
         "properties": {
           "allowed": {
             "title": "Allowed",
+            "type": "boolean"
+          },
+          "exportAllowed": {
+            "default": false,
+            "title": "Exportallowed",
             "type": "boolean"
           },
           "mine": {

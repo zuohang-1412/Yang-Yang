@@ -229,6 +229,27 @@ def test_health_subject_guardians_and_photo_union(client, engine):
     request(kid, "view", 409, ref=ref)
     request(kid, "accept", 409, **take)
     request(a, "send", 409, **send)
+    # Adult recipient is one guardian. Both guardians and the named child
+    # independently decide whether this exact health copy may be exported.
+    base["recipient"] = invitation["recipient"] = peer
+    item = act(a, "register", **details, subject=child)
+    for signer in (a, b, kid):
+        item = act(signer, "healthAllow", stamp=item["stamp"])
+    send["entries"][0]["stamp"] = item["stamp"]
+    health = request(a, "send", 200, **send)["ref"]
+    view = request(b, "view", 200, ref=health)
+    request(b, "accept", 200, ref=health, proof=view["proof"], selected=base["digest"])
+    for signer in (b, kid, a):
+        assert not request(b, "export", 200, ref=health)["pages"]
+        item = act(signer, "allowExport", stamp=item["stamp"])
+    assert len(item["signers"]) == 3
+    for signer in (a, b, kid):
+        assert request(b, "export", 200, ref=health)["pages"] == view["pages"]
+        item = act(signer, "revokeExport", stamp=item["stamp"])
+        assert not request(b, "export", 200, ref=health)["pages"]
+        assert request(b, "archive", 200, ref=health)["pages"] == view["pages"]
+        item = act(signer, "allowExport", stamp=item["stamp"])
+    base["recipient"] = child
     photo = {"kind": "影像", "digest": "f" * 64, "occurred": "2025-01-01"}
     act(a, "register", 409, **photo)
     item = act(a, "register", **photo, people=[{"ref": peer}])
@@ -349,6 +370,26 @@ def test_invitation_response(client, engine):
     assert copies == [p for p in preview["pages"] if p["value"] == "旧信"]
     assert copies[0]["author"] == a["profile"]["nickname"]
     assert len(board(b)["archives"]) == 1
+    # Accepting and retaining the copy is distinct from exporting it.
+    call(a, "export", 409, ref=ref)
+    assert not call(b, "export", ref=ref)["pages"]
+
+    def export_vote(action):
+        current = next(i for i in board(a)["items"] if i["digest"] == key)
+        args = revoke | {"action": action, "stamp": current["stamp"]}
+        denied = client.post(url, headers=bearer(b), json=args)
+        assert denied.status_code == 409
+        assert client.post(url, headers=bearer(a), json=args).status_code == 200
+
+    export_vote("allowExport")
+    assert call(b, "export", ref=ref)["pages"] == copies
+    with ThreadPoolExecutor(2) as pool:
+        read = pool.submit(call, b, "export", ref=ref)
+        cancel = pool.submit(export_vote, "revokeExport")
+        assert read.result()["pages"] in ([], copies)
+        cancel.result()
+    assert not call(b, "export", ref=ref)["pages"]
+    assert call(b, "archive", ref=ref)["pages"] == copies
     race = send(entries[:1])
     with ThreadPoolExecutor(2) as pool:
         withdraw = pool.submit(call, a, "withdraw", ref=race)
@@ -363,6 +404,20 @@ def test_invitation_response(client, engine):
     call(b, "view", 409, ref=race)
     assert not board(b)["invitations"]
     assert identity() == original
+    export_vote("allowExport")
+    assert call(b, "export", ref=ref)["pages"] == copies
+    from .test_child_roles import actor_id
+
+    with engine.begin() as conn:
+        aid = actor_id(conn, b)
+        conn.execute(
+            text("update device_sessions set trusted=false where account_id=:aid"), {"aid": aid}
+        )
+    call(b, "export", 409, ref=ref)
+    with engine.begin() as conn:
+        conn.execute(
+            text("update device_sessions set trusted=true where account_id=:aid"), {"aid": aid}
+        )
     # Retire the old family membership reference without changing the permanent person.
     with engine.begin() as conn:
         assert (
@@ -373,6 +428,7 @@ def test_invitation_response(client, engine):
             == 1
         )
     assert board(b)["archives"][0]["ref"] == ref
+    assert not call(b, "export", ref=ref)["pages"]
     assert call(b, "archive", ref=ref)["pages"] == copies
     call(b, "accept", **take)
     call(b, "view", 409, ref=ref)

@@ -783,6 +783,22 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                   : '单独同意健康资料转交',
             ),
           ),
+          TextButton(
+            onPressed: () => submit(
+              GiftAction(
+                creator: i.creator,
+                family: i.family,
+                recipient: i.recipient,
+                digest: i.digest,
+                action: self.exportAllowed ? 'revokeExport' : 'allowExport',
+                stamp: i.stamp,
+              ),
+            ),
+            child: Text(
+              self.exportAllowed ? '撤销${i.kind}导出许可' : '单独同意导出${i.kind}',
+            ),
+          ),
+          const Text('仅允许收礼人导出已接收的这一件。需每位相关人员同意，撤销无法收回已另存文件。'),
           if (i.mine && i.ready)
             CheckboxListTile(
               title: Text('选入${i.kind}'),
