@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,7 @@ Future<void> openFamily(
   WidgetTester tester,
   Future<Response> Function(Request) handler, {
   String entry = '家人',
+  List<Map<String, String>> spaces = const [],
 }) async {
   FlutterSecureStorage.setMockInitialValues({
     IdentityRepository.sessionKey: 'demo',
@@ -27,6 +30,9 @@ Future<void> openFamily(
   var overview = true;
   var readingInvites = false;
   final client = MockClient((request) async {
+    if (request.method == 'GET' && request.url.path == '/v1/spaces') {
+      return Response.bytes(utf8.encode(jsonEncode({'items': spaces})), 200);
+    }
     // 首页恢复时独立核对分龄，不消耗家庭子页面的模拟响应。
     if (request.method == 'GET' &&
         request.url.path == '/v1/bindings/age-mode') {

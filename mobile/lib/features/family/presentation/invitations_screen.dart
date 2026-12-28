@@ -31,6 +31,7 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   String? _homeId;
+  List<LocalFamily> _otherHomes = [];
 
   List<FamilyOverview> get _active =>
       _homes.where((h) => !_solo.contains(h.familyId)).toList();
@@ -102,7 +103,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
         'roster_changed' => '成员名单有变化，请刷新后重新核对。',
         'already_partners' => '你们已是伴侣，请刷新查看小家。',
         'already_invited' => '你已发送过邀请，请等待对方确认。',
-        'partner_unavailable' => '暂时无法邀请这个账号，请核对完整 ID。',
+        'partner_unavailable' => '请核对完整 ID。双方须成年并结束代管才能建家。',
         'network' => '暂时无法连接。可稍后重试或刷新列表核对结果。',
         _ => '操作未完成，请刷新后重试。',
       };
@@ -125,6 +126,9 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       throw const ApiFailure('sign_in_required');
     }
     final result = await repo.list();
+    final spaces = await identity.authenticated(
+      (api, token) => api.localFamilies(token),
+    );
     final solo = await soloHouseholds(identity, owner, result.families);
     if (!mounted || _revision != IdentityRepository.sessionRevision.value) {
       return;
@@ -134,12 +138,17 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _items = result.invites;
     _history = result.history;
     _homes = result.families;
+    _otherHomes = spaces.items
+        .where((s) => !_homes.any((home) => home.familyId == s.familyId))
+        .toList();
     _elders = result.elders;
     _joined = result.elderFamilies;
     final active = _active;
-    if (!active.any((h) => h.familyId == _homeId)) {
+    if (!active.any((h) => h.familyId == _homeId) &&
+        !_otherHomes.any((h) => h.familyId == _homeId)) {
       _select(
-        (active.where(_waiting).firstOrNull ?? active.firstOrNull)?.familyId,
+        (active.where(_waiting).firstOrNull ?? active.firstOrNull)?.familyId ??
+            _otherHomes.firstOrNull?.familyId,
       );
     }
   }
@@ -326,6 +335,15 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
           children: [
             const Text('切换家庭', style: Leaf.title),
             const SizedBox(height: 12),
+            for (final space in _otherHomes)
+              ListTile(
+                title: Text(space.name),
+                subtitle: Text('编号 ${space.familyId.substring(0, 6)}'),
+                trailing: space.familyId == _homeId
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.pop(c, space.familyId),
+              ),
             for (final home in _active)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -355,7 +373,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
         _revision != IdentityRepository.sessionRevision.value) {
       return;
     }
-    if (_active.any((h) => h.familyId == next)) {
+    if (_active.any((h) => h.familyId == next) ||
+        _otherHomes.any((h) => h.familyId == next)) {
       setState(() => _select(next));
       _scrollToTop();
     }
@@ -443,9 +462,12 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   Widget build(BuildContext context) {
     ref.watch(invitationProvider);
     final active = _active;
-    final current =
-        active.where((h) => h.familyId == _homeId).firstOrNull ??
-        active.firstOrNull;
+    final count = active.length + _otherHomes.length;
+    final space = _otherHomes.where((h) => h.familyId == _homeId).firstOrNull;
+    final current = space != null
+        ? null
+        : active.where((h) => h.familyId == _homeId).firstOrNull ??
+              active.firstOrNull;
     final otherWaiting = active
         .where((h) => h.familyId != _homeId && _waiting(h))
         .length;
@@ -525,14 +547,14 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                   e.status == 'pending',
                             ))
                               _elder(e),
-                            if (active.length > 1)
+                            if (count > 1)
                               Row(
                                 children: [
                                   Expanded(
                                     child: Text(
                                       otherWaiting > 0
                                           ? '另有 $otherWaiting 个家庭有邀请'
-                                          : '我的家庭 · ${active.length}',
+                                          : '我的家庭 · $count',
                                       style: Leaf.caption,
                                     ),
                                   ),
@@ -545,6 +567,13 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                     label: const Text('切换家庭'),
                                   ),
                                 ],
+                              ),
+                            if (space != null)
+                              ListTile(
+                                title: Text(space.name),
+                                subtitle: Text(
+                                  '普通成员 · ${space.names}\n仅显示你有权查看的成员。',
+                                ),
                               ),
                             if (current != null) _card(current),
                             if (current != null &&

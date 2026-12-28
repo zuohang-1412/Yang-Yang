@@ -34,22 +34,44 @@ Map<String, Object> _family(String id, String name, String child) => {
       },
   ],
 };
-Future<void> _open(WidgetTester t, List<Map<String, Object>> homes) =>
-    openFamily(t, (req) async {
-      final data = switch (req.url.path) {
-        '/v1/me' => _me,
-        '/v1/families' => {'items': homes},
-        '/v1/partner-invitations' => {'items': [], 'history': []},
-        '/v1/rosters' ||
-        '/v1/departures' ||
-        '/v1/elder-invitations' ||
-        '/v1/elder-families' ||
-        '/v1/child-roles' => {'items': []},
-        _ => throw StateError(req.url.path),
-      };
-      return Response.bytes(utf8.encode(jsonEncode(data)), 200);
-    });
+Future<void> _open(
+  WidgetTester t,
+  List<Map<String, Object>> homes, {
+  List<Map<String, String>> spaces = const [],
+}) => openFamily(t, (req) async {
+  final data = switch (req.url.path) {
+    '/v1/me' => _me,
+    '/v1/families' => {'items': homes},
+    '/v1/partner-invitations' => {'items': [], 'history': []},
+    '/v1/rosters' ||
+    '/v1/departures' ||
+    '/v1/elder-invitations' ||
+    '/v1/elder-families' ||
+    '/v1/child-roles' => {'items': []},
+    _ => throw StateError(req.url.path),
+  };
+  return Response.bytes(utf8.encode(jsonEncode(data)), 200);
+}, spaces: spaces);
 void main() {
+  testWidgets('只有普通成员原家时直接显示，不提供管理或切换', (t) async {
+    await _open(
+      t,
+      [],
+      spaces: const [
+        {
+          'familyId': 'original',
+          'name': '七人原家',
+          'names': '豆豆',
+          'member': 'local-ref',
+        },
+      ],
+    );
+    expect(find.text('七人原家'), findsOneWidget);
+    expect(find.textContaining('普通成员 · 豆豆'), findsOneWidget);
+    expect(find.text('家庭管理'), findsNothing);
+    expect(find.text('切换家庭'), findsNothing);
+    expect(find.text('邀请伴侣'), findsOneWidget);
+  });
   testWidgets('另一小家有待确认邀请时可直接进入，仍可切换回原家庭', (t) async {
     final pending = _family('bbbbbb02', '我们的小家', '小满');
     final child = (pending['children'] as List).single as Map;

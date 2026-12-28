@@ -69,7 +69,7 @@ class _InviteFormState extends ConsumerState<InviteForm> {
         'self_invitation' => '不能邀请自己，请核对对方的秧秧 ID。',
         'already_partners' => '你们已是伴侣，请返回查看小家。',
         'already_invited' => '你已发送过邀请，请等待对方确认。',
-        'partner_unavailable' => '暂时无法邀请这个账号，请核对完整 ID。',
+        'partner_unavailable' => '请核对完整 ID。双方须成年并结束代管才能建家。',
         'network' => '暂时无法连接。可重试或返回刷新核对结果。',
         _ => '操作未完成，请刷新后重试。',
       };
@@ -150,7 +150,7 @@ class _InviteFormState extends ConsumerState<InviteForm> {
                 Text('邀请${person.nickname}成为伴侣？', style: Leaf.title),
                 const SizedBox(height: 10),
                 const Text(
-                  '对方同意后，你们会一起新建一个小家。已有家庭会保留，不会合并。私人记录不会自动共享。',
+                  '对方同意后，你们会一起新建一个小家。已有家庭会保留，不会合并。私人记录不会自动共享。沿用原账号和档案，不用先收礼或导出。原家成员、历史附件和授权不会带入新家。',
                   style: Leaf.caption,
                 ),
                 if (_error case final message?)
