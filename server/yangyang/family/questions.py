@@ -1,7 +1,7 @@
 import hmac
 import json
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model, Problem
 
 from .models import (
+    Appointment,
     CoupleNote,
     CoupleWish,
     DailyChoice,
@@ -589,6 +590,97 @@ def seedling(
         options=[] if earned() else options,
         earned=earned(),
         decorated=row.decorated,
+    )
+    db.commit()
+    return board
+
+
+class AppointmentEdit(PhotoScope):
+    relation: UUID
+    revision: int
+    action: Literal["read", "send", "withdraw", "ring", "mute", "close", "claim"]
+    due: int
+    kind: Literal["wake", "meet"]
+
+
+class AppointmentBoard(Model):
+    relation: UUID
+    revision: int
+    mine: bool
+    kind: str
+    due: int
+    mode: str
+    deliver: bool
+    ready: bool
+
+
+def appointment_now():
+    return int(datetime.now(UTC).timestamp())
+
+
+@router.post("/appointment", operation_id="coupleAppointment")
+def appointment(body: AppointmentEdit, current: Current, db: DB) -> AppointmentBoard:
+    relation, _, me, peer, _, _ = context(body, current, db)
+    row = db.get(Appointment, relation)
+    denied = HTTPException(403, "partner_unavailable")
+    stale = HTTPException(409, "appointment_changed")
+    if relation != body.relation or (row and {row.author, row.recipient} != {me, peer}):
+        raise denied
+    revision = row.revision if row else 0
+    action = body.action
+    if action != "read" and body.revision != revision:
+        raise stale
+    now = appointment_now()
+    deliver = False
+    if action == "send":
+        if not now < body.due <= min(now + 30 * 86400, 2147483647) or (
+            row and row.mode != "withdrawn" and now < row.due + 60
+        ):
+            raise stale
+        if not row:
+            row = Appointment(relation=relation)
+            db.add(row)
+        row.author, row.recipient = me, peer
+        row.kind, row.due, row.mode = body.kind, body.due, "pending"
+        row.author_sent = row.recipient_sent = False
+        row.revision = revision + 1
+    elif action not in ("read", "claim"):
+        if not row or row.mode == "withdrawn" or now >= row.due:
+            raise stale
+        if (action == "withdraw") != (row.author == me):
+            raise denied
+        if row.mode == "close" and action != "withdraw":
+            raise stale
+        row.mode = "withdrawn" if action == "withdraw" else action
+        row.revision += 1
+
+    mode = row.mode if row else "empty"
+    if row and now >= row.due + 60:
+        mode = "expired"
+    mine = bool(row and row.author == me)
+    ready = bool(
+        row
+        and row.due <= now < row.due + 60
+        and mode != "withdrawn"
+        and (not row.author_sent if mine else mode in ("mute", "ring") and not row.recipient_sent)
+    )
+    # Claim once under the family lock, even if the response is lost.
+    if action == "claim" and ready:
+        if mine:
+            row.author_sent = True
+        else:
+            row.recipient_sent = True
+        deliver = True
+    visible = mode not in ("empty", "withdrawn", "expired")
+    board = AppointmentBoard(
+        relation=relation,
+        revision=row.revision if row else 0,
+        mine=mine,
+        kind=row.kind if visible else "",
+        due=row.due if visible else 0,
+        mode=mode,
+        ready=ready and not deliver,
+        deliver=deliver,
     )
     db.commit()
     return board

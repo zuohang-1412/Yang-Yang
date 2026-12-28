@@ -12,6 +12,7 @@ import 'partnership.dart';
 import 'wedding.dart';
 import 'notes.dart';
 import 'seedling.dart';
+import 'appointment.dart';
 import 'questions.dart';
 import 'wishes.dart';
 import 'elder_invitation_screen.dart';
@@ -729,6 +730,22 @@ class _RosterState extends ConsumerState<RosterScreen> {
                                 ),
                               ),
                               note: '一起解锁贴纸，装饰两个人的封面',
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            FamilyLink(
+                              Icons.alarm,
+                              '相约提醒',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => AppointmentPage(
+                                    overview.familyId,
+                                    partner.profile,
+                                    ref.read(identityProvider),
+                                  ),
+                                ),
+                              ),
+                              note: '叫醒或见面，由对方决定是否提醒',
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             PartnershipPanel(

@@ -16,6 +16,7 @@ from yangyang.identity.schema import Model, Problem, Profile
 
 from .elder_models import ElderLink
 from .models import (
+    Appointment,
     ArchiveMark,
     CoupleGrant,
     CoupleWish,
@@ -508,6 +509,7 @@ def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> Par
             pair.second_stopped = pair.second_stopped or now
         db.execute(delete(DailyChoice).where(DailyChoice.relation == pair.invitation_id))
         db.execute(delete(CoupleWish).where(CoupleWish.relation == pair.invitation_id))
+        db.execute(delete(Appointment).where(Appointment.relation == pair.invitation_id))
         revoke = update(CoupleGrant).where(
             CoupleGrant.family == home.family_id,
             CoupleGrant.relation == pair.invitation_id,

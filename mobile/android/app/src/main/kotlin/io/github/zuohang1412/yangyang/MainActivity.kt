@@ -478,6 +478,10 @@ class MainActivity : FlutterFragmentActivity() {
                         call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
                     "courseRegistrations" -> result.success(CourseAlarms(this).registrations())
                     "courseReminders" -> result.success(CourseAlarms(this).pending())
+                    "clearAppointment" -> { AppointmentAlerts(this).clear(); result.success(null) }
+                    "appointmentStatus" -> result.success(AppointmentAlerts(this).status())
+                    "showAppointment" -> result.success(AppointmentAlerts(this).submit(
+                        call.argument<Boolean>("silent") ?: true, call.argument<Number>("end")?.toLong() ?: 0))
                     "clearCourses" -> { CourseAlarms(this).clear(); result.success(null) }
                     "authorized" -> result.success(manager.areNotificationsEnabled())
                     "request" -> {
