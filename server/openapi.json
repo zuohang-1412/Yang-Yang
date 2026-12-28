@@ -10775,9 +10775,19 @@
             "title": "Grants",
             "type": "array"
           },
+          "hasMemorial": {
+            "default": false,
+            "title": "Hasmemorial",
+            "type": "boolean"
+          },
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "privateLetter": {
+            "default": false,
+            "title": "Privateletter",
+            "type": "boolean"
           },
           "ref": {
             "title": "Ref",
@@ -10786,6 +10796,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "unavailable": {
+            "default": false,
+            "title": "Unavailable",
+            "type": "boolean"
           },
           "version": {
             "title": "Version",
@@ -10807,6 +10822,11 @@
       "MuseumPeer": {
         "additionalProperties": false,
         "properties": {
+          "memorial": {
+            "default": false,
+            "title": "Memorial",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -10833,6 +10853,11 @@
         "properties": {
           "action": {
             "enum": [
+              "memorial",
+              "visit",
+              "dedicate",
+              "undedicate",
+              "clear_memorial",
               "list",
               "manage",
               "create",

@@ -13,7 +13,7 @@ from .test_child_roles import actor_id
 from .test_new_home import register
 
 
-def test_museum(client, engine):
+def test_museum(client, engine, monkeypatch):
     editor, speaker, stranger = users = [register(client, n) for n in range(9911, 9914)]
     with Session(engine) as db:
         people = [db.scalar(select(Person).filter_by(account_id=actor_id(db, u))) for u in users]
@@ -82,6 +82,83 @@ def test_museum(client, engine):
     def change(action, version):
         return call(editor, action, version=version, peer=peer["ref"], expected=expected)
 
+    from hashlib import sha256
+    from secrets import token_hex
+
+    from yangyang.family.legacy_review import ReviewCase
+    from yangyang.family.review_desk import FIELDS, decide, inspect_case
+
+    story_ref, ref = ref, str(uuid4())
+    call(editor, "create", day="1990-01-01", title="未来信 · 自写故事", story="红色", photo=data)
+    call(editor, "dedicate", 403, version=1, peer=peer["ref"], expected=expected)
+    call(speaker, "memorial", 403)
+    monkeypatch.setenv("YY_REVIEW_DRILL", "1")
+    assert not call(editor, "manage")["items"][-1]["privateLetter"]
+    change("dedicate", 1)
+    secret = token_hex(32)
+    monkeypatch.setenv("YY_DRILL_DESK_HASH", sha256(secret.encode()).hexdigest())
+    assert not call(speaker, "memorial")["items"]
+    assert not call(speaker, "inbox")["items"]
+    call(speaker, "read", 409, version=2)
+    subject = next(
+        p
+        for p in client.post(
+            "/v1/oral-history", headers=bearer(speaker), json={"family": family, "action": "list"}
+        ).json()["peers"]
+        if p["name"].startswith(editor["profile"]["nickname"] + " · ")
+    )
+
+    def intake(action, revision):
+        r = client.post(
+            "/v1/legacy-review",
+            headers=bearer(speaker),
+            json={
+                "family": family,
+                "subject": subject["ref"],
+                "expected": subject["name"],
+                "action": action,
+                "revision": revision,
+                "nonce": str(uuid4()),
+            },
+        )
+        assert r.status_code == 200
+
+    intake("apply", 0)
+    intake("correct", 1)
+    assert not call(speaker, "memorial")["items"]
+    with Session(engine) as db:
+        case = db.scalar(select(ReviewCase).filter_by(family=UUID(family))).ref
+        snapshot = inspect_case(db, secret, case)
+        decide(db, secret, case, snapshot["stamp"], dict.fromkeys(FIELDS, True), {})
+    from yangyang.family.museum import review_memorial
+
+    def verify(version, passed):
+        with Session(engine) as db:
+            review_memorial(
+                db, secret, case, snapshot["stamp"], UUID(ref), version, death_verified=passed
+            )
+
+    assert not call(speaker, "memorial")["items"]
+    verify(2, False)
+    assert not call(speaker, "memorial")["items"]
+    verify(2, True)
+    assert call(speaker, "visit", version=2)["photo"]
+    assert not call(speaker)["items"]
+    assert not call(stranger, "memorial")["items"]
+    call(speaker, "visit", 409, version=2, family=other_id)
+    change("undedicate", 2)
+    assert not call(speaker, "memorial")["items"]
+    call(speaker, "visit", 409, version=3)
+    change("dedicate", 3)
+    assert not call(speaker, "memorial")["items"]
+    verify(4, True)
+    assert call(speaker, "memorial")["items"]
+    intake("object", 3)
+    assert not call(speaker, "memorial")["items"]
+    board = call(editor, "clear_memorial", version=4)
+    assert not any(i["hasMemorial"] for i in board["items"])
+    call(editor, "delete", version=5)
+    ref = story_ref
     change("share", 1)
     assert not call(speaker)["items"]
     assert call(speaker, "inbox")["items"]
@@ -165,9 +242,12 @@ def test_museum(client, engine):
     assert not call(speaker)["items"]
     change("display", 2)
     assert call(speaker, "detail", version=3)["story"] == "画展"
+    change("dedicate", 3)
     with Session(engine) as db:
         db.get(PrivateRecord, (owner, "diary", record)).version += 1
         db.commit()
+    assert call(editor, "manage")["items"][0]["unavailable"]
+    change("undedicate", 4)
     assert not call(editor, "manage")["items"]
     assert not call(speaker)["items"]
     call(speaker, "detail", 409, version=3)
@@ -190,7 +270,8 @@ def test_museum(client, engine):
             )
         db.commit()
     (letter,) = [x for x in call(editor, "manage")["sources"] if "未来信" in x["title"]]
-    call(editor, "link", source=letter["ref"])
+    assert call(editor, "link", source=letter["ref"])["items"][0]["privateLetter"]
+    call(editor, "dedicate", 409, peer=peer["ref"], expected=peer["name"], version=1)
     assert not call(speaker)["items"]
     change("share", 1)
     assert not call(speaker)["items"]

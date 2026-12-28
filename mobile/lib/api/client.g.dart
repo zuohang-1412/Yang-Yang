@@ -7899,6 +7899,9 @@ final class MuseumBoard {
 final class MuseumItem {
   const MuseumItem({
     this.contents = '',
+    this.privateLetter = false,
+    this.unavailable = false,
+    this.hasMemorial = false,
     required this.ref,
     required this.version,
     required this.path,
@@ -7908,6 +7911,9 @@ final class MuseumItem {
     required this.grants,
   });
   final String contents;
+  final bool privateLetter;
+  final bool unavailable;
+  final bool hasMemorial;
   final String ref;
   final int version;
   final String path;
@@ -7917,6 +7923,9 @@ final class MuseumItem {
   final List<MuseumPeer> grants;
   factory MuseumItem.fromJson(Map<String, dynamic> data) => MuseumItem(
     contents: (data['contents'] ?? '') as String,
+    privateLetter: (data['privateLetter'] ?? false) as bool,
+    unavailable: (data['unavailable'] ?? false) as bool,
+    hasMemorial: (data['hasMemorial'] ?? false) as bool,
     ref: data['ref'] as String,
     version: data['version'] as int,
     path: data['path'] as String,
@@ -7929,6 +7938,9 @@ final class MuseumItem {
   );
   Map<String, dynamic> toJson() => {
     'contents': contents,
+    'privateLetter': privateLetter,
+    'unavailable': unavailable,
+    'hasMemorial': hasMemorial,
     'ref': ref,
     'version': version,
     'path': path,
@@ -7944,16 +7956,24 @@ final class MuseumPeer {
     required this.ref,
     required this.name,
     required this.state,
+    this.memorial = false,
   });
   final String ref;
   final String name;
   final String state;
+  final bool memorial;
   factory MuseumPeer.fromJson(Map<String, dynamic> data) => MuseumPeer(
     ref: data['ref'] as String,
     name: data['name'] as String,
     state: data['state'] as String,
+    memorial: (data['memorial'] ?? false) as bool,
   );
-  Map<String, dynamic> toJson() => {'ref': ref, 'name': name, 'state': state};
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'name': name,
+    'state': state,
+    'memorial': memorial,
+  };
 }
 
 final class MuseumRequest {

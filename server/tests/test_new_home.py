@@ -107,8 +107,10 @@ def test_managed_adult_can_decline_but_cannot_start_home(client, engine):
     assert client.post(INVITES, json=invitation(peer), headers=bearer(kid)).status_code == 409
 
 
-def test_two_homes_keep_identity_members_and_old_photo_separate(client, engine):
-    mom, dad, kid, peer, *elders = [register(client, n) for n in range(9500, 9508)]
+@pytest.mark.parametrize("refuse", [False, True])
+def test_two_homes_keep_identity_members_and_old_photo_separate(client, engine, refuse):
+    start = 9510 if refuse else 9500
+    mom, dad, kid, peer, *elders = [register(client, n) for n in range(start, start + 8)]
     old = client.post(ACCEPT, json=send(client, mom, dad), headers=bearer(dad)).json()["familyId"]
     with engine.begin() as c:
         for user in [kid, *elders]:
@@ -160,6 +162,32 @@ def test_two_homes_keep_identity_members_and_old_photo_separate(client, engine):
         },
     )
     request = dst | {"asset": asset, "version": 1, "kind": "original"}
+    if refuse:
+        target = {"family": old, "recipient": original[old]}
+
+        def gift(user, path, **payload):
+            response = client.post("/v1/gifts" + path, headers=bearer(user), json=target | payload)
+            assert response.status_code == 200
+            return response.json()
+
+        entries = []
+        for kind, data in [("家书", "愿你自在成长".encode()), ("影像", raw)]:
+            digest = sha256(data).hexdigest()
+            row = gift(mom, "", action="register", digest=digest, occurred="2025-04-01", kind=kind)
+            consent = gift(
+                mom, "", action="allow", digest=digest, creator=row["creator"], stamp=row["stamp"]
+            )
+            entries.append(
+                {
+                    "digest": digest,
+                    "stamp": consent["stamp"],
+                    "value": data.decode() if kind == "家书" else base64.b64encode(data).decode(),
+                }
+            )
+        gift_ref = gift(
+            mom, "/invite", action="send", entries=entries, event="毕业", requestId=str(uuid4())
+        )["ref"]
+        gift(kid, "/invite", action="decline", ref=gift_ref)
     body = send(client, kid, peer)
     assert not spaces(peer) and spaces(kid) == original
     photo(peer, "read", request, 403)
@@ -167,6 +195,12 @@ def test_two_homes_keep_identity_members_and_old_photo_separate(client, engine):
     new = home["familyId"]
     assert len(home["members"]) == 2 and not home["children"]
     assert set(spaces(peer)) == {new} and set(spaces(mom)) == {old}
+    if refuse:
+        board = client.get("/v1/gifts", headers=bearer(peer))
+        assert board.status_code == 200 and gift_ref not in board.text and old not in board.text
+        assert not client.post(
+            "/v1/museum", headers=bearer(peer), json={"family": new, "action": "list"}
+        ).json()["items"]
     assert spaces(kid) == original | {new: spaces(kid)[new]}
     photo(peer, "read", request, 403)
     photo(peer, "read", request | {"family": new, "member": spaces(peer)[new]}, 403)

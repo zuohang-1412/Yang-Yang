@@ -51,11 +51,12 @@ def sources(db, key, scope, people):
     person = db.get(Person, me.person_id)
     account = db.get(Account, owner)
 
-    def add(stamp, title, day, body):
+    def add(stamp, title, day, body, *, private_letter=False):
         context = json.dumps([str(family), str(actor), str(owner), stamp]).encode()
         token = hmac.digest(key, b"museum-link:" + context, "sha256").hex()
         result[token] = {
             "title": title,
+            "private_letter": private_letter,
             "day": day,
             "story": body,
             "credit": people[actor][1],
@@ -70,6 +71,7 @@ def sources(db, key, scope, people):
                 f"未来信 · 第{letter.number}封",
                 letter.day,
                 letter.body,
+                private_letter=True,
             )
 
     marks = {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -10,6 +11,7 @@ import '../api/client.g.dart';
 import 'family_gift.dart' show ContributionPlayer;
 import 'identity/data/identity_repository.dart';
 
+const memorialDrill = kDebugMode && bool.fromEnvironment('YY_REVIEW_DRILL');
 Future<XFile?> Function()? museumPicker;
 
 class MuseumButton extends StatelessWidget {
@@ -164,6 +166,8 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
             ? mode
             : mode == 'list'
             ? 'detail'
+            : mode == 'memorial'
+            ? 'visit'
             : mode == 'manage'
             ? 'original'
             : 'read');
@@ -201,7 +205,8 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
         if (create) clear();
         board = result;
         busy = false;
-        detail = op == 'detail' || op == 'read' || op == 'original'
+        detail =
+            op == 'detail' || op == 'visit' || op == 'read' || op == 'original'
             ? result.items.single
             : null;
       });
@@ -228,30 +233,45 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
   Widget row(MuseumItem i) => ListTile(
     title: Text(i.title),
     subtitle: Text('${i.day} · ${i.path}'),
-    onTap: busy ? null : () => load(mode == 'list' ? 'detail' : 'read', i),
+    onTap: busy
+        ? null
+        : () => load(
+            mode == 'list'
+                ? 'detail'
+                : mode == 'memorial'
+                ? 'visit'
+                : 'read',
+            i,
+          ),
   );
   Widget controls(MuseumItem i, MuseumPeer p) {
     Widget act(String label, String op) => button(label, () => load(op, i, p));
     return Column(
       children: [
         Text(p.name),
-        Text('含日期、署名和${i.contents}。分享后对方可查看，授权展示后关系也可见。'),
+        if (!i.unavailable) Text('含日期、署名和${i.contents}。分享后对方可查看，授权展示后关系也可见。'),
         Wrap(
           children: [
-            if (p.state == '')
-              act('分享原记录 · ${i.contents}', 'share')
-            else ...[
-              if (p.state == 'shared')
-                act('授权展示关系及${i.contents}', 'display')
+            if (memorialDrill)
+              if (p.memorial)
+                act('撤销纪念展示', 'undedicate')
+              else if (!i.unavailable && !i.privateLetter)
+                act('演练 · 授权身后展示${i.contents}', 'dedicate'),
+            if (!i.unavailable)
+              if (p.state == '')
+                act('分享原记录 · ${i.contents}', 'share')
               else ...[
-                if (p.state == 'shown')
-                  act('加入大事记', 'include')
-                else
-                  act('移出大事记', 'remove'),
-                act('撤销展示', 'hide'),
+                if (p.state == 'shared')
+                  act('授权展示关系及${i.contents}', 'display')
+                else ...[
+                  if (p.state == 'shown')
+                    act('加入大事记', 'include')
+                  else
+                    act('移出大事记', 'remove'),
+                  act('撤销展示', 'hide'),
+                ],
+                act('撤回原分享', 'revoke'),
               ],
-              act('撤回原分享', 'revoke'),
-            ],
           ],
         ),
       ],
@@ -274,8 +294,13 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                 tab('list', '关系树与大事记'),
                 tab('inbox', '收到的原分享'),
                 tab('manage', '管理我的故事'),
+                if (memorialDrill) tab('memorial', '纪念空间 · 演练'),
               ],
             ),
+            if (memorialDrill && (mode == 'manage' || mode == 'memorial'))
+              const Text(
+                '仅虚构演练。须本人逐人授权并单独核验身后条件。亲属、失联或领取副本均不会开放展示。撤展不影响原分享与已领取副本。',
+              ),
             if (note.isNotEmpty) ...[
               Text(note),
               button('重新核对', () => load(mode)),
@@ -296,7 +321,9 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                 if (image != null)
                   Image(image: image!, height: 220, excludeFromSemantics: true),
               ] else if (mode == 'manage') ...[
-                const Text('仅保存自己的故事、家书和单人照片。分享后对方可读原记录，另行授权才展示。撤回原分享会一并撤展。'),
+                const Text(
+                  '仅保存自己的故事、家书和单人照片。分享后对方可读原记录，另行授权才展示。撤回原分享会移出关系树和大事记。纪念展示需单独撤销。',
+                ),
                 if (b.sources.isNotEmpty) ...[
                   const Text('关联后仅自己可见。先核对原作，再选人分享和授权展示。原来源失效后需重新关联。'),
                   for (final source in b.sources)
@@ -346,7 +373,10 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                       children: [
                         Text(i.title),
                         Text(i.day),
-                        button('核对本人原作', () => load('original', i)),
+                        if (memorialDrill && i.hasMemorial)
+                          button('撤销本条全部纪念展示', () => load('clear_memorial', i)),
+                        if (!i.unavailable)
+                          button('核对本人原作', () => load('original', i)),
                         if (i.grants.isEmpty) const Text('暂时没有可分享的已确认亲属'),
                         for (final p in i.grants) controls(i, p),
                         if (deleting == i.ref) ...[
@@ -364,6 +394,21 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+              ] else if (mode == 'memorial') ...[
+                if (items.isEmpty)
+                  const Text('暂无获准的纪念内容')
+                else ...[
+                  const Text('推荐回看'),
+                  row(items.last),
+                  const Divider(),
+                  const Text('按年份查找'),
+                  for (final year
+                      in items.map((i) => i.day.substring(0, 4)).toSet()) ...[
+                    Text(year),
+                    for (final i in items.where((i) => i.day.startsWith(year)))
+                      row(i),
+                  ],
+                ],
               ] else if (mode == 'inbox') ...[
                 if (items.isEmpty) const Text('暂无原分享'),
                 for (final i in items) row(i),

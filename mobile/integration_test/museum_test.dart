@@ -147,6 +147,75 @@ void main() {
       await hit('家族记忆馆');
     }
 
+    const memorial = bool.fromEnvironment('YY_MEMORIAL');
+    Future<void> visit() async {
+      await page(me);
+      await hit('纪念空间 · 演练');
+    }
+
+    Future<void> desk(String family) async {
+      await link.send('POST', '/desk-fixture', body: {'family': family});
+    }
+
+    Future<void> prepare(String family, String scope) async {
+      await hit('演练 · 授权身后展示$scope');
+      await see('撤销纪念展示');
+      await visit();
+      await see('暂无获准的纪念内容');
+      expect(find.text('推荐回看'), findsNothing);
+      final author = await me.authenticated(
+        (a, t) async => (await a.oralHistory(
+          OralRequest(family: family, action: 'list'),
+          t,
+        )).peers.single,
+      );
+      for (final (v, op) in ['apply', 'correct'].indexed) {
+        await me.authenticated(
+          (a, t) => a.legacyReview(
+            Intake(
+              family: family,
+              subject: author.ref,
+              expected: author.name,
+              action: op,
+              revision: v,
+              nonce: const Uuid().v4(),
+            ),
+            t,
+          ),
+        );
+      }
+      await desk(family);
+      await visit();
+      await see('按年份查找');
+      await see('推荐回看');
+    }
+
+    Future<void> withdraw(String family) async {
+      await parent.authenticated((a, t) async {
+        final board = await a.museum(
+          MuseumRequest(family: family, action: 'manage'),
+          t,
+        );
+        final item = board.items.single, peer = item.grants.single;
+        await a.museum(
+          MuseumRequest(
+            family: family,
+            action: 'undedicate',
+            ref: item.ref,
+            version: item.version,
+            peer: peer.ref,
+            expected: peer.name,
+          ),
+          t,
+        );
+      });
+      await see('请联网');
+      await hit('重新核对');
+      await see('暂无获准的纪念内容');
+      expect(find.text('推荐回看'), findsNothing);
+      expect(find.text('按年份查找'), findsNothing);
+    }
+
     if (!cold && const bool.fromEnvironment('YY_ARCHIVE')) {
       final family = await me.authenticated(
         (a, t) async => (await a.localFamilies(t)).items.single.familyId,
@@ -218,6 +287,30 @@ void main() {
         final source = t.widget<Text>(find.textContaining(name).first).data!;
         await hit(source);
         final scope = voice ? '原声、文字、讲述人和整理人署名' : '信件全文';
+        if (memorial) {
+          await prepare(family, scope);
+          await hit(name);
+          await hit('播放核对');
+          await see('毫秒');
+          final playback = t.state<ContributionPlayerState>(
+            find.byType(ContributionPlayer),
+          );
+          final dir = playback.dir!;
+          expect(await dir.exists(), isTrue);
+          await t.pump(const Duration(milliseconds: 500));
+          expect(
+            playback.player!.value.position.inMilliseconds,
+            greaterThan(0),
+          );
+          await withdraw(family);
+          for (var i = 0; i < 60 && await dir.exists(); i++) {
+            await t.pump(const Duration(milliseconds: 50));
+          }
+          expect(await dir.exists(), isFalse);
+          expect(find.byType(ContributionPlayer), findsNothing);
+          expect(find.text(name), findsNothing);
+          return;
+        }
         await hit('分享原记录 · $scope');
         await see('授权展示关系');
         await page(me);
@@ -260,11 +353,15 @@ void main() {
       final family = await me.authenticated(
         (a, t) async => (await a.localFamilies(t)).items.single.familyId,
       );
-      await page(parent);
-      await hit('管理我的故事');
-      await hit('授权展示关系及故事全文、照片预览、修复记录');
-      await see('撤销展示');
-      await page(me);
+      if (memorial) {
+        await visit();
+      } else {
+        await page(parent);
+        await hit('管理我的故事');
+        await hit('授权展示关系及故事全文、照片预览、修复记录');
+        await see('撤销展示');
+        await page(me);
+      }
       await hit(title);
       await see(story);
       await see('修复记录 · 修补右侧折痕');
@@ -274,7 +371,10 @@ void main() {
         body: {'family': family, 'op': 'other'},
       );
       Future<MuseumBoard> query(String home) => me.authenticated(
-        (a, t) => a.museum(MuseumRequest(family: home, action: 'list'), t),
+        (a, t) => a.museum(
+          MuseumRequest(family: home, action: memorial ? 'memorial' : 'list'),
+          t,
+        ),
       );
       final old = (await query(family)).items.single;
       final empty = await query(other['family'] as String);
@@ -295,7 +395,7 @@ void main() {
           (a, t) => a.museum(
             MuseumRequest(
               family: family,
-              action: 'detail',
+              action: memorial ? 'visit' : 'detail',
               ref: old.ref,
               version: old.version,
             ),
@@ -323,6 +423,71 @@ void main() {
       await see('老照片修复记录');
       await t.enterText(find.byType(TextField).at(3), '修补右侧折痕');
       await hit('保存本人原作');
+    }
+    if (memorial) {
+      final family = await me.authenticated(
+        (a, t) async => (await a.localFamilies(t)).items.single.familyId,
+      );
+      const scope = '故事全文、照片预览、修复记录';
+      if (!cold) {
+        await prepare(family, scope);
+      } else {
+        await visit();
+        await see('推荐回看');
+      }
+      await hit(title);
+      await see(story);
+      final image =
+          t.widget<Image>(find.byType(Image).last).image as MemoryImage;
+      await t.pumpAndSettle();
+      expect(PaintingBinding.instance.imageCache.containsKey(image), isTrue);
+      if (!cold) {
+        link.offline = true;
+        await hit('返回列表');
+        await see('请联网');
+        expect(PaintingBinding.instance.imageCache.containsKey(image), isFalse);
+        link.offline = false;
+        await hit('重新核对');
+        await see(title);
+        await page(parent);
+        await hit('纪念空间 · 演练');
+        await see('暂无获准的纪念内容');
+        expect(find.text(title), findsNothing);
+        await visit();
+        await see(title);
+        link.delay = true;
+        await hit('纪念空间 · 演练');
+        IdentityRepository.sessionRevision.value++;
+        await t.pump(const Duration(seconds: 6));
+        expect(find.text(title), findsNothing);
+        return;
+      }
+      await withdraw(family);
+      expect(PaintingBinding.instance.imageCache.containsKey(image), isFalse);
+      expect(find.text(title), findsNothing);
+      await page(parent);
+      await hit('管理我的故事');
+      await hit('演练 · 授权身后展示$scope');
+      await see('撤销纪念展示');
+      await visit();
+      await see('暂无获准的纪念内容');
+      await desk(family);
+      await visit();
+      await see(title);
+      await page(parent);
+      await hit('管理我的故事');
+      await hit('撤销纪念展示');
+      await see('演练 · 授权身后展示');
+      await visit();
+      await see('暂无获准的纪念内容');
+      await page(parent);
+      await hit('管理我的故事');
+      await hit('演练 · 授权身后展示$scope');
+      await see('撤销纪念展示');
+      await desk(family);
+      return;
+    }
+    if (!cold) {
       await hit('分享原记录 · 故事全文、照片预览、修复记录');
       await see('授权展示关系');
       await page(me);

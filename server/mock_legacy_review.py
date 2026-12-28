@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from yangyang.config import Settings
 from yangyang.family.legacy_review import ReviewCase
+from yangyang.family.museum import review_memorial
 from yangyang.family.review_desk import FIELDS, ITEM_FIELDS, authorize, decide, inspect_case
 from yangyang.main import create_app  # noqa: F401
 
@@ -20,6 +21,14 @@ def main():
         for r in db.scalars(select(ReviewCase)):
             print(r.ref, r.category or "legacy", r.history[-1]["state"])
         ref = UUID(input("虚构申请编号："))
+        if input("单独复核虚构纪念项？输入 M：") == "M":
+            row = db.get(ReviewCase, ref)
+            stamp = row.history[-1]["stamp"]
+            item = UUID(input("已核对的原作编号："))
+            version = int(input("授权版本："))
+            passed = input("已独立确认模拟身后条件？输入 YES，其他输入暂停：") == "YES"
+            review_memorial(db, secret, ref, stamp, item, version, death_verified=passed)
+            return
         snapshot = inspect_case(db, secret, ref)
         db.rollback()
         print(json.dumps(snapshot, ensure_ascii=False))

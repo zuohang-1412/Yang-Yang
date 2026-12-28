@@ -468,6 +468,31 @@ def test_single_copy(client, engine, monkeypatch):
         assert left == right == claim()
         assert left["value"] == audio and "我的故事" not in str(left)
         assert left["receipt"]
+        assert send(b, "museum", action="memorial")["items"] == []
+        entry = str(uuid4())
+        board = send(
+            a, "museum", action="create", ref=entry, title="纪念", story="故事", day="1999-01-01"
+        )
+        viewer = next(p for p in board["peers"] if p["name"] == target["name"])
+        permission = {"ref": entry, "peer": viewer["ref"], "expected": viewer["name"]}
+        send(a, "museum", action="dedicate", version=1, **permission)
+        from uuid import UUID
+
+        from yangyang.family.museum import review_memorial
+
+        review_memorial(
+            db,
+            secret,
+            key,
+            db.get(ReviewCase, key).history[-1]["stamp"],
+            UUID(entry),
+            2,
+            death_verified=True,
+        )
+        assert send(b, "museum", action="memorial")["items"][0]["title"] == "纪念"
+        send(a, "museum", action="undedicate", version=2, **permission)
+        assert send(b, "museum", action="memorial")["items"] == []
+        assert claim() == left
         clip = db.scalar(select(OralHistory).filter_by(ref=ref))
         old = clip.payload
         clip.payload = b"changed"
