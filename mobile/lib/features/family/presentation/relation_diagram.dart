@@ -8,11 +8,11 @@ class RelationDiagram extends StatelessWidget {
   const RelationDiagram({
     super.key,
     required this.graph,
-    required this.center,
+    required this.viewerRef,
     required this.tile,
   });
   final RelationMap graph;
-  final String center;
+  final String viewerRef;
   final Widget Function(RelationMember) tile;
 
   @override
@@ -115,7 +115,7 @@ class RelationDiagram extends StatelessWidget {
             size: Size(width, 36),
             painter: _Branches([
               for (final (a, b) in links)
-                (x(upper, a), x(lower, b), a == center || b == center),
+                (x(upper, a), x(lower, b), a == viewerRef || b == viewerRef),
             ]),
           );
         }

@@ -246,7 +246,9 @@ void main() {
       await tap(find.byType(BackButton));
     }
     if (const bool.fromEnvironment('YY_CHECK_RELATIONS')) {
-      await tap(find.text('小家与邀请'));
+      if (find.byTooltip('刷新邀请').evaluate().isEmpty) {
+        await tap(find.text('家人').last);
+      }
       await tap(find.text('家庭关系'));
       expect(find.byKey(const ValueKey('family-graph')), findsOneWidget);
       Finder relation(String name, String label) {
@@ -268,30 +270,29 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
       }
-      expect(find.text('登录人 · 小禾'), findsOneWidget);
-      expect(relation('小禾', '我'), findsOneWidget);
+      void checkViewer() {
+        expect(find.text('登录人 · 小禾'), findsOneWidget);
+        expect(find.textContaining('为中心'), findsNothing);
+        expect(find.text('视角中心'), findsNothing);
+        expect(relation('小禾', '我'), findsOneWidget);
+        expect(relation('阿远', '伴侣'), findsOneWidget);
+        expect(relation('豆豆', '孩子'), findsOneWidget);
+      }
+
+      checkViewer();
       expect(relation('云姨', '妈妈'), findsOneWidget);
       await capture('GRAPH');
-      await tap(find.text('以小禾为中心'));
-      await tap(find.text('选择阿远'));
-      expect(relation('小禾', '伴侣'), findsOneWidget);
-      expect(relation('云姨', '岳母'), findsOneWidget);
-      await capture('PARTNER');
-      await tap(find.text('以阿远为中心'));
-      await tap(find.text('选择豆豆'));
-      expect(relation('小禾', '妈妈'), findsOneWidget);
-      expect(relation('云姨', '姥姥'), findsOneWidget);
-      expect(find.text('登录人 · 小禾'), findsOneWidget);
-      await capture('CENTER');
       await tap(find.text('成员列表'));
-      expect(relation('云姨', '姥姥'), findsOneWidget);
+      checkViewer();
+      expect(relation('云姨', '妈妈'), findsOneWidget);
+      await capture('LIST');
       await tap(find.text('云姨'));
       await tester.enterText(find.byType(TextField), '外婆');
       await tap(find.text('保存备注'));
       await tap(find.byTooltip('刷新关系'));
       expect(relation('云姨', '外婆'), findsOneWidget);
-      expect(relation('云姨', '称呼 · 姥姥'), findsOneWidget);
-      expect(find.text('登录人 · 小禾'), findsOneWidget);
+      expect(relation('云姨', '称呼 · 妈妈'), findsOneWidget);
+      checkViewer();
       await capture('LABEL');
       await tap(find.text('关系图'));
       expect(relation('云姨', '外婆'), findsOneWidget);
@@ -300,9 +301,10 @@ void main() {
       await tap(find.text('家庭关系'));
       expect(relation('云姨', '外婆'), findsOneWidget);
       expect(relation('云姨', '称呼 · 妈妈'), findsOneWidget);
+      checkViewer();
       await capture('REOPEN');
       await tap(find.byType(BackButton));
-      await tap(find.byType(BackButton));
+      await tap(find.text('首页').last);
     }
     if (const bool.fromEnvironment('YY_INVITE_CARE')) {
       await openCare();

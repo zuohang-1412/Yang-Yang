@@ -267,7 +267,7 @@ button.fam-node:hover>*:first-child{transform:translateY(-3px)}
 .kin-views,.kin-links,.kin-return,.kin-alt header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .kin-views{margin-bottom:var(--gap);flex-wrap:wrap}.kin-views .minor,.kin-links .minor{min-height:40px;white-space:nowrap}
 .kin-views .chip{min-height:40px;justify-content:center;padding-inline:15px}
-.kin-center{gap:5px;min-height:35px;padding-inline:12px}.kin-links{border-top:1px solid var(--line);padding:9px 0 0;margin-top:12px;justify-content:space-around}
+.kin-links{border-top:1px solid var(--line);padding:9px 0 0;margin-top:12px;justify-content:space-around}
 .kin-links .minor{font-weight:560;gap:6px}.kin-history{border-bottom:1px solid var(--line);padding-block:7px}
 .kin-alt{max-width:760px;margin:auto;padding:0 var(--pad) 60px}.kin-alt header{min-height:75px}.kin-return{justify-content:center;margin:20px 0}.kin-other{max-width:660px;margin:auto}
 .kin-branch{max-width:460px;margin-inline:auto}.kin-elbow,.kin-split{position:relative;width:50%;height:60px}
@@ -572,7 +572,7 @@ return `<svg class="cover" viewBox="0 0 360 200" preserveAspectRatio="xMidYMid s
 
 /* family */
 function freshFamily() {
-  return {members:{}, care:{}, future:0,space:'home',center:'dou',sibling:false,history:[],
+  return {members:{}, care:{}, future:0,space:'home',sibling:false,history:[],
     albums:{
       he:[
         {id:31,by:'he',to:'yuan',day:'2013-06-18',t:'小禾毕业了',text:'那天，妈妈带了一束向日葵来学校。',featured:true},
@@ -585,24 +585,16 @@ function freshFamily() {
     }
   };
 }
-// Relationship labels describe the selected relative. Rights always follow S.user.
+// Relationship labels and permissions follow the signed-in user.
 const familyNames={home:'向阳小家',he:'小禾的家',yuan:'阿远的家'};
 const relatives={he:'小禾',yuan:'阿远',dou:'豆豆',bud:'芽芽',grandma:'云姨',grandpa:'老周',ye:'松伯',nai:'桂芳'};
 const elderKeys=['grandma','grandpa','ye','nai'];
-const kinOrder=['he','yuan','dou','bud',...elderKeys];
 const kinRoles={
- bud:['妈妈','爸爸','手足','自己','姥姥','姥爷','爷爷','奶奶'],
- dou:['妈妈','爸爸','自己','弟弟','姥姥','姥爷','爷爷','奶奶'],
- he:['自己','丈夫','孩子','小儿子','妈妈','爸爸','公公','婆婆'],
- yuan:['妻子','自己','孩子','小儿子','岳母','岳父','爸爸','妈妈'],
- grandma:['女儿','女婿','外孙辈','外孙','自己','丈夫','亲家公','亲家母'],
- grandpa:['女儿','女婿','外孙辈','外孙','妻子','自己','亲家公','亲家母'],
- ye:['儿媳','儿子','孙辈','孙子','亲家母','亲家公','自己','妻子'],
- nai:['儿媳','儿子','孙辈','孙子','亲家母','亲家公','丈夫','自己']
+ he:{he:'我',yuan:'伴侣',dou:'孩子',bud:'孩子',grandma:'妈妈',grandpa:'爸爸',ye:'公公',nai:'婆婆'},
+ yuan:{he:'伴侣',yuan:'我',dou:'孩子',bud:'孩子',grandma:'岳母',grandpa:'岳父',ye:'爸爸',nai:'妈妈'}
 };
 function kinLabel(k){
- if(k===S.family.center)return k===S.user?'自己':'视角中心';
- return kinRoles[S.family.center][kinOrder.indexOf(k)]
+ return kinRoles[S.user][k]
 }
 function familyIds(space=S.family.space){
  if(space==='he')return ['grandma','grandpa','he','yuan'];
@@ -610,7 +602,7 @@ function familyIds(space=S.family.space){
  return ['he','yuan','dou',...(S.family.sibling?['bud']:[]),...elderKeys.filter(k=>S.family.members[k]==='joined')]
 }
 function resetFamilyView(){
- S.family.space='home';S.family.center='dou'
+ S.family.space='home'
 }
 function spaceChoices(){
  const f=S.family;
@@ -623,9 +615,6 @@ function familyViews(){
   const selected=(familyPreview||'a')===v;
   return btn('compare',i?'成员列表':'亲属关系图','chip'+(selected?' chosen':''),`data-section="family" data-variant="${v}" aria-pressed="${selected}"`)
  }).join('')}</div>${btn('kin-spaces',icon('swap',16)+'切换家庭','minor')}</div>`
-}
-function focusButton(){
- return btn('kin-centers','以'+relatives[S.family.center]+'为中心'+icon('down',14),'fam-tag kin-center','aria-label="切换关系视角"')
 }
 function familyLinks(){
  return `<div class="kin-links">${btn('kin-access',icon('shield',17)+'家庭权限中心','minor')+btn('kin-events',icon('time',17)+'家庭大事记','minor')}</div>`
@@ -648,10 +637,10 @@ function branchFamily(){
  const node=k=>btn('kin-card',`${avatar(k,52)}<b>${relatives[k]}</b><small>${kinLabel(k)}</small>`,'fam-node',`data-key="${k}"`);
  const level=pair=>`<div class="fam-level">${node(pair[0])}${node(pair[1])}</div>`;
  const tree=`<div class="fam-tree kin-branch">${level(ids)}<div class="kin-elbow"></div>${level(ids.slice(2))}</div>
- <div class="fam-caption">${relatives[ids[2]]}与${relatives[ids[3]]}是伴侣，称呼随所选视角变化</div>`;
- const list=ids.map(k=>btn('kin-card',avatar(k,44)+`<span><b>${relatives[k]}${k===S.user?' · 我':''}</b><small>${kinLabel(k)}</small></span>`+icon('right',16),'menurow',`data-key="${k}"`)).join('');
+ <div class="fam-caption">${relatives[ids[2]]}与${relatives[ids[3]]}是伴侣</div>`;
+ const list=ids.map(k=>btn('kin-card',avatar(k,44)+`<span><b>${relatives[k]}</b><small>${kinLabel(k)}</small></span>`+icon('right',16),'menurow',`data-key="${k}"`)).join('');
  return head('家人',familyNames[f.space]+' · 4 位家人 · 4 个账号')+familyViews()+
- `<section class="panel fam-map kin-other"><div class="between"><h3>${familyPreview==='b'?'家庭成员':'亲属关系'}</h3>${focusButton()}</div>
+ `<section class="panel fam-map kin-other"><div class="between"><h3>${familyPreview==='b'?'家庭成员':'亲属关系'}</h3></div>
  ${familyPreview==='b'?list:tree}${familyLinks()}</section>
  <div class="kin-return">${btn('kin-space',icon('back',17)+'返回向阳小家','btn soft','data-space="home"')}</div>`
 }
@@ -700,13 +689,8 @@ function kinAction(action,el){
  if(action==='kin-spaces')return spaceChoices();
  if(action==='kin-space'&&Object.hasOwn(familyNames,space)){
   if(page!=='family')go('family');
-  if(f.space!==space){f.space=space;f.center=space==='home'?'dou':S.user}
+  f.space=space;
   closeSheet();render();window.scrollTo(0,0);return
- }
- if(action==='kin-centers')return openSheet('切换关系视角',`<div class="stack">${hint('当前登录人仍是'+mine()+'。这里只改变亲属称呼，不会切换账号或取得对方的权限。','shield')}
- <div>${ids.filter(k=>Object.hasOwn(kinRoles,k)).map(k=>btn('kin-center',familyPortrait(k,39)+`<span><b>${relatives[k]}${k===S.user?' · 我':''}</b></span>`+(k===f.center?icon('checkCircle'):icon('right',16)),'menurow',`data-key="${k}"`)).join('')}</div></div>`);
- if(action==='kin-center'&&ids.includes(key)&&Object.hasOwn(kinRoles,key)){
-  f.center=key;closeSheet();render();return
  }
  if(action==='kin-card'&&ids.includes(key)){
   return openSheet('家庭关系',`<div class="stack"><div class="row">${familyPortrait(key,54)}<b>${relatives[key]} · ${kinLabel(key)}</b></div>
@@ -715,7 +699,7 @@ function kinAction(action,el){
  if(action==='kin-sibling'&&home&&S.user==='he')return openSheet('多孩家庭演示',`<div class="stack"><p>模拟豆豆的弟弟芽芽加入。示例中已分别确认监护人同意和亲属关系，芽芽还没有登录账号。</p>
  ${hint('已有家人不重复计数。长辈照护按孩子单独授权，不会复制豆豆的权限。','shield')}
  ${btn('kin-toggle',f.sibling?'结束二孩演示':'模拟加入芽芽','btn wide')}</div>`);
- if(action==='kin-toggle'&&home&&S.user==='he'){if(f.center==='bud')f.center='dou';f.sibling=!f.sibling;closeSheet();render();return}
+ if(action==='kin-toggle'&&home&&S.user==='he'){f.sibling=!f.sibling;closeSheet();render();return}
  if(action==='kin-access')return familyAccess();
  if(action==='kin-events')return familyEvents();
  const r=familyEntries().find(item=>item.id===+id);
@@ -778,11 +762,11 @@ function familyAction(action, el) {
   const active=joined.filter(k=>state(k)==='yes');
   const summary=k=>({yes:'照护中',wait:'待接受照护',off:'照护已撤销',no:'未接受照护'}[state(k)]||'仅加入家庭');
   const tile=(k,mode)=>{
-    const [relation,nick]=people[k], mine=k===S.user;
+    const [relation,nick]=people[k];
     const absent=mode==='elder'&&!joined.includes(k), wait=absent&&mom&&pending.includes(k);
     const face=absent ? `<span class="fam-add ${wait?'fam-wait':''}">${icon(wait?'clock':mom?'plus':'user',22)}</span>`:avatar(k,mode==='elder'?47:56);
     const label=mode==='elder'?(absent?relation:kinLabel(k)):nick;
-    const desc=absent?(wait?'待确认':mom?'邀请':'未加入'):mode==='elder'?nick:mode==='child'?'5 岁 · '+kinLabel(k):kinLabel(k)+(mine&&k!==f.center?' · 我':'');
+    const desc=absent?(wait?'待确认':mom?'邀请':'未加入'):mode==='elder'?nick:mode==='child'?'5 岁 · '+kinLabel(k):kinLabel(k);
     const body=`${face}<b>${label}</b><small>${desc}</small>`;
     return absent&&!mom?`<span class="fam-node fam-passive">${body}</span>`:btn(absent?(wait?'sent':'invite'):'person',body,k,'fam-node');
   };
@@ -825,9 +809,9 @@ function familyAction(action, el) {
     familyPortrait('bud')+'<b>芽芽</b><small>1 岁 · '+kinLabel('bud')+'</small>':
     '<span class="fam-person">'+familyPortrait('bud')+'<span><b>芽芽 · 1 岁</b><small>'+kinLabel('bud')+' · 尚未开通登录</small></span></span>'+icon('right',17)}</button>`;
   const roster=()=>{
-    const row=(k,sub,act='person')=>btn(act,who(k,people[k][1]+(k===S.user?' · 我':''),sub)+icon('right',17),k,'fam-item');
+    const row=(k,sub,act='person')=>btn(act,who(k,people[k][1],sub)+icon('right',17),k,'fam-item');
     const parent=k=>row(k,kinLabel(k)+' · '+(k==='he'?'豆豆的代管人':'可代记成长日常'));
-    return `<section class="panel fam-card fam-roster"><div class="between"><h3>家庭成员</h3>${focusButton()}</div>
+    return `<section class="panel fam-card fam-roster"><div class="between"><h3>家庭成员</h3></div>
       ${parent('he')+parent('yuan')+row('dou',kinLabel('dou')+' · 5 岁 · 尚未开通登录')+(f.sibling?sibling('fam-item'):'')}
       ${joined.map(k=>row(k,kinLabel(k)+(mom?' · '+summary(k):' · 已加入'))).join('')}
       ${mom?pending.map(k=>route('sent','clock',people[k][0]+' · 等待回应','未计入家庭人数',k)).join(''):''}
@@ -838,7 +822,7 @@ function familyAction(action, el) {
 
   if(action==='fam-page'){
     const heading=head('家人',`向阳小家 · ${familyIds().length} 位家人 · ${2+joined.length} 个账号`,mom&&joined.length<4?btn('invite',icon('plus',17)+'邀请家人',next,'btn fam-main'): '');
-    const map=`<section class="panel fam-map"><div class="between"><h3>亲属关系</h3>${focusButton()}</div>
+    const map=`<section class="panel fam-map"><div class="between"><h3>亲属关系</h3></div>
       <div class="fam-tree"><div class="fam-level">${elders.map(k=>tile(k,'elder')).join('')}</div>
       <div class="fam-forks"><i></i><i></i></div>
       <div class="fam-level">${tile('he','parent')}${tile('yuan','parent')}</div>
@@ -2072,14 +2056,14 @@ function assistantAction(a){
 const routes=[
  ['home','首页与待办','首页排序已确认。试着将时光调到前面，切换家人，核对彼此的排序独立。'],
  ['personal','个人空间','私人手记优先。把一条成长记录收入足迹，写封未来信，再切换视角核对隐私。'],
- ['family','家庭关系','默认关系图，可切到列表。试试切换称呼、二孩和家庭空间，再核对权限与大事记。'],
+ ['family','家庭关系','默认关系图，可切到列表。试试添加二孩和切换家庭空间，再核对权限与大事记。'],
  ['assistant','智能助手','先看快捷建议，随时自由对话。试试拆解任务、主动关怀和询问家人的空闲时段。'],
  ['timeline','成长时间轴','默认时间轴，可切换相册。打开时光工具，查看那年今日、共同记忆和私人足迹。'],
  ['storage','家庭数据中心','默认先看备份，可切换容量管理。体检后模拟换机，再检查哪些原件可以恢复。']
 ];
 const homeDecision='首页已选 A。默认先显示待办与助手，再显示最近时光。每人可独立调整顺序，自定义组件留待后续。';
 const personalDecision='个人空间已选 A。先看私人手记，增加我的目标、我的成长、我的人生足迹、写给未来的自己和个人数据中心。';
-const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、关系视角切换、多个家庭空间、家庭权限中心和家庭大事记。';
+const familyDecision='家庭关系已选 A，保留 B 列表。增加动态家族树、本人视角的亲属称呼、多个家庭空间、家庭权限中心和家庭大事记。';
 const assistantDecision='智能助手已选 A，完整保留自由对话。增加主动关怀、多模态交互、全局智能助手、智能任务执行、个性化助手和家庭助手协作。';
 const timelineDecision='成长时间轴已选 A，保留 B 相册。增加人生阶段时间轴、那年今日、成长对比、人生第一次、家庭共同记忆、AI 回忆录和地图足迹。';
 const storageDecision='家庭数据中心已选 B，保留 A 容量管理。增加数据安全体检、智能存储策略、家庭设备管理、一键换机与恢复、人生数据保险箱和数据自由迁移。';

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'family_support.dart';
 
 void main() {
-  testWidgets('家人关系图和列表共用同一身份，切换称呼后本人仍是小禾，备注不改昵称', (tester) async {
+  testWidgets('关系图和列表只显示登录人的称呼，刷新和备注不改变关系', (tester) async {
     const me = {'nickname': '小禾', 'yangyangId': 'YY0000000001'};
     const partner = {'nickname': '阿远', 'yangyangId': 'YY0000000002'};
     const granny = {'nickname': '云姨', 'yangyangId': 'YY0000000003'};
@@ -107,20 +107,26 @@ void main() {
       of: find.byKey(ValueKey('relation-$ref')),
       matching: find.text(text),
     );
-    expect(title('a', '我'), findsOneWidget);
+    void checkViewer() {
+      expect(find.textContaining('为中心'), findsNothing);
+      expect(find.textContaining('切换视角'), findsNothing);
+      expect(find.text('视角中心'), findsNothing);
+      expect(title('a', '我'), findsOneWidget);
+      expect(title('b', '伴侣'), findsOneWidget);
+      expect(title('kid', '孩子'), findsOneWidget);
+    }
+
+    checkViewer();
     expect(title('g', '妈妈'), findsOneWidget);
-    await tapText(tester, '以小禾为中心');
-    await tapText(tester, '选择阿远');
-    expect(title('a', '伴侣'), findsOneWidget);
-    expect(title('g', '岳母'), findsOneWidget);
-    await tapText(tester, '以阿远为中心');
-    await tapText(tester, '选择豆豆');
-    expect(title('a', '妈妈'), findsOneWidget);
-    expect(title('g', '姥姥'), findsOneWidget);
-    expect(find.text('登录人 · 小禾'), findsOneWidget);
-    expect(writes, 0);
     await tapText(tester, '成员列表');
     expect(find.byKey(const ValueKey('family-graph')), findsNothing);
+    await tester.tap(find.byTooltip('刷新关系'));
+    await tester.pumpAndSettle();
+    checkViewer();
+    expect(title('g', '妈妈'), findsOneWidget);
+    await tapText(tester, '小禾');
+    expect(find.byType(TextField), findsNothing);
+    expect(writes, 0);
     await tapText(tester, '云姨');
     await tester.enterText(find.byType(TextField), '外婆');
     await tapText(tester, '保存备注');
@@ -139,7 +145,8 @@ void main() {
     expect(tester.takeException(), isNull);
     await tapText(tester, '关系图');
     expect(title('g', '外婆'), findsOneWidget);
-    expect(title('a', '妈妈'), findsOneWidget);
+    checkViewer();
+    expect(title('g', '称呼 · 妈妈'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
