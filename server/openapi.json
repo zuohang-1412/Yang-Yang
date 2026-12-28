@@ -15353,6 +15353,123 @@
         "title": "ScheduledSlot",
         "type": "object"
       },
+      "SeedBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "decorated": {
+            "title": "Decorated",
+            "type": "boolean"
+          },
+          "different": {
+            "title": "Different",
+            "type": "boolean"
+          },
+          "earned": {
+            "title": "Earned",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SeedOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation",
+          "revision",
+          "different",
+          "selected",
+          "options",
+          "earned",
+          "decorated"
+        ],
+        "title": "SeedBoard",
+        "type": "object"
+      },
+      "SeedEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "join",
+              "leave",
+              "decorate",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "maxLength": 36,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "relation",
+          "action",
+          "source",
+          "revision"
+        ],
+        "title": "SeedEdit",
+        "type": "object"
+      },
+      "SeedOption": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label"
+        ],
+        "title": "SeedOption",
+        "type": "object"
+      },
       "Selection": {
         "additionalProperties": false,
         "properties": {
@@ -35106,6 +35223,79 @@
           }
         ],
         "summary": "Notes"
+      }
+    },
+    "/v1/questions/seedling": {
+      "post": {
+        "operationId": "sharedSeedling",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeedEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Seedling"
       }
     },
     "/v1/questions/wishes": {

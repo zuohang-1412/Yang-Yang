@@ -11247,6 +11247,89 @@ final class ScheduledSlot {
   };
 }
 
+final class SeedBoard {
+  const SeedBoard({
+    required this.relation,
+    required this.revision,
+    required this.different,
+    required this.selected,
+    required this.options,
+    required this.earned,
+    required this.decorated,
+  });
+  final String relation;
+  final int revision;
+  final bool different;
+  final String selected;
+  final List<SeedOption> options;
+  final bool earned;
+  final bool decorated;
+  factory SeedBoard.fromJson(Map<String, dynamic> data) => SeedBoard(
+    relation: data['relation'] as String,
+    revision: data['revision'] as int,
+    different: data['different'] as bool,
+    selected: data['selected'] as String,
+    options: (data['options'] as List)
+        .map((item) => SeedOption.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    earned: data['earned'] as bool,
+    decorated: data['decorated'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'relation': relation,
+    'revision': revision,
+    'different': different,
+    'selected': selected,
+    'options': options.map((item) => item.toJson()).toList(),
+    'earned': earned,
+    'decorated': decorated,
+  };
+}
+
+final class SeedEdit {
+  const SeedEdit({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.action,
+    required this.source,
+    required this.revision,
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final String action;
+  final String source;
+  final int revision;
+  factory SeedEdit.fromJson(Map<String, dynamic> data) => SeedEdit(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    relation: data['relation'] as String,
+    action: data['action'] as String,
+    source: data['source'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'action': action,
+    'source': source,
+    'revision': revision,
+  };
+}
+
+final class SeedOption {
+  const SeedOption({required this.source, required this.label});
+  final String source;
+  final String label;
+  factory SeedOption.fromJson(Map<String, dynamic> data) => SeedOption(
+    source: data['source'] as String,
+    label: data['label'] as String,
+  );
+  Map<String, dynamic> toJson() => {'source': source, 'label': label};
+}
+
 final class Selection {
   const Selection({
     required this.familyId,
@@ -15310,6 +15393,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/notes',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<SeedBoard> sharedSeedling(SeedEdit body, String token) async {
+    return SeedBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/seedling',
         body: body.toJson(),
         token: token,
       ),

@@ -25,6 +25,7 @@ from .models import (
     Membership,
     Partnership,
     QuestionAccess,
+    Seedling,
 )
 from .photos import PhotoScope
 
@@ -256,6 +257,12 @@ def story_version(db, actor, story, done):
         return False
 
 
+def wish_title(request, w):
+    box = AESGCM(hmac.digest(request.app.state.key, b"couple-wish-v1", "sha256"))
+    aad = f"{w.relation}/{w.ref}/{w.author}/{w.peer}".encode()
+    return box.decrypt(w.sealed[:12], w.sealed[12:], aad).decode()
+
+
 @router.post("/wishes", operation_id="coupleWishes")
 def wishes(
     body: WishEdit, current: Current, db: DB, request: Request, response: Response
@@ -273,7 +280,7 @@ def wishes(
     def title(w):
         if {w.author, w.peer} != {actor, peer}:
             raise HTTPException(403, "partner_unavailable")
-        return box.decrypt(w.sealed[:12], w.sealed[12:], aad_for(w)).decode()
+        return wish_title(request, w)
 
     w = db.get(CoupleWish, (relation, body.ref))
     if body.action == "add":
@@ -479,3 +486,109 @@ def notes(
     db.add(QuestionAccess(relation=relation, day=day, actor=actor, action="note_" + body.action))
     db.commit()
     return NoteBoard(items=items, audio=audio)
+
+
+class SeedEdit(PhotoScope):
+    relation: UUID
+    action: Literal["read", "join", "leave", "decorate", "remove"]
+    source: str = Field(max_length=36)
+    revision: int
+
+
+class SeedOption(Model):
+    source: str
+    label: str
+
+
+class SeedBoard(Model):
+    relation: UUID
+    revision: int
+    different: bool
+    selected: str
+    options: list[SeedOption]
+    earned: bool
+    decorated: bool
+
+
+@router.post("/seedling", operation_id="sharedSeedling")
+def seedling(
+    body: SeedEdit, current: Current, db: DB, request: Request, response: Response
+) -> SeedBoard:
+    response.headers["Cache-Control"] = "no-store"
+    relation, day, actor, peer, mine, other = context(body, current, db)
+    if relation != body.relation:
+        raise HTTPException(403, "partner_unavailable")
+    row = db.get(Seedling, relation)
+    if row is None:
+        row = Seedling(
+            relation=relation,
+            first="",
+            second="",
+            first_revision=0,
+            second_revision=0,
+            decorated=False,
+            revision=0,
+        )
+    side = "first" if actor < peer else "second"
+
+    def earned():
+        return bool(row.first and row.first == row.second)
+
+    options = []
+    if not earned():
+        if mine and other and mine.answer and other.answer:
+            options.append(SeedOption(source=day, label="今天的双人问答"))
+        for w in db.scalars(
+            select(CoupleWish)
+            .where(CoupleWish.relation == relation, CoupleWish.done != "")
+            .order_by(CoupleWish.done.desc(), CoupleWish.ref)
+        ):
+            if {w.author, w.peer} != {actor, peer}:
+                raise HTTPException(403, "partner_unavailable")
+            options.append(
+                SeedOption(source=str(w.ref), label=f"{w.done} · {wish_title(request, w)}")
+            )
+
+    action = body.action
+    conflict = HTTPException(409, "seedling_changed")
+    if action != "read":
+        if action in ("join", "leave"):
+            target = body.source if action == "join" else ""
+            if (
+                action == "join"
+                and (not target or target != getattr(row, side))
+                and target not in {o.source for o in options}
+            ):
+                raise conflict
+            field = side
+        else:
+            if not earned():
+                raise conflict
+            field = "decorated"
+            target = action == "decorate"
+        if target != getattr(row, field):
+            # A partner editing their own choice cannot invalidate mine.
+            # Only writes to the same slot since my snapshot conflict.
+            if field == side:
+                if (
+                    earned()
+                    or not getattr(row, side + "_revision") <= body.revision <= row.revision
+                ):
+                    raise conflict
+                setattr(row, side + "_revision", row.revision + 1)
+            elif row.revision != body.revision:
+                raise conflict
+            setattr(row, field, target)
+            row.revision += 1
+            db.add(row)
+    board = SeedBoard(
+        relation=relation,
+        revision=row.revision,
+        different=bool(row.first and row.second and not earned()),
+        selected="" if earned() else getattr(row, side),
+        options=[] if earned() else options,
+        earned=earned(),
+        decorated=row.decorated,
+    )
+    db.commit()
+    return board
