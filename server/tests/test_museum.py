@@ -69,7 +69,11 @@ def test_museum(client, engine):
     from PIL import Image
 
     buf = io.BytesIO()
-    Image.new("RGB", (4, 4), "red").save(buf, "PNG")
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("location", "fictional-location")
+    Image.new("RGB", (4, 4), "red").save(buf, "PNG", pnginfo=info)
     data = base64.b64encode(buf.getvalue()).decode()
     original = call(editor, "create", day="1990-01-01", title="火车", story="红色", photo=data)
     (peer,) = original["peers"]
@@ -114,6 +118,7 @@ def test_museum(client, engine):
     change("display", 7)
     change("hide", 8)
     assert not call(speaker)["items"]
+    call(speaker, "detail", 409, version=9)
     change("display", 9)
     with Session(engine) as db:
         from datetime import timedelta
@@ -128,7 +133,109 @@ def test_museum(client, engine):
     change("share", 10)
     change("display", 11)
     call(editor, "delete", version=12)
+    ref = str(uuid4())
+    import json
+    from uuid import NAMESPACE_URL, uuid5
+
+    from yangyang.family.models import ArchiveMark
+    from yangyang.identity.records import PrivateRecord
+
+    record = uuid4()
+    with Session(engine) as db:
+        owner = actor_id(db, editor)
+        person = db.scalar(select(Person).filter_by(account_id=owner))
+        story = uuid5(
+            NAMESPACE_URL, f"yangyang/personal/{editor['profile']['yangyangId']}/{record}"
+        )
+        db.add(ArchiveMark(owner=person.person_id, story=story, archived=True, version=1))
+        db.add(
+            PrivateRecord(
+                owner=owner,
+                kind="diary",
+                record=record,
+                version=1,
+                video="",
+                payload=json.dumps({"subject": "自己", "body": "画展", "time": "2001-02-03"}),
+            )
+        )
+        db.commit()
+    (source,) = call(editor, "manage")["sources"]
+    call(editor, "link", source=source["ref"])
+    change("share", 1)
     assert not call(speaker)["items"]
+    change("display", 2)
+    assert call(speaker, "detail", version=3)["story"] == "画展"
+    with Session(engine) as db:
+        db.get(PrivateRecord, (owner, "diary", record)).version += 1
+        db.commit()
+    assert not call(editor, "manage")["items"]
+    assert not call(speaker)["items"]
+    call(speaker, "detail", 409, version=3)
+    ref = str(uuid4())
+    from yangyang.identity.personal_entries import PrivateLetter
+
+    with Session(engine) as db:
+        for number, state in enumerate(["sealed", "opened"], 1):
+            db.add(
+                PrivateLetter(
+                    owner=owner,
+                    letter=uuid4(),
+                    number=number,
+                    version=1,
+                    body="给未来的我",
+                    state=state,
+                    day="2020-02-01",
+                    opens_ms=1580515200000,
+                )
+            )
+        db.commit()
+    (letter,) = [x for x in call(editor, "manage")["sources"] if "未来信" in x["title"]]
+    call(editor, "link", source=letter["ref"])
+    assert not call(speaker)["items"]
+    change("share", 1)
+    assert not call(speaker)["items"]
+    change("display", 2)
+    assert call(speaker, "detail", version=3)["story"] == "给未来的我"
+    change("revoke", 3)
+    call(speaker, "detail", 409, version=4)
+    ref = str(uuid4())
+    fields = {"day": "1982-01-02", "title": "站台", "story": "回家", "restoration": "修补折痕"}
+    call(editor, "create", 409, **fields)
+    call(editor, "create", photo=data, **fields)
+    mine = call(editor, "original", version=1)
+    assert mine["original"] == data and mine["restoration"] == "修补折痕"
+    change("share", 1)
+    assert not call(speaker)["items"]
+    call(speaker, "original", 409, version=2)
+    change("display", 2)
+    shown = call(speaker, "detail", version=3)
+    assert b"fictional-location" not in base64.b64decode(shown["photo"])
+    assert "修复记录" in shown["items"][0]["contents"]
+    assert shown["restoration"] == "修补折痕" and not shown["original"]
+    assert not call(speaker)["restoration"]
+    change("hide", 3)
+    call(speaker, "detail", 409, version=4)
+    assert not call(speaker)["items"]
+
+    # Recreate a 0128 preview-only payload; never substitute it for an original.
+    import hmac
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    from yangyang.family.museum import Original
+
+    with Session(engine) as db:
+        r = db.get(Original, (UUID(family), UUID(ref)))
+        cipher = AESGCM(hmac.digest(client.app.state.key, b"museum-v1", "sha256"))
+        aad = r.family.bytes + r.ref.bytes + r.author.bytes + r.owner.bytes
+        nonce = os.urandom(12)
+        old = {k: fields[k] for k in ("title", "day", "story")}
+        old["photo"] = shown["photo"]
+        r.payload = nonce + cipher.encrypt(nonce, json.dumps(old).encode(), aad)
+        db.commit()
+    old = call(editor, "original", version=4)
+    assert old["photo"] and not old["original"] and not old["restoration"]
 
 
 def test_direct_elder_without_intermediate_or_other_family(client, engine):

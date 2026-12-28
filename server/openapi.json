@@ -10692,12 +10692,27 @@
       "MuseumBoard": {
         "additionalProperties": false,
         "properties": {
+          "audio": {
+            "default": "",
+            "title": "Audio",
+            "type": "string"
+          },
+          "credit": {
+            "default": "",
+            "title": "Credit",
+            "type": "string"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/MuseumItem"
             },
             "title": "Items",
             "type": "array"
+          },
+          "original": {
+            "default": "",
+            "title": "Original",
+            "type": "string"
           },
           "peers": {
             "items": {
@@ -10709,6 +10724,19 @@
           "photo": {
             "title": "Photo",
             "type": "string"
+          },
+          "restoration": {
+            "default": "",
+            "title": "Restoration",
+            "type": "string"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MuseumSource"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "story": {
             "title": "Story",
@@ -10727,6 +10755,11 @@
       "MuseumItem": {
         "additionalProperties": false,
         "properties": {
+          "contents": {
+            "default": "",
+            "title": "Contents",
+            "type": "string"
+          },
           "day": {
             "title": "Day",
             "type": "string"
@@ -10803,6 +10836,7 @@
               "list",
               "manage",
               "create",
+              "link",
               "share",
               "display",
               "include",
@@ -10812,7 +10846,8 @@
               "delete",
               "detail",
               "inbox",
-              "read"
+              "read",
+              "original"
             ],
             "title": "Action",
             "type": "string"
@@ -10848,6 +10883,17 @@
             "title": "Ref",
             "type": "string"
           },
+          "restoration": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Restoration",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
           "story": {
             "default": "",
             "maxLength": 2000,
@@ -10871,6 +10917,25 @@
           "action"
         ],
         "title": "MuseumRequest",
+        "type": "object"
+      },
+      "MuseumSource": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "title"
+        ],
+        "title": "MuseumSource",
         "type": "object"
       },
       "MyAgeMode": {

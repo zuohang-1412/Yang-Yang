@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/client.g.dart';
+import 'family_gift.dart' show ContributionPlayer;
 import 'identity/data/identity_repository.dart';
 
 Future<XFile?> Function()? museumPicker;
@@ -37,6 +38,7 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
   final scope = IdentityRepository.receiptScope.value;
   final title = TextEditingController(),
       day = TextEditingController(),
+      restoration = TextEditingController(),
       story = TextEditingController();
   late final repo = ref.read(identityProvider);
   MuseumBoard? _board;
@@ -76,6 +78,7 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
   void clear() {
     title.clear();
     day.clear();
+    restoration.clear();
     story.clear();
     photo = '';
     draft = const Uuid().v4();
@@ -110,6 +113,7 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
     IdentityRepository.sessionRevision.removeListener(lock);
     IdentityRepository.receiptScope.removeListener(lock);
     title.dispose();
+    restoration.dispose();
     story.dispose();
     day.dispose();
     super.dispose();
@@ -135,7 +139,11 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
       }
       if (await file.length() > 4194304) throw StateError('size');
       final data = base64Encode(await file.readAsBytes());
-      if (active && mode == 'manage') setState(() => photo = data);
+      if (active &&
+          mode == 'manage' &&
+          id == IdentityRepository.sessionRevision.value) {
+        setState(() => photo = data);
+      }
     } catch (_) {
       if (active) setState(() => note = '请选择 4 MB 以内的照片');
     }
@@ -145,6 +153,7 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
     String? action,
     MuseumItem? item,
     MuseumPeer? peer,
+    MuseumSource? source,
   ]) async {
     if (!active) return;
     timer?.cancel();
@@ -155,19 +164,27 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
             ? mode
             : mode == 'list'
             ? 'detail'
+            : mode == 'manage'
+            ? 'original'
             : 'read');
     final row = item ?? detail;
     final create = op == 'create';
     final request = MuseumRequest(
       family: widget.family,
       action: op,
-      ref: create ? draft : row?.ref ?? '',
+      source: source?.ref ?? '',
+      ref: source != null
+          ? const Uuid().v4()
+          : create
+          ? draft
+          : row?.ref ?? '',
       version: row?.version ?? 0,
       peer: peer?.ref ?? '',
       expected: peer?.name ?? '',
       title: create ? title.text : '',
       day: create ? day.text : '',
       story: create ? story.text : '',
+      restoration: create && photo.isNotEmpty ? restoration.text : '',
       photo: create ? photo : '',
     );
     setState(() {
@@ -184,7 +201,9 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
         if (create) clear();
         board = result;
         busy = false;
-        detail = op == 'detail' || op == 'read' ? result.items.single : null;
+        detail = op == 'detail' || op == 'read' || op == 'original'
+            ? result.items.single
+            : null;
       });
       timer = Timer(const Duration(seconds: 4), load);
     } catch (_) {
@@ -216,13 +235,14 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
     return Column(
       children: [
         Text(p.name),
+        Text('含日期、署名和${i.contents}。分享后对方可查看，授权展示后关系也可见。'),
         Wrap(
           children: [
             if (p.state == '')
-              act('分享原记录', 'share')
+              act('分享原记录 · ${i.contents}', 'share')
             else ...[
               if (p.state == 'shared')
-                act('授权展示关系、故事和照片', 'display')
+                act('授权展示关系及${i.contents}', 'display')
               else ...[
                 if (p.state == 'shown')
                   act('加入大事记', 'include')
@@ -265,11 +285,26 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                 button('返回列表', () => load(mode)),
                 Text(items.single.title),
                 Text(items.single.path),
+                Text(items.single.day),
+                Text('作者 · ${b.credit}'),
                 Text(b.story),
+                if (b.audio.isNotEmpty)
+                  ContributionPlayer(b.audio, key: ValueKey(items.single.ref)),
+                if (b.restoration.isNotEmpty) Text('修复记录 · ${b.restoration}'),
+                if (mode == 'manage' && image != null)
+                  Text(b.original.isEmpty ? '旧照片仅有预览，未保留原件' : '原件已单独保留，以下为预览'),
                 if (image != null)
                   Image(image: image!, height: 220, excludeFromSemantics: true),
               ] else if (mode == 'manage') ...[
-                const Text('仅保存自己的故事和单人照片。分享后对方可读原记录，另行授权才展示关系和作品。撤回原分享会一并撤展。'),
+                const Text('仅保存自己的故事、家书和单人照片。分享后对方可读原记录，另行授权才展示。撤回原分享会一并撤展。'),
+                if (b.sources.isNotEmpty) ...[
+                  const Text('关联后仅自己可见。先核对原作，再选人分享和授权展示。原来源失效后需重新关联。'),
+                  for (final source in b.sources)
+                    button(
+                      '关联 ${source.title}',
+                      () => load('link', null, null, source),
+                    ),
+                ],
                 TextField(
                   controller: day,
                   decoration: const InputDecoration(
@@ -289,8 +324,21 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                 ),
                 button(
                   photo.isEmpty ? '选择照片' : '移除照片',
-                  () => photo.isEmpty ? pick() : setState(() => photo = ''),
+                  () => photo.isEmpty
+                      ? pick()
+                      : setState(() {
+                          photo = '';
+                          restoration.clear();
+                        }),
                 ),
+                if (photo.isNotEmpty) ...[
+                  const Text('本人原图可能包含定位信息，仅本人可取回。分享只提供预览和修复记录。'),
+                  TextField(
+                    controller: restoration,
+                    maxLength: 1000,
+                    decoration: const InputDecoration(labelText: '老照片修复记录（可选）'),
+                  ),
+                ],
                 button('保存本人原作', () => load('create')),
                 for (final i in items)
                   Card(
@@ -298,6 +346,7 @@ class _Page extends ConsumerState<_Museum> with WidgetsBindingObserver {
                       children: [
                         Text(i.title),
                         Text(i.day),
+                        button('核对本人原作', () => load('original', i)),
                         if (i.grants.isEmpty) const Text('暂时没有可分享的已确认亲属'),
                         for (final p in i.grants) controls(i, p),
                         if (deleting == i.ref) ...[

@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:yangyang/features/family_gift.dart'
+    show ContributionPlayer, ContributionPlayerState;
 
 import 'package:uuid/uuid.dart';
 import 'package:file_selector/file_selector.dart';
@@ -143,6 +147,114 @@ void main() {
       await hit('家族记忆馆');
     }
 
+    if (!cold && const bool.fromEnvironment('YY_ARCHIVE')) {
+      final family = await me.authenticated(
+        (a, t) async => (await a.localFamilies(t)).items.single.familyId,
+      );
+      final clip = const Uuid().v4();
+      Future<OralBoard> oral(
+        IdentityRepository user,
+        String action, {
+        String recipient = '',
+        int revision = 0,
+        String audio = '',
+      }) => user.authenticated(
+        (a, token) => a.oralHistory(
+          OralRequest(
+            family: family,
+            action: action,
+            ref: clip,
+            recipient: recipient,
+            revision: revision,
+            audio: audio,
+            solo: audio.isNotEmpty,
+            transcript: audio.isEmpty ? '' : '站台的汽笛',
+          ),
+          token,
+        ),
+      );
+      final speaker = (await oral(me, 'list')).peers.single.ref;
+      await oral(me, 'invite', recipient: speaker);
+      final bytes = Uint8List(320044);
+      final wav = ByteData.sublistView(bytes);
+      for (final e in {0: 'RIFF', 8: 'WAVEfmt ', 36: 'data'}.entries) {
+        bytes.setAll(e.key, e.value.codeUnits);
+      }
+      for (final e in {
+        4: 320036,
+        16: 16,
+        24: 16000,
+        28: 32000,
+        40: 320000,
+      }.entries) {
+        wav.setUint32(e.key, e.value, Endian.little);
+      }
+      for (final e in {20: 1, 22: 1, 32: 2, 34: 16}.entries) {
+        wav.setUint16(e.key, e.value, Endian.little);
+      }
+      await oral(parent, 'save', audio: base64Encode(bytes));
+      await oral(parent, 'museum');
+      await parent.authenticated(
+        (a, token) => a.importPrivateLetters(
+          ImportLetters(
+            items: [
+              LegacyLetter(
+                letter: const Uuid().v4(),
+                day: '2020-01-01',
+                opensMs: 1577836800000,
+                state: 'opened',
+                body: '那年海边的信',
+              ),
+            ],
+          ),
+          token,
+        ),
+      );
+      for (final voice in [true, false]) {
+        await page(parent);
+        await hit('管理我的故事');
+        final name = voice ? '口述史 · 站台的汽笛' : '未来信 · 第1封';
+        await see(name);
+        final source = t.widget<Text>(find.textContaining(name).first).data!;
+        await hit(source);
+        final scope = voice ? '原声、文字、讲述人和整理人署名' : '信件全文';
+        await hit('分享原记录 · $scope');
+        await see('授权展示关系');
+        await page(me);
+        await see('暂无获准展示');
+        expect(find.text(name), findsNothing);
+        await page(parent);
+        await hit('管理我的故事');
+        await hit('授权展示关系及$scope');
+        await see('撤销展示');
+        await page(me);
+        await hit(name);
+        if (voice) {
+          await hit('播放核对');
+          await see('毫秒');
+          await t.pump(const Duration(milliseconds: 500));
+          final player = t.state<ContributionPlayerState>(
+            find.byType(ContributionPlayer),
+          );
+          expect(player.player!.value.position.inMilliseconds, greaterThan(0));
+          await oral(parent, 'hide', revision: 1);
+          await see('请联网重新核对');
+          expect(player.mounted, isFalse);
+          expect(find.byType(ContributionPlayer), findsNothing);
+          await oral(parent, 'museum', revision: 2);
+        } else {
+          await see('那年海边的信');
+          await page(parent);
+          await hit('管理我的故事');
+          await hit('撤销展示');
+          await see('授权展示关系');
+        }
+        await page(me);
+        await see('暂无获准展示');
+        expect(find.text(name), findsNothing);
+      }
+      return;
+    }
     const title = '旧车站', story = '第一次坐火车去海边';
     if (cold && const bool.fromEnvironment('YY_MUSEUM_REBIND')) {
       final family = await me.authenticated(
@@ -150,11 +262,12 @@ void main() {
       );
       await page(parent);
       await hit('管理我的故事');
-      await hit('授权展示关系、故事和照片');
+      await hit('授权展示关系及故事全文、照片预览、修复记录');
       await see('撤销展示');
       await page(me);
       await hit(title);
       await see(story);
+      await see('修复记录 · 修补右侧折痕');
       final other = await link.send(
         'POST',
         '/museum-fixture',
@@ -207,15 +320,17 @@ void main() {
         name: 'test.png',
       );
       await hit('选择照片');
+      await see('老照片修复记录');
+      await t.enterText(find.byType(TextField).at(3), '修补右侧折痕');
       await hit('保存本人原作');
-      await hit('分享原记录');
+      await hit('分享原记录 · 故事全文、照片预览、修复记录');
       await see('授权展示关系');
       await page(me);
       await see('暂无获准展示');
       expect(find.text(title), findsNothing);
       await page(parent);
       await hit('管理我的故事');
-      await hit('授权展示关系、故事和照片');
+      await hit('授权展示关系及故事全文、照片预览、修复记录');
       await hit('加入大事记');
       await see('移出大事记');
     }
@@ -243,8 +358,8 @@ void main() {
       await page(parent);
       await hit('管理我的故事');
       await hit('撤回原分享');
-      await see('分享原记录');
-      await hit('分享原记录');
+      await see('分享原记录 · 故事全文、照片预览、修复记录');
+      await hit('分享原记录 · 故事全文、照片预览、修复记录');
       await see('授权展示关系');
       await page(me);
       await see('暂无获准展示');

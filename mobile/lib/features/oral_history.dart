@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import '../api/client.g.dart';
 import 'archive_package.dart' show shareArchive, archiveRecovery;
 import 'family_gift.dart' show ContributionPlayer;
+import 'museum.dart' show MuseumButton;
 import 'identity/data/identity_repository.dart';
 import 'story_package.dart' show packStory;
 
@@ -436,6 +437,10 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
                   c.museum ? '撤回展示' : '允许记忆馆展示',
                   () => load(c.museum ? 'hide' : 'museum', c),
                 ),
+                if (c.museum) ...[
+                  const Text('请在管理我的故事中关联原声，再逐人授权展示。'),
+                  MuseumButton(widget.family),
+                ],
                 if (confirming == c.ref) ...[
                   const Text('原声和文字将一并删除，无法恢复。'),
                   action('确认彻底删除', () => load('delete', c)),
