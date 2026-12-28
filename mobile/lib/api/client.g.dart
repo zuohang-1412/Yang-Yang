@@ -6036,6 +6036,39 @@ final class LabelResult {
   Map<String, dynamic> toJson() => {'label': label};
 }
 
+final class LegacyEntry {
+  const LegacyEntry({
+    required this.source,
+    required this.digest,
+    this.stamp = '',
+    required this.condition,
+    this.health = false,
+    this.memoir = false,
+  });
+  final String source;
+  final String digest;
+  final String stamp;
+  final String condition;
+  final bool health;
+  final bool memoir;
+  factory LegacyEntry.fromJson(Map<String, dynamic> data) => LegacyEntry(
+    source: data['source'] as String,
+    digest: data['digest'] as String,
+    stamp: (data['stamp'] ?? '') as String,
+    condition: data['condition'] as String,
+    health: (data['health'] ?? false) as bool,
+    memoir: (data['memoir'] ?? false) as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'source': source,
+    'digest': digest,
+    'stamp': stamp,
+    'condition': condition,
+    'health': health,
+    'memoir': memoir,
+  };
+}
+
 final class LegacyLetter {
   const LegacyLetter({
     required this.letter,
@@ -6062,6 +6095,72 @@ final class LegacyLetter {
     'opensMs': opensMs,
     'state': state,
     'body': body,
+  };
+}
+
+final class LegacyRequest {
+  const LegacyRequest({
+    required this.family,
+    required this.recipient,
+    required this.expected,
+    required this.action,
+    this.revision = 0,
+    this.policy = '',
+    this.entries = const [],
+  });
+  final String family;
+  final String recipient;
+  final String expected;
+  final String action;
+  final int revision;
+  final String policy;
+  final List<LegacyEntry> entries;
+  factory LegacyRequest.fromJson(Map<String, dynamic> data) => LegacyRequest(
+    family: data['family'] as String,
+    recipient: data['recipient'] as String,
+    expected: data['expected'] as String,
+    action: data['action'] as String,
+    revision: (data['revision'] ?? 0) as int,
+    policy: (data['policy'] ?? '') as String,
+    entries: ((data['entries'] ?? const []) as List)
+        .map((item) => LegacyEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'recipient': recipient,
+    'expected': expected,
+    'action': action,
+    'revision': revision,
+    'policy': policy,
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LegacyView {
+  const LegacyView({
+    required this.revision,
+    required this.policy,
+    required this.entries,
+    required this.paused,
+  });
+  final int revision;
+  final String policy;
+  final List<LegacyEntry> entries;
+  final bool paused;
+  factory LegacyView.fromJson(Map<String, dynamic> data) => LegacyView(
+    revision: data['revision'] as int,
+    policy: data['policy'] as String,
+    entries: (data['entries'] as List)
+        .map((item) => LegacyEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    paused: data['paused'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'policy': policy,
+    'entries': entries.map((item) => item.toJson()).toList(),
+    'paused': paused,
   };
 }
 
@@ -13661,6 +13760,28 @@ final class ApiClient {
     );
   }
 
+  Future<OralBoard> oralHistory(OralRequest body, String token) async {
+    return OralBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/oral-history',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<LegacyView> legacyIntent(LegacyRequest body, String token) async {
+    return LegacyView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/legacy',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<CabinetBoard> checkCabinet(CabinetKey body, String token) async {
     return CabinetBoard.fromJson(
       await transport.send(
@@ -13760,17 +13881,6 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<OralBoard> oralHistory(OralRequest body, String token) async {
-    return OralBoard.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/oral-history',
         body: body.toJson(),
         token: token,
       ),

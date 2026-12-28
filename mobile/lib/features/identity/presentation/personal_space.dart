@@ -235,6 +235,12 @@ class _PersonalSpace extends StatelessWidget {
                 ),
               if (serverRecordsEnabled)
                 _Setting(
+                  Icons.history_edu,
+                  "时光传承",
+                  onTap: () => open(LegacyPage(repo, owner)),
+                ),
+              if (serverRecordsEnabled)
+                _Setting(
                   Icons.card_giftcard,
                   "家人选礼",
                   onTap: () => open(FamilyGift(repo, owner)),

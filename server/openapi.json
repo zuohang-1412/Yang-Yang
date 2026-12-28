@@ -8238,6 +8238,55 @@
         "title": "LabelResult",
         "type": "object"
       },
+      "LegacyEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "enum": [
+              "review",
+              "anniversary"
+            ],
+            "title": "Condition",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "health": {
+            "default": false,
+            "title": "Health",
+            "type": "boolean"
+          },
+          "memoir": {
+            "default": false,
+            "title": "Memoir",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "diary",
+              "gift"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "digest",
+          "condition"
+        ],
+        "title": "LegacyEntry",
+        "type": "object"
+      },
       "LegacyLetter": {
         "additionalProperties": false,
         "properties": {
@@ -8277,6 +8326,102 @@
           "body"
         ],
         "title": "LegacyLetter",
+        "type": "object"
+      },
+      "LegacyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "save",
+              "policy",
+              "withdraw",
+              "overview",
+              "clear"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LegacyEntry"
+            },
+            "maxItems": 40,
+            "title": "Entries",
+            "type": "array"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "policy": {
+            "default": "",
+            "enum": [
+              "",
+              "private",
+              "selected",
+              "delete"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "recipient",
+          "expected",
+          "action"
+        ],
+        "title": "LegacyRequest",
+        "type": "object"
+      },
+      "LegacyView": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LegacyEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "policy",
+          "entries",
+          "paused"
+        ],
+        "title": "LegacyView",
         "type": "object"
       },
       "LessonEvent": {
@@ -26695,6 +26840,79 @@
           }
         },
         "summary": "Report Index"
+      }
+    },
+    "/v1/legacy": {
+      "post": {
+        "operationId": "legacyIntent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Legacy"
       }
     },
     "/v1/life": {
