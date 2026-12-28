@@ -45,11 +45,17 @@ Future<_MediaOptions> _mediaForHome(
   String home, {
   String? session,
   bool photoTargets = false,
+  bool recall = false,
 }) async {
   final board = await repo.authenticatedOwner(
     owner,
     (api, t) => api.mediaBoard(
-      MediaScope(family: family, member: member, photoTargets: photoTargets),
+      MediaScope(
+        family: family,
+        member: member,
+        recall: recall,
+        photoTargets: photoTargets,
+      ),
       t,
     ),
   );

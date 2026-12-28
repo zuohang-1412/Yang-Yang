@@ -821,3 +821,37 @@ def test_clip_rejects_discontinuous_video():
         dst.mux(v.encode())
     with pytest.raises(ValueError, match="timestamp"):
         timeline(raw.getvalue(), SimpleNamespace(source=SimpleNamespace(video=True)))
+
+
+def test_recall_excludes_archived_source_without_revoking_album(client):
+    from uuid import NAMESPACE_URL, uuid5
+
+    a, b, _ = pair(client, 4510)
+    record = str(uuid4())
+    owner = create(client, a, record)["author"]
+    post(client, a, "share-record", share(client, a, record))
+    dst = scope(client, b)
+    query = dst | {"recall": True}
+    assert len(post(client, b, "media", query)["items"]) == 1
+    mark = {
+        "owner": owner,
+        "story": str(uuid5(NAMESPACE_URL, f"yangyang/personal/{owner}/{record}")),
+        "archived": True,
+        "version": 0,
+    }
+    assert client.post("/v1/personal-archive", json=mark, headers=bearer(a)).status_code == 200
+    assert not post(client, b, "media", query)["items"]
+    assert len(post(client, b, "media", dst)["items"]) == 1
+
+
+@pytest.mark.parametrize("action", ["stop", "end"])
+def test_recall_does_not_resurface_stopped_partner(client, action):
+    a, b, home = pair(client, 4512 if action == "stop" else 4514)
+    record = str(uuid4())
+    create(client, a, record)
+    post(client, a, "share-record", share(client, a, record) | {"access": "preview"})
+    query = scope(client, b) | {"recall": True}
+    assert len(post(client, b, "media", query)["items"]) == 1
+    change = {"familyId": home["familyId"], "rosterVersion": 1, "action": action}
+    assert client.post("/v1/partnership", json=change, headers=bearer(a)).status_code == 200
+    assert not post(client, b, "media", query)["items"]

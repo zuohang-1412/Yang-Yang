@@ -7341,19 +7341,23 @@ final class MediaScope {
   const MediaScope({
     required this.family,
     required this.member,
+    this.recall = false,
     this.photoTargets = false,
   });
   final String family;
   final String member;
+  final bool recall;
   final bool photoTargets;
   factory MediaScope.fromJson(Map<String, dynamic> data) => MediaScope(
     family: data['family'] as String,
     member: data['member'] as String,
+    recall: (data['recall'] ?? false) as bool,
     photoTargets: (data['photoTargets'] ?? false) as bool,
   );
   Map<String, dynamic> toJson() => {
     'family': family,
     'member': member,
+    'recall': recall,
     'photoTargets': photoTargets,
   };
 }

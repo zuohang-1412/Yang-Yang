@@ -6,7 +6,7 @@ from datetime import datetime
 from hashlib import sha256
 from json import loads
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import av
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -19,7 +19,7 @@ from sqlalchemy.orm import defer
 from yangyang.children.api import verified_guardians
 from yangyang.children.models import GuardianVerification
 from yangyang.identity.api import DB, Current, lock_self
-from yangyang.identity.models import DeviceSession, Person
+from yangyang.identity.models import Account, DeviceSession, Person
 from yangyang.identity.records import MaskSubject, PhotoProtection, PrivateRecord, PrivateVideoBlock
 from yangyang.identity.schema import Model, Problem
 
@@ -27,6 +27,7 @@ from .admin import adult, members
 from .assign import roster
 from .elder_models import ElderInvitation, ElderLink
 from .models import (
+    ArchiveMark,
     CoupleGrant,
     CoupleRetry,
     Family,
@@ -116,8 +117,6 @@ def check(body, current, db, *, photo=False):
     # Only photo grants include independently managed adults.
     # Never promote a former child into the general device directory.
     if photo:
-        from yangyang.identity.models import Account
-
         from .api import require_new_home
 
         for m in members(db, body.family):
@@ -731,6 +730,7 @@ class MediaBoard(Model):
 
 
 class MediaScope(PhotoScope):
+    recall: bool = False
     photo_targets: bool = False
 
 
@@ -752,7 +752,10 @@ def media_board_for_diary(body: MediaScope, current: Current, db: DB) -> MediaBo
     if adult(db, db.get(Membership, (body.family, current[2].person_id))):
         general, pair, directions = couple_scope(body, current, db)
     here = current[0].scope_id
-    if body.photo_targets:
+    if body.recall:
+        photos = photo_destinations(db, body, photos) | {body.member: photos[body.member]}
+        available = {}
+    elif body.photo_targets:
         available = photo_destinations(db, body, photos)
     else:
         pairs = roster(db, current)
@@ -763,6 +766,8 @@ def media_board_for_diary(body: MediaScope, current: Current, db: DB) -> MediaBo
         }
     items = []
     for kind, grant in MEDIA_GRANTS.items():
+        if body.recall and grant is not PhotoGrant:
+            continue
         people = photos if grant is PhotoGrant else general
         if body.member not in people:
             continue
@@ -792,6 +797,15 @@ def media_board_for_diary(body: MediaScope, current: Current, db: DB) -> MediaBo
                 continue
             # A receiving device never learns the ID of a private record.
             source = getattr(row, "record", None)
+            if body.recall:
+                if sent or not source or not row.record_time:
+                    continue
+                author = db.get(Person, people[row.sender])
+                public_id = db.get(Account, author.account_id).public_id
+                story = uuid5(NAMESPACE_URL, f"yangyang/personal/{public_id}/{source}")
+                marker = db.get(ArchiveMark, (author.person_id, story))
+                if marker and marker.archived:
+                    continue
             items.append(
                 MediaItem(
                     **info(row).model_dump(),
