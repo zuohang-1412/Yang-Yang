@@ -51,7 +51,16 @@ class GiftAction(Model):
     family: UUID
     recipient: UUID
     digest: str = Field(pattern="^[a-f0-9]{64}$")
-    action: Literal["register", "healthAllow", "allow", "revoke", "preview", "confirm"]
+    action: Literal[
+        "register",
+        "healthAllow",
+        "allow",
+        "revoke",
+        "allowExport",
+        "revokeExport",
+        "preview",
+        "confirm",
+    ]
     stamp: str = Field(default="", max_length=64)
     people: list[GiftPerson] = Field(default=[], max_length=40)
     kind: str = Field(default="", max_length=10)
@@ -62,6 +71,7 @@ class GiftSigner(Model):
     name: str
     mine: bool
     allowed: bool
+    export_allowed: bool = False
 
 
 class GiftItem(Model):
@@ -299,6 +309,7 @@ def inspect_item(db, row, scope, *, recipient_view=False):
                 name=db.get(Person, rows[k].person_id).nickname,
                 mine=k == me.member_ref,
                 allowed=str(k) in votes,
+                export_allowed=row.votes.get(f"export:{k}") == context,
             )
             for k in sorted(signers)
         ],
@@ -450,7 +461,11 @@ def gift_action(body: GiftAction, current: Current, db: DB, response: Response) 
     item, context = inspect_item(db, row, scope)
     if body.action != "register" and item.stamp != body.stamp:
         changed()
-    if body.action in ("allow", "healthAllow", "revoke"):
+    if body.action in ("allowExport", "revokeExport"):
+        row.votes = {**row.votes, f"export:{me}": context if body.action == "allowExport" else ""}
+        row.revision += 1
+        item, _ = inspect_item(db, row, scope)
+    elif body.action in ("allow", "healthAllow", "revoke"):
         if body.action != "revoke" and (body.action == "healthAllow") != bool(item.measured):
             changed()
         row.votes = {**row.votes, str(me): context if body.action != "revoke" else ""}
@@ -512,7 +527,16 @@ class GiftInvite(Model):
     family: UUID
     recipient: UUID
     action: Literal[
-        "send", "view", "later", "decline", "withdraw", "check", "accept", "archive", "letter"
+        "send",
+        "view",
+        "later",
+        "decline",
+        "withdraw",
+        "check",
+        "accept",
+        "archive",
+        "export",
+        "letter",
     ]
     proof: str = Field(default="", max_length=64, pattern="^[a-f0-9]*$")
     selected: str = Field(default="", max_length=2600)
@@ -669,12 +693,65 @@ def pages_for(db, scope, invite, items, cipher):
     return result
 
 
+def export_pages(db, current, body, cipher):
+    # A copy survives family changes. Export requires separate, current votes.
+    saved = db.get(ReceivedGift, body.ref)
+    invite = db.get(Invitation, body.ref)
+    if (
+        not saved
+        or not invite
+        or saved.owner != current[2].person_id
+        or (body.family, body.recipient) != (invite.family, invite.recipient)
+    ):
+        changed()
+    empty = GiftReceipt(ref=body.ref)
+    if invite.event == "未来信" or not db.scalar(
+        select(Membership.member_ref).where(
+            Membership.family_id == body.family,
+            Membership.member_ref == body.recipient,
+            Membership.person_id == saved.owner,
+        )
+    ):
+        return empty
+    scope = locked_roster(db, body.family, current)
+    if scope[2].member_ref != body.recipient:
+        changed()
+    from yangyang.children.independent import my_age_mode
+
+    mode = my_age_mode(current, db)
+    if mode.mode and not (mode.mode == "ordinary" and mode.independent):
+        changed()
+    data = unpack(cipher, saved)
+    if (data["family"], data["recipient"]) != (str(body.family), str(body.recipient)):
+        changed()
+    result = []
+    for page in data["pages"]:
+        row = db.get(
+            GiftPermission,
+            (page["digest"], body.family, body.recipient, invite.author),
+            with_for_update=True,
+        )
+        if not row:
+            continue
+        try:
+            item, _ = inspect_item(db, row, scope, recipient_view=True)
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            continue
+        if item.bound and item.signers and all(s.export_allowed for s in item.signers):
+            result.append(page)
+    return GiftReceipt(ref=body.ref, pages=result)
+
+
 @router.post("/gifts/invite", operation_id="giftInvite")
 def gift_invite(
     body: GiftInvite, current: Current, db: DB, response: Response, request: Request
 ) -> GiftReceipt:
     check_device(current, response)
     copy_cipher = AESGCM(hmac.digest(request.app.state.key, b"gift-copy-v1", "sha256"))
+    if body.action == "export":
+        return export_pages(db, current, body, copy_cipher)
     chosen = body.selected.split(",")
     if body.action in ("archive", "accept"):
         lock_account_session(db, current)

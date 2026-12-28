@@ -166,7 +166,11 @@ class _ExcerptsState extends State<_Excerpts> with WidgetsBindingObserver {
           );
           if (!valid()) return;
           final data = jsonDecode(row.payload) as Map<String, dynamic>;
-          if (_ownText({...data, 'photo': null, 'video': null}, widget.owner)) {
+          if (ownWrittenWork({
+            ...data,
+            'photo': null,
+            'video': null,
+          }, widget.owner)) {
             rows.add(row);
           }
         }

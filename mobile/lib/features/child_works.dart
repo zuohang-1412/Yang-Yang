@@ -192,7 +192,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
     }
   }
 
-  bool eligible(Map<String, dynamic> row) => _ownText(row, widget.owner);
+  bool eligible(Map<String, dynamic> row) => ownWrittenWork(row, widget.owner);
 
   @override
   Widget build(BuildContext context) {
@@ -464,7 +464,7 @@ class _ChildWorksState extends State<_ChildWorks> with WidgetsBindingObserver {
   }
 }
 
-bool _ownText(Map<String, dynamic> row, String owner) =>
+bool ownWrittenWork(Map<String, dynamic> row, String owner) =>
     row['author'] == owner &&
     row['subject'] == '自己' &&
     (row['kind'] ?? '日记') == '日记' &&
@@ -479,7 +479,7 @@ bool _ownText(Map<String, dynamic> row, String owner) =>
     (row['body'] as String? ?? '').trim().isNotEmpty;
 
 bool matchesReadingNote(Map<String, dynamic> row, String owner, String query) {
-  if (row['readingNote'] != true || !_ownText(row, owner)) return false;
+  if (row['readingNote'] != true || !ownWrittenWork(row, owner)) return false;
   final term = query.trim().toLowerCase();
   return [
     row['title'],

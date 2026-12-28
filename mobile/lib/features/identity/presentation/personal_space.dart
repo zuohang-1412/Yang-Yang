@@ -229,6 +229,12 @@ class _PersonalSpace extends StatelessWidget {
                 ),
               if (serverRecordsEnabled)
                 _Setting(
+                  Icons.inventory_2_outlined,
+                  "带走自己的故事",
+                  onTap: () => open(StoryExport(repo, owner)),
+                ),
+              if (serverRecordsEnabled)
+                _Setting(
                   Icons.card_giftcard,
                   "家人选礼",
                   onTap: () => open(FamilyGift(repo, owner)),
