@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .gift_api import GiftPermission, inspect_item
+from .gift_api import GiftPermission, Invitation, inspect_item
 from .legacy import LegacyIntent
 from .legacy_review import ReviewCase, enabled, expired, participant, serialize
 from .models import Family, Membership
@@ -29,6 +29,17 @@ def authorize(secret):
     return digest[:16]
 
 
+def sources(db, row, digest, stamp):
+    invitations = db.scalars(
+        select(Invitation)
+        .filter_by(family=row.family, author=row.subject, recipient=row.applicant)
+        .where(Invitation.state.in_(("pending", "later")))
+        .order_by(Invitation.ref)
+        .with_for_update()
+    )
+    return [i for i in invitations if i.event != "未来信" and i.entries.get(digest) == stamp]
+
+
 def materials(db, row, home, members, person):
     if row.category:
         return [], None
@@ -37,8 +48,12 @@ def materials(db, row, home, members, person):
     plan = intent.plans.get(key, {}) if intent else {}
     items = []
     for e in plan.get("entries", []):
-        # Local diaries cannot establish availability here.
-        ok = False
+        # Explicit selection permits a missing notice, never substitutes for the original.
+        ok = (
+            e["source"] == "diary"
+            and intent.policy == "selected"
+            and plan["account"] == str(row.account)
+        )
         if e["source"] == "gift" and plan["account"] == str(row.account):
             grant = db.get(
                 GiftPermission,
@@ -57,7 +72,15 @@ def materials(db, row, home, members, person):
                     )
                 except HTTPException:
                     ok = False
-        items.append((e["digest"], e["condition"], ok, e["stamp"]))
+        versions = (
+            [
+                (i.ref, hashlib.sha256(i.payload).hexdigest())
+                for i in sources(db, row, e["digest"], e["stamp"])
+            ]
+            if ok and e["source"] == "gift"
+            else []
+        )
+        items.append((e["digest"], e["condition"], ok, (e["stamp"], versions)))
     clips = db.scalars(
         select(OralHistory)
         .filter_by(
@@ -77,12 +100,23 @@ def materials(db, row, home, members, person):
                 ok = participant(db, members[clip.editor])[1].account_id == clip.organizer
             except HTTPException:
                 ok = False
-        items.append((str(clip.ref), clip.requirement, ok, clip.revision))
+        items.append(
+            (
+                str(clip.ref),
+                clip.requirement,
+                ok,
+                (clip.revision, hashlib.sha256(clip.payload).hexdigest()),
+            )
+        )
     return items, intent.revision if intent else None
 
 
 def inspect_case(db, secret, ref):
     authorize(secret)
+    return snapshot_for(db, ref, claiming=False)
+
+
+def snapshot_for(db, ref, *, claiming):
     db.expire_all()
     row = db.get(ReviewCase, ref)
     require(row)
@@ -98,10 +132,13 @@ def inspect_case(db, secret, ref):
     # All families serialize on the same owner before checking related holds.
     serialize(db, row.owner)
     db.refresh(row, with_for_update=True)
-    require(
-        (not expired(row) and row.history[-1]["state"] in ("pending", "appealed", "disputed"))
-        or unresolved(row)
-    )
+    if claiming:
+        require(not expired(row) and row.history[-1]["state"] == "reviewed" and not unresolved(row))
+    else:
+        require(
+            (not expired(row) and row.history[-1]["state"] in ("pending", "appealed", "disputed"))
+            or unresolved(row)
+        )
     items, revision = materials(db, row, home, members, person)
     related = db.scalars(
         select(ReviewCase).filter_by(owner=row.owner, account=row.account, category=row.category)
@@ -111,7 +148,7 @@ def inspect_case(db, secret, ref):
     versions = sorted((str(r.ref), len(r.history)) for r in others)
     facts = [
         str(ref),
-        len(row.history),
+        len(row.history) - int(claiming),
         home.roster_version,
         revision,
         items,
@@ -172,13 +209,13 @@ def decide(db, secret, ref, stamp, checks, findings):
     complete = packet["action"] == "correct" and checks["proof"] and checks["applicant"]
     passed = all(checks.values())
     items = []
-    for key, condition, authorized, _ in snapshot["items"]:
+    for key, condition, authorized, source in snapshot["items"]:
         detail = findings[key]
         validate(detail, ITEM_FIELDS)
-        eligible = (
+        permitted = (
             complete
             and authorized
-            and all(detail.values())
+            and all(detail[k] for k in ITEM_FIELDS if k != "original")
             and passed
             and not snapshot["held"]
             and not snapshot["expired"]
@@ -190,7 +227,11 @@ def decide(db, secret, ref, stamp, checks, findings):
                 "condition": condition,
                 "checks": detail,
                 "authorized": authorized,
-                "eligible": eligible,
+                "eligible": permitted
+                and detail["original"]
+                and (len(key) == 36 or bool(source[1])),
+                "missing": permitted
+                and (not detail["original"] or (len(key) != 36 and not source[1])),
             }
         )
     # Applicant sees only the state of their own paperwork.

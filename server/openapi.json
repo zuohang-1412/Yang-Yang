@@ -4015,6 +4015,30 @@
         "title": "ContentRow",
         "type": "object"
       },
+      "CopyEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "received": {
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item",
+          "missing",
+          "received"
+        ],
+        "title": "CopyEntry",
+        "type": "object"
+      },
       "CopyReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -4095,6 +4119,38 @@
           "data"
         ],
         "title": "CopyRequest",
+        "type": "object"
+      },
+      "CopyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CopyEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "receipt": {
+            "title": "Receipt",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "receipt",
+          "value",
+          "kind"
+        ],
+        "title": "CopyResult",
         "type": "object"
       },
       "CoupleBoard": {
@@ -8313,6 +8369,42 @@
           "label"
         ],
         "title": "LabelResult",
+        "type": "object"
+      },
+      "LegacyCopyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "item": {
+            "default": "",
+            "title": "Item",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "subject": {
+            "format": "uuid",
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "subject",
+          "expected",
+          "revision"
+        ],
+        "title": "LegacyCopyRequest",
         "type": "object"
       },
       "LegacyEntry": {
@@ -26990,6 +27082,79 @@
           }
         ],
         "summary": "Legacy"
+      }
+    },
+    "/v1/legacy-copy": {
+      "post": {
+        "operationId": "legacyCopy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyCopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Legacy Copy"
       }
     },
     "/v1/legacy-review": {

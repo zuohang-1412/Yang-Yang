@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:uuid/uuid.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,7 +14,8 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 import 'accounts.dart';
 
 class _Link extends Transport {
-  bool offline = false;
+  bool offline = false, lose = false;
+  String? lost;
 
   @override
   Future<Map<String, dynamic>> send(
@@ -24,7 +27,13 @@ class _Link extends Transport {
     if (offline) {
       throw const ApiFailure('network');
     }
-    return super.send(method, path, body: body, token: token);
+    final data = await super.send(method, path, body: body, token: token);
+    if (lose && path.endsWith('/legacy-copy') && data['receipt'] != '') {
+      lose = false;
+      lost = data['receipt'] as String;
+      throw const ApiFailure('network');
+    }
+    return data;
   }
 }
 
@@ -97,6 +106,7 @@ void main() {
     final parent = IdentityRepository(api, originalParent);
     final me = IdentityRepository(api, vault);
     const cold = bool.fromEnvironment('READ_BACK');
+    const receive = bool.fromEnvironment('YY_RECEIPT');
     if (!cold) {
       final mom = await testAccount(parent, '139000${fixture}3', '小禾');
       await testAccount(me, '139000${fixture}1', '豆豆');
@@ -117,6 +127,72 @@ void main() {
           t,
         );
       });
+    }
+    if (receive && !cold) {
+      final family = await me.authenticated(
+        (a, t) async => (await a.localFamilies(t)).items.single.familyId,
+      );
+      Future<OralPeer> peer(IdentityRepository u) => u.authenticated(
+        (a, t) async => (await a.oralHistory(
+          OralRequest(family: family, action: 'list'),
+          t,
+        )).peers.single,
+      );
+      final sender = await peer(me), target = await peer(parent);
+      for (var i = 0; i < 2; i++) {
+        final ref = const Uuid().v4();
+        await me.authenticated(
+          (a, t) => a.oralHistory(
+            OralRequest(
+              family: family,
+              action: 'invite',
+              recipient: sender.ref,
+              ref: ref,
+            ),
+            t,
+          ),
+        );
+        await parent.authenticated((a, t) async {
+          await a.oralHistory(
+            OralRequest(
+              family: family,
+              action: 'save',
+              ref: ref,
+              solo: true,
+              transcript: '我的故事$i',
+              audio: base64Encode([
+                ...base64Decode(
+                  "UklGRiR9AABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQB9AAA=",
+                ),
+                ...List.filled(32000, i),
+              ]),
+            ),
+            t,
+          );
+          await a.oralHistory(
+            OralRequest(
+              family: family,
+              action: 'plan',
+              ref: ref,
+              recipient: target.ref,
+              expected: target.name,
+              condition: 'review',
+            ),
+            t,
+          );
+          if (i == 1) {
+            await a.oralHistory(
+              OralRequest(
+                family: family,
+                action: 'withdraw',
+                ref: ref,
+                revision: 1,
+              ),
+              t,
+            );
+          }
+        });
+      }
     }
     Future<void> mount(IdentityRepository user) async {
       final family = await user.authenticated(
@@ -167,6 +243,49 @@ void main() {
       await see('已申诉');
     } else {
       await see('已复核');
+      if (receive) {
+        await hit('核对最新安排');
+        const repeat = bool.fromEnvironment('REPEAT');
+        final f = find.textContaining(repeat ? '查看已领取副本' : '领取指定副本');
+        expect(f, findsOneWidget);
+        link.lose = !repeat;
+        await hit(t.widget<Text>(f).data!);
+        if (!repeat) {
+          await see('暂不能确认领取结果');
+          await hit('刷新申请进度');
+          await hit('核对最新安排');
+          await hit(t.widget<Text>(find.textContaining('查看已领取副本')).data!);
+          expect(find.textContaining(link.lost!), findsOneWidget);
+        }
+        await see('领取回执');
+        expect(find.textContaining('查看已领取副本'), findsOneWidget);
+        if (repeat) {
+          final family = await parent.authenticated(
+            (a, t) async => (await a.localFamilies(t)).items.single.familyId,
+          );
+          await parent.authenticated((a, t) async {
+            final board = await a.oralHistory(
+              OralRequest(family: family, action: 'list'),
+              t,
+            );
+            final clip = board.items.singleWhere((c) => c.planned.isNotEmpty);
+            expect(clip.museum, isFalse);
+            await a.oralHistory(
+              OralRequest(
+                family: family,
+                action: 'withdraw',
+                ref: clip.ref,
+                revision: clip.revision,
+              ),
+              t,
+            );
+          });
+          await hit(t.widget<Text>(find.textContaining('查看已领取副本')).data!);
+          await see('暂不能确认领取结果');
+          expect(find.textContaining('领取回执'), findsNothing);
+        }
+        return;
+      }
       await hit('申诉并请求复核');
       await see('已申诉');
     }
