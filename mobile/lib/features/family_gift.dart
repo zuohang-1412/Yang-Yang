@@ -474,7 +474,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
           errorBuilder: (_, _, _) => const Text('无法预览画面'),
         )
       else if (p.kind == '语音' || p.kind == '视频')
-        _GiftAudio(p.value, video: p.kind == "视频", key: ObjectKey(p))
+        ContributionPlayer(p.value, video: p.kind == "视频", key: ObjectKey(p))
       else
         Text(p.value),
     ],
@@ -728,7 +728,10 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                           height: 180,
                         )
                       else if (i.kind == '语音')
-                        _GiftAudio(pages[i.digest]!, key: ValueKey(i.digest))
+                        ContributionPlayer(
+                          pages[i.digest]!,
+                          key: ValueKey(i.digest),
+                        )
                       else
                         Text(pages[i.digest]!),
                     ],
@@ -818,15 +821,15 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   }
 }
 
-class _GiftAudio extends StatefulWidget {
-  const _GiftAudio(this.data, {super.key, this.video = false});
+class ContributionPlayer extends StatefulWidget {
+  const ContributionPlayer(this.data, {super.key, this.video = false});
   final bool video;
   final String data;
   @override
-  State<_GiftAudio> createState() => _GiftAudioState();
+  State<ContributionPlayer> createState() => ContributionPlayerState();
 }
 
-class _GiftAudioState extends State<_GiftAudio> {
+class ContributionPlayerState extends State<ContributionPlayer> {
   VideoPlayerController? player;
   Directory? dir;
   bool loading = false, failed = false;
