@@ -11091,6 +11091,130 @@
         "title": "NightRequest",
         "type": "object"
       },
+      "NoteBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "title": "Audio",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "audio"
+        ],
+        "title": "NoteBoard",
+        "type": "object"
+      },
+      "NoteEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "send",
+              "withdraw",
+              "play"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "enum": [
+              "text",
+              "emoji",
+              "voice",
+              ""
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "reply": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Reply",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "maxLength": 1280060,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "action",
+          "relation",
+          "ref"
+        ],
+        "title": "NoteEdit",
+        "type": "object"
+      },
+      "NoteItem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "mine",
+          "reply",
+          "kind",
+          "value"
+        ],
+        "title": "NoteItem",
+        "type": "object"
+      },
       "OralBoard": {
         "additionalProperties": false,
         "properties": {
@@ -34909,6 +35033,79 @@
           }
         ],
         "summary": "Choose Question"
+      }
+    },
+    "/v1/questions/notes": {
+      "post": {
+        "operationId": "coupleNotes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Notes"
       }
     },
     "/v1/questions/wishes": {

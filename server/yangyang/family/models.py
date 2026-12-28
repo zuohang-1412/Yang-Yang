@@ -247,3 +247,15 @@ class CoupleWish(Base):
     peer_revision: Mapped[int] = mapped_column(default=0)
     author_version: Mapped[int] = mapped_column(default=0)
     peer_version: Mapped[int] = mapped_column(default=0)
+
+
+class CoupleNote(Base):
+    __tablename__ = "couple_note"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    ref: Mapped[UUID] = mapped_column(primary_key=True)
+    author: Mapped[UUID]
+    peer: Mapped[UUID]
+    reply: Mapped[UUID | None]
+    voice: Mapped[bytes | None] = mapped_column(deferred=True)
+    sealed: Mapped[bytes | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

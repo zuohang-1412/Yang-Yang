@@ -10,6 +10,7 @@ import 'invitation_widgets.dart';
 import 'family_card.dart';
 import 'partnership.dart';
 import 'wedding.dart';
+import 'notes.dart';
 import 'questions.dart';
 import 'wishes.dart';
 import 'elder_invitation_screen.dart';
@@ -695,6 +696,22 @@ class _RosterState extends ConsumerState<RosterScreen> {
                                 ),
                               ),
                               note: '安排约会，记录实现的那一天',
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            FamilyLink(
+                              Icons.mail_outline,
+                              '双人留言',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => NotesPage(
+                                    overview.familyId,
+                                    partner.profile,
+                                    ref.read(identityProvider),
+                                  ),
+                                ),
+                              ),
+                              note: '只给彼此的文字、表情和语音便条',
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             PartnershipPanel(

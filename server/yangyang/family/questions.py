@@ -17,6 +17,7 @@ from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model, Problem
 
 from .models import (
+    CoupleNote,
     CoupleWish,
     DailyChoice,
     Family,
@@ -355,3 +356,126 @@ def wishes(
     db.add(QuestionAccess(relation=relation, day=day, actor=actor, action="wish_" + body.action))
     db.commit()
     return WishBoard(day=day, items=items)
+
+
+class NoteEdit(PhotoScope):
+    action: Literal["list", "send", "withdraw", "play"]
+    relation: UUID
+    ref: UUID
+    reply: str = Field(default="", max_length=36)
+    kind: Literal["text", "emoji", "voice", ""] = ""
+    value: str = Field(default="", max_length=1280060)
+
+
+class NoteItem(Model):
+    ref: UUID
+    mine: bool
+    reply: str
+    kind: str
+    value: str
+
+
+class NoteBoard(Model):
+    items: list[NoteItem]
+    audio: str
+
+
+@router.post("/notes", operation_id="coupleNotes")
+def notes(
+    body: NoteEdit, current: Current, db: DB, request: Request, response: Response
+) -> NoteBoard:
+    from .oral_history import validate_audio
+
+    response.headers["Cache-Control"] = "no-store"
+    relation, day, actor, peer, _, _ = context(body, current, db)
+    denied = HTTPException(403, "partner_unavailable")
+    conflict = HTTPException(409, "note_changed")
+    if relation != body.relation:
+        raise denied
+    box = AESGCM(hmac.digest(request.app.state.key, b"couple-note-v1", "sha256"))
+
+    def aad_for(row):
+        if {row.author, row.peer} != {actor, peer}:
+            raise denied
+        return f"{relation}/{row.ref}/{row.author}/{row.peer}/{row.reply}".encode()
+
+    def read(row):
+        return json.loads(box.decrypt(row.sealed[:12], row.sealed[12:], aad_for(row)))
+
+    def voice(row):
+        if not row.voice:
+            raise conflict
+        return box.decrypt(row.voice[:12], row.voice[12:], b"voice/" + aad_for(row)).decode()
+
+    row = db.get(CoupleNote, (relation, body.ref)) if body.action != "list" else None
+    audio = ""
+    if body.action == "send":
+        value = body.value.strip()
+        if body.kind == "voice":
+            value = validate_audio(value)
+        elif body.kind == "emoji":
+            if value not in ("🌙", "❤️", "🤗", "🕊️"):
+                raise conflict
+        elif body.kind != "text" or not value or len(value) > 300 or "\x00" in value:
+            raise conflict
+        metadata = [body.kind, "" if body.kind == "voice" else value]
+        try:
+            reply = UUID(body.reply) if body.reply else None
+        except ValueError:
+            raise conflict from None
+        if row:
+            if (
+                row.author != actor
+                or not row.sealed
+                or row.reply != reply
+                or read(row) != metadata
+                or (body.kind == "voice" and voice(row) != value)
+            ):
+                raise conflict
+        else:
+            if reply:
+                parent = db.get(CoupleNote, (relation, reply))
+                if not parent or not parent.sealed:
+                    raise conflict
+                aad_for(parent)
+            row = CoupleNote(relation=relation, ref=body.ref, author=actor, peer=peer, reply=reply)
+            nonce = os.urandom(12)
+            row.sealed = nonce + box.encrypt(nonce, json.dumps(metadata).encode(), aad_for(row))
+            if body.kind == "voice":
+                iv = os.urandom(12)
+                row.voice = iv + box.encrypt(iv, value.encode(), b"voice/" + aad_for(row))
+            db.add(row)
+    elif body.action == "withdraw":
+        if not row or row.author != actor:
+            raise denied
+        aad_for(row)
+        row.sealed = None
+        row.voice = None
+        row.reply = None
+    elif body.action == "play":
+        if not row or not row.sealed:
+            raise denied
+        if read(row)[0] != "voice":
+            raise conflict
+        audio = voice(row)
+    db.flush()
+    items = []
+    for item in db.scalars(
+        select(CoupleNote)
+        .where(CoupleNote.relation == relation)
+        .order_by(CoupleNote.created_at, CoupleNote.ref)
+    ):
+        aad_for(item)
+        kind, value = read(item) if item.sealed else ("withdrawn", "")
+        items.append(
+            NoteItem(
+                ref=item.ref,
+                mine=item.author == actor,
+                reply=str(item.reply or ""),
+                kind=kind,
+                value="" if kind == "voice" else value,
+            )
+        )
+    db.add(QuestionAccess(relation=relation, day=day, actor=actor, action="note_" + body.action))
+    db.commit()
+    return NoteBoard(items=items, audio=audio)
