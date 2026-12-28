@@ -6254,6 +6254,14 @@
             "title": "Homes",
             "type": "array"
           },
+          "invitations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GiftNotice"
+            },
+            "title": "Invitations",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/GiftItem"
@@ -6295,6 +6303,67 @@
           "people"
         ],
         "title": "GiftHome",
+        "type": "object"
+      },
+      "GiftInvite": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "send",
+              "view",
+              "later",
+              "decline",
+              "withdraw",
+              "check"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GiftUpload"
+            },
+            "maxItems": 40,
+            "title": "Entries",
+            "type": "array"
+          },
+          "event": {
+            "default": "",
+            "maxLength": 12,
+            "title": "Event",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "ref": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Ref",
+            "type": "string"
+          },
+          "requestId": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "recipient",
+          "action"
+        ],
+        "title": "GiftInvite",
         "type": "object"
       },
       "GiftItem": {
@@ -6407,6 +6476,76 @@
         "title": "GiftMember",
         "type": "object"
       },
+      "GiftNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "later": {
+            "title": "Later",
+            "type": "boolean"
+          },
+          "outgoing": {
+            "title": "Outgoing",
+            "type": "boolean"
+          },
+          "peer": {
+            "title": "Peer",
+            "type": "string"
+          },
+          "recipient": {
+            "format": "uuid",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "family",
+          "recipient",
+          "event",
+          "peer",
+          "outgoing",
+          "later"
+        ],
+        "title": "GiftNotice",
+        "type": "object"
+      },
+      "GiftPage": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred": {
+            "title": "Occurred",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "occurred",
+          "value"
+        ],
+        "title": "GiftPage",
+        "type": "object"
+      },
       "GiftPerson": {
         "additionalProperties": false,
         "properties": {
@@ -6420,6 +6559,28 @@
           "ref"
         ],
         "title": "GiftPerson",
+        "type": "object"
+      },
+      "GiftReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "pages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GiftPage"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "GiftReceipt",
         "type": "object"
       },
       "GiftReview": {
@@ -6501,6 +6662,34 @@
           "allowed"
         ],
         "title": "GiftSigner",
+        "type": "object"
+      },
+      "GiftUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "stamp": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stamp",
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 1398104,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "stamp",
+          "value"
+        ],
+        "title": "GiftUpload",
         "type": "object"
       },
       "Grant": {
@@ -24363,6 +24552,79 @@
           }
         ],
         "summary": "Gift Action"
+      }
+    },
+    "/v1/gifts/invite": {
+      "post": {
+        "operationId": "giftInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Gift Invite"
       }
     },
     "/v1/gifts/review": {

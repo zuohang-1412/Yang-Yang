@@ -1,11 +1,16 @@
-"""Only a fingerprint and the consent roster leave the author's device."""
+"""Explicitly sent invitations carry encrypted previews."""
 
+import base64
+import hmac
+import json
+import os
 from datetime import date
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from fastapi import HTTPException, Response
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException, Request, Response
 from pydantic import Field
 from sqlalchemy import JSON, String, select
 from sqlalchemy.orm import Mapped, mapped_column
@@ -13,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yangyang.children.api import verified_guardians
 from yangyang.children.models import GuardianVerification
 from yangyang.database import Base
-from yangyang.identity.api import DB, Current, lock_self
+from yangyang.identity.api import DB, Current, lock_account_session
 from yangyang.identity.models import Account, Person
 from yangyang.identity.records import MaskSubject, PhotoProtection
 from yangyang.identity.schema import Model
@@ -88,7 +93,30 @@ class GiftHome(Model):
     people: list[GiftMember]
 
 
+class Invitation(Base):
+    __tablename__ = "gift_invitations"
+    ref: Mapped[str] = mapped_column(String(64), primary_key=True)
+    family: Mapped[UUID]
+    author: Mapped[UUID]
+    recipient: Mapped[UUID]
+    event: Mapped[str]
+    entries: Mapped[dict] = mapped_column(JSON)
+    state: Mapped[str]
+    payload: Mapped[bytes] = mapped_column(deferred=True)
+
+
+class GiftNotice(Model):
+    ref: str
+    family: UUID
+    recipient: UUID
+    event: str
+    peer: str
+    outgoing: bool
+    later: bool
+
+
 class GiftBoard(Model):
+    invitations: list[GiftNotice] = Field(default=[])
     homes: list[GiftHome]
     items: list[GiftItem]
 
@@ -116,13 +144,28 @@ def roster(db, family, current):
     return home, rows, me
 
 
-def inspect_item(db, row, scope):
+def locked_roster(db, family, current):
+    # Never hold one participant's person lock while waiting on the family.
+    # Concurrent sender and recipient operations both need the other person.
+    account = lock_account_session(db, current)
+    db.refresh(current[0])
+    if not current[0].trusted:
+        changed()
+    scope = roster(db, family, current)
+    db.refresh(current[2], with_for_update={"read": True})
+    if current[2].account_id != account.account_id:
+        changed()
+    return scope
+
+
+def inspect_item(db, row, scope, *, recipient_view=False):
     home, rows, me = scope
     refs = {UUID(x) for x in row.details["people"]} | {row.author}
     if not refs | {row.recipient} <= rows.keys() or not adult(db, rows[row.author]):
         changed()
     people = {
-        k: db.get(Person, rows[k].person_id, with_for_update=True) for k in refs | {row.recipient}
+        k: db.get(Person, rows[k].person_id, with_for_update={"read": True}, populate_existing=True)
+        for k in refs | {row.recipient}
     }
     subject = row.details.get("subject", "")
     if (row.details["kind"] == "身高体重变化") != bool(subject):
@@ -188,7 +231,7 @@ def inspect_item(db, row, scope):
                     changed()
                 signers.add(ref)
                 versions.append((key, ref, g.version))
-    if me.member_ref not in signers:
+    if me.member_ref not in signers and not (recipient_view and me.member_ref == row.recipient):
         changed()
     context = sha256(
         repr(
@@ -256,6 +299,7 @@ def gift_board(current: Current, db: DB, response: Response) -> GiftBoard:
     check_device(current, response)
     result = []
     homes = []
+    notices = []
     for fid in db.scalars(
         select(Membership.family_id)
         .where(Membership.person_id == current[2].person_id)
@@ -278,14 +322,43 @@ def gift_board(current: Current, db: DB, response: Response) -> GiftBoard:
             except HTTPException as exc:
                 if exc.status_code != 409:
                     raise
-    return GiftBoard(items=result, homes=homes)
+        for invite in db.scalars(
+            select(Invitation).where(
+                Invitation.family == fid,
+                Invitation.state != "withdrawn",
+                (Invitation.author == me.member_ref) | (Invitation.recipient == me.member_ref),
+            )
+        ):
+            outgoing = invite.author == me.member_ref
+            if not outgoing and invite.state == "declined":
+                continue
+            if not outgoing:
+                try:
+                    checked_entries(db, scope, invite)
+                except HTTPException as exc:
+                    if exc.status_code != 409:
+                        raise
+                    continue
+            peer = invite.recipient if outgoing else invite.author
+            name = db.get(Person, rows[peer].person_id).nickname if peer in rows else "原成员"
+            notices.append(
+                GiftNotice(
+                    ref=invite.ref,
+                    family=fid,
+                    recipient=invite.recipient,
+                    event=invite.event,
+                    peer=f"{name} · {str(peer)[:8]}",
+                    outgoing=outgoing,
+                    later=not outgoing and invite.state == "later",
+                )
+            )
+    return GiftBoard(items=result, homes=homes, invitations=notices)
 
 
 @router.post("/gifts", operation_id="giftAction")
 def gift_action(body: GiftAction, current: Current, db: DB, response: Response) -> GiftItem:
     check_device(current, response)
-    lock_self(db, current)
-    scope = roster(db, body.family, current)
+    scope = locked_roster(db, body.family, current)
     me = scope[2].member_ref
     try:
         author = me if body.action == "register" else UUID(body.creator)
@@ -372,8 +445,7 @@ class GiftReview(Model):
 @router.post("/gifts/review", operation_id="reviewGift")
 def review_gift(body: GiftReview, current: Current, db: DB, response: Response) -> GiftBoard:
     check_device(current, response)
-    lock_self(db, current)
-    scope = roster(db, body.family, current)
+    scope = locked_roster(db, body.family, current)
     entries = {e.digest: e.stamp for e in body.entries}
     if len(entries) != len(body.entries):
         changed()
@@ -396,3 +468,131 @@ def review_gift(body: GiftReview, current: Current, db: DB, response: Response) 
             changed()
         items.append(item)
     return GiftBoard(items=items, homes=[])
+
+
+class GiftUpload(GiftSelection):
+    value: str = Field(min_length=1, max_length=1398104)
+
+
+class GiftInvite(Model):
+    family: UUID
+    recipient: UUID
+    action: Literal["send", "view", "later", "decline", "withdraw", "check"]
+    ref: str = Field(default="", max_length=64)
+    request_id: str = Field(default="", max_length=36)
+    entries: list[GiftUpload] = Field(default=[], max_length=40)
+    event: str = Field(default="", max_length=12)
+
+
+class GiftPage(Model):
+    kind: str
+    occurred: str
+    value: str
+
+
+class GiftReceipt(Model):
+    ref: str
+    pages: list[GiftPage] = Field(default=[])
+
+
+def checked_entries(db, scope, invite):
+    result = {}
+    for key, stamp in sorted(invite.entries.items()):
+        row = db.get(
+            GiftPermission,
+            (key, invite.family, invite.recipient, invite.author),
+            with_for_update=True,
+        )
+        if not row:
+            changed()
+        item, _ = inspect_item(db, row, scope, recipient_view=True)
+        if not item.ready or not item.bound or item.stamp != stamp:
+            changed()
+        result[key] = item
+    return result
+
+
+@router.post("/gifts/invite", operation_id="giftInvite")
+def gift_invite(
+    body: GiftInvite, current: Current, db: DB, response: Response, request: Request
+) -> GiftReceipt:
+    check_device(current, response)
+    scope = locked_roster(db, body.family, current)
+    me = scope[2].member_ref
+    cipher = AESGCM(hmac.digest(request.app.state.key, b"gift-preview-v1", "sha256"))
+    if body.action == "send":
+        entries = {e.digest: e.stamp for e in body.entries}
+        if (
+            not entries
+            or len(entries) != len(body.entries)
+            or body.event not in ("成年", "毕业", "结婚", "其他纪念日")
+        ):
+            changed()
+        # Family row serializes retries. A new request ID or a new order cannot reset refusal.
+        ref = sha256(repr((body.family, me, body.recipient, sorted(entries))).encode()).hexdigest()
+        invite = Invitation(
+            ref=ref,
+            family=body.family,
+            author=me,
+            recipient=body.recipient,
+            event=body.event,
+            entries=entries,
+            state="pending",
+        )
+        items = checked_entries(db, scope, invite)
+        values = {}
+        for entry in body.entries:
+            try:
+                raw = (
+                    base64.b64decode(entry.value, validate=True)
+                    if items[entry.digest].kind in ("影像", "语音")
+                    else entry.value.encode()
+                )
+            except ValueError:
+                changed()
+            if len(raw) > 1048576 or sha256(raw).hexdigest() != entry.digest:
+                changed()
+            values[entry.digest] = entry.value
+        previous = db.get(Invitation, ref)
+        if previous:
+            if previous.entries != entries or previous.event != body.event:
+                changed()
+            return GiftReceipt(ref=ref)
+        nonce = os.urandom(12)
+        invite.payload = nonce + cipher.encrypt(nonce, json.dumps(values).encode(), ref.encode())
+        db.add(invite)
+    else:
+        invite = db.get(Invitation, body.ref, with_for_update=True)
+        if not invite or invite.family != body.family or invite.recipient != body.recipient:
+            changed()
+        if body.action == "withdraw":
+            if me != invite.author:
+                changed()
+            invite.state = "withdrawn"
+            invite.payload = b""
+        else:
+            if me != invite.recipient or invite.state == "withdrawn":
+                changed()
+            if invite.state == "declined":
+                if body.action != "decline":
+                    changed()
+                return GiftReceipt(ref=invite.ref)
+            items = checked_entries(db, scope, invite)
+            if body.action == "view":
+                data = invite.payload
+                values = json.loads(cipher.decrypt(data[:12], data[12:], invite.ref.encode()))
+                return GiftReceipt(
+                    ref=invite.ref,
+                    pages=[
+                        GiftPage(kind=i.kind, occurred=i.occurred, value=values[k])
+                        for k, i in items.items()
+                    ],
+                )
+            if body.action == "later":
+                invite.state = "later"
+            if body.action == "decline":
+                invite.state = "declined"
+                invite.payload = b""
+    result = GiftReceipt(ref=invite.ref)
+    db.commit()
+    return result
