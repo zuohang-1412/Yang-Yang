@@ -221,9 +221,13 @@ def test_health_subject_guardians_and_photo_union(client, engine):
     ref = request(a, "send", 200, **send)["ref"]
     request(b, "view", 409, ref=ref)
     request(a, "later", 409, ref=ref)
-    assert request(kid, "view", 200, ref=ref)["pages"][0]["value"] == measurement
+    preview = request(kid, "view", 200, ref=ref)
+    assert preview["pages"][0]["value"] == measurement
+    take = {"ref": ref, "proof": preview["proof"], "selected": base["digest"]}
+    request(b, "accept", 409, **take)
     assert not act(b, "revoke", stamp=item["stamp"])["ready"]
     request(kid, "view", 409, ref=ref)
+    request(kid, "accept", 409, **take)
     request(a, "send", 409, **send)
     photo = {"kind": "影像", "digest": "f" * 64, "occurred": "2025-01-01"}
     act(a, "register", 409, **photo)
@@ -314,6 +318,20 @@ def test_invitation_response(client, engine):
     assert send(entries[2:]) == last
     assert board(a) == before
     assert not board(b)["invitations"]
+    ref = send(entries[1:])
+    prior = board(a)
+    preview = call(b, "view", ref=ref)
+    assert board(a) == prior
+    take = {"ref": ref, "proof": preview["proof"], "selected": entries[2]["digest"]}
+    call(a, "accept", 409, **take)
+    call(b, "accept", 409, **(take | {"proof": ""}))
+    call(b, "accept", **take)
+    call(b, "accept", **take)
+    call(b, "accept", 409, **(take | {"selected": entries[1]["digest"]}))
+    call(b, "view", 409, ref=ref)
+    call(a, "withdraw", 409, ref=ref)
+    assert next(n for n in board(a)["invitations"] if n["ref"] == ref)["delivered"]
+    call(a, "archive", 409, ref=ref)
     fresh = send(entries)
     call(b, "view", ref=fresh)
     revoke = scope | {
@@ -327,6 +345,10 @@ def test_invitation_response(client, engine):
     call(b, "check", 409, ref=fresh)
     call(b, "view", 409, ref=fresh)
     call(a, "send", 409, entries=entries, event="毕业")
+    copies = call(b, "archive", ref=ref)["pages"]
+    assert copies == [p for p in preview["pages"] if p["value"] == "旧信"]
+    assert copies[0]["author"] == a["profile"]["nickname"]
+    assert len(board(b)["archives"]) == 1
     race = send(entries[:1])
     with ThreadPoolExecutor(2) as pool:
         withdraw = pool.submit(call, a, "withdraw", ref=race)
@@ -341,6 +363,19 @@ def test_invitation_response(client, engine):
     call(b, "view", 409, ref=race)
     assert not board(b)["invitations"]
     assert identity() == original
+    # Retire the old family membership reference without changing the permanent person.
+    with engine.begin() as conn:
+        assert (
+            conn.execute(
+                text("update memberships set member_ref=gen_random_uuid() where member_ref=:m"),
+                {"m": target},
+            ).rowcount
+            == 1
+        )
+    assert board(b)["archives"][0]["ref"] == ref
+    assert call(b, "archive", ref=ref)["pages"] == copies
+    call(b, "accept", **take)
+    call(b, "view", 409, ref=ref)
 
 
 def test_gift_family_lock_precedes_person_locks(client, engine):
@@ -377,3 +412,89 @@ def test_gift_family_lock_precedes_person_locks(client, engine):
         assert locks[:2] == ["families", "people"]
     finally:
         event.remove(engine, "before_cursor_execute", capture)
+
+
+def exercise_letters(client, child, parent, other, target):
+    from base64 import b64encode
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import sha256
+    from uuid import uuid4
+
+    from .support import bearer
+
+    def board(u):
+        return client.get("/v1/gifts", headers=bearer(u)).json()["invitations"]
+
+    def call(u, action, status=200, **kw):
+        r = client.post(
+            "/v1/gifts/invite",
+            headers=bearer(u),
+            json=dict(
+                family=target["family"], recipient=target["parentMember"], action=action, **kw
+            ),
+        )
+        assert r.status_code == status, r.text
+        return r.json()
+
+    letter = {
+        "requestId": uuid4().hex,
+        "readers": [target],
+        "due": "2025-02-02",
+        "kind": "文字",
+        "content": "写给家人",
+    }
+    call(child, "letter", 409, **(letter | {"due": "2999-01-01"}))
+    call(child, "letter", 409, **(letter | {"readers": [target | {"roster": 0}]}))
+    call(other, "letter", 409, **letter)
+    ref = call(child, "letter", **letter)["ref"]
+    assert call(child, "letter", **letter)["ref"] == ref
+    original = board(child)
+    call(other, "view", 409, ref=ref)
+    call(parent, "view", ref=ref)
+    assert board(child) == original
+    call(child, "withdraw", ref=ref)
+    call(child, "letter", 409, **letter)
+    call(parent, "view", 409, ref=ref)
+    second = call(child, "letter", **(letter | {"requestId": uuid4().hex, "due": "2025-03-03"}))[
+        "ref"
+    ]
+    assert second != ref
+    call(parent, "decline", ref=second)
+    call(parent, "view", 409, ref=second)
+    assert not any(n["delivered"] for n in board(child))
+    for kind in ("文字", "语音", "视频"):
+        raw = kind.encode()
+        content = kind if kind == "文字" else b64encode(raw).decode()
+        ref = call(
+            child,
+            "letter",
+            **(letter | {"requestId": uuid4().hex, "kind": kind, "content": content}),
+        )["ref"]
+        before = board(child)
+        preview = call(parent, "view", ref=ref)
+        assert board(child) == before
+        args = {"ref": ref, "proof": preview["proof"], "selected": sha256(raw).hexdigest()}
+        call(parent, "accept", **args)
+        assert call(parent, "archive", ref=ref)["pages"][0]["value"] == content
+        assert next(n for n in board(child) if n["ref"] == ref)["delivered"]
+    ref = call(child, "letter", **(letter | {"requestId": uuid4().hex}))["ref"]
+    preview = call(parent, "view", ref=ref)
+
+    def compete(pair):
+        u, action = pair
+        return client.post(
+            "/v1/gifts/invite",
+            headers=bearer(u),
+            json={
+                "family": target["family"],
+                "recipient": target["parentMember"],
+                "action": action,
+                "ref": ref,
+                "proof": preview["proof"],
+                "selected": preview["pages"][0]["digest"],
+            },
+        ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(compete, [(child, "withdraw"), (parent, "accept")])) == [200, 409]
+    call(parent, "view", 409, ref=ref)

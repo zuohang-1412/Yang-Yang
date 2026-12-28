@@ -45,6 +45,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   );
   List<GiftNotice> notices = [];
   GiftReceipt? preview;
+  List<GiftNotice> archives = [];
+  final picks = <String>{};
   Timer? verification;
   void hidePreview() {
     verification?.cancel();
@@ -106,6 +108,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     epoch++;
     if (!mounted) return;
     setState(() {
+      archives = [];
       notices = [];
       homes = [];
       items = [];
@@ -162,6 +165,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       await action(live);
     } catch (_) {
       if (live()) {
+        archives = [];
         notices = [];
         items = [];
         chosen.clear();
@@ -183,6 +187,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       (api, t) async => api.giftBoard(t),
     );
     if (!live()) return;
+    archives = data.archives;
     notices = data.invitations;
     homes = data.homes;
     items = data.items;
@@ -393,42 +398,87 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       widget.owner,
       (api, t) => api.giftBoard(t),
     );
-    if (live()) notices = data.invitations;
+    if (live()) {
+      notices = data.invitations;
+      archives = data.archives;
+    }
   }
 
-  Future<void> respond(GiftNotice n, String action) => run((live) async {
-    Future<GiftReceipt> request(String verb) => widget.repo.authenticatedOwner(
-      widget.owner,
-      (api, t) => api.giftInvite(
-        GiftInvite(
-          family: n.family,
-          recipient: n.recipient,
-          ref: n.ref,
-          action: verb,
-        ),
-        t,
-      ),
-    );
-    final result = await request(action);
-    if (!live()) return;
-    if (action == 'view') {
-      await request('check').timeout(const Duration(seconds: 3));
-      if (live() && result.ref == n.ref) {
+  Future<void> respond(GiftNotice n, String action) {
+    final proof = preview?.proof ?? '';
+    final selected = picks.join(',');
+    picks.clear();
+    return run((live) async {
+      Future<GiftReceipt> request(String verb) =>
+          widget.repo.authenticatedOwner(
+            widget.owner,
+            (api, t) => api.giftInvite(
+              GiftInvite(
+                family: n.family,
+                recipient: n.recipient,
+                ref: n.ref,
+                action: verb,
+                selected: verb == 'accept' ? selected : '',
+                proof: verb == 'accept' ? proof : '',
+              ),
+              t,
+            ),
+          );
+      final result = await request(action);
+      if (!live()) return;
+      if (action == 'archive') {
         preview = result;
-        watchPreview(n, request);
+        return;
       }
-      return;
-    }
-    await reloadNotices(live);
-    if (live()) {
-      message = switch (action) {
-        'later' => '已暂缓，随时可回来查看',
-        'decline' => '已拒收，不再提醒',
-        _ => '已撤回邀请，原件保留',
-      };
-    }
-  });
+      if (action == 'view') {
+        await request('check').timeout(const Duration(seconds: 3));
+        if (live() && result.ref == n.ref) {
+          preview = result;
+          watchPreview(n, request);
+        }
+        return;
+      }
+      await reloadNotices(live);
+      if (live()) {
+        message = switch (action) {
+          'accept' => '已收入本人档案，原件和代管状态不变',
+          'later' => '已暂缓，随时可回来查看',
+          'decline' => '已拒收，不再提醒',
+          _ => '已撤回邀请，原件保留',
+        };
+      }
+    });
+  }
 
+  List<Widget> contents(bool selectable) => [
+    for (final p in preview!.pages) ...[
+      Text('${p.occurred} · ${p.kind}'),
+      Text('创作者 ${p.author} · 记录人 ${p.recorder}'),
+      Text('来源 ${p.source}'),
+      if (selectable)
+        CheckboxListTile(
+          title: Text('接收${p.kind}'),
+          value: picks.contains(p.digest),
+          onChanged: (v) => setState(() {
+            if (v == true) {
+              picks.add(p.digest);
+            } else {
+              picks.remove(p.digest);
+            }
+          }),
+        ),
+      if (p.kind == '影像')
+        Image.memory(
+          base64Decode(p.value),
+          height: 180,
+          errorBuilder: (_, _, _) => const Text('无法预览画面'),
+        )
+      else if (p.kind == '语音' || p.kind == '视频')
+        _GiftAudio(p.value, video: p.kind == "视频", key: ObjectKey(p))
+      else
+        Text(p.value),
+    ],
+  ];
   Widget invitation(GiftNotice n) => Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
@@ -438,8 +488,14 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
           Text(
             '${n.event} · ${n.outgoing ? "送给" : "来自"}${n.peer} · ${n.ref.substring(0, 8)}',
           ),
-          if (n.outgoing) ...[
-            const Text('仅显示发送记录，不显示对方是否查看或答复。'),
+          if (n.envelope.isNotEmpty)
+            Text('信封编号 ${n.envelope.substring(0, 8)} · ${n.due}'),
+          if (n.withdrawn)
+            const Text('邀请已撤回')
+          else if (n.delivered)
+            const Text('已交付')
+          else if (n.outgoing) ...[
+            const Text('待接收 · 不显示对方是否查看或答复。'),
             TextButton(
               onPressed: () => respond(n, 'withdraw'),
               child: const Text('撤回邀请'),
@@ -450,19 +506,12 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
               child: Text(n.later ? '再看成长礼' : '预览成长礼'),
             ),
             if (preview?.ref == n.ref) ...[
-              for (final p in preview!.pages) ...[
-                Text('${p.occurred} · ${p.kind}'),
-                if (p.kind == '影像')
-                  Image.memory(
-                    base64Decode(p.value),
-                    height: 180,
-                    errorBuilder: (_, _, _) => const Text('无法预览画面'),
-                  )
-                else if (p.kind == '语音')
-                  _GiftAudio(p.value, key: ObjectKey(p))
-                else
-                  Text(p.value),
-              ],
+              ...contents(true),
+              const Text('仅保存勾选的独立副本，其余内容将关闭。原件、可见范围和代管不变。'),
+              FilledButton(
+                onPressed: picks.isEmpty ? null : () => respond(n, 'accept'),
+                child: Text('确认接收 ${picks.length} 件'),
+              ),
               const Text('拒收后不能再查看这份邀请。不会改变档案管理或家庭关系。'),
               Wrap(
                 children: [
@@ -515,6 +564,13 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
             children: [
               if (busy) const LinearProgressIndicator(),
               if (message.isNotEmpty) Text(message),
+              for (final a in archives) ...[
+                TextButton(
+                  onPressed: () => respond(a, 'archive'),
+                  child: Text('本人档案 · ${a.event} · ${a.ref.substring(0, 8)}'),
+                ),
+                if (preview?.ref == a.ref) ...contents(false),
+              ],
               const Text('选择家庭查看成长礼。确认选礼后需另行发送邀请，收礼人可预览内容。'),
               for (final h in homes)
                 ChoiceChip(
@@ -747,7 +803,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
 }
 
 class _GiftAudio extends StatefulWidget {
-  const _GiftAudio(this.data, {super.key});
+  const _GiftAudio(this.data, {super.key, this.video = false});
+  final bool video;
   final String data;
   @override
   State<_GiftAudio> createState() => _GiftAudioState();
@@ -772,8 +829,9 @@ class _GiftAudioState extends State<_GiftAudio> {
     VideoPlayerController? next;
     try {
       temp = await (await getTemporaryDirectory()).createTemp('gift-audio-');
-      final file = await File('${temp.path}/review.wav')
-          .writeAsBytes(base64Decode(widget.data));
+      final file = await File(
+        '${temp.path}/review.${widget.video ? 'mp4' : 'wav'}',
+      ).writeAsBytes(base64Decode(widget.data));
       next = VideoPlayerController.file(file);
       await next.initialize();
       if (!mounted) return;
@@ -809,6 +867,11 @@ class _GiftAudioState extends State<_GiftAudio> {
     children: [
       TextButton(onPressed: loading ? null : play, child: const Text('播放核对')),
       if (failed) const Text('录音无法播放，请复核原件'),
+      if (widget.video && player != null)
+        AspectRatio(
+          aspectRatio: player!.value.aspectRatio,
+          child: VideoPlayer(player!),
+        ),
       if (player != null)
         ValueListenableBuilder<VideoPlayerValue>(
           key: const Key('gift-playback'),

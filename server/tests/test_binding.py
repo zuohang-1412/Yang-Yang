@@ -292,6 +292,9 @@ def test_binding(client, engine, monkeypatch):
     assert len(options) == 2
     excerpt = "/v1/excerpts"
     target = next(r for r in options if r["publicId"] == parent["profile"]["yangyangId"])
+    from .test_family_gift import exercise_letters
+
+    exercise_letters(client, child, parent, other, target)
     from base64 import b64decode, b64encode
     from io import BytesIO
 
@@ -1034,7 +1037,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0119"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0120"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -1166,4 +1169,4 @@ def test_annual_selection_guard(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="年度回忆"):
             migration.downgrade()
         assert conn.execute(stored).one() == before
-        assert conn.scalar(text("select version_num from alembic_version")) == "0119"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0120"
