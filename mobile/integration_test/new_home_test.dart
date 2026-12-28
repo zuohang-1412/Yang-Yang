@@ -8,10 +8,15 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/features/family/presentation/invitations_screen.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'package:yangyang/features/family_gift.dart';
+
+import 'personal_calendars_test.dart' as calendar;
 import 'accounts.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const cross = bool.fromEnvironment('YY_CROSS');
+  if (cross) calendar.main();
   setUpAll(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
   });
@@ -122,22 +127,56 @@ void main() {
         );
       }
 
-      await invite();
-      await mount(me);
-      await hit('查看邀请');
-      await hit('撤回邀请');
-      await hit('确认撤回');
-      await invite();
-      await mount(other);
-      await hit('查看邀请');
-      await hit('拒绝邀请');
-      await hit('确认拒绝');
+      if (cross) {
+        await t.pumpWidget(
+          MaterialApp(home: FamilyGift(me, kid.profile.yangyangId)),
+        );
+        await hit('七人原家');
+        await hit('预览成长礼');
+        await see('愿你自在成长');
+        expect(find.byType(Image), findsWidgets);
+        await hit('拒绝接收');
+        await see('已拒收，不再提醒');
+      } else {
+        await invite();
+        await mount(me);
+        await hit('查看邀请');
+        await hit('撤回邀请');
+        await hit('确认撤回');
+        await invite();
+        await mount(other);
+        await hit('查看邀请');
+        await hit('拒绝邀请');
+        await hit('确认拒绝');
+      }
       await invite();
       await mount(other);
       await hit('查看邀请');
       await hit('接受并建家');
       await hit('确认接受并建家');
       await see('2 位家人');
+      if (cross) {
+        final audit = await link.send(
+          'POST',
+          '/audit/$fixture',
+          body: {'id': kid.profile.yangyangId},
+        );
+        expect(audit['state'], 'declined');
+        expect(audit['counts'], {'七人原家': 7, '我们的小家': 2});
+        expect(
+          (await api.localFamilies(await token(vault))).items
+              .singleWhere((x) => x.familyId == original.familyId)
+              .member,
+          original.member,
+        );
+        final gifts = await link.send(
+          'GET',
+          '/v1/gifts',
+          token: await token(peer),
+        );
+        expect(gifts.toString(), isNot(contains('七人原家')));
+        expect(gifts.toString(), isNot(contains('愿你自在成长')));
+      }
     }
     final homes = (await api.localFamilies(await token(vault))).items;
     expect(homes, hasLength(2));

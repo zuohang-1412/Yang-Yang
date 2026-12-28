@@ -23,9 +23,11 @@ from .api import router
 from .child_works import check_device
 from .elder_models import ElderLink
 from .gift_api import locked_roster
+from .legacy_review import ReviewCase, enabled
 from .models import Partnership
 from .museum_sources import sources
 from .photos import preview
+from .review_desk import snapshot_for
 
 
 class Original(Base):
@@ -42,6 +44,11 @@ class Original(Base):
 class MuseumRequest(Model):
     family: UUID
     action: Literal[
+        "memorial",
+        "visit",
+        "dedicate",
+        "undedicate",
+        "clear_memorial",
         "list",
         "manage",
         "create",
@@ -74,10 +81,14 @@ class MuseumPeer(Model):
     ref: str
     name: str
     state: str
+    memorial: bool = False
 
 
 class MuseumItem(Model):
     contents: str = ""
+    private_letter: bool = False
+    unavailable: bool = False
+    has_memorial: bool = False
     ref: str
     version: int
     path: str
@@ -154,8 +165,8 @@ def museum(
     def path(viewer, author):
         return relation(db, family, members[viewer].person_id, members[author].person_id)
 
-    def grant(r, k):
-        g = r.grants.get(str(k))
+    def grant(r, k, prefix=""):
+        g = r.grants.get(prefix + str(k))
         if (
             g
             and k in people
@@ -172,7 +183,12 @@ def museum(
 
     def peers(r=None):
         return [
-            MuseumPeer(ref=ticket(k), name=v[1], state=grant(r, k) if r else "")
+            MuseumPeer(
+                ref=ticket(k),
+                name=v[1],
+                state=grant(r, k) if r else "",
+                memorial=bool(r and grant(r, k, "memorial:")),
+            )
             for k, v in people.items()
             if k != actor and path(k, actor)
         ]
@@ -187,9 +203,37 @@ def museum(
         return cache[author]
 
     op = body.action
-    detail = op in ("detail", "read", "original")
-    manage = op not in ("list", "detail", "inbox", "read")
-    if op not in ("list", "manage", "inbox"):
+    memorial = op in ("memorial", "visit")
+    if memorial or op in ("dedicate", "undedicate", "clear_memorial"):
+        enabled()
+    verified = {}
+
+    def reviewed(row):
+        if row.author not in verified:
+            verified[row.author] = {}
+            case = db.scalar(
+                select(ReviewCase).filter_by(
+                    family=family,
+                    subject=row.author,
+                    owner=row.owner,
+                    applicant=actor,
+                    account=owner,
+                    category="",
+                )
+            )
+            if case and case.history[-1].get("resolved"):
+                try:
+                    snapshot = snapshot_for(db, case.ref, claiming=True)
+                except HTTPException:
+                    return False
+                if not snapshot["held"] and snapshot["stamp"] == case.history[-1]["stamp"]:
+                    verified[row.author] = case.history[-1].get("memorial", {})
+        review = verified[row.author].get(str(row.ref), {})
+        return review.get("deathVerified") is True and review.get("version") == row.revision
+
+    detail = op in ("detail", "read", "original", "visit")
+    manage = not memorial and op not in ("list", "detail", "inbox", "read")
+    if op not in ("list", "manage", "inbox", "memorial"):
         try:
             ref = UUID(body.ref)
         except ValueError:
@@ -237,17 +281,24 @@ def museum(
                 and r.owner == owner
                 and r.revision == body.version
             )
-            if op == "delete":
+            if op == "clear_memorial":
+                r.grants = {k: v for k, v in r.grants.items() if not k.startswith("memorial:")}
+            elif op == "delete":
                 r.payload = b""
                 r.grants = {}
             else:
                 payload = json.loads(cipher.decrypt(r.payload[:12], r.payload[12:], aad(r)))
-                if "source" in payload:
+                if "source" in payload and op not in ("undedicate", "revoke", "hide", "remove"):
                     require(payload["source"] in available(actor))
+                    if op == "dedicate":
+                        require(not available(actor)[payload["source"]].get("private_letter"))
                 peer = next((k for k in people if k != actor and ticket(k) == body.peer), None)
                 require(peer and people[peer][1] == body.expected and path(peer, actor))
-                state = grant(r, peer)
+                prefix = "memorial:" if op in ("dedicate", "undedicate") else ""
+                state = grant(r, peer, prefix)
                 transitions = {
+                    "dedicate": ([""], "dedicated"),
+                    "undedicate": (["dedicated"], ""),
                     "share": ([""], "shared"),
                     "display": (["shared"], "shown"),
                     "include": (["shown"], "event"),
@@ -259,9 +310,14 @@ def museum(
                 require(state in allowed)
                 grants = dict(r.grants)
                 if new:
-                    grants[str(peer)] = [people[peer][0], path(peer, actor), new, body.expected]
+                    grants[prefix + str(peer)] = [
+                        people[peer][0],
+                        path(peer, actor),
+                        new,
+                        body.expected,
+                    ]
                 else:
-                    grants.pop(str(peer))
+                    grants.pop(prefix + str(peer))
                 r.grants = grants
             r.revision += 1
         db.flush()
@@ -280,14 +336,31 @@ def museum(
         mine = row.author == actor
         if manage != mine:
             continue
-        state = "" if mine else grant(row, actor)
+        state = "" if mine else grant(row, actor, "memorial:" if memorial else "")
         if not mine and (not state or (op in ("detail", "list") and state == "shared")):
             continue
+        if memorial and not reviewed(row):
+            continue
         data = json.loads(cipher.decrypt(row.payload[:12], row.payload[12:], aad(row)))
+        has_memorial = mine and any(k.startswith("memorial:") for k in row.grants)
         linked = "source" in data
         if linked:
             data = available(row.author).get(data["source"])
             if not data:
+                if has_memorial and not detail:
+                    board.items.append(
+                        MuseumItem(
+                            ref=str(row.ref),
+                            version=row.revision,
+                            path="本人",
+                            title="来源已失效",
+                            day="",
+                            event=False,
+                            grants=peers(row),
+                            unavailable=True,
+                            has_memorial=True,
+                        )
+                    )
                 continue
         contents = "故事全文"
         if data.get("audio"):
@@ -305,6 +378,8 @@ def museum(
                 path="本人" if mine else path(actor, row.author)[0] + " · " + people[row.author][1],
                 title=data["title"],
                 contents=contents,
+                private_letter=data.get("private_letter", False),
+                has_memorial=has_memorial,
                 day=data["day"],
                 event=state == "event",
                 grants=peers(row) if mine else [],
@@ -322,3 +397,24 @@ def museum(
     board.items.sort(key=lambda x: (x.day, x.ref))
     db.commit()
     return board
+
+
+def review_memorial(db, secret, case_ref, stamp, ref, version, *, death_verified):
+    """Offline fictional desk only. Never changes the copy decision or its revision."""
+    from .review_desk import authorize
+
+    operator = authorize(secret)
+    snapshot = snapshot_for(db, case_ref, claiming=True)
+    case = db.get(ReviewCase, case_ref)
+    last = case.history[-1]
+    require(not case.category and last.get("resolved") and not snapshot["held"])
+    require(stamp == snapshot["stamp"] == last["stamp"])
+    row = db.get(Original, (case.family, ref), with_for_update=True)
+    require(row and row.payload and row.author == case.subject and row.owner == case.owner)
+    grant = row.grants.get(f"memorial:{case.applicant}")
+    require(grant and grant[0] == str(case.account) and row.revision == version)
+    require(type(death_verified) is bool)
+    records = last.get("memorial", {})
+    record = {"version": version, "deathVerified": death_verified, "operator": operator}
+    case.history = [*case.history[:-1], {**last, "memorial": {**records, str(ref): record}}]
+    db.commit()

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.g.dart';
 import 'diary_store.dart';
 import 'legacy_review.dart';
+import 'museum.dart';
 import 'family_gift.dart';
 import 'identity/data/identity_repository.dart';
 import 'oral_history.dart';
@@ -523,6 +524,7 @@ class _LegacyState extends ConsumerState<LegacyPage>
                 }),
               if (home != null) ...[
                 OralButton(home!.familyId),
+                if (memorialDrill) MuseumButton(home!.familyId),
                 const Text('人工核验尚未开放。无安排不自动交付，其他申请单独受理。'),
                 if (const bool.fromEnvironment('YY_REVIEW_DRILL'))
                   for (final p in peers)
