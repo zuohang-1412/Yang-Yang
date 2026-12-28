@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
 import 'diary_store.dart';
+import 'legacy_review.dart';
 import 'family_gift.dart';
 import 'identity/data/identity_repository.dart';
 import 'oral_history.dart';
@@ -522,6 +523,22 @@ class _LegacyState extends ConsumerState<LegacyPage>
                 }),
               if (home != null) ...[
                 OralButton(home!.familyId),
+                const Text('人工核验尚未开放。无安排不自动交付，其他申请单独受理。'),
+                if (const bool.fromEnvironment('YY_REVIEW_DRILL'))
+                  for (final p in peers)
+                    button('核验演练 · ${p.name}', () {
+                      final family = home!.familyId;
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => LegacyReviewPage(
+                            widget.repo,
+                            widget.owner,
+                            family,
+                            p,
+                          ),
+                        ),
+                      );
+                    }),
                 const Text('在家庭口述史逐段指定或撤回。其他素材请先在家人选礼登记本人原作并取得全员转交许可。'),
                 if (peers.isEmpty && !busy) const Text('暂无可指定的成年家人'),
                 for (final p in peers)

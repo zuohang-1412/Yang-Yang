@@ -4528,6 +4528,25 @@
         "title": "DeviceRevocation",
         "type": "object"
       },
+      "DrillReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "revision"
+        ],
+        "title": "DrillReceipt",
+        "type": "object"
+      },
       "EditTodo": {
         "additionalProperties": false,
         "properties": {
@@ -7859,6 +7878,64 @@
           "reason"
         ],
         "title": "IndexReport",
+        "type": "object"
+      },
+      "Intake": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "apply",
+              "correct",
+              "object",
+              "appeal",
+              "list"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "category": {
+            "default": "",
+            "enum": [
+              "",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "nonce": {
+            "format": "uuid",
+            "title": "Nonce",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "subject": {
+            "format": "uuid",
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "subject",
+          "expected",
+          "action",
+          "revision",
+          "nonce"
+        ],
+        "title": "Intake",
         "type": "object"
       },
       "InterestBoard": {
@@ -26913,6 +26990,79 @@
           }
         ],
         "summary": "Legacy"
+      }
+    },
+    "/v1/legacy-review": {
+      "post": {
+        "operationId": "legacyReview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Intake"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrillReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intake"
       }
     },
     "/v1/life": {
