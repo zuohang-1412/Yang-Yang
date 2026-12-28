@@ -183,8 +183,8 @@ def logout(db: DB, current: Current):
     db.commit()
 
 
-def lock_self(db, current):
-    session, account, person = current
+def lock_account_session(db, current):
+    session, account, _ = current
     db.refresh(account, with_for_update=True)
     valid = db.scalar(
         select(DeviceSession)
@@ -196,6 +196,12 @@ def lock_self(db, current):
     )
     if not account.active or not account.password_hash or not valid:
         raise HTTPException(401, "sign_in_required")
+    return account
+
+
+def lock_self(db, current):
+    account = lock_account_session(db, current)
+    person = current[2]
     db.refresh(person, with_for_update=True)
     if person.account_id != account.account_id:
         raise HTTPException(401, "sign_in_required")

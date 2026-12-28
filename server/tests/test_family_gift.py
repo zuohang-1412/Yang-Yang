@@ -341,3 +341,39 @@ def test_invitation_response(client, engine):
     call(b, "view", 409, ref=race)
     assert not board(b)["invitations"]
     assert identity() == original
+
+
+def test_gift_family_lock_precedes_person_locks(client, engine):
+    from sqlalchemy import event
+
+    from .support import bearer
+    from .test_care_grants import bootstrap
+
+    a, _, _ = bootstrap(client, engine, 8846)
+    home = client.get("/v1/gifts", headers=bearer(a)).json()["homes"][0]
+    target = next(m["ref"] for m in home["people"] if not m["mine"])
+    locks = []
+
+    def capture(conn, cursor, statement, parameters, context, many):
+        sql = " ".join(statement.lower().split())
+        if "for update" in sql or "for share" in sql:
+            for table in ("families", "people"):
+                if f"from {table} " in sql:
+                    locks.append(table)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        result = client.post(
+            "/v1/gifts/invite",
+            headers=bearer(a),
+            json={
+                "family": home["familyId"],
+                "recipient": target,
+                "action": "view",
+                "ref": "0" * 64,
+            },
+        )
+        assert result.status_code == 409
+        assert locks[:2] == ["families", "people"]
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)

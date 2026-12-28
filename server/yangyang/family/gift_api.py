@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from yangyang.children.api import verified_guardians
 from yangyang.children.models import GuardianVerification
 from yangyang.database import Base
-from yangyang.identity.api import DB, Current, lock_self
+from yangyang.identity.api import DB, Current, lock_account_session
 from yangyang.identity.models import Account, Person
 from yangyang.identity.records import MaskSubject, PhotoProtection
 from yangyang.identity.schema import Model
@@ -144,13 +144,28 @@ def roster(db, family, current):
     return home, rows, me
 
 
+def locked_roster(db, family, current):
+    # Never hold one participant's person lock while waiting on the family.
+    # Concurrent sender and recipient operations both need the other person.
+    account = lock_account_session(db, current)
+    db.refresh(current[0])
+    if not current[0].trusted:
+        changed()
+    scope = roster(db, family, current)
+    db.refresh(current[2], with_for_update={"read": True})
+    if current[2].account_id != account.account_id:
+        changed()
+    return scope
+
+
 def inspect_item(db, row, scope, *, recipient_view=False):
     home, rows, me = scope
     refs = {UUID(x) for x in row.details["people"]} | {row.author}
     if not refs | {row.recipient} <= rows.keys() or not adult(db, rows[row.author]):
         changed()
     people = {
-        k: db.get(Person, rows[k].person_id, with_for_update=True) for k in refs | {row.recipient}
+        k: db.get(Person, rows[k].person_id, with_for_update={"read": True}, populate_existing=True)
+        for k in refs | {row.recipient}
     }
     subject = row.details.get("subject", "")
     if (row.details["kind"] == "身高体重变化") != bool(subject):
@@ -343,8 +358,7 @@ def gift_board(current: Current, db: DB, response: Response) -> GiftBoard:
 @router.post("/gifts", operation_id="giftAction")
 def gift_action(body: GiftAction, current: Current, db: DB, response: Response) -> GiftItem:
     check_device(current, response)
-    lock_self(db, current)
-    scope = roster(db, body.family, current)
+    scope = locked_roster(db, body.family, current)
     me = scope[2].member_ref
     try:
         author = me if body.action == "register" else UUID(body.creator)
@@ -431,8 +445,7 @@ class GiftReview(Model):
 @router.post("/gifts/review", operation_id="reviewGift")
 def review_gift(body: GiftReview, current: Current, db: DB, response: Response) -> GiftBoard:
     check_device(current, response)
-    lock_self(db, current)
-    scope = roster(db, body.family, current)
+    scope = locked_roster(db, body.family, current)
     entries = {e.digest: e.stamp for e in body.entries}
     if len(entries) != len(body.entries):
         changed()
@@ -504,8 +517,7 @@ def gift_invite(
     body: GiftInvite, current: Current, db: DB, response: Response, request: Request
 ) -> GiftReceipt:
     check_device(current, response)
-    lock_self(db, current)
-    scope = roster(db, body.family, current)
+    scope = locked_roster(db, body.family, current)
     me = scope[2].member_ref
     cipher = AESGCM(hmac.digest(request.app.state.key, b"gift-preview-v1", "sha256"))
     if body.action == "send":
