@@ -602,7 +602,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                 ),
                                 child: const Text("家庭药箱"),
                               ),
-                            for (final item in _joined)
+                            for (final item in _joined.where(
+                              (h) => h.familyId.isEmpty
+                                  ? _homeId == null
+                                  : h.familyId == _homeId,
+                            ))
                               ElderFamilyCard(home: item),
                             for (final e in _elders.where(
                               (e) =>

@@ -4479,6 +4479,11 @@
       "ElderFamily": {
         "additionalProperties": false,
         "properties": {
+          "familyId": {
+            "default": "",
+            "title": "Familyid",
+            "type": "string"
+          },
           "familyName": {
             "title": "Familyname",
             "type": "string"
@@ -5656,6 +5661,11 @@
       "FamilyOverview": {
         "additionalProperties": false,
         "properties": {
+          "boundChildren": {
+            "default": 0,
+            "title": "Boundchildren",
+            "type": "integer"
+          },
           "children": {
             "items": {
               "$ref": "#/components/schemas/ChildSummary"

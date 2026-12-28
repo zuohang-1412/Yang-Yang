@@ -59,7 +59,7 @@ class ElderInvitationCard extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               action == 'accept'
-                  ? '加入后能看到家庭名、邀请人和你与孩子的称呼。照护、账本和旧相册需另行授权。若已是家人，仅增加这条关系。'
+                  ? '用当前账号加入，其他家人需另行确认。不会获得代管或监护资格。加入后能看到家庭名、邀请人和你与孩子的称呼。照护、账本和旧相册需另行授权。若已是家人，仅增加这条关系。'
                   : '本次邀请将结束，不改变已有关系或授权。',
               style: const TextStyle(height: 1.6),
             ),

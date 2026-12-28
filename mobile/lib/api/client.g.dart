@@ -3300,16 +3300,23 @@ final class ElderFamilies {
 }
 
 final class ElderFamily {
-  const ElderFamily({required this.familyName, required this.ties});
+  const ElderFamily({
+    this.familyId = '',
+    required this.familyName,
+    required this.ties,
+  });
+  final String familyId;
   final String familyName;
   final List<ElderTie> ties;
   factory ElderFamily.fromJson(Map<String, dynamic> data) => ElderFamily(
+    familyId: (data['familyId'] ?? '') as String,
     familyName: data['familyName'] as String,
     ties: (data['ties'] as List)
         .map((item) => ElderTie.fromJson(item as Map<String, dynamic>))
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'familyId': familyId,
     'familyName': familyName,
     'ties': ties.map((item) => item.toJson()).toList(),
   };
@@ -4148,18 +4155,21 @@ final class FamilyMember {
 
 final class FamilyOverview {
   const FamilyOverview({
+    this.boundChildren = 0,
     required this.familyId,
     required this.name,
     required this.members,
     required this.rosterVersion,
     required this.children,
   });
+  final int boundChildren;
   final String familyId;
   final String name;
   final List<FamilyMember> members;
   final int rosterVersion;
   final List<ChildSummary> children;
   factory FamilyOverview.fromJson(Map<String, dynamic> data) => FamilyOverview(
+    boundChildren: (data['boundChildren'] ?? 0) as int,
     familyId: data['familyId'] as String,
     name: data['name'] as String,
     members: (data['members'] as List)
@@ -4171,6 +4181,7 @@ final class FamilyOverview {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'boundChildren': boundChildren,
     'familyId': familyId,
     'name': name,
     'members': members.map((item) => item.toJson()).toList(),

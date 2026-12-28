@@ -113,7 +113,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
       _error = switch (failure.code) {
         'self_invitation' => '不能邀请自己，请核对长辈的秧秧 ID。',
         'family_unavailable' || 'roster_changed' => '家庭成员或权限已变化，请返回小家刷新。',
-        'elder_ineligible' => '这位成员已有关系，请核对孩子和账号。',
+        'elder_ineligible' => '请核对账号和已有关系。长辈须已成年并结束代管。',
         'already_invited' => '这位长辈已有待确认的邀请，请先查看邀请结果。',
         'network' => _uncertain ? '发送结果尚未确认，可重试同一请求，或返回小家刷新。' : '暂时无法连接，请稍后重试。',
         _ => '暂时无法邀请这位长辈，请核对完整 ID。',
@@ -278,7 +278,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                     const SizedBox(height: 14),
                   ],
                   const Text(
-                    '每位长辈用自己的账号确认。加入后可看家庭名、邀请人和与孩子的称呼。照护、账本和旧相册需另行授权。',
+                    '每位长辈用原账号单独确认，其他家庭的称呼不变。加入不授予代管或监护资格。加入后可看家庭名、邀请人和与孩子的称呼。照护、账本和旧相册需另行授权。',
                     style: TextStyle(
                       fontSize: 16,
                       height: 1.6,

@@ -224,3 +224,98 @@ def test_acceptance_and_withdrawal_serialize_for_grandparent(client, engine):
     assert inbox(client, a)[0]["status"] == inbox(client, guest)[0]["status"]
     joined = int(replies[1].status_code == 200)
     assert counts(engine, home(client, b)) == (3 + joined, 2 + joined, 2)
+
+
+@pytest.mark.parametrize("action,n", [("leave", 5840), ("remove", 5850)])
+def test_old_grandparent_invitation_never_tracks_rejoining(client, engine, action, n):
+    from .test_admin import change
+    from .test_leave import preview
+
+    a, _, _ = setup(client, engine, n, combined=False)
+    elder = register(client, n + 2)
+    h = home(client, a)
+    request = draft(client, a, elder) | {"requestId": str(uuid4())}
+    old = post(client, a, ELDERS, request)
+    assert respond(client, elder, old) == respond(client, elder, old)
+    change(
+        client, elder if action == "leave" else a, action, preview(client, elder)["target"], owner=a
+    )
+    assert counts(engine, h) == (3, 2, 2)
+    respond(client, elder, old, status=409)
+    assert inbox(client, elder)[0]["status"] == "stale"
+    # 模拟历史数据只删关系，邀请仍显示已接受。
+    with engine.begin() as c:
+        c.execute(
+            text("update elder_invitations set status='accepted' where invitation_id=:i"),
+            {"i": old["invitationId"]},
+        )
+        c.execute(
+            text("update families set name='新名称' where family_id=:f"), {"f": h["familyId"]}
+        )
+    for joined in (False, True):
+        if joined:
+            fresh = send_elder(client, a, draft(client, a, elder, KINDS[3]))
+            respond(client, elder, fresh)
+        respond(client, elder, old, status=409)
+        assert post(client, a, ELDERS, request)["status"] == "stale"
+        item = next(i for i in inbox(client, elder) if i["invitationId"] == old["invitationId"])
+        assert item["status"] == "stale" and not item["familyName"] and not item["childName"]
+        assert counts(engine, h) == (3 + joined, 2 + joined, 2)
+
+
+def test_grandparent_must_be_adult_and_independent(client, engine):
+    from .test_child_roles import manage
+
+    a, b, _ = setup(client, engine, 5860, combined=False)
+    elder = register(client, 5862)
+    body = draft(client, a, elder)
+    pending = send_elder(client, a, body)
+    with engine.begin() as c:
+        params = {"a": actor_id(c, elder)}
+        kid = c.scalar(text("select person_id from people where account_id=:a"), params)
+        c.execute(
+            text(
+                "insert into child_origins(child_id,created_by,birth_date,transfer) values(:kid,:a,current_date,:state)"
+            ),
+            params | {"kid": kid, "state": '{"state":"done"}'},
+        )
+    post(client, a, LOOKUP, body, 409)
+    send_elder(client, a, body, 409)
+    respond(client, elder, pending, status=409)
+    with engine.begin() as c:
+        c.execute(
+            text("update child_origins set birth_date='2000-01-01' where child_id=:k"), {"k": kid}
+        )
+    again = send_elder(client, a, body)
+    with engine.begin() as c:
+        manage(c, kid, actor_id(c, b))
+    post(client, a, LOOKUP, body, 409)
+    respond(client, elder, again, status=409)
+    assert counts(engine, home(client, a)) == (3, 2, 2)
+
+
+@pytest.mark.parametrize("action,n", [("leave", 5870), ("remove", 5880)])
+def test_lost_delegation_hides_sent_invites(client, engine, action, n):
+    from .test_admin import change, seed
+    from .test_leave import preview
+
+    a, _, delegate, _, guest = seed(client, engine, n)
+    ref = preview(client, delegate)["target"]
+    change(client, a, "assign", ref)
+    item = send_elder(client, delegate, draft(client, a, guest))
+
+    def sent():
+        return [i for i in inbox(client, delegate) if i["direction"] == "sent"]
+
+    assert sent() == [item]
+    change(client, a, "cancel", ref)
+    assert not sent()
+    change(client, delegate if action == "leave" else a, action, ref, owner=a)
+    with engine.begin() as c:
+        c.execute(
+            text("update families set name='后来改名' where family_id=:f"),
+            {"f": home(client, a)["familyId"]},
+        )
+    assert not sent()
+    respond(client, guest, item, status=409)
+    assert not inbox(client, guest)[0]["familyName"]

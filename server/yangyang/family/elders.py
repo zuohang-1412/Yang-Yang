@@ -7,12 +7,13 @@ from pydantic import Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, aliased
 
+from yangyang.children.eligibility import independent_adults
 from yangyang.children.models import ParentInvitation, ParentLink
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
-from .admin import delegated
+from .admin import adult, delegated
 from .elder_models import ElderInvitation as Invite
 from .elder_models import ElderLink, invitation_tail
 from .models import Family, Membership
@@ -55,8 +56,25 @@ class ElderList(Model):
     items: list[ElderInvitation]
 
 
-def view(invite, actor, other, home, child, now):
+def live_link():
+    return (
+        select(ElderLink)
+        .join(Person, Person.person_id == ElderLink.elder_id)
+        .where(
+            ElderLink.invitation_id == Invite.invitation_id,
+            ElderLink.family_id == Invite.family_id,
+            ElderLink.child_id == Invite.child_id,
+            Person.account_id == Invite.recipient_id,
+        )
+        .correlate(Invite)
+        .exists()
+    )
+
+
+def view(invite, actor, other, home, child, now, linked):
     status = invite.status
+    if status == "accepted" and not linked:
+        status = "stale"
     if status == "pending" and now >= invite.expires_at:
         status = "expired"
     # 已结束且未加入的邀请不能持续读取原家庭与孩子的最新名称。
@@ -77,8 +95,22 @@ def view(invite, actor, other, home, child, now):
 def inbox(current: Current, db: DB) -> ElderList:
     actor = current[1].account_id
     other, child = aliased(Person), aliased(Person)
+    # 发件箱与名单权限同时失效。仅保留成员身份不能继续查看发出的邀请。
+    founder = aliased(Membership)
+    allowed = Membership.manages_roster
+    if adult(db, current[2]):
+        allowed = (
+            allowed
+            | select(founder)
+            .where(
+                founder.family_id == Membership.family_id,
+                founder.manages_roster,
+                founder.delegate_ref == Membership.member_ref,
+            )
+            .exists()
+        )
     rows = db.execute(
-        select(Invite, Account, other, Family, child, func.statement_timestamp())
+        select(Invite, Account, other, Family, child, func.statement_timestamp(), live_link())
         .select_from(Invite)
         .join(
             Account,
@@ -92,14 +124,17 @@ def inbox(current: Current, db: DB) -> ElderList:
             Account.active,
             (Invite.recipient_id == actor)
             | Invite.family_id.in_(
-                select(Membership.family_id).where(Membership.person_id == current[2].person_id)
+                select(Membership.family_id).where(
+                    Membership.person_id == current[2].person_id, allowed
+                )
             ),
         )
         .order_by(Invite.created_at.desc(), Invite.invitation_id)
     )
     return ElderList(
         items=[
-            view(i, actor, profile(a, p), family, kid, now) for i, a, p, family, kid, now in rows
+            view(i, actor, profile(a, p), family, kid, now, linked)
+            for i, a, p, family, kid, now, linked in rows
         ]
     )
 
@@ -146,6 +181,8 @@ def household(db, sender, family_id, *, child_ref=None, child_id=None):
 
 
 def eligible(db, home, kid, other):
+    if not independent_adults(db, other):
+        return False
     if db.get(ParentLink, (home.family_id, kid.person_id, other.person_id)) or db.get(
         ElderLink, (home.family_id, kid.person_id, other.person_id)
     ):
@@ -205,7 +242,12 @@ def send(body: ElderRequest, current: Current, db: DB) -> ElderInvitation:
             body.role,
         ):
             raise HTTPException(409, "request_conflict")
-        return view(prior, actor, profile(*other), home, kid, now)
+        linked = db.scalar(
+            select(live_link())
+            .select_from(Invite)
+            .where(Invite.invitation_id == prior.invitation_id)
+        )
+        return view(prior, actor, profile(*other), home, kid, now, linked)
     available(db, home, kid, other[1], body)
     pending = db.scalar(
         select(Invite)
@@ -234,7 +276,7 @@ def send(body: ElderRequest, current: Current, db: DB) -> ElderInvitation:
     )
     db.add(invitation)
     db.flush()
-    result = view(invitation, actor, profile(*other), home, kid, now)
+    result = view(invitation, actor, profile(*other), home, kid, now, False)
     db.commit()
     return result
 
@@ -266,6 +308,10 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
         db.commit()
         raise HTTPException(409, "invitation_expired")
     if invite.status not in ("pending", terminal) or not family or not kid:
+        raise HTTPException(409, "invitation_unavailable")
+    if invite.status == "accepted" and not db.scalar(
+        select(live_link()).select_from(Invite).where(Invite.invitation_id == invite.invitation_id)
+    ):
         raise HTTPException(409, "invitation_unavailable")
     if terminal == "accepted" and invite.status == "pending":
         elder = recipient[1]
@@ -301,7 +347,9 @@ def decide(body: ElderDecision, current: Current, db: DB) -> ElderInvitation:
         )
         family.roster_version += 1
     invite.status = terminal
-    result = view(invite, actor, profile(*(recipient if withdrawing else sender)), family, kid, now)
+    result = view(
+        invite, actor, profile(*(recipient if withdrawing else sender)), family, kid, now, True
+    )
     db.commit()
     return result
 
@@ -315,6 +363,7 @@ class ElderTie(Model):
 
 
 class ElderFamily(Model):
+    family_id: str = ""
     family_name: str
     ties: list[ElderTie]
 
@@ -362,7 +411,7 @@ def my_elder_families(current: Current, db: DB) -> ElderFamilies:
     groups: dict[UUID, ElderFamily] = {}
     for family_id, name, kid, role, sender, invitation in rows:
         if family_id not in groups:
-            groups[family_id] = ElderFamily(family_name=name, ties=[])
+            groups[family_id] = ElderFamily(family_id=str(family_id), family_name=name, ties=[])
         groups[family_id].ties.append(
             ElderTie(
                 relation_id=str(invitation),
