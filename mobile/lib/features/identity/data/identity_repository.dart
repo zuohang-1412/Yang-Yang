@@ -201,6 +201,53 @@ class IdentityRepository {
   final DateTime Function() _eventClock, sleepNow;
 
   final ApiClient _api;
+  Future<String> noteQueueKey(String family) async {
+    final token = await _store.read(key: sessionKey);
+    if (token == null) throw const ApiFailure('session_changed');
+    return '$_scope.notes.${sha256.convert(utf8.encode("$token/$family"))}';
+  }
+
+  Future<NoteEdit?> pendingNote(String key) async {
+    final value = await _store.read(key: key);
+    return value == null
+        ? null
+        : NoteEdit.fromJson(jsonDecode(value) as Map<String, dynamic>);
+  }
+
+  Future<void> queueNote(String key, NoteEdit? note) => _change(() async {
+    if (note == null) {
+      await _store.delete(key: key);
+      return;
+    }
+    if (await noteQueueKey(note.family) != key) {
+      throw const ApiFailure('session_changed');
+    }
+    // Index first so a failed write never leaves an undiscoverable draft.
+    final keys = await _noteKeys();
+    if (keys.add(key)) {
+      await _store.write(key: _noteIndex, value: jsonEncode(keys.toList()));
+    }
+    await _store.write(key: key, value: jsonEncode(note.toJson()));
+  });
+
+  static String get _noteIndex => '$_scope.noteIndex';
+  Future<Set<String>> _noteKeys() async {
+    final value = await _store.read(key: _noteIndex);
+    if (value == null) return {};
+    return (jsonDecode(value) as List)
+        .cast<String>()
+        .where((k) => k.startsWith('$_scope.notes.'))
+        .toSet();
+  }
+
+  Future<void> _clearNotes() async {
+    final keys = await _noteKeys();
+    for (final key in keys) {
+      await _store.delete(key: key);
+    }
+    if (keys.isNotEmpty) await _store.delete(key: _noteIndex);
+  }
+
   final FlutterSecureStorage _store;
 
   Future<ExitBatch> exitBatch(
@@ -2647,12 +2694,14 @@ class IdentityRepository {
     String? clearChatFor,
     bool closed = false,
   }) => _change(() async {
+    var detached = false;
     try {
       if (revision != sessionRevision.value) return;
       final owner = closed ? clearChatFor : null;
       await _clearPhotos();
       await _store.delete(key: sessionKey);
       sessionRevision.value++;
+      detached = true;
       await _clearCourses();
       await _store.delete(key: bindingKey);
       if (owner != null) {
@@ -2702,7 +2751,12 @@ class IdentityRepository {
         }
       } finally {
         // A delayed closure receipt belongs to the submitting account only.
-        if (clearChatFor != null) await ChatVault.eraseFor(clearChatFor);
+        try {
+          if (clearChatFor != null) await ChatVault.eraseFor(clearChatFor);
+        } finally {
+          // Never let a note storage failure skip existing account cleanup.
+          if (detached) await _clearNotes();
+        }
       }
     }
   });
@@ -2764,6 +2818,7 @@ class IdentityRepository {
     try {
       await _change(() async {
         await _clearPhotos();
+        await _clearNotes();
         await _bind(session.token, session.profile);
         await _store.write(key: sessionKey, value: session.token);
         sessionRevision.value++;

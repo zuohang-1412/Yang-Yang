@@ -8137,6 +8137,92 @@ final class NightRequest {
   };
 }
 
+final class NoteBoard {
+  const NoteBoard({required this.items, required this.audio});
+  final List<NoteItem> items;
+  final String audio;
+  factory NoteBoard.fromJson(Map<String, dynamic> data) => NoteBoard(
+    items: (data['items'] as List)
+        .map((item) => NoteItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    audio: data['audio'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'audio': audio,
+  };
+}
+
+final class NoteEdit {
+  const NoteEdit({
+    required this.family,
+    required this.member,
+    required this.action,
+    required this.relation,
+    required this.ref,
+    this.reply = '',
+    this.kind = '',
+    this.value = '',
+  });
+  final String family;
+  final String member;
+  final String action;
+  final String relation;
+  final String ref;
+  final String reply;
+  final String kind;
+  final String value;
+  factory NoteEdit.fromJson(Map<String, dynamic> data) => NoteEdit(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    action: data['action'] as String,
+    relation: data['relation'] as String,
+    ref: data['ref'] as String,
+    reply: (data['reply'] ?? '') as String,
+    kind: (data['kind'] ?? '') as String,
+    value: (data['value'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'action': action,
+    'relation': relation,
+    'ref': ref,
+    'reply': reply,
+    'kind': kind,
+    'value': value,
+  };
+}
+
+final class NoteItem {
+  const NoteItem({
+    required this.ref,
+    required this.mine,
+    required this.reply,
+    required this.kind,
+    required this.value,
+  });
+  final String ref;
+  final bool mine;
+  final String reply;
+  final String kind;
+  final String value;
+  factory NoteItem.fromJson(Map<String, dynamic> data) => NoteItem(
+    ref: data['ref'] as String,
+    mine: data['mine'] as bool,
+    reply: data['reply'] as String,
+    kind: data['kind'] as String,
+    value: data['value'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'mine': mine,
+    'reply': reply,
+    'kind': kind,
+    'value': value,
+  };
+}
+
 final class OralBoard {
   const OralBoard({required this.peers, required this.items});
   final List<OralPeer> peers;
@@ -15213,6 +15299,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/wishes',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<NoteBoard> coupleNotes(NoteEdit body, String token) async {
+    return NoteBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/notes',
         body: body.toJson(),
         token: token,
       ),

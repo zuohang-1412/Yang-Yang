@@ -44,6 +44,11 @@ class _Panel extends ConsumerState<PartnershipPanel> {
             ),
           );
       if (!mounted) return;
+      if (result.outgoing != 'active') {
+        final repo = ref.read(identityProvider);
+        await repo.queueNote(await repo.noteQueueKey(widget.id), null);
+        if (!mounted) return;
+      }
       if (result.outgoing == 'ended') {
         final repo = ref.read(identityProvider);
         try {

@@ -788,6 +788,48 @@ void main() {
     revision = IdentityRepository.sessionRevision.value;
   });
 
+  for (final failure in [#read, #delete]) {
+    test('注销时留言清理失败仍删除旧账号资料 $failure', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = _Closure();
+      addTearDown(api.close);
+      final closing = IdentityRepository(ApiClient(api), vault);
+      await closing.privateDay('owner', '2026-12-25', field: '心情', value: '轻松');
+      final key = await closing.noteQueueKey('home');
+      await closing.queueNote(
+        key,
+        const NoteEdit(
+          family: 'home',
+          member: 'me',
+          relation: 'pair',
+          action: 'send',
+          ref: 'draft',
+          kind: 'text',
+          value: '虚构留言',
+        ),
+      );
+      final local =
+          "${IdentityRepository.sessionKey.replaceFirst(RegExp(r'\.session$'), '')}.profile.${sha256.convert(utf8.encode('owner'))}";
+      for (final slot in ['letters', 'health-calendar']) {
+        vault.data['${sha256.convert(utf8.encode('$local.$slot'))}.data'] =
+            '虚构资料';
+      }
+      vault.target = failure == #read ? '.noteIndex' : key;
+      vault.failure = failure;
+      await expectLater(
+        closing.decideClosure(
+          const Decision(ticket: 'fixture', confirmed: true),
+        ),
+        throwsStateError,
+      );
+      expect(vault.data.containsKey(IdentityRepository.sessionKey), isFalse);
+      expect(vault.data.containsKey(IdentityRepository.bindingKey), isFalse);
+      expect(vault.data.values, isNot(contains('虚构资料')));
+      expect(vault.data.keys.where((s) => s.endsWith('.2026-12-25')), isEmpty);
+      expect(vault.data['personal.record'], 'keep');
+    });
+  }
+
   for (final failure in [#readAll, #delete]) {
     test('注销后手记清理故障仍清除会话并报告错误 $failure', () async {
       FlutterSecureStorage.setMockInitialValues({});
