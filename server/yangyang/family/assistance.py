@@ -83,6 +83,7 @@ def assistance(
     refs = {m.person_id: r for r, m in members.items()}
     pairs = {}
     children = []
+    destinations = {}
     for link in db.scalars(select(ParentLink).filter_by(family_id=family).with_for_update()):
         if me.person_id not in (link.parent_id, link.child_id):
             continue
@@ -102,7 +103,14 @@ def assistance(
         name = other.nickname + " · " + (y if actor == parent else x).public_id
         pairs[parent, child] = (a.account_id, b.account_id, name)
         if actor == parent:
-            children.append(Helper(ref=child, name=name))
+            # Bind a preview to both accounts and the displayed identity.
+            binding = b"".join(v.bytes for v in (family, parent, child, a.account_id, b.account_id))
+            digest = hmac.digest(
+                request.app.state.key, b"assistance-target:" + binding + name.encode(), "sha256"
+            )
+            token = UUID(bytes=digest[:16])
+            destinations[token] = child
+            children.append(Helper(ref=token, name=name))
 
     cipher = AESGCM(hmac.digest(request.app.state.key, b"parent-assistance-v1", "sha256"))
 
@@ -124,7 +132,7 @@ def assistance(
         try:
             ref = UUID(body.ref)
             if body.action == "invite":
-                recipient = UUID(body.recipient)
+                recipient = destinations.get(UUID(body.recipient))
         except ValueError:
             raise HTTPException(409, "assistance_changed") from None
         row = db.get(Assistance, (ref, family))

@@ -162,6 +162,11 @@ void main() {
         '豆豆 · ${(await board()).children.single.name.split(' · ').last}',
       );
       if (kind != '复诊') await hit(kind);
+      await hit('预览邀请');
+      expect((await board()).items, isEmpty);
+      await hit('修改邀请');
+      await hit('30 分钟');
+      await hit('预览邀请');
       await hit('确认邀请一次');
       await see('待确认');
     }
@@ -185,6 +190,53 @@ void main() {
           .items
           .single;
       expect(parentId.familyId, family);
+      final auth = await token(originalParent);
+      final home = (await api.readCalendar(
+        const CalendarSearch(query: ''),
+        auth,
+      )).items.single;
+      final start =
+          (DateTime.now().millisecondsSinceEpoch ~/ 60000 + 60) * 60000;
+      await api.saveCalendar(
+        CalendarEdit(
+          owner: home.selfRef,
+          revision: home.revision,
+          books: '私密日历',
+          events: [
+            Appointment(
+              key: 'weekly',
+              book: '私密日历',
+              title: '虚构检查报告',
+              place: '虚构诊室',
+              start: start,
+              end: start + 3600000,
+              day: false,
+              first: 0,
+              second: 0,
+              guests: [],
+            ),
+          ],
+          windows: [],
+        ),
+        auth,
+      );
+      await page(parent);
+      await hit((await board()).children.single.name);
+      await hit('请助手从本人日历取时');
+      await hit('采用此时段');
+      await hit('预览邀请');
+      expect(find.textContaining('虚构'), findsNothing);
+      await hit('取消草稿');
+      expect((await board()).items, isEmpty);
+      await hit((await board()).children.single.name);
+      await hit('请助手从本人日历取时');
+      await hit('采用此时段');
+      await hit('预览邀请');
+      await hit('确认邀请一次');
+      await see('待确认');
+      expect((await board()).items.single.start, start ~/ 1000);
+      await hit('撤回邀请');
+      await see('暂无协助安排');
       await invite('复诊');
       await page(father);
       await see('暂无协助安排');
