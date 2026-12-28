@@ -7734,6 +7734,8 @@ final class OralClip {
     required this.ref,
     required this.speaker,
     required this.editor,
+    required this.planned,
+    required this.condition,
     required this.mine,
     required this.pending,
     required this.revision,
@@ -7746,6 +7748,8 @@ final class OralClip {
   final String ref;
   final String speaker;
   final String editor;
+  final String planned;
+  final String condition;
   final bool mine;
   final bool pending;
   final int revision;
@@ -7758,6 +7762,8 @@ final class OralClip {
     ref: data['ref'] as String,
     speaker: data['speaker'] as String,
     editor: data['editor'] as String,
+    planned: data['planned'] as String,
+    condition: data['condition'] as String,
     mine: data['mine'] as bool,
     pending: data['pending'] as bool,
     revision: data['revision'] as int,
@@ -7771,6 +7777,8 @@ final class OralClip {
     'ref': ref,
     'speaker': speaker,
     'editor': editor,
+    'planned': planned,
+    'condition': condition,
     'mine': mine,
     'pending': pending,
     'revision': revision,
@@ -7796,6 +7804,8 @@ final class OralRequest {
     required this.family,
     required this.action,
     this.ref = '',
+    this.expected = '',
+    this.condition = '',
     this.recipient = '',
     this.transcript = '',
     this.audio = '',
@@ -7806,6 +7816,8 @@ final class OralRequest {
   final String family;
   final String action;
   final String ref;
+  final String expected;
+  final String condition;
   final String recipient;
   final String transcript;
   final String audio;
@@ -7816,6 +7828,8 @@ final class OralRequest {
     family: data['family'] as String,
     action: data['action'] as String,
     ref: (data['ref'] ?? '') as String,
+    expected: (data['expected'] ?? '') as String,
+    condition: (data['condition'] ?? '') as String,
     recipient: (data['recipient'] ?? '') as String,
     transcript: (data['transcript'] ?? '') as String,
     audio: (data['audio'] ?? '') as String,
@@ -7829,6 +7843,8 @@ final class OralRequest {
     'family': family,
     'action': action,
     'ref': ref,
+    'expected': expected,
+    'condition': condition,
     'recipient': recipient,
     'transcript': transcript,
     'audio': audio,

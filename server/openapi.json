@@ -10531,6 +10531,10 @@
             "title": "Audio",
             "type": "string"
           },
+          "condition": {
+            "title": "Condition",
+            "type": "string"
+          },
           "editor": {
             "title": "Editor",
             "type": "string"
@@ -10546,6 +10550,10 @@
           "pending": {
             "title": "Pending",
             "type": "boolean"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "string"
           },
           "recorded": {
             "title": "Recorded",
@@ -10577,6 +10585,8 @@
           "ref",
           "speaker",
           "editor",
+          "planned",
+          "condition",
           "mine",
           "pending",
           "revision",
@@ -10615,6 +10625,8 @@
           "action": {
             "enum": [
               "list",
+              "plan",
+              "withdraw",
               "invite",
               "reject",
               "cancel",
@@ -10633,6 +10645,16 @@
           "audio": {
             "default": "",
             "title": "Audio",
+            "type": "string"
+          },
+          "condition": {
+            "default": "",
+            "title": "Condition",
+            "type": "string"
+          },
+          "expected": {
+            "default": "",
+            "title": "Expected",
             "type": "string"
           },
           "family": {
