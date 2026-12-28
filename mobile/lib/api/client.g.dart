@@ -389,6 +389,47 @@ final class ArchiveText {
   };
 }
 
+final class Arrangement {
+  const Arrangement({
+    required this.ref,
+    required this.name,
+    required this.outgoing,
+    required this.state,
+    required this.kind,
+    required this.place,
+    required this.start,
+    required this.end,
+  });
+  final String ref;
+  final String name;
+  final bool outgoing;
+  final String state;
+  final String kind;
+  final String place;
+  final int start;
+  final int end;
+  factory Arrangement.fromJson(Map<String, dynamic> data) => Arrangement(
+    ref: data['ref'] as String,
+    name: data['name'] as String,
+    outgoing: data['outgoing'] as bool,
+    state: data['state'] as String,
+    kind: data['kind'] as String,
+    place: data['place'] as String,
+    start: data['start'] as int,
+    end: data['end'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'name': name,
+    'outgoing': outgoing,
+    'state': state,
+    'kind': kind,
+    'place': place,
+    'start': start,
+    'end': end,
+  };
+}
+
 final class ArtReader {
   const ArtReader({required this.ref, required this.name});
   final String ref;
@@ -683,6 +724,74 @@ final class Assistance {
     'publicId': publicId,
     'role': role,
     'schoolAge': schoolAge,
+  };
+}
+
+final class AssistanceBoard {
+  const AssistanceBoard({
+    required this.now,
+    required this.children,
+    required this.items,
+  });
+  final int now;
+  final List<Helper> children;
+  final List<Arrangement> items;
+  factory AssistanceBoard.fromJson(Map<String, dynamic> data) =>
+      AssistanceBoard(
+        now: data['now'] as int,
+        children: (data['children'] as List)
+            .map((item) => Helper.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        items: (data['items'] as List)
+            .map((item) => Arrangement.fromJson(item as Map<String, dynamic>))
+            .toList(),
+      );
+  Map<String, dynamic> toJson() => {
+    'now': now,
+    'children': children.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class AssistanceRequest {
+  const AssistanceRequest({
+    required this.family,
+    required this.action,
+    this.ref = '',
+    this.recipient = '',
+    this.kind = '',
+    this.place = '',
+    this.start = 0,
+    this.end = 0,
+  });
+  final String family;
+  final String action;
+  final String ref;
+  final String recipient;
+  final String kind;
+  final String place;
+  final int start;
+  final int end;
+  factory AssistanceRequest.fromJson(Map<String, dynamic> data) =>
+      AssistanceRequest(
+        family: data['family'] as String,
+        action: data['action'] as String,
+        ref: (data['ref'] ?? '') as String,
+        recipient: (data['recipient'] ?? '') as String,
+        kind: (data['kind'] ?? '') as String,
+        place: (data['place'] ?? '') as String,
+        start: (data['start'] ?? 0) as int,
+        end: (data['end'] ?? 0) as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'action': action,
+    'ref': ref,
+    'recipient': recipient,
+    'kind': kind,
+    'place': place,
+    'start': start,
+    'end': end,
   };
 }
 
@@ -5550,6 +5659,15 @@ final class HealthSelection {
         target: data['target'] as String,
       );
   Map<String, dynamic> toJson() => {'owner': owner, 'target': target};
+}
+
+final class Helper {
+  const Helper({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory Helper.fromJson(Map<String, dynamic> data) =>
+      Helper(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
 }
 
 final class HomeLetter {
@@ -13091,6 +13209,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/growth-memory',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AssistanceBoard> parentAssistance(
+    AssistanceRequest body,
+    String token,
+  ) async {
+    return AssistanceBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/parent-assistance',
         body: body.toJson(),
         token: token,
       ),
