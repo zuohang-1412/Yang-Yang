@@ -38,6 +38,7 @@ def test_elders_see_only_own_confirmed_relationships(client, engine):
     for person, kind, invite in zip(people, KINDS, invites, strict=True):
         assert joined(client, person) == [
             {
+                "familyId": initial["familyId"],
                 "familyName": "我们的小家",
                 "ties": [
                     {

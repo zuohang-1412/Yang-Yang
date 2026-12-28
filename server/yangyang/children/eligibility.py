@@ -5,7 +5,7 @@ from .age_mode import completed_years
 from .models import ChildManager, ChildOrigin, ParentLink
 
 
-def require_new_home(db, *people):
+def independent_adults(db, *people):
     # 普通模拟成人没有儿童来源。独立管理不能替代成年核验。
     ids = sorted(p.person_id for p in people)
     origins = db.scalars(
@@ -23,13 +23,17 @@ def require_new_home(db, *people):
             or db.scalar(select(completed_years(origin.birth_date))) < 18
             or (origin.transfer or {}).get("state") != "done"
         ):
-            raise HTTPException(409, "partner_unavailable")
+            return False
     if remaining and db.scalar(select(ParentLink).where(ParentLink.child_id.in_(remaining))):
-        raise HTTPException(409, "partner_unavailable")
-    if db.scalar(
+        return False
+    return not db.scalar(
         select(ChildManager).where(
             ChildManager.child_id.in_(ids),
             or_(ChildManager.ends_at.is_(None), ChildManager.ends_at > func.clock_timestamp()),
         )
-    ):
+    )
+
+
+def require_new_home(db, *people):
+    if not independent_adults(db, *people):
         raise HTTPException(409, "partner_unavailable")

@@ -14,6 +14,8 @@ URL = "/v1/bindings"
 
 
 def test_binding(client, engine, monkeypatch):
+    from .test_families import families
+
     parent, other = [register(client, i) for i in (7311, 7312)]
     post(client, parent, SOLO, permit(engine, parent) | {"nickname": "豆豆"})
     with engine.begin() as c:
@@ -42,6 +44,7 @@ def test_binding(client, engine, monkeypatch):
                 {"f": f, "a": actor_id(c, user)},
             )
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 6)
+    assert families(client, parent)[0]["boundChildren"] == 0
     ref = client.get("/v1/home-joins", headers=bearer(parent)).json()["choices"][0]["authorization"]
     start = post(client, parent, URL, {"authorization": ref})
     body = {
@@ -126,6 +129,7 @@ def test_binding(client, engine, monkeypatch):
         == 404
     )
     with engine.begin() as c:
+        assert families(client, parent)[0]["boundChildren"] == 1
         assert tuple(c.execute(counts, {"f": f}).one()) == (7, 7)
         assert (
             c.scalar(

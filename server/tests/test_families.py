@@ -53,6 +53,7 @@ def test_only_recipient_can_create_family(client):
         "members": members(b, a),
         "children": [],
         "rosterVersion": 1,
+        "boundChildren": 0,
     }
     assert families(client, b) == [home]
     assert families(client, a) == [home | {"members": members(a, b)}]

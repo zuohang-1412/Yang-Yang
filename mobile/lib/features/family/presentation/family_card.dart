@@ -20,6 +20,7 @@ class FamilyCard extends StatelessWidget {
     final kids = home.children;
     final accounts =
         home.members.length +
+        home.boundChildren +
         kids.where((c) => c.parentRole == 'account_member').length;
     final count = kids.isEmpty
         ? '${home.members.length} 位家人'

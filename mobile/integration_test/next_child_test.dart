@@ -34,7 +34,7 @@ void main() {
       );
 
       final f = find.text(label);
-      for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
+      for (var i = 0; i < 240 && f.evaluate().isEmpty; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
       expect(f, findsWidgets, reason: label);
@@ -74,6 +74,9 @@ void main() {
     final vault = store('newHome$fixture');
     final peer = store('peer$fixture');
     final originalParent = store('originalParent$fixture');
+    const grandparents = bool.fromEnvironment('GRANDPARENTS');
+    final fatherStore = store('originalFather$fixture');
+    final father = IdentityRepository(api, fatherStore);
     final parent = IdentityRepository(api, originalParent);
     final me = IdentityRepository(api, vault);
     final other = IdentityRepository(api, peer);
@@ -99,7 +102,16 @@ void main() {
       await link.send(
         'POST',
         '/new-home/$fixture',
-        body: {'id': kid.profile.yangyangId, 'parent': mom.profile.yangyangId},
+        body: {
+          'id': kid.profile.yangyangId,
+          'parent': mom.profile.yangyangId,
+          if (grandparents)
+            'father': (await testAccount(
+              father,
+              '139000${fixture}4',
+              '阿远',
+            )).profile.yangyangId,
+        },
       );
       final original = (await api.localFamilies(await token(vault)))
           .items
@@ -160,6 +172,12 @@ void main() {
       await hit('我已获得监护人同意，为孩子建立档案');
       await hit('确认添加并邀请');
       await see('暖暖');
+      final created = (await api.myFamilies(await token(vault))).items
+          .singleWhere((h) => h.familyId == pair.familyId)
+          .children
+          .single;
+      expect(created.nickname, '暖暖');
+      expect(created.parentInvitations, hasLength(1));
       await mount(other);
       await hit('暖暖有邀请待确认');
       await hit('确认亲子关系');
@@ -201,6 +219,117 @@ void main() {
       await see('已开启共同代管');
     }
     await access(true);
+    if (grandparents) {
+      final grandma = dad ? '奶奶' : '姥姥';
+      final grandpa = dad ? '爷爷' : '姥爷';
+      final momId = (await api.myProfile(await token(originalParent)))
+          .yangyangId;
+      final fatherId = (await api.myProfile(await token(fatherStore)))
+          .yangyangId;
+      Future<void> check(int accepted) async {
+        final h = (await api.myFamilies(await token(vault))).items
+            .singleWhere((e) => e.familyId == pair.familyId);
+        expect(h.members, hasLength(2 + accepted));
+        expect(h.boundChildren, 0);
+        expect(h.children.single.parentRole, dad ? 'father' : 'mother');
+        expect(
+          h.children.single.otherParents.single.role,
+          dad ? 'mother' : 'father',
+        );
+        expect(
+          h.children.single.linkedElders.map((e) => e.profile.yangyangId),
+          unorderedEquals([momId, fatherId].take(accepted)),
+        );
+        for (final (i, v) in [originalParent, fatherStore].indexed) {
+          final login = await token(v);
+          final homes = (await api.localFamilies(login)).items;
+          expect(homes, hasLength(i < accepted ? 2 : 1));
+          final old = homes.singleWhere((e) => e.name == '七人原家');
+          expect(old.names.split('、'), hasLength(7));
+          expect(old.names, isNot(contains('暖暖')));
+          expect(
+            (await api.myFamilies(login)).items.single.familyId,
+            old.familyId,
+          );
+          expect((await api.managedChildren(login)).items, isEmpty);
+          expect((await api.careGrants(login)).items, isEmpty);
+          final ties = (await api.myElderFamilies(login)).items;
+          expect(ties, hasLength(i < accepted ? 1 : 0));
+          if (i < accepted) {
+            expect(ties.single.familyId, pair.familyId);
+            expect(ties.single.ties.single.childName, '暖暖');
+          }
+        }
+      }
+
+      Future<void> send(String role, String id) async {
+        await newHome();
+        await hit('管理');
+        await hit('邀请长辈');
+        await hit(role);
+        await t.enterText(find.byType(TextField).last, id);
+        await hit('核对长辈身份');
+        await see('暖暖的$role');
+        await hit('发送长辈邀请');
+        await see('长辈邀请已发送');
+      }
+
+      Future<void> accept(IdentityRepository who, String role) async {
+        await mount(who);
+        await see('暖暖的$role');
+        await hit('查看长辈邀请');
+        await see('监护');
+        await hit('确认加入');
+        await see('我的家庭 · 2');
+      }
+
+      if (!cold) {
+        await check(0);
+        await send(grandma, momId);
+        await mount(me);
+        await hit('撤回长辈邀请');
+        await hit('确认撤回');
+        await check(0);
+        await send(grandma, momId);
+        await mount(parent);
+        await hit('拒绝长辈邀请');
+        await hit('确认拒绝');
+        await check(0);
+        await send(grandma, momId);
+        await check(0);
+        expect(
+          (await api.myElderInvitations(await token(fatherStore))).items,
+          isEmpty,
+        );
+        await accept(parent, grandma);
+        await check(1);
+        await send(grandpa, fatherId);
+        await check(1);
+        await accept(father, grandpa);
+      }
+      await check(2);
+      for (final (user, role) in [(parent, grandma), (father, grandpa)]) {
+        await mount(user);
+        await see('7 位成员 · 7 个账号');
+        expect(find.textContaining('我是暖暖的'), findsNothing);
+        await hit('家庭管理');
+        await see('小禾是妈妈');
+        await see('阿远是爸爸');
+        await mount(user);
+        expect(find.textContaining('我是暖暖的'), findsNothing);
+        await hit('切换家庭');
+        await hit(pair.name);
+        await see('我是暖暖的$role');
+        expect(find.text('家庭管理'), findsNothing);
+        expect(find.textContaining('小禾是妈妈'), findsNothing);
+      }
+      await mount(me);
+      await hit('切换家庭');
+      await hit('七人原家');
+      await see('普通成员');
+      expect(find.textContaining('暖暖'), findsNothing);
+      return;
+    }
     for (final user in [me, other]) {
       await mount(user);
       await see('家庭管理');

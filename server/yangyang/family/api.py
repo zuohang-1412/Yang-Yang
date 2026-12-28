@@ -234,6 +234,7 @@ class FamilyMember(Model):
 
 
 class FamilyOverview(Model):
+    bound_children: int = 0
     family_id: UUID
     name: str
     members: list[FamilyMember]
@@ -295,6 +296,13 @@ def overview(
         .order_by(Person.nickname, Person.person_id)
     ).all()
     return FamilyOverview(
+        bound_children=db.scalar(
+            select(func.count(Person.account_id)).where(
+                Person.person_id.in_(
+                    select(ParentLink.child_id).where(ParentLink.family_id == home.family_id)
+                )
+            )
+        ),
         roster_version=home.roster_version,
         children=children_for(db, home, profile(*me), trusted=trusted),
         family_id=home.family_id,
