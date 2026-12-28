@@ -39,6 +39,7 @@ from .family import (
     interests,  # noqa: F401
     life,  # noqa: F401
     medicine,  # noqa: F401
+    oral_history,  # noqa: F401
     permissions,  # noqa: F401
     privacy,  # noqa: F401
     reading_plan,  # noqa: F401

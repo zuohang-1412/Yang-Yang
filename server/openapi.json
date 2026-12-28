@@ -10484,6 +10484,203 @@
         "title": "NightRequest",
         "type": "object"
       },
+      "OralBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OralClip"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/OralPeer"
+            },
+            "title": "Peers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "peers",
+          "items"
+        ],
+        "title": "OralBoard",
+        "type": "object"
+      },
+      "OralChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "OralChoice",
+        "type": "object"
+      },
+      "OralClip": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "title": "Audio",
+            "type": "string"
+          },
+          "editor": {
+            "title": "Editor",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "museum": {
+            "title": "Museum",
+            "type": "boolean"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "speaker": {
+            "title": "Speaker",
+            "type": "string"
+          },
+          "transcript": {
+            "title": "Transcript",
+            "type": "string"
+          },
+          "transfer": {
+            "title": "Transfer",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "speaker",
+          "editor",
+          "mine",
+          "pending",
+          "revision",
+          "transfer",
+          "museum",
+          "recorded",
+          "transcript",
+          "audio"
+        ],
+        "title": "OralClip",
+        "type": "object"
+      },
+      "OralPeer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "OralPeer",
+        "type": "object"
+      },
+      "OralRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "invite",
+              "reject",
+              "cancel",
+              "save",
+              "delete",
+              "allow",
+              "deny",
+              "museum",
+              "hide",
+              "preview",
+              "play"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "audio": {
+            "default": "",
+            "title": "Audio",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "recipient": {
+            "default": "",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "ref": {
+            "default": "",
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "selection": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OralChoice"
+            },
+            "title": "Selection",
+            "type": "array"
+          },
+          "solo": {
+            "default": false,
+            "title": "Solo",
+            "type": "boolean"
+          },
+          "transcript": {
+            "default": "",
+            "title": "Transcript",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "action"
+        ],
+        "title": "OralRequest",
+        "type": "object"
+      },
       "ParentCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -30521,6 +30718,79 @@
           }
         ],
         "summary": "Milk Record"
+      }
+    },
+    "/v1/oral-history": {
+      "post": {
+        "operationId": "oralHistory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OralRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OralBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Oral History"
       }
     },
     "/v1/parent-assistance": {

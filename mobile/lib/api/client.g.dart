@@ -7703,6 +7703,141 @@ final class NightRequest {
   };
 }
 
+final class OralBoard {
+  const OralBoard({required this.peers, required this.items});
+  final List<OralPeer> peers;
+  final List<OralClip> items;
+  factory OralBoard.fromJson(Map<String, dynamic> data) => OralBoard(
+    peers: (data['peers'] as List)
+        .map((item) => OralPeer.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => OralClip.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'peers': peers.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class OralChoice {
+  const OralChoice({required this.ref});
+  final String ref;
+  factory OralChoice.fromJson(Map<String, dynamic> data) =>
+      OralChoice(ref: data['ref'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref};
+}
+
+final class OralClip {
+  const OralClip({
+    required this.ref,
+    required this.speaker,
+    required this.editor,
+    required this.mine,
+    required this.pending,
+    required this.revision,
+    required this.transfer,
+    required this.museum,
+    required this.recorded,
+    required this.transcript,
+    required this.audio,
+  });
+  final String ref;
+  final String speaker;
+  final String editor;
+  final bool mine;
+  final bool pending;
+  final int revision;
+  final bool transfer;
+  final bool museum;
+  final String recorded;
+  final String transcript;
+  final String audio;
+  factory OralClip.fromJson(Map<String, dynamic> data) => OralClip(
+    ref: data['ref'] as String,
+    speaker: data['speaker'] as String,
+    editor: data['editor'] as String,
+    mine: data['mine'] as bool,
+    pending: data['pending'] as bool,
+    revision: data['revision'] as int,
+    transfer: data['transfer'] as bool,
+    museum: data['museum'] as bool,
+    recorded: data['recorded'] as String,
+    transcript: data['transcript'] as String,
+    audio: data['audio'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'speaker': speaker,
+    'editor': editor,
+    'mine': mine,
+    'pending': pending,
+    'revision': revision,
+    'transfer': transfer,
+    'museum': museum,
+    'recorded': recorded,
+    'transcript': transcript,
+    'audio': audio,
+  };
+}
+
+final class OralPeer {
+  const OralPeer({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory OralPeer.fromJson(Map<String, dynamic> data) =>
+      OralPeer(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
+}
+
+final class OralRequest {
+  const OralRequest({
+    required this.family,
+    required this.action,
+    this.ref = '',
+    this.recipient = '',
+    this.transcript = '',
+    this.audio = '',
+    this.solo = false,
+    this.revision = 0,
+    this.selection = const [],
+  });
+  final String family;
+  final String action;
+  final String ref;
+  final String recipient;
+  final String transcript;
+  final String audio;
+  final bool solo;
+  final int revision;
+  final List<OralChoice> selection;
+  factory OralRequest.fromJson(Map<String, dynamic> data) => OralRequest(
+    family: data['family'] as String,
+    action: data['action'] as String,
+    ref: (data['ref'] ?? '') as String,
+    recipient: (data['recipient'] ?? '') as String,
+    transcript: (data['transcript'] ?? '') as String,
+    audio: (data['audio'] ?? '') as String,
+    solo: (data['solo'] ?? false) as bool,
+    revision: (data['revision'] ?? 0) as int,
+    selection: ((data['selection'] ?? const []) as List)
+        .map((item) => OralChoice.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'action': action,
+    'ref': ref,
+    'recipient': recipient,
+    'transcript': transcript,
+    'audio': audio,
+    'solo': solo,
+    'revision': revision,
+    'selection': selection.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ParentCandidate {
   const ParentCandidate({
     required this.familyId,
@@ -13545,6 +13680,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/medicine/link',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<OralBoard> oralHistory(OralRequest body, String token) async {
+    return OralBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/oral-history',
         body: body.toJson(),
         token: token,
       ),
