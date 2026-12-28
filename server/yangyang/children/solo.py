@@ -11,6 +11,7 @@ from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem, Profile
 
+from .eligibility import require_new_home
 from .guardian_reviews import reviewable_ids
 from .models import ParentInvitation, RegistrationConsent, SoloStart
 from .parents import ParentCandidate, ParentNotice, adults, check_relationship, lock_child
@@ -46,6 +47,7 @@ def solo_consent(db, current, consent_id=None):
         select(Account.active).where(Account.account_id == actor.account_id).with_for_update()
     ):
         raise HTTPException(401, "sign_in_required")
+    require_new_home(db, person)
     s = SoloStart
     query = select(s).where(s.account_id == actor.account_id)
     if consent_id is None:

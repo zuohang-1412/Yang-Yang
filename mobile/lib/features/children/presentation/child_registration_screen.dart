@@ -100,6 +100,7 @@ class _ChildRegistrationScreenState
       _uncertain = e.code == 'network' && _requestId != null;
       _error = switch (e.code) {
         'child_confirmation_unavailable' => '暂时无法添加孩子，请稍后再试。',
+        'partner_unavailable' => '请核对家长是否已成年并结束代管。',
         'family_unavailable' => '当前账号无法添加孩子，请返回小家核对成员权限。',
         'network' =>
           _uncertain ? '还没收到添加结果。请联网后重试，或返回小家刷新查看。' : '暂时无法连接，请稍后再试。',
@@ -505,6 +506,11 @@ class _ChildRegistrationScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('家人能看到什么？', style: Leaf.title),
+          if (_home != null)
+            Text(
+              '将$_name加入「${_home!.name}」，只在这个家庭建立档案。其他家庭的成员和权限不变。',
+              style: _note,
+            ),
           const SizedBox(height: 10),
           const Text('家人能看到小名和亲子关系。建档不会开通登录账号。', style: _note),
           if (_birthday != null) ...[

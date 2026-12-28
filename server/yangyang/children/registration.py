@@ -14,6 +14,7 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
+from .eligibility import require_new_home
 from .models import ChildManager, ChildOrigin, ParentLink, RegistrationConsent
 from .parents import adults, issue, prior_request
 
@@ -109,7 +110,9 @@ class RegistrationResult(Model):
     nickname: str
 
 
-def locked_family(db: Session, actor: Account, person: Person, family_id: UUID) -> Family:
+def locked_family(
+    db: Session, actor: Account, person: Person, family_id: UUID, recipient: Person | None = None
+) -> Family:
     # 先锁账号，确保同一请求号不能跨家庭重复使用。再锁家庭与申请人的成员权限。
     active = db.scalar(
         select(Account.active).where(Account.account_id == actor.account_id).with_for_update()
@@ -128,6 +131,10 @@ def locked_family(db: Session, actor: Account, person: Person, family_id: UUID) 
     )
     if not family:
         raise HTTPException(404, "family_unavailable")
+    if recipient is None:
+        require_new_home(db, person)
+    else:
+        require_new_home(db, person, recipient)
     return family
 
 
@@ -204,7 +211,7 @@ def create_child(db, current, body, recipient_id=None, *, birthday=None):
         _, parent, recipient = adults(
             db, body.family_id, actor.account_id, recipient_id, partners_only=True
         )
-    family = locked_family(db, actor, parent, body.family_id)
+    family = locked_family(db, actor, parent, body.family_id, recipient)
     prior = db.scalar(
         select(RegistrationConsent).where(
             RegistrationConsent.account_id == actor.account_id,
