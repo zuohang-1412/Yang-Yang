@@ -3339,6 +3339,17 @@ final class DeviceRevocation {
   };
 }
 
+final class DrillReceipt {
+  const DrillReceipt({required this.state, required this.revision});
+  final String state;
+  final int revision;
+  factory DrillReceipt.fromJson(Map<String, dynamic> data) => DrillReceipt(
+    state: data['state'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {'state': state, 'revision': revision};
+}
+
 final class EditTodo {
   const EditTodo({
     required this.revision,
@@ -5762,6 +5773,43 @@ final class IndexReport {
     reason: data['reason'] as String,
   );
   Map<String, dynamic> toJson() => {'edition': edition, 'reason': reason};
+}
+
+final class Intake {
+  const Intake({
+    required this.family,
+    required this.subject,
+    required this.expected,
+    required this.action,
+    required this.revision,
+    required this.nonce,
+    this.category = '',
+  });
+  final String family;
+  final String subject;
+  final String expected;
+  final String action;
+  final int revision;
+  final String nonce;
+  final String category;
+  factory Intake.fromJson(Map<String, dynamic> data) => Intake(
+    family: data['family'] as String,
+    subject: data['subject'] as String,
+    expected: data['expected'] as String,
+    action: data['action'] as String,
+    revision: data['revision'] as int,
+    nonce: data['nonce'] as String,
+    category: (data['category'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'subject': subject,
+    'expected': expected,
+    'action': action,
+    'revision': revision,
+    'nonce': nonce,
+    'category': category,
+  };
 }
 
 final class InterestBoard {
@@ -13776,6 +13824,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/legacy',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DrillReceipt> legacyReview(Intake body, String token) async {
+    return DrillReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/legacy-review',
         body: body.toJson(),
         token: token,
       ),
