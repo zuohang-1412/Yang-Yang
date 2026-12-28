@@ -18,6 +18,7 @@ from .elder_models import ElderLink
 from .models import (
     ArchiveMark,
     CoupleGrant,
+    DailyChoice,
     Family,
     Invitation,
     Membership,
@@ -504,6 +505,7 @@ def manage_partnership(body: PartnershipAction, current: Current, db: DB) -> Par
             pair.first_stopped = pair.first_stopped or now
         else:
             pair.second_stopped = pair.second_stopped or now
+        db.execute(delete(DailyChoice).where(DailyChoice.relation == pair.invitation_id))
         revoke = update(CoupleGrant).where(
             CoupleGrant.family == home.family_id,
             CoupleGrant.relation == pair.invitation_id,

@@ -10,6 +10,7 @@ import 'invitation_widgets.dart';
 import 'family_card.dart';
 import 'partnership.dart';
 import 'wedding.dart';
+import 'questions.dart';
 import 'elder_invitation_screen.dart';
 
 class RosterScreen extends ConsumerStatefulWidget {
@@ -661,6 +662,22 @@ class _RosterState extends ConsumerState<RosterScreen> {
                               note: '确认日期、设置伴侣称呼',
                               tone: Leaf.ochre,
                               tint: Leaf.cream,
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            FamilyLink(
+                              Icons.question_answer_outlined,
+                              '双人问答',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => QuestionsPage(
+                                    overview.familyId,
+                                    partner.profile,
+                                    ref.read(identityProvider),
+                                  ),
+                                ),
+                              ),
+                              note: '都回答后才互见，也可以跳过',
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             PartnershipPanel(

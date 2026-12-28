@@ -207,3 +207,24 @@ class WeddingVote(Base):
     voter: Mapped[UUID] = mapped_column(primary_key=True)
     day: Mapped[str] = mapped_column(String(10))
     revision: Mapped[int]
+
+
+class DailyChoice(Base):
+    __tablename__ = "daily_choice"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    member: Mapped[UUID] = mapped_column(primary_key=True)
+    # Empty is a terminal skip, including withdrawal after answering.
+    author: Mapped[UUID]
+    recipient: Mapped[UUID]
+    answer: Mapped[bytes]
+
+
+class QuestionAccess(Base):
+    __tablename__ = "question_access"
+    ref: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    relation: Mapped[UUID]
+    day: Mapped[str] = mapped_column(String(10))
+    actor: Mapped[UUID]
+    action: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
