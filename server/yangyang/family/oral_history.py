@@ -37,6 +37,9 @@ class OralHistory(Base):
     transfer: Mapped[bool]
     museum: Mapped[bool]
     payload: Mapped[bytes]
+    beneficiary: Mapped[UUID | None]
+    beneficiary_account: Mapped[UUID | None]
+    requirement: Mapped[str | None]
 
 
 class OralChoice(Model):
@@ -47,6 +50,8 @@ class OralRequest(Model):
     family: UUID
     action: Literal[
         "list",
+        "plan",
+        "withdraw",
         "invite",
         "reject",
         "cancel",
@@ -60,6 +65,8 @@ class OralRequest(Model):
         "play",
     ]
     ref: str = ""
+    expected: str = ""
+    condition: str = ""
     recipient: str = ""
     transcript: str = ""
     audio: str = ""
@@ -77,6 +84,8 @@ class OralClip(Model):
     ref: UUID
     speaker: str
     editor: str
+    planned: str
+    condition: str
     mine: bool
     pending: bool
     revision: int
@@ -182,11 +191,19 @@ def oral_history(
             and actor in (r.editor, r.speaker)
         )
 
+    def can_withdraw(r):
+        return (
+            actor == r.speaker
+            and people[actor][0] == r.owner
+            and r.state == "saved"
+            and r.beneficiary is not None
+        )
+
     op = body.action
     if op not in ("list", "preview"):
         try:
             ref = UUID(body.ref)
-            if op == "invite":
+            if op in ("invite", "plan"):
                 peer = UUID(body.recipient)
         except ValueError:
             raise HTTPException(409, "oral_history_changed") from None
@@ -214,7 +231,7 @@ def oral_history(
                     )
                 )
         else:
-            require(r and valid(r))
+            require(r and (valid(r) or (op == "withdraw" and can_withdraw(r))))
             if op in ("delete", "reject", "cancel"):
                 require(
                     (op == "delete" and r.speaker == actor and r.state == "saved")
@@ -222,6 +239,7 @@ def oral_history(
                     or (op == "cancel" and r.editor == actor and r.state == "pending")
                 )
                 r.state = "closed"
+                r.beneficiary = r.beneficiary_account = r.requirement = None
                 r.payload = b""
                 r.transfer = r.museum = False
             elif op == "save":
@@ -247,7 +265,18 @@ def oral_history(
                 require(r.state == "saved")
             else:
                 require(actor == r.speaker and r.state == "saved" and body.revision == r.revision)
-                if op in ("allow", "deny"):
+                if op == "plan":
+                    require(r.beneficiary is None and peer in people and people[peer][0] != r.owner)
+                    require(body.expected == f"{people[peer][1]} · {people[peer][2]}")
+                    require(body.condition in ("review", "anniversary"))
+                    check_credit(r, read(r))
+                    r.beneficiary = peer
+                    r.beneficiary_account = people[peer][0]
+                    r.requirement = body.condition
+                elif op == "withdraw":
+                    require(r.beneficiary is not None)
+                    r.beneficiary = r.beneficiary_account = r.requirement = None
+                elif op in ("allow", "deny"):
                     r.transfer = op == "allow"
                 else:
                     r.museum = op == "museum"
@@ -264,7 +293,7 @@ def oral_history(
             )
             .order_by(OralHistory.ref)
         )
-        if valid(r)
+        if valid(r) or can_withdraw(r)
     }
     if op == "preview":
         selection = [item.ref for item in body.selection]
@@ -275,6 +304,26 @@ def oral_history(
         rows = {ref: rows[ref]}
     items = []
     for r in rows.values():
+        if not valid(r):
+            # Only a withdrawal handle survives loss of editor eligibility.
+            items.append(
+                OralClip(
+                    ref=r.ref,
+                    mine=True,
+                    pending=False,
+                    revision=r.revision,
+                    transfer=False,
+                    museum=False,
+                    planned="",
+                    condition="paused",
+                    speaker="",
+                    editor="",
+                    recorded="",
+                    transcript="",
+                    audio="",
+                )
+            )
+            continue
         pending = r.state == "pending"
         data = (
             {
@@ -291,12 +340,22 @@ def oral_history(
             check_credit(r, data)
         if op not in ("preview", "play"):
             data["audio"] = ""
+        planned = condition = ""
+        if actor == r.speaker and r.beneficiary is not None:
+            target = people.get(r.beneficiary)
+            if target and target[0] == r.beneficiary_account:
+                planned = f"{target[1]} · {target[2]}"
+                condition = r.requirement
+            else:
+                condition = "paused"
         items.append(
             OralClip(
                 ref=r.ref,
+                planned=planned,
+                condition=condition,
                 mine=r.speaker == actor,
                 pending=pending,
-                revision=r.revision,
+                revision=r.revision if actor == r.speaker else 0,
                 transfer=r.transfer,
                 museum=r.museum,
                 **data,

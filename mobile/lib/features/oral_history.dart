@@ -116,7 +116,17 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
     solo = false;
   }
 
+  OralClip? arranging;
+  OralPeer? recipient;
+  String condition = '';
+  void resetPlan() {
+    arranging = null;
+    recipient = null;
+    condition = '';
+  }
+
   void clear() {
+    resetPlan();
     board = null;
     preview = [];
     playing = null;
@@ -230,7 +240,9 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
       action: send ? 'preview' : op,
       ref: op == 'invite' ? const Uuid().v4() : c?.ref ?? '',
       recipient: peer,
-      revision: c?.revision ?? 0,
+      expected: op == 'plan' ? recipient!.name : '',
+      condition: op == 'plan' ? condition : '',
+      revision: op == 'plan' ? arranging!.revision : c?.revision ?? 0,
       audio: op == 'save' ? audio : '',
       transcript: op == 'save' ? text.text : '',
       solo: op == 'save' && solo,
@@ -241,6 +253,7 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
     setState(() {
       busy = true;
       if (op != 'list') {
+        resetPlan();
         note = '';
         preview = [];
         playing = null;
@@ -268,6 +281,19 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
         playing = data.items.single.audio;
       } else {
         if (board == null) note = '';
+        if (!data.items.any(
+              (x) =>
+                  x.ref == arranging?.ref &&
+                  x.revision == arranging?.revision &&
+                  x.mine &&
+                  x.condition.isEmpty,
+            ) ||
+            (recipient != null &&
+                !data.peers.any(
+                  (p) => p.ref == recipient!.ref && p.name == recipient!.name,
+                ))) {
+          resetPlan();
+        }
         board = data;
         final allowed = {
           for (final x in data.items)
@@ -300,6 +326,55 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
   String? playRef;
   Widget action(String title, VoidCallback fn) =>
       TextButton(onPressed: busy ? null : fn, child: Text(title));
+  static const conditions = {'review': '身后人工核验通过', 'anniversary': '核验通过且已满一周年'};
+
+  List<Widget> memorial(OralClip c) {
+    if (c.condition.isNotEmpty) {
+      return [
+        if (conditions.containsKey(c.condition))
+          Text('已指定 · ${c.planned}\n${conditions[c.condition]} · 未交付')
+        else
+          const Text('成员资格待复核，安排暂停'),
+        action('撤回这项安排', () => load('withdraw', c)),
+      ];
+    }
+    if (arranging?.ref != c.ref) {
+      return [
+        action(
+          '纪念与授权留存',
+          () => setState(() {
+            resetPlan();
+            arranging = c;
+          }),
+        ),
+      ];
+    }
+    return [
+      const Text('仅留存生前意愿，身后交付尚未开放。失联或长期未登录不触发交付。暂时无法操作仅沿用已有有效授权，设备遗失请找回账号。'),
+      if (board!.peers.isEmpty) const Text('暂无符合条件的成年家人'),
+      for (final p in board!.peers)
+        action(
+          '指定 ${p.name}',
+          () => setState(() {
+            recipient = p;
+            condition = '';
+          }),
+        ),
+      if (recipient != null)
+        for (final e in conditions.entries)
+          action(e.value, () => setState(() => condition = e.key)),
+      if (condition.isNotEmpty) ...[
+        Text('预览 · ${c.transcript}\n仅本段原声和文字 · ${c.recorded.substring(0, 10)}'),
+        Text('接收人 · ${recipient!.name}'),
+        Text(
+          '条件 · ${conditions[condition]}。须复核最新意愿、素材权限与接收人。可随时撤回，不授权展示或账号接管。',
+        ),
+        action('确认留存安排', () => load('plan', c, recipient!.ref)),
+      ],
+      action('取消安排', () => setState(resetPlan)),
+    ];
+  }
+
   Widget tile(OralClip c) => Card(
     key: ValueKey(c.ref),
     child: Padding(
@@ -307,79 +382,84 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('讲述人 ${c.speaker} · 整理人 ${c.editor}'),
-          if (c.pending) ...[
-            const Text('等待讲述人确认 · 每次邀请仅保存一段'),
-            if (!c.mine)
-              action('撤销邀请', () => load('cancel', c))
-            else ...[
-              const Text('确认后整理人可读文字、回放原声。仅提交自己的故事。如含他人声音或信息，请先删去相关部分。'),
-              action('选择原声', () => pick(c)),
-              const Text('WAV · PCM 16 位 · 16 kHz 单声道 · 最长 30 秒'),
-              if (draft == c.ref) ...[
-                ContributionPlayer(audio, key: ValueKey(audio.hashCode)),
-                TextField(
-                  controller: text,
-                  maxLength: 800,
-                  decoration: const InputDecoration(labelText: '讲述文字'),
-                ),
-                CheckboxListTile(
-                  title: const Text('只有我的讲述，不含其他亲友信息'),
-                  value: solo,
-                  onChanged: (v) => setState(() => solo = v!),
-                ),
-                if (solo)
-                  action('同意保存这段原声和文字', () {
-                    if (text.text.trim().isNotEmpty) {
-                      load('save', c);
-                    } else {
-                      setState(() => note = '请填写讲述文字');
-                    }
-                  }),
+          if (c.condition == 'paused' && c.recorded.isEmpty)
+            ...memorial(c)
+          else ...[
+            Text('讲述人 ${c.speaker} · 整理人 ${c.editor}'),
+            if (c.pending) ...[
+              const Text('等待讲述人确认 · 每次邀请仅保存一段'),
+              if (!c.mine)
+                action('撤销邀请', () => load('cancel', c))
+              else ...[
+                const Text('确认后整理人可读文字、回放原声。仅提交自己的故事。如含他人声音或信息，请先删去相关部分。'),
+                action('选择原声', () => pick(c)),
+                const Text('WAV · PCM 16 位 · 16 kHz 单声道 · 最长 30 秒'),
+                if (draft == c.ref) ...[
+                  ContributionPlayer(audio, key: ValueKey(audio.hashCode)),
+                  TextField(
+                    controller: text,
+                    maxLength: 800,
+                    decoration: const InputDecoration(labelText: '讲述文字'),
+                  ),
+                  CheckboxListTile(
+                    title: const Text('只有我的讲述，不含其他亲友信息'),
+                    value: solo,
+                    onChanged: (v) => setState(() => solo = v!),
+                  ),
+                  if (solo)
+                    action('同意保存这段原声和文字', () {
+                      if (text.text.trim().isNotEmpty) {
+                        load('save', c);
+                      } else {
+                        setState(() => note = '请填写讲述文字');
+                      }
+                    }),
+                ],
+                action('拒绝', () => load('reject', c)),
               ],
-              action('拒绝', () => load('reject', c)),
+            ] else ...[
+              Text(c.recorded.substring(0, 10)),
+              Text(c.transcript),
+              action('读取原声', () {
+                playRef = c.ref;
+                load('play', c);
+              }),
+              if (playing != null && playRef == c.ref)
+                ContributionPlayer(playing!, key: ValueKey(c.ref)),
+              if (c.mine) ...[
+                ...memorial(c),
+                action(
+                  c.transfer ? '撤回转交' : '允许整理人转交',
+                  () => load(c.transfer ? 'deny' : 'allow', c),
+                ),
+                action(
+                  c.museum ? '撤回展示' : '允许记忆馆展示',
+                  () => load(c.museum ? 'hide' : 'museum', c),
+                ),
+                if (confirming == c.ref) ...[
+                  const Text('原声和文字将一并删除，无法恢复。'),
+                  action('确认彻底删除', () => load('delete', c)),
+                  action('取消', () => setState(() => confirming = null)),
+                ] else
+                  action('删除片段', () => setState(() => confirming = c.ref)),
+              ] else if (c.transfer)
+                CheckboxListTile(
+                  title: Text(selected.contains(c.ref) ? '移出选段' : '勾选转交'),
+                  value: selected.contains(c.ref),
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() {
+                          preview = [];
+                          if (v!) {
+                            selected.add(c.ref);
+                          } else {
+                            selected.remove(c.ref);
+                          }
+                        }),
+                )
+              else
+                const Text('仅供整理，未授权转交'),
             ],
-          ] else ...[
-            Text(c.recorded.substring(0, 10)),
-            Text(c.transcript),
-            action('读取原声', () {
-              playRef = c.ref;
-              load('play', c);
-            }),
-            if (playing != null && playRef == c.ref)
-              ContributionPlayer(playing!, key: ValueKey(c.ref)),
-            if (c.mine) ...[
-              action(
-                c.transfer ? '撤回转交' : '允许整理人转交',
-                () => load(c.transfer ? 'deny' : 'allow', c),
-              ),
-              action(
-                c.museum ? '撤回展示' : '允许记忆馆展示',
-                () => load(c.museum ? 'hide' : 'museum', c),
-              ),
-              if (confirming == c.ref) ...[
-                const Text('原声和文字将一并删除，无法恢复。'),
-                action('确认彻底删除', () => load('delete', c)),
-                action('取消', () => setState(() => confirming = null)),
-              ] else
-                action('删除片段', () => setState(() => confirming = c.ref)),
-            ] else if (c.transfer)
-              CheckboxListTile(
-                title: Text(selected.contains(c.ref) ? '移出选段' : '勾选转交'),
-                value: selected.contains(c.ref),
-                onChanged: busy
-                    ? null
-                    : (v) => setState(() {
-                        preview = [];
-                        if (v!) {
-                          selected.add(c.ref);
-                        } else {
-                          selected.remove(c.ref);
-                        }
-                      }),
-              )
-            else
-              const Text('仅供整理，未授权转交'),
           ],
         ],
       ),
@@ -404,6 +484,10 @@ class _Page extends ConsumerState<_History> with WidgetsBindingObserver {
             for (final p in board!.peers)
               action('邀请 ${p.name}', () => load('invite', null, p.ref)),
             if (board!.items.isEmpty) const Text('暂无口述片段'),
+            if (board!.items.any((x) => x.mine && !x.pending))
+              Text(
+                '我的纪念安排 · 已留存 ${board!.items.where((x) => x.mine && x.condition.isNotEmpty).length} 项 · 不自动交付',
+              ),
             for (final c in board!.items) tile(c),
             if (selected.isNotEmpty && selected.length <= 5)
               action('导出试读', () => load('preview')),
