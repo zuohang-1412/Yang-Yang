@@ -2304,6 +2304,21 @@
         "title": "CareDecision",
         "type": "object"
       },
+      "CareHousehold": {
+        "additionalProperties": false,
+        "properties": {
+          "familyId": {
+            "format": "uuid",
+            "title": "Familyid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familyId"
+        ],
+        "title": "CareHousehold",
+        "type": "object"
+      },
       "CareInvitation": {
         "additionalProperties": false,
         "properties": {
@@ -7530,6 +7545,11 @@
       "HomeLetter": {
         "additionalProperties": false,
         "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -20037,6 +20057,89 @@
           }
         ],
         "summary": "Decide Care"
+      }
+    },
+    "/v1/care-grants/household": {
+      "post": {
+        "operationId": "householdCare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CareHousehold"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CareInvitations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Household Care"
       }
     },
     "/v1/care-grants/revocations": {

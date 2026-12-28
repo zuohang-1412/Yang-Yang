@@ -60,7 +60,13 @@ final _routerProvider = Provider<GoRouter>((ref) {
         path: '/start-family',
         builder: (_, _) => const ChildRegistrationScreen(home: null),
       ),
-      GoRoute(path: '/care', builder: (_, _) => const CareScreen()),
+      GoRoute(
+        path: '/care',
+        builder: (_, state) => CareScreen(
+          key: ValueKey(state.uri),
+          family: state.uri.queryParameters['family'],
+        ),
+      ),
       GoRoute(
         path: '/guardian-reviews',
         builder: (_, _) => const GuardianReviewsScreen(),

@@ -257,7 +257,7 @@ class _CareFormState extends State<CareForm> {
               ],
               const SizedBox(height: 14),
               const Text(
-                '当前只使用虚构示例，不计入正式照护记录。',
+                '接受后可按授权使用实记。停止照护不改变家庭成员和原记录署名。',
                 style: TextStyle(color: Color(0xFF526754), height: 1.5),
               ),
             ],

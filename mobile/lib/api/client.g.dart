@@ -1710,6 +1710,14 @@ final class CareDecision {
   Map<String, dynamic> toJson() => {'grantId': grantId, 'decision': decision};
 }
 
+final class CareHousehold {
+  const CareHousehold({required this.familyId});
+  final String familyId;
+  factory CareHousehold.fromJson(Map<String, dynamic> data) =>
+      CareHousehold(familyId: data['familyId'] as String);
+  Map<String, dynamic> toJson() => {'familyId': familyId};
+}
+
 final class CareInvitation {
   const CareInvitation({
     this.relationId = '',
@@ -5545,11 +5553,14 @@ final class HealthSelection {
 }
 
 final class HomeLetter {
-  const HomeLetter({required this.text});
+  const HomeLetter({this.author = '', required this.text});
+  final String author;
   final String text;
-  factory HomeLetter.fromJson(Map<String, dynamic> data) =>
-      HomeLetter(text: data['text'] as String);
-  Map<String, dynamic> toJson() => {'text': text};
+  factory HomeLetter.fromJson(Map<String, dynamic> data) => HomeLetter(
+    author: (data['author'] ?? '') as String,
+    text: data['text'] as String,
+  );
+  Map<String, dynamic> toJson() => {'author': author, 'text': text};
 }
 
 final class HomeView {
@@ -14652,6 +14663,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/care-grants',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CareInvitations> householdCare(
+    CareHousehold body,
+    String token,
+  ) async {
+    return CareInvitations.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/care-grants/household',
         body: body.toJson(),
         token: token,
       ),

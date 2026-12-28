@@ -86,6 +86,10 @@ def test_specific_caregiver_must_accept_and_alone_can_record(client, engine):
     grant = grants[0]
     assert grants[1] == grant and grant["status"] == "pending"
     assert grant["direction"] == "sent" and grant["childName"] == "豆豆"
+    url = GRANTS + "/household"
+    assert post(client, owner, url, {"familyId": request["familyId"]})["items"] == [grant]
+    assert not post(client, gran, url, {"familyId": str(uuid4())})["items"]
+    assert not post(client, grandpa, url, {"familyId": request["familyId"]})["items"]
     assert grant["access"] == "record" and grant["category"] == "sleep"
     assert (
         len(items(client, owner)) == 1 and not items(client, partner) and not items(client, grandpa)

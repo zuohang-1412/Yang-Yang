@@ -19,6 +19,7 @@ router = APIRouter(responses={n: {"model": Problem} for n in (401, 403, 409, 422
 
 
 class HomeLetter(Model):
+    author: str = ""
     text: str
 
 
@@ -70,7 +71,7 @@ def home_view(
             continue
         if any(i.kind == "家书" for i in items.values()):
             result.letters.extend(
-                HomeLetter(text=p.value)
+                HomeLetter(text=p.value, author=p.author)
                 for p in pages_for(db, scope, invite, items, cipher)
                 if p.kind == "家书"
             )

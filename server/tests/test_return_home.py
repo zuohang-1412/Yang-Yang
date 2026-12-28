@@ -66,7 +66,9 @@ def test_return_home(client, engine):
             {"a": actor_id(c, me), "p": actor_id(c, parent), "t": '{"state":"done"}'},
         )
     data = share(client, parent, me, partner)
-    assert read(me, here)["letters"] == [{"text": "七岁的夏天\n一起去看海"}]
+    assert read(me, here)["letters"] == [
+        {"author": parent["profile"]["nickname"], "text": "七岁的夏天\n一起去看海"}
+    ]
     assert read(me, there)["letters"] == []
     assert read(me, here)["expenses"] == read(parent, spaces(parent)[0])["expenses"] == []
     assert (

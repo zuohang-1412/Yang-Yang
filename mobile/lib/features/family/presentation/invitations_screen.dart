@@ -398,7 +398,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       FamilyLink(
         Icons.shield_outlined,
         '照护权限',
-        () => _open('/care'),
+        () => _open(
+          _homeId == null
+              ? '/care'
+              : '/care?family=${Uri.encodeQueryComponent(_homeId!)}',
+        ),
         note: '安排照护和查看邀请',
         tone: Leaf.lake,
         tint: Leaf.sky,

@@ -51,6 +51,10 @@ class CareRequest(Model):
         return self
 
 
+class CareHousehold(Model):
+    family_id: UUID
+
+
 class CareInvitation(Model):
     relation_id: str = ""
     grant_id: UUID

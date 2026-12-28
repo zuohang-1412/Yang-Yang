@@ -8,7 +8,8 @@ import '../../identity/data/identity_repository.dart';
 import 'care_form.dart';
 
 class TemporaryCare extends StatefulWidget {
-  const TemporaryCare(this.identity, {super.key});
+  const TemporaryCare(this.identity, {super.key, this.family});
+  final String? family;
   final IdentityRepository identity;
 
   @override
@@ -80,7 +81,15 @@ class _TemporaryCareState extends State<TemporaryCare>
       final list = await widget.identity.authenticated(
         (api, t) => api.managedChildren(t),
       );
-      if (current && epoch == generation) setState(() => children = list.items);
+      if (current && epoch == generation) {
+        setState(
+          () => children = list.items
+              .where(
+                (c) => widget.family == null || c.familyId == widget.family,
+              )
+              .toList(),
+        );
+      }
     } on ApiFailure {
       if (current && epoch == generation) {
         setState(() => message = '暂时无法核验代管资格，请联网后重试。');
