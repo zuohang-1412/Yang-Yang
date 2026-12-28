@@ -2952,6 +2952,27 @@ final class ContentRow {
   };
 }
 
+final class CopyEntry {
+  const CopyEntry({
+    required this.item,
+    required this.missing,
+    required this.received,
+  });
+  final String item;
+  final bool missing;
+  final bool received;
+  factory CopyEntry.fromJson(Map<String, dynamic> data) => CopyEntry(
+    item: data['item'] as String,
+    missing: data['missing'] as bool,
+    received: data['received'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'item': item,
+    'missing': missing,
+    'received': received,
+  };
+}
+
 final class CopyReceipt {
   const CopyReceipt({
     required this.data,
@@ -3011,6 +3032,33 @@ final class CopyRequest {
     'total': total,
     'digest': digest,
     'data': data,
+  };
+}
+
+final class CopyResult {
+  const CopyResult({
+    required this.items,
+    required this.receipt,
+    required this.value,
+    required this.kind,
+  });
+  final List<CopyEntry> items;
+  final String receipt;
+  final String value;
+  final String kind;
+  factory CopyResult.fromJson(Map<String, dynamic> data) => CopyResult(
+    items: (data['items'] as List)
+        .map((item) => CopyEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    receipt: data['receipt'] as String,
+    value: data['value'] as String,
+    kind: data['kind'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'receipt': receipt,
+    'value': value,
+    'kind': kind,
   };
 }
 
@@ -6082,6 +6130,36 @@ final class LabelResult {
   factory LabelResult.fromJson(Map<String, dynamic> data) =>
       LabelResult(label: data['label'] as String);
   Map<String, dynamic> toJson() => {'label': label};
+}
+
+final class LegacyCopyRequest {
+  const LegacyCopyRequest({
+    required this.family,
+    required this.subject,
+    required this.expected,
+    required this.revision,
+    this.item = '',
+  });
+  final String family;
+  final String subject;
+  final String expected;
+  final int revision;
+  final String item;
+  factory LegacyCopyRequest.fromJson(Map<String, dynamic> data) =>
+      LegacyCopyRequest(
+        family: data['family'] as String,
+        subject: data['subject'] as String,
+        expected: data['expected'] as String,
+        revision: data['revision'] as int,
+        item: (data['item'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'subject': subject,
+    'expected': expected,
+    'revision': revision,
+    'item': item,
+  };
 }
 
 final class LegacyEntry {
@@ -13835,6 +13913,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/legacy-review',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CopyResult> legacyCopy(LegacyCopyRequest body, String token) async {
+    return CopyResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/legacy-copy',
         body: body.toJson(),
         token: token,
       ),

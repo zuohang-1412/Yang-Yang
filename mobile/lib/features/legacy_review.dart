@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import 'family_gift.dart' show ContributionPlayer;
 import '../api/client.g.dart';
 import 'identity/data/identity_repository.dart';
 
@@ -22,6 +25,40 @@ class LegacyReviewPage extends StatefulWidget {
 class _ReviewState extends State<LegacyReviewPage> with WidgetsBindingObserver {
   final session = IdentityRepository.sessionRevision.value;
   DrillReceipt? receipt;
+  CopyResult? copies;
+  bool blocked = false;
+
+  Future<void> claim([String item = '']) async {
+    if (busy || session != IdentityRepository.sessionRevision.value) return;
+    final id = ++epoch;
+    final body = LegacyCopyRequest(
+      family: widget.family,
+      subject: widget.subject.ref,
+      expected: widget.subject.name,
+      revision: receipt!.revision,
+      item: item,
+    );
+    setState(() {
+      busy = true;
+      copies = null;
+    });
+    CopyResult? result;
+    try {
+      result = await widget.repo
+          .authenticatedOwner(widget.owner, (api, t) => api.legacyCopy(body, t))
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // A lost response is not proof that no receipt was recorded.
+    }
+    if (mounted && id == epoch) {
+      setState(() {
+        busy = false;
+        copies = result;
+        blocked = result == null;
+      });
+    }
+  }
+
   bool busy = false, other = false;
   int epoch = 0;
 
@@ -38,6 +75,8 @@ class _ReviewState extends State<LegacyReviewPage> with WidgetsBindingObserver {
     if (mounted) {
       setState(() {
         receipt = null;
+        copies = null;
+        blocked = false;
         busy = false;
       });
     }
@@ -70,6 +109,8 @@ class _ReviewState extends State<LegacyReviewPage> with WidgetsBindingObserver {
     setState(() {
       busy = true;
       receipt = null;
+      copies = null;
+      blocked = false;
     });
     DrillReceipt? result;
     try {
@@ -127,6 +168,40 @@ class _ReviewState extends State<LegacyReviewPage> with WidgetsBindingObserver {
                 'reviewed' => '已复核 · 不代表获准领取',
                 _ => '请重新核对',
               }),
+              if (state == 'reviewed' && !other) ...[
+                FilledButton(
+                  onPressed: () => claim(),
+                  child: const Text('核对最新安排'),
+                ),
+                if (blocked) const Text('暂不能确认领取结果，请刷新申请并重新核对。'),
+                if (copies?.items.isEmpty == true) const Text('暂无可领取的副本'),
+                for (final e in copies?.items ?? <CopyEntry>[])
+                  if (e.missing)
+                    Text('缺少可验证原件 · ${e.item.substring(0, 8)}')
+                  else
+                    FilledButton(
+                      onPressed: () => claim(e.item),
+                      child: Text(
+                        '${e.received ? "查看已领取副本" : "领取指定副本"} · ${e.item.substring(0, 8)}',
+                      ),
+                    ),
+                if (copies?.value.isNotEmpty == true) ...[
+                  Text('领取回执 · ${copies!.receipt}'),
+                  if (copies!.kind == '影像')
+                    Image.memory(
+                      base64Decode(copies!.value),
+                      height: 140,
+                      errorBuilder: (_, _, _) => const Text('影像无法显示'),
+                    )
+                  else if (['录音', '语音', '视频'].contains(copies!.kind))
+                    ContributionPlayer(
+                      copies!.value,
+                      video: copies!.kind == '视频',
+                    )
+                  else
+                    Text(copies!.value),
+                ],
+              ],
               if (state == 'new' || state == 'expired')
                 action('提交虚构申请', 'apply'),
               if (state == 'incomplete' || state == 'supplement')
