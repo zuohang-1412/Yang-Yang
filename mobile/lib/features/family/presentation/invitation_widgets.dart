@@ -215,7 +215,7 @@ class InviteReview extends StatelessWidget {
         scrollable: true,
         title: Text(accept ? '和$name一起建家？' : '$action这份邀请？'),
         content: Text(
-          '$name · ${item.partner.yangyangId}\n\n${accept ? '你们将成为伴侣，共同管理新家的名称和成员名单。原来的家庭都会保留，不会合并，私人记录不会自动共享。' : '这份邀请将失效，双方不会建家。以后可以重新发起邀请。'}',
+          '$name · ${item.partner.yangyangId}\n\n${accept ? '你们将成为伴侣，共同管理新家的名称和成员名单。原来的家庭都会保留，不会合并，私人记录不会自动共享。沿用原账号和档案，不用先收礼或导出。原家成员、历史附件和授权不会带入新家。' : '这份邀请将失效，双方不会建家。以后可以重新发起邀请。'}',
         ),
         actions: [
           TextButton(

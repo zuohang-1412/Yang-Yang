@@ -17,6 +17,7 @@ from .api import (
     Profile,
     invite_partner,
     profile,
+    require_new_home,
     router,
     target,
 )
@@ -38,6 +39,8 @@ class FaceResult(Model):
 @router.post("/face-code", operation_id="faceCode")
 def face_code(body: FaceAction, current: Current, db: DB) -> FaceResult:
     actor = current[1]
+    if body.action in ("issue", "pair", "claim"):
+        require_new_home(db, current[2])
     code = "YYP1-" + secrets.token_urlsafe(32) if body.action == "issue" else body.code
     if body.action == "pair":
         code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(10))

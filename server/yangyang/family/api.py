@@ -7,7 +7,8 @@ from pydantic import Field
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from yangyang.children.models import ParentLink
+from yangyang.children.age_mode import completed_years
+from yangyang.children.models import ChildManager, ChildOrigin, ParentLink
 from yangyang.children.summary import ChildSummary, children_for
 from yangyang.identity.api import DB, Current, profile
 from yangyang.identity.models import Account, Person
@@ -52,6 +53,36 @@ class PartnerInvitation(Model):
 class InvitationList(Model):
     items: list[PartnerInvitation]
     history: list[PartnerInvitation]
+
+
+def require_new_home(db, *people):
+    # 普通模拟成人没有儿童来源。独立管理不能替代成年核验。
+    ids = sorted(p.person_id for p in people)
+    origins = db.scalars(
+        select(ChildOrigin)
+        .where(ChildOrigin.child_id.in_(ids))
+        .order_by(ChildOrigin.child_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    remaining = set(ids)
+    for origin in origins:
+        remaining.discard(origin.child_id)
+        if (
+            not origin.birth_date
+            or db.scalar(select(completed_years(origin.birth_date))) < 18
+            or (origin.transfer or {}).get("state") != "done"
+        ):
+            raise HTTPException(409, "partner_unavailable")
+    if remaining and db.scalar(select(ParentLink).where(ParentLink.child_id.in_(remaining))):
+        raise HTTPException(409, "partner_unavailable")
+    if db.scalar(
+        select(ChildManager).where(
+            ChildManager.child_id.in_(ids),
+            or_(ChildManager.ends_at.is_(None), ChildManager.ends_at > func.clock_timestamp()),
+        )
+    ):
+        raise HTTPException(409, "partner_unavailable")
 
 
 def target(db, actor, public_id, *, lock=False):
@@ -102,6 +133,7 @@ def invite_partner(body: PartnerRequest, current: Current, db: DB) -> PartnerInv
     if not actor.active:
         raise HTTPException(401, "sign_in_required")
     other, person = target(db, actor, body.yangyang_id, lock=True)
+    require_new_home(db, current[2], person)
     partner = profile(other, person)
     prior = db.scalar(
         select(Invitation).where(
@@ -422,7 +454,8 @@ def accept(body: InvitationAction, current: Current, db: DB) -> FamilyOverview:
     me = accounts[actor.account_id]
     other = accounts[invite.sender_id]
     first, second = sorted(p.person_id for _, p in accounts.values())
-    link = db.get(Partnership, (first, second))
+    require_new_home(db, me[1], other[1])
+    link = db.get(Partnership, (first, second), with_for_update=True)
     if (
         invite.status == "accepted"
         and link

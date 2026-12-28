@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import delete, func, or_, select, update
 
 from yangyang.care.models import CareGrant
+from yangyang.children.age_mode import completed_years
 from yangyang.children.models import (
     ChildManager,
     ChildOrigin,
@@ -107,7 +108,26 @@ LAST_FOUNDER = "本家需保留一位建家人。"
 
 def protection(db, m):
     fid = m.family_id
-    if not adult(db, m):
+    # 只允许已独立的成年创始人核对自己新家的退出，不扩大原家权限。
+    if not adult(db, m) and not (
+        m.manages_roster
+        and db.scalar(
+            select(Partnership).where(
+                Partnership.family_id == fid,
+                or_(Partnership.first_id == m.person_id, Partnership.second_id == m.person_id),
+            )
+        )
+        and (origin := db.get(ChildOrigin, m.person_id))
+        and origin.birth_date
+        and db.scalar(select(completed_years(origin.birth_date))) >= 18
+        and (origin.transfer or {}).get("state") == "done"
+        and not db.scalar(
+            select(ChildManager).where(
+                ChildManager.child_id == m.person_id,
+                or_(ChildManager.ends_at.is_(None), ChildManager.ends_at > func.now()),
+            )
+        )
+    ):
         return "儿童档案需由监护人另行核对，不能直接退出。"
     if db.scalar(
         select(Partnership).where(
