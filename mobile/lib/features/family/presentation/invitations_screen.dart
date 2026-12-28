@@ -1,3 +1,4 @@
+import "../../museum.dart";
 import "../../oral_history.dart";
 import "../../parent_assistance.dart";
 import 'home_view_panel.dart';
@@ -599,6 +600,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                               ),
                             if (space != null)
                               AssistanceButton(family: space.familyId),
+                            if (space != null) MuseumButton(space.familyId),
                             if (space != null) OralButton(space.familyId),
                             if (current != null) _card(current),
                             if (current != null &&

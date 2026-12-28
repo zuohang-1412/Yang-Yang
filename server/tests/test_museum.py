@@ -1,0 +1,200 @@
+import base64
+import io
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from yangyang.family.models import Family, Membership
+from yangyang.identity.models import Person
+
+from .support import bearer
+from .test_child_roles import actor_id
+from .test_new_home import register
+
+
+def test_museum(client, engine):
+    editor, speaker, stranger = users = [register(client, n) for n in range(9911, 9914)]
+    with Session(engine) as db:
+        people = [db.scalar(select(Person).filter_by(account_id=actor_id(db, u))) for u in users]
+        people[2].nickname = people[1].nickname
+        other = Family()
+        db.add(other)
+        db.flush()
+        other_id = str(other.family_id)
+        db.add_all([Membership(family_id=other.family_id, person_id=p.person_id) for p in people])
+        f = Family()
+        db.add(f)
+        db.flush()
+        family = str(f.family_id)
+        members = [Membership(family_id=f.family_id, person_id=p.person_id) for p in people]
+        db.add_all(members)
+        db.flush()
+        recipient = str(members[1].member_ref)
+        from datetime import date
+
+        from yangyang.children.models import ChildOrigin, ParentLink
+
+        db.add(
+            ChildOrigin(
+                child_id=people[1].person_id,
+                created_by=people[0].account_id,
+                birth_date=date(1990, 1, 1),
+                transfer={"state": "done"},
+            )
+        )
+        db.add(
+            ParentLink(
+                family_id=f.family_id,
+                child_id=people[1].person_id,
+                parent_id=people[0].person_id,
+                role="mother",
+            )
+        )
+        db.commit()
+
+    ref = str(uuid4())
+
+    def call(user, action="list", status=200, **kw):
+        res = client.post(
+            "/v1/museum",
+            headers=bearer(user),
+            json={"family": family, "action": action, "ref": ref, **kw},
+        )
+        assert res.status_code == status, res.status_code
+        if status == 200:
+            assert res.headers["cache-control"] == "no-store"
+            return res.json()
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "red").save(buf, "PNG")
+    data = base64.b64encode(buf.getvalue()).decode()
+    original = call(editor, "create", day="1990-01-01", title="火车", story="红色", photo=data)
+    (peer,) = original["peers"]
+    expected = peer["name"]
+
+    def change(action, version):
+        return call(editor, action, version=version, peer=peer["ref"], expected=expected)
+
+    change("share", 1)
+    assert not call(speaker)["items"]
+    assert call(speaker, "inbox")["items"]
+    change("display", 2)
+    assert call(speaker)["items"][0]["path"].startswith("妈妈 · ")
+    assert call(speaker, family=other_id)["items"] == []
+    call(speaker, "detail", 409, family=other_id, version=3)
+    from yangyang.family.models import Membership as Member
+
+    with Session(engine) as db:
+        person = db.get(
+            Person,
+            db.scalar(select(Member.person_id).filter_by(member_ref=UUID(recipient))),
+        )
+        account = person.account_id
+        person.account_id = None
+        db.commit()
+        call(speaker, "detail", 401, version=3)
+        person.account_id = account
+        db.commit()
+    assert call(speaker)["items"][0]["title"] == "火车"
+    assert not call(stranger)["items"]
+    call(stranger, "detail", 409, version=3)
+    call(speaker, "delete", 409, version=3)
+    assert call(speaker, "detail", version=3)["photo"]
+    change("include", 3)
+    assert call(speaker)["items"][0]["event"]
+    change("remove", 4)
+    assert not call(speaker)["items"][0]["event"]
+    change("revoke", 5)
+    call(speaker, "detail", 409, version=3)
+    change("share", 6)
+    assert not call(speaker)["items"]
+    change("display", 7)
+    change("hide", 8)
+    assert not call(speaker)["items"]
+    change("display", 9)
+    with Session(engine) as db:
+        from datetime import timedelta
+
+        link = db.scalar(select(ParentLink).filter_by(family_id=UUID(family)))
+        link.confirmed_at += timedelta(seconds=1)
+        db.commit()
+    assert not call(speaker)["items"]
+    call(speaker, "detail", 409, version=10)
+    call(editor, "share", 409, peer=peer["ref"], expected=expected, version=10)
+    (peer,) = call(editor, "manage")["peers"]
+    change("share", 10)
+    change("display", 11)
+    call(editor, "delete", version=12)
+    assert not call(speaker)["items"]
+
+
+def test_direct_elder_without_intermediate_or_other_family(client, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from yangyang.children.models import ParentLink
+    from yangyang.family.elder_models import ElderInvitation, ElderLink
+
+    elder, _hidden, viewer = users = [register(client, n) for n in range(9914, 9917)]
+    with Session(engine) as db:
+        people = [db.scalar(select(Person).filter_by(account_id=actor_id(db, u))) for u in users]
+        f = Family()
+        db.add(f)
+        db.flush()
+        family = str(f.family_id)
+        db.add_all([Membership(family_id=f.family_id, person_id=p.person_id) for p in people])
+        db.flush()
+        now = datetime.now(UTC)
+        invite = ElderInvitation(
+            family_id=f.family_id,
+            child_id=people[2].person_id,
+            sender_id=people[1].account_id,
+            recipient_id=people[0].account_id,
+            role="maternal_grandmother",
+            request_id=uuid4(),
+            status="accepted",
+            created_at=now,
+            expires_at=now + timedelta(days=1),
+        )
+        db.add(invite)
+        db.flush()
+        db.add(
+            ElderLink(
+                family_id=f.family_id,
+                child_id=people[2].person_id,
+                elder_id=people[0].person_id,
+                invitation_id=invite.invitation_id,
+            )
+        )
+        db.add(
+            ParentLink(
+                family_id=f.family_id,
+                child_id=people[1].person_id,
+                parent_id=people[0].person_id,
+                role="mother",
+            )
+        )
+        db.commit()
+
+    def send(user, action, **kw):
+        res = client.post(
+            "/v1/museum", headers=bearer(user), json={"family": family, "action": action, **kw}
+        )
+        assert res.status_code == 200
+        return res.json()
+
+    for year in [1995, 1970]:
+        ref = str(uuid4())
+        board = send(
+            elder, "create", ref=ref, title=str(year), day=f"{year}-05-01", story="我的童年"
+        )
+        (peer,) = board["peers"]
+        for version, action in enumerate(["share", "display", "include"], 1):
+            send(elder, action, ref=ref, version=version, peer=peer["ref"], expected=peer["name"])
+    board = send(viewer, "list")
+    assert [x["title"] for x in board["items"]] == ["1970", "1995"]
+    assert all(x["path"].startswith("祖辈 · ") and x["event"] for x in board["items"])
+    assert "家人9915" not in str(board)
+    assert not board["peers"] and not board["photo"] and not board["story"]

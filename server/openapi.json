@@ -10689,6 +10689,190 @@
         "title": "MovieFrame",
         "type": "object"
       },
+      "MuseumBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MuseumItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/MuseumPeer"
+            },
+            "title": "Peers",
+            "type": "array"
+          },
+          "photo": {
+            "title": "Photo",
+            "type": "string"
+          },
+          "story": {
+            "title": "Story",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "peers",
+          "story",
+          "photo"
+        ],
+        "title": "MuseumBoard",
+        "type": "object"
+      },
+      "MuseumItem": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "boolean"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/MuseumPeer"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "version",
+          "path",
+          "title",
+          "day",
+          "event",
+          "grants"
+        ],
+        "title": "MuseumItem",
+        "type": "object"
+      },
+      "MuseumPeer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "state"
+        ],
+        "title": "MuseumPeer",
+        "type": "object"
+      },
+      "MuseumRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "manage",
+              "create",
+              "share",
+              "display",
+              "include",
+              "remove",
+              "hide",
+              "revoke",
+              "delete",
+              "detail",
+              "inbox",
+              "read"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "day": {
+            "default": "",
+            "title": "Day",
+            "type": "string"
+          },
+          "expected": {
+            "default": "",
+            "title": "Expected",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "peer": {
+            "default": "",
+            "title": "Peer",
+            "type": "string"
+          },
+          "photo": {
+            "default": "",
+            "maxLength": 5592408,
+            "title": "Photo",
+            "type": "string"
+          },
+          "ref": {
+            "default": "",
+            "title": "Ref",
+            "type": "string"
+          },
+          "story": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Story",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "action"
+        ],
+        "title": "MuseumRequest",
+        "type": "object"
+      },
       "MyAgeMode": {
         "additionalProperties": false,
         "properties": {
@@ -31357,6 +31541,79 @@
           }
         ],
         "summary": "Milk Record"
+      }
+    },
+    "/v1/museum": {
+      "post": {
+        "operationId": "museum",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MuseumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MuseumBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Museum"
       }
     },
     "/v1/oral-history": {
