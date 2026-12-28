@@ -509,6 +509,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       child: Text(_register ? '返回登录' : '注册新账号'),
     ),
     const ExitReader(),
+    TextButton(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const StoryExport.offline()),
+      ),
+      child: const Text('离线试读故事包'),
+    ),
   ];
 }
 

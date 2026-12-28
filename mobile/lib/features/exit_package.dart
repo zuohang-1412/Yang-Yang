@@ -151,7 +151,7 @@ Future<ExitReport> inspectExit(Uint8List bytes) async {
           if (data.length < 12 || ascii.decode(data.sublist(4, 8)) != 'ftyp') {
             throw const FormatException();
           }
-          await _probeVideo(data);
+          await probeArchiveVideo(data);
         case '云样本':
         case '隔离样本':
           utf8.decode(data);
@@ -184,7 +184,7 @@ Future<ExitReport> inspectExit(Uint8List bytes) async {
   );
 }
 
-Future<void> _probeVideo(Uint8List bytes) async {
+Future<void> probeArchiveVideo(Uint8List bytes) async {
   final temp = await (await getTemporaryDirectory()).createTemp('yy-export-');
   try {
     final file = await File('${temp.path}/clip.mp4')

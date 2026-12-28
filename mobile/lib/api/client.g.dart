@@ -11402,6 +11402,70 @@ final class StoryItem {
   };
 }
 
+final class StoryLinkRequest {
+  const StoryLinkRequest({
+    required this.action,
+    required this.ref,
+    this.selection = '',
+  });
+  final String action;
+  final String ref;
+  final String selection;
+  factory StoryLinkRequest.fromJson(Map<String, dynamic> data) =>
+      StoryLinkRequest(
+        action: data['action'] as String,
+        ref: data['ref'] as String,
+        selection: (data['selection'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'ref': ref,
+    'selection': selection,
+  };
+}
+
+final class StoryLinkResult {
+  const StoryLinkResult({required this.links, required this.selection});
+  final List<StoryLinkRow> links;
+  final String selection;
+  factory StoryLinkResult.fromJson(Map<String, dynamic> data) =>
+      StoryLinkResult(
+        links: (data['links'] as List)
+            .map((item) => StoryLinkRow.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        selection: data['selection'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'links': links.map((item) => item.toJson()).toList(),
+    'selection': selection,
+  };
+}
+
+final class StoryLinkRow {
+  const StoryLinkRow({
+    required this.ref,
+    required this.state,
+    required this.sentHere,
+    required this.receivedHere,
+  });
+  final String ref;
+  final String state;
+  final bool sentHere;
+  final bool receivedHere;
+  factory StoryLinkRow.fromJson(Map<String, dynamic> data) => StoryLinkRow(
+    ref: data['ref'] as String,
+    state: data['state'] as String,
+    sentHere: data['sentHere'] as bool,
+    receivedHere: data['receivedHere'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'state': state,
+    'sentHere': sentHere,
+    'receivedHere': receivedHere,
+  };
+}
+
 final class StoryResult {
   const StoryResult({required this.saved});
   final bool saved;
@@ -13781,6 +13845,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/reading-plan',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<StoryLinkResult> storyLinks(
+    StoryLinkRequest body,
+    String token,
+  ) async {
+    return StoryLinkResult.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/story-links',
         body: body.toJson(),
         token: token,
       ),

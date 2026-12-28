@@ -822,7 +822,13 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
 }
 
 class ContributionPlayer extends StatefulWidget {
-  const ContributionPlayer(this.data, {super.key, this.video = false});
+  const ContributionPlayer(
+    this.data, {
+    super.key,
+    this.video = false,
+    this.mediaExtension,
+  });
+  final String? mediaExtension;
   final bool video;
   final String data;
   @override
@@ -849,7 +855,11 @@ class ContributionPlayerState extends State<ContributionPlayer> {
     try {
       temp = await (await getTemporaryDirectory()).createTemp('gift-audio-');
       final file = await File(
-        '${temp.path}/review.${widget.video ? 'mp4' : 'wav'}',
+        '${temp.path}/review.${switch (widget.mediaExtension) {
+          'm4a' => 'm4a',
+          'mov' => 'mov',
+          _ => widget.video ? 'mp4' : 'wav',
+        }}',
       ).writeAsBytes(base64Decode(widget.data));
       next = VideoPlayerController.file(file);
       await next.initialize();

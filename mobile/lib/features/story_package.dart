@@ -48,8 +48,12 @@ Map<String, List<int>> storyFiles(List<PortableStory> items) {
     files[row['path']] = item.bytes;
   }
   final index = utf8.encode(
-    const JsonEncoder.withIndent('  ')
-        .convert({'version': 1, 'count': items.length, 'items': rows}),
+    const JsonEncoder.withIndent('  ').convert({
+      'version': 1,
+      'instructions': '在登录页选择「离线试读故事包」，打开原 ZIP。也可解压后按 path 阅读 UTF-8 文字、图片及音视频。按 size（字节）和 sha256 核对原件，用 manifest.sha256 核对本清单。校验不证明来源。请保管好未加密副本。',
+      'count': items.length,
+      'items': rows,
+    }),
   );
   if (index.length > 1024 * 1024) throw RangeError('index');
   return {
@@ -69,6 +73,13 @@ Uint8List packStory(Map<String, List<int>> files) {
   return ZipEncoder().encodeBytes(zip, level: 0);
 }
 
+class StoryFileIssues extends FormatException {
+  StoryFileIssues(List<String> issues)
+    : details = List.unmodifiable(issues),
+      super('原件核对未通过');
+  final List<String> details;
+}
+
 List<PortableStory> readStory(Uint8List bytes) {
   if (bytes.length > storyLimit + 2097152) throw const FormatException();
   // Our writer emits a single stored ZIP with no comment or ZIP64.
@@ -82,7 +93,7 @@ List<PortableStory> readStory(Uint8List bytes) {
   }
   final count = short(end + 10);
   var cursor = word(end + 16);
-  if (count < 3 || count > 202 || cursor + word(end + 12) != end) {
+  if (count < 2 || count > 202 || cursor + word(end + 12) != end) {
     throw const FormatException();
   }
   int declared = 0;
@@ -129,19 +140,28 @@ List<PortableStory> readStory(Uint8List bytes) {
   if (data['version'] != 1 ||
       rows.isEmpty ||
       rows.length != data['count'] ||
-      rows.length != files.length) {
+      rows.length > 200) {
     throw const FormatException();
   }
   final result = <PortableStory>[];
-  for (final r in rows) {
+  final issues = <String>[];
+  for (final (i, r) in rows.indexed) {
     final path = r['path'] as String;
-    final raw = files.remove(path)!;
+
     final ext = path.split('.').last;
     if (!{'txt', 'png', 'jpg', 'wav', 'mp4', 'mov', 'm4a'}.contains(ext) ||
-        path != '${result.length + 1}.$ext' ||
-        r['size'] != raw.length ||
-        r['sha256'] != sha256.convert(raw).toString()) {
+        path != '${i + 1}.$ext') {
       throw const FormatException();
+    }
+    final raw = files.remove(path);
+    if (raw == null) {
+      issues.add('缺少 $path');
+      continue;
+    }
+    if (r['size'] != raw.length ||
+        r['sha256'] != sha256.convert(raw).toString()) {
+      issues.add('损坏 $path');
+      continue;
     }
     if (ext == 'txt') utf8.decode(raw);
     result.add(
@@ -156,6 +176,8 @@ List<PortableStory> readStory(Uint8List bytes) {
       ),
     );
   }
+  if (files.isNotEmpty) throw const FormatException();
+  if (issues.isNotEmpty) throw StoryFileIssues(issues);
   storyFiles(result);
   return result;
 }

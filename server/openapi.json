@@ -15540,6 +15540,90 @@
         "title": "StoryItem",
         "type": "object"
       },
+      "StoryLinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "list",
+              "withdraw",
+              "claim"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 36,
+            "title": "Ref",
+            "type": "string"
+          },
+          "selection": {
+            "default": "",
+            "maxLength": 65536,
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "ref"
+        ],
+        "title": "StoryLinkRequest",
+        "type": "object"
+      },
+      "StoryLinkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/StoryLinkRow"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "selection": {
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "links",
+          "selection"
+        ],
+        "title": "StoryLinkResult",
+        "type": "object"
+      },
+      "StoryLinkRow": {
+        "additionalProperties": false,
+        "properties": {
+          "receivedHere": {
+            "title": "Receivedhere",
+            "type": "boolean"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "sentHere": {
+            "title": "Senthere",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state",
+          "sentHere",
+          "receivedHere"
+        ],
+        "title": "StoryLinkRow",
+        "type": "object"
+      },
       "StoryResult": {
         "additionalProperties": false,
         "properties": {
@@ -35059,6 +35143,79 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/v1/story-links": {
+      "post": {
+        "operationId": "storyLinks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryLinkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Story Links"
       }
     },
     "/v1/temporary-care": {
