@@ -2475,6 +2475,14 @@ final class ChildSummary {
   };
 }
 
+final class ChoiceReceipt {
+  const ChoiceReceipt({required this.saved});
+  final bool saved;
+  factory ChoiceReceipt.fromJson(Map<String, dynamic> data) =>
+      ChoiceReceipt(saved: data['saved'] as bool);
+  Map<String, dynamic> toJson() => {'saved': saved};
+}
+
 final class ChoreCard {
   const ChoreCard({
     required this.key,
@@ -9575,6 +9583,72 @@ final class PurchaseInbox {
   };
 }
 
+final class QuestionBoard {
+  const QuestionBoard({
+    required this.day,
+    required this.relation,
+    required this.prompt,
+    required this.mine,
+    required this.peer,
+    required this.skipped,
+  });
+  final String day;
+  final String relation;
+  final String prompt;
+  final String mine;
+  final String peer;
+  final bool skipped;
+  factory QuestionBoard.fromJson(Map<String, dynamic> data) => QuestionBoard(
+    day: data['day'] as String,
+    relation: data['relation'] as String,
+    prompt: data['prompt'] as String,
+    mine: data['mine'] as String,
+    peer: data['peer'] as String,
+    skipped: data['skipped'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'day': day,
+    'relation': relation,
+    'prompt': prompt,
+    'mine': mine,
+    'peer': peer,
+    'skipped': skipped,
+  };
+}
+
+final class QuestionChoice {
+  const QuestionChoice({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.day,
+    required this.action,
+    required this.answer,
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final String day;
+  final String action;
+  final String answer;
+  factory QuestionChoice.fromJson(Map<String, dynamic> data) => QuestionChoice(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    relation: data['relation'] as String,
+    day: data['day'] as String,
+    action: data['action'] as String,
+    answer: data['answer'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'day': day,
+    'action': action,
+    'answer': answer,
+  };
+}
+
 final class QuotaSample {
   const QuotaSample({required this.sample});
   final int sample;
@@ -14993,6 +15067,31 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/photos/clips',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<QuestionBoard> dailyQuestion(PhotoScope body, String token) async {
+    return QuestionBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ChoiceReceipt> chooseQuestion(
+    QuestionChoice body,
+    String token,
+  ) async {
+    return ChoiceReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/choose',
         body: body.toJson(),
         token: token,
       ),

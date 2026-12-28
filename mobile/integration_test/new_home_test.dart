@@ -195,6 +195,21 @@ void main() {
     await hit('我们的小家');
     await see('2 位家人');
     expect(old.names, '豆豆');
+    if (const bool.fromEnvironment('YY_ADULT_QUESTIONS')) {
+      await hit('家庭管理');
+      await hit('双人问答');
+      await see('自愿提交');
+      await hit('跳过今天');
+      await hit('确认跳过');
+      await see('今天已跳过');
+      expect(
+        (await api.dailyQuestion(
+          PhotoScope(family: pair.familyId, member: pair.member),
+          await token(peer),
+        )).skipped,
+        isFalse,
+      );
+    }
     await mount(other);
     await see('2 位家人');
     expect(find.textContaining('七人原家'), findsNothing);
