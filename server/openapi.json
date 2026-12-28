@@ -527,6 +527,56 @@
         "title": "ArchiveText",
         "type": "object"
       },
+      "Arrangement": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outgoing": {
+            "title": "Outgoing",
+            "type": "boolean"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "outgoing",
+          "state",
+          "kind",
+          "place",
+          "start",
+          "end"
+        ],
+        "title": "Arrangement",
+        "type": "object"
+      },
       "ArtReader": {
         "additionalProperties": false,
         "properties": {
@@ -905,6 +955,108 @@
           "schoolAge"
         ],
         "title": "Assistance",
+        "type": "object"
+      },
+      "AssistanceBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/Helper"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Arrangement"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "now": {
+            "title": "Now",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "now",
+          "children",
+          "items"
+        ],
+        "title": "AssistanceBoard",
+        "type": "object"
+      },
+      "AssistanceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "invite",
+              "accept",
+              "reject",
+              "withdraw",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "end": {
+            "default": 0,
+            "title": "End",
+            "type": "integer"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "enum": [
+              "",
+              "复诊",
+              "采购",
+              "陪伴"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "default": "",
+            "enum": [
+              "",
+              "门诊大厅",
+              "超市入口",
+              "小区门口",
+              "公园正门",
+              "家中"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "recipient": {
+            "default": "",
+            "title": "Recipient",
+            "type": "string"
+          },
+          "ref": {
+            "default": "",
+            "title": "Ref",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "action"
+        ],
+        "title": "AssistanceRequest",
         "type": "object"
       },
       "Attendance": {
@@ -7540,6 +7692,26 @@
           "target"
         ],
         "title": "HealthSelection",
+        "type": "object"
+      },
+      "Helper": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "format": "uuid",
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "Helper",
         "type": "object"
       },
       "HomeLetter": {
@@ -30349,6 +30521,79 @@
           }
         ],
         "summary": "Milk Record"
+      }
+    },
+    "/v1/parent-assistance": {
+      "post": {
+        "operationId": "parentAssistance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistanceBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assistance"
       }
     },
     "/v1/parent-invitations": {

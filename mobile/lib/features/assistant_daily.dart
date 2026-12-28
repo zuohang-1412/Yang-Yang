@@ -690,6 +690,7 @@ class _DailyAssistantState extends ConsumerState<_DailyAssistant>
                       constraints: const BoxConstraints(maxWidth: 600),
                       child: Column(
                         children: [
+                          if (!widget.localOnly) const AssistanceButton(),
                           if (online)
                             PopupMenuButton<String>(
                               tooltip: '切换家庭范围',

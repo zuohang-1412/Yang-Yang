@@ -1,3 +1,4 @@
+import "../../parent_assistance.dart";
 import 'home_view_panel.dart';
 import "../../medicine.dart";
 
@@ -595,6 +596,8 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                   '普通成员 · ${space.names}\n仅显示你有权查看的成员。',
                                 ),
                               ),
+                            if (space != null)
+                              AssistanceButton(family: space.familyId),
                             if (current != null) _card(current),
                             if (current != null &&
                                 current.members.any((m) => m.relation == "me"))

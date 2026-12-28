@@ -1,3 +1,4 @@
+import "parent_assistance.dart";
 import 'service_exit.dart';
 import 'capacity.dart';
 
@@ -1028,6 +1029,7 @@ class _SettingsState extends State<_Settings> {
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              const AssistanceButton(),
               if (b.hasEnvelope)
                 TextButton(
                   onPressed: () async {

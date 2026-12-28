@@ -1,3 +1,4 @@
+import "../../parent_assistance.dart";
 import '../../children/presentation/growth_screen.dart';
 
 import 'package:go_router/go_router.dart';
@@ -39,6 +40,7 @@ class FamilyCard extends StatelessWidget {
           children: [
             _HomeHeading(home.name, count),
             _Members(home.members, kids, onManage),
+            AssistanceButton(family: home.familyId),
             if (waiting.isNotEmpty)
               TextButton.icon(
                 icon: const Icon(Icons.mail_outline, size: 18),

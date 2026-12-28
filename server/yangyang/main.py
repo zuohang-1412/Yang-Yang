@@ -29,6 +29,7 @@ from .children.solo import router as solo_router
 from .config import Settings
 from .family import (
     allowance,  # noqa: F401
+    assistance,  # noqa: F401
     backups,  # noqa: F401
     child_works,  # noqa: F401
     excerpts,  # noqa: F401

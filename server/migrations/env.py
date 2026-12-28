@@ -13,6 +13,7 @@ from yangyang.database import Base
 from yangyang.family import (
     allowance,  # noqa: F401
     assign,  # noqa: F401
+    assistance,  # noqa: F401
     backups,  # noqa: F401
     child_works,  # noqa: F401
     elder_models,  # noqa: F401
