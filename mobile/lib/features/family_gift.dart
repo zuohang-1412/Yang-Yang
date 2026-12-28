@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -42,6 +43,42 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   final date = TextEditingController(
     text: DateTime.now().toIso8601String().substring(0, 10),
   );
+  List<GiftNotice> notices = [];
+  GiftReceipt? preview;
+  Timer? verification;
+  void hidePreview() {
+    verification?.cancel();
+    preview = null;
+  }
+
+  void watchPreview(
+    GiftNotice notice,
+    Future<GiftReceipt> Function(String) request,
+  ) {
+    final id = epoch;
+    bool visible() => current && epoch == id && preview?.ref == notice.ref;
+    verification = Timer(const Duration(seconds: 4), () async {
+      if (!visible()) return;
+      try {
+        await request('check').timeout(const Duration(seconds: 3));
+        if (visible()) watchPreview(notice, request);
+      } catch (_) {
+        if (visible()) {
+          setState(() {
+            hidePreview();
+            notices = notices.where((n) => n.ref != notice.ref).toList();
+            message = '无法核实邀请，已关闭预览';
+          });
+        }
+      }
+    });
+  }
+
+  String confirmed = '';
+  String get signature => jsonEncode([
+    event,
+    (chosen.keys.toList()..sort()).map((k) => [k, chosen[k]]).toList(),
+  ]);
   List<GiftHome> homes = [];
   List<GiftItem> items = [];
   GiftHome? home;
@@ -69,6 +106,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     epoch++;
     if (!mounted) return;
     setState(() {
+      notices = [];
       homes = [];
       items = [];
       home = null;
@@ -80,6 +118,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
   }
 
   void clear() {
+    confirmed = '';
+    hidePreview();
     chosen.clear();
     pages.clear();
     subject = '';
@@ -100,6 +140,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    hidePreview();
     IdentityRepository.sessionRevision.removeListener(reset);
     WidgetsBinding.instance.removeObserver(this);
     body.dispose();
@@ -112,6 +153,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
     final id = ++epoch;
     bool live() => current && epoch == id;
     setState(() {
+      hidePreview();
       busy = true;
       message = '';
       pages.clear();
@@ -120,6 +162,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       await action(live);
     } catch (_) {
       if (live()) {
+        notices = [];
         items = [];
         chosen.clear();
         pages.clear();
@@ -140,6 +183,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
       (api, t) async => api.giftBoard(t),
     );
     if (!live()) return;
+    notices = data.invitations;
     homes = data.homes;
     items = data.items;
     home = homes.where((h) => h.familyId == home?.familyId).firstOrNull;
@@ -167,6 +211,9 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
           entries[i.digest] == i.stamp) {
         chosen[i.digest] = i.stamp;
       }
+    }
+    if (data['confirmed'] == true && chosen.length == entries.length) {
+      confirmed = signature;
     }
     message = chosen.length == entries.length
         ? (data['confirmed'] == true ? '已确认选礼，尚未发送' : '已恢复本机草稿')
@@ -299,6 +346,33 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
         result.items.any((i) => selection[i.digest] != i.stamp)) {
       throw StateError('changed');
     }
+    if (mode == '发送') {
+      if (confirmed != signature) throw StateError('selection');
+      await widget.repo.authenticatedOwner(
+        widget.owner,
+        (api, t) => api.giftInvite(
+          GiftInvite(
+            family: request.family,
+            recipient: request.recipient,
+            action: 'send',
+            event: event,
+            entries: [
+              for (final e in request.entries)
+                GiftUpload(
+                  digest: e.digest,
+                  stamp: e.stamp,
+                  value: originals[e.digest]!,
+                ),
+            ],
+          ),
+          t,
+        ),
+      );
+      if (!live()) return;
+      await reloadNotices(live);
+      if (live()) message = '已处理发送请求。同一组选礼不会重复邀请。';
+      return;
+    }
     if (mode == '预览') {
       pages.addAll(originals);
       return;
@@ -311,8 +385,104 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
         'confirmed': request.confirm,
       }),
     );
+    if (live()) confirmed = request.confirm ? signature : '';
     if (live()) message = request.confirm ? '已确认选礼，尚未发送' : '已存本机草稿';
   });
+  Future<void> reloadNotices(bool Function() live) async {
+    final data = await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.giftBoard(t),
+    );
+    if (live()) notices = data.invitations;
+  }
+
+  Future<void> respond(GiftNotice n, String action) => run((live) async {
+    Future<GiftReceipt> request(String verb) => widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.giftInvite(
+        GiftInvite(
+          family: n.family,
+          recipient: n.recipient,
+          ref: n.ref,
+          action: verb,
+        ),
+        t,
+      ),
+    );
+    final result = await request(action);
+    if (!live()) return;
+    if (action == 'view') {
+      await request('check').timeout(const Duration(seconds: 3));
+      if (live() && result.ref == n.ref) {
+        preview = result;
+        watchPreview(n, request);
+      }
+      return;
+    }
+    await reloadNotices(live);
+    if (live()) {
+      message = switch (action) {
+        'later' => '已暂缓，随时可回来查看',
+        'decline' => '已拒收，不再提醒',
+        _ => '已撤回邀请，原件保留',
+      };
+    }
+  });
+
+  Widget invitation(GiftNotice n) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${n.event} · ${n.outgoing ? "送给" : "来自"}${n.peer} · ${n.ref.substring(0, 8)}',
+          ),
+          if (n.outgoing) ...[
+            const Text('仅显示发送记录，不显示对方是否查看或答复。'),
+            TextButton(
+              onPressed: () => respond(n, 'withdraw'),
+              child: const Text('撤回邀请'),
+            ),
+          ] else ...[
+            TextButton(
+              onPressed: () => respond(n, 'view'),
+              child: Text(n.later ? '再看成长礼' : '预览成长礼'),
+            ),
+            if (preview?.ref == n.ref) ...[
+              for (final p in preview!.pages) ...[
+                Text('${p.occurred} · ${p.kind}'),
+                if (p.kind == '影像')
+                  Image.memory(
+                    base64Decode(p.value),
+                    height: 180,
+                    errorBuilder: (_, _, _) => const Text('无法预览画面'),
+                  )
+                else if (p.kind == '语音')
+                  _GiftAudio(p.value, key: ObjectKey(p))
+                else
+                  Text(p.value),
+              ],
+              const Text('拒收后不能再查看这份邀请。不会改变档案管理或家庭关系。'),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => respond(n, 'later'),
+                    child: const Text('稍后决定'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => respond(n, 'decline'),
+                    child: const Text('拒绝接收'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final selected =
@@ -345,7 +515,7 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
             children: [
               if (busy) const LinearProgressIndicator(),
               if (message.isNotEmpty) Text(message),
-              const Text('选择家庭和收礼人。仅整理本机原作，不发送邀请或原件。'),
+              const Text('选择家庭查看成长礼。确认选礼后需另行发送邀请，收礼人可预览内容。'),
               for (final h in homes)
                 ChoiceChip(
                   label: Text(h.name),
@@ -356,6 +526,8 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                     target = null;
                   }),
                 ),
+              for (final n in notices.where((n) => n.family == home?.familyId))
+                invitation(n),
               if (home != null) ...[
                 Wrap(
                   spacing: 8,
@@ -466,6 +638,11 @@ class _FamilyGiftState extends State<FamilyGift> with WidgetsBindingObserver {
                 ))
                   tile(i),
                 if (selected.isNotEmpty) ...[
+                  if (confirmed == signature && selected.first.bound)
+                    FilledButton(
+                      onPressed: () => review('发送'),
+                      child: const Text('发送成长礼邀请'),
+                    ),
                   if (!selected.first.bound)
                     const Text('收礼人暂无本人账号，仅存草稿，绑定后不会自动送出'),
                   Wrap(

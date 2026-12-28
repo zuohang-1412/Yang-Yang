@@ -195,14 +195,149 @@ def test_health_subject_guardians_and_photo_union(client, engine):
                 text("insert into mask_subjects(owner,digest,subject) values (:a,:d,:s)"),
                 {"a": actor_id(c, a), "d": "f" * 64, "s": f"member:{home['familyId']}:{ref}"},
             )
+    from hashlib import sha256
+
+    measurement = "110/20 → 115/22"
+    base["digest"] = sha256(measurement.encode()).hexdigest()
     item = act(a, "register", **details, subject=child)
     act(a, "allow", 409, stamp=item["stamp"])
     for u in (a, b, kid):
         assert not item["ready"]
         item = act(u, "healthAllow", stamp=item["stamp"])
     assert item["ready"]
+    invitation = {"family": home["familyId"], "recipient": child}
+
+    def request(user, action, status, **data):
+        response = client.post(
+            url + "/invite", headers=bearer(user), json=invitation | {"action": action} | data
+        )
+        assert response.status_code == status
+        return response.json()
+
+    send = {
+        "entries": [{"stamp": item["stamp"], "digest": base["digest"], "value": measurement}],
+        "event": "成年",
+    }
+    ref = request(a, "send", 200, **send)["ref"]
+    request(b, "view", 409, ref=ref)
+    request(a, "later", 409, ref=ref)
+    assert request(kid, "view", 200, ref=ref)["pages"][0]["value"] == measurement
     assert not act(b, "revoke", stamp=item["stamp"])["ready"]
+    request(kid, "view", 409, ref=ref)
+    request(a, "send", 409, **send)
     photo = {"kind": "影像", "digest": "f" * 64, "occurred": "2025-01-01"}
     act(a, "register", 409, **photo)
     item = act(a, "register", **photo, people=[{"ref": peer}])
     assert not act(a, "allow", digest="f" * 64, stamp=item["stamp"])["ready"]
+
+
+def test_invitation_response(client, engine):
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import sha256
+    from uuid import uuid4
+
+    from .support import bearer
+    from .test_care_grants import bootstrap
+
+    a, b, c = bootstrap(client, engine, 7391)
+    url = "/v1/gifts"
+
+    def board(user):
+        return client.get(url, headers=bearer(user)).json()
+
+    home = board(a)["homes"][0]
+    target = next(m["ref"] for m in home["people"] if m["name"] == b["profile"]["nickname"])
+    scope = {"family": home["familyId"], "recipient": target}
+    entries = []
+    from sqlalchemy import text
+
+    def identity():
+        with engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "select m.member_ref, p.person_id, p.account_id from memberships m join people p using(person_id) where m.family_id=:family order by m.member_ref"
+                ),
+                {"family": home["familyId"]},
+            ).all()
+
+    original = identity()
+    for value in ["信", "另一封信", "旧信"]:
+        key = sha256(value.encode()).hexdigest()
+        args = scope | {"digest": key}
+        row = client.post(
+            url,
+            headers=bearer(a),
+            json=args | {"action": "register", "occurred": "2025-04-01", "kind": "家书"},
+        ).json()
+        item = client.post(
+            url,
+            headers=bearer(a),
+            json=args | {"action": "allow", "stamp": row["stamp"], "creator": row["creator"]},
+        ).json()
+        entries.append({"digest": key, "stamp": item["stamp"], "value": value})
+
+    def call(user, action, status=200, **args):
+        result = client.post(
+            url + "/invite", headers=bearer(user), json=scope | {"action": action} | args
+        )
+        assert result.status_code == status, result.text
+        return result.json()
+
+    def send(group):
+        return call(a, "send", entries=group, event="毕业", requestId=str(uuid4()))["ref"]
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(send, [entries[:2], entries[1::-1]])
+    assert first == second
+    assert not board(c)["invitations"]
+    call(c, "view", 409, ref=first)
+    call(b, "view", 409, ref=first, family=str(uuid4()))
+    call(b, "withdraw", 409, ref=first)
+    call(a, "send", 409, entries=[entries[0] | {"value": "替换正文"}], event="毕业")
+    call(a, "decline", 409, ref=first)
+    before = board(a)
+    assert len(call(b, "view", ref=first)["pages"]) == 2
+    call(b, "later", ref=first)
+    assert before == board(a)
+    assert board(b)["invitations"][0]["later"]
+    call(b, "view", ref=first)
+    call(b, "decline", ref=first)
+    assert send(entries[1::-1]) == first
+    assert not board(b)["invitations"]
+    call(b, "view", 409, ref=first)
+    last = send(entries[2:])
+    call(b, "later", ref=last)
+    call(a, "withdraw", ref=last)
+    call(b, "view", 409, ref=last)
+    assert board(a)["homes"] == [home]
+    assert identity() == original
+    assert send(entries[2:]) == last
+    assert board(a) == before
+    assert not board(b)["invitations"]
+    fresh = send(entries)
+    call(b, "view", ref=fresh)
+    revoke = scope | {
+        "creator": row["creator"],
+        "action": "revoke",
+        "digest": key,
+        "stamp": item["stamp"],
+    }
+    assert client.post(url, headers=bearer(a), json=revoke).status_code == 200
+    assert not board(b)["invitations"]
+    call(b, "check", 409, ref=fresh)
+    call(b, "view", 409, ref=fresh)
+    call(a, "send", 409, entries=entries, event="毕业")
+    race = send(entries[:1])
+    with ThreadPoolExecutor(2) as pool:
+        withdraw = pool.submit(call, a, "withdraw", ref=race)
+        later = pool.submit(
+            client.post,
+            url + "/invite",
+            headers=bearer(b),
+            json=scope | {"ref": race, "action": "later"},
+        )
+        assert later.result().status_code in (200, 409)
+        assert withdraw.result()["ref"] == race
+    call(b, "view", 409, ref=race)
+    assert not board(b)["invitations"]
+    assert identity() == original
