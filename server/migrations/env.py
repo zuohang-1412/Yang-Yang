@@ -27,6 +27,7 @@ from yangyang.family import (
     oral_history,  # noqa: F401
     permissions,  # noqa: F401
     shared_review,  # noqa: F401
+    story_links,  # noqa: F401
     weekend,  # noqa: F401
 )
 from yangyang.family import models as family_models  # noqa: F401

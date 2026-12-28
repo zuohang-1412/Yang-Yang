@@ -44,6 +44,7 @@ from .family import (
     privacy,  # noqa: F401
     reading_plan,  # noqa: F401
     shared_review,  # noqa: F401
+    story_links,  # noqa: F401
     weekend,  # noqa: F401
 )
 from .family.admin import router as admin_router
