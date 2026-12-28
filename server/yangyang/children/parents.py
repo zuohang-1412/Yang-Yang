@@ -13,6 +13,7 @@ from yangyang.identity.api import DB, Current
 from yangyang.identity.models import Account, Person
 from yangyang.identity.schema import Model, Problem
 
+from .eligibility import require_new_home
 from .models import (
     ChildManager,
     ChildReviewCase,
@@ -279,6 +280,7 @@ def result(invite, now):
 def send(body: ParentRequest, current: Current, db: DB) -> ParentResult:
     actor = current[1]
     home, sender, recipient = adults(db, body.family_id, actor.account_id, body.recipient_id)
+    require_new_home(db, sender, recipient)
     kid = lock_child(db, home, ref=body.child_ref)
     prior = prior_request(db, actor.account_id, body.request_id)
     now = db.scalar(select(func.clock_timestamp()))
@@ -347,6 +349,8 @@ def decide(body: ParentDecision, current: Current, db: DB) -> ParentResult:
         raise HTTPException(404, "invitation_unavailable")
     home, sender, recipient = adults(db, *row)
     invite = db.get(ParentInvitation, body.invitation_id, with_for_update=True)
+    if decision not in ("withdraw", "decline", "oppose"):
+        require_new_home(db, sender, recipient)
     kid = lock_child(db, home, kid=invite.child_id)
     reviewers = {
         r.account_id: r

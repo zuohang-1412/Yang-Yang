@@ -1,0 +1,230 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yangyang/api/client.g.dart';
+import 'package:yangyang/api/transport.dart';
+import 'package:yangyang/app/yangyang_app.dart';
+import 'package:yangyang/features/identity/data/identity_repository.dart';
+
+import 'accounts.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+  });
+  testWidgets('在新家为暖暖建档，伴侣单独确认', (t) async {
+    t.testTextInput.register();
+    addTearDown(t.testTextInput.unregister);
+
+    const fixture = int.fromEnvironment('YY_FIXTURE');
+    expect(fixture, inInclusiveRange(1000, 9999));
+    final link = Transport();
+    addTearDown(link.close);
+    final api = ApiClient(link);
+    Future<void> hit(String label) async {
+      debugPrint('点击 $label');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 50),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+
+      final f = find.text(label);
+      for (var i = 0; i < 60 && f.evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(f, findsWidgets, reason: label);
+      await Scrollable.ensureVisible(t.element(f.last), alignment: 0.5);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 50),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+      await t.tap(f.last);
+      await t.pumpAndSettle(
+        const Duration(milliseconds: 50),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 8),
+      );
+    }
+
+    Future<void> see(String text) async {
+      for (
+        var i = 0;
+        i < 200 && find.textContaining(text).evaluate().isEmpty;
+        i++
+      ) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.textContaining(text), findsWidgets, reason: text);
+    }
+
+    FlutterSecureStorage store(String name) => FlutterSecureStorage(
+      aOptions: AndroidOptions(storageNamespace: name),
+      iOptions: IOSOptions(
+        accountName: name,
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    );
+
+    final vault = store('newHome$fixture');
+    final peer = store('peer$fixture');
+    final originalParent = store('originalParent$fixture');
+    final parent = IdentityRepository(api, originalParent);
+    final me = IdentityRepository(api, vault);
+    final other = IdentityRepository(api, peer);
+    Future<String> token(FlutterSecureStorage v) async =>
+        (await v.read(key: IdentityRepository.sessionKey))!;
+    const cold = bool.fromEnvironment('READ_BACK');
+    Future<void> mount(IdentityRepository user) async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [identityProvider.overrideWithValue(user)],
+          child: const YangYangApp(),
+        ),
+      );
+      await hit('家人');
+    }
+
+    if (!cold) {
+      final mom = await testAccount(parent, '139000${fixture}3', '小禾');
+      final kid = await testAccount(me, '139000${fixture}1', '豆豆');
+      final partner = await testAccount(other, '139000${fixture}2', '安安');
+      await link.send(
+        'POST',
+        '/new-home/$fixture',
+        body: {'id': kid.profile.yangyangId, 'parent': mom.profile.yangyangId},
+      );
+      final original = (await api.localFamilies(await token(vault)))
+          .items
+          .single;
+      expect(original.name, '七人原家');
+      Future<void> invite() async {
+        await mount(me);
+        await see('七人原家');
+        await see('普通成员');
+        expect(find.text('家庭管理'), findsNothing);
+        await hit('邀请伴侣');
+        await t.enterText(
+          find.byType(TextField).last,
+          partner.profile.yangyangId,
+        );
+        await hit('核对身份');
+        await see('不用先收礼');
+        await hit('确认发送');
+        expect((await api.localFamilies(await token(peer))).items, isEmpty);
+        expect(
+          (await api.localFamilies(await token(vault))).items.single.member,
+          original.member,
+        );
+      }
+
+      await invite();
+      await mount(other);
+      await hit('查看邀请');
+      await hit('接受并建家');
+      await hit('确认接受并建家');
+      await see('2 位家人');
+    }
+
+    final pair = (await api.localFamilies(await token(peer))).items.single;
+    final dad = fixture.isEven;
+    Future<void> newHome() async {
+      await mount(me);
+      await see('我的家庭 · 2');
+      await hit('切换家庭');
+      await hit(pair.name);
+      await hit('家庭管理');
+    }
+
+    Future<void> access(bool allowed) async {
+      final list = (await api.managedChildren(await token(peer))).items;
+      expect(list.map((x) => x.childName), allowed ? ['暖暖'] : isEmpty);
+    }
+
+    if (!cold) {
+      await newHome();
+      await hit('添加孩子');
+      await see('孩子的小名');
+      await t.enterText(find.byType(TextField).last, '暖暖');
+      await hit(dad ? '爸爸' : '妈妈');
+      await hit('同时邀请另一位家长');
+      await hit('下一步');
+      await see('只在这个家庭建立档案');
+      await hit('我已获得监护人同意，为孩子建立档案');
+      await hit('确认添加并邀请');
+      await see('暖暖');
+      await mount(other);
+      await hit('暖暖有邀请待确认');
+      await hit('确认亲子关系');
+      await hit(dad ? '妈妈' : '爸爸');
+      await hit('仅确认亲子关系');
+      await see('暖暖');
+      await access(false);
+      await link.send('POST', '/guardian', body: {'family': pair.familyId});
+      await newHome();
+      await hit('管理');
+      Future<void> inviteJoint() async {
+        await hit('邀请共同代管');
+        await hit('发送代管邀请');
+        await see('撤回代管邀请');
+      }
+
+      await inviteJoint();
+      await hit('撤回代管邀请');
+      await hit('确认撤回');
+      await access(false);
+      await inviteJoint();
+      await mount(other);
+      await hit('暖暖有邀请待确认');
+      await hit('拒绝代管邀请');
+      await hit('确认拒绝');
+      await access(false);
+      await newHome();
+      await hit('管理');
+      await inviteJoint();
+      await mount(other);
+      await hit('暖暖有邀请待确认');
+      await hit('接受代管邀请');
+      await hit('同意参与代管');
+      await see('等待监护人确认');
+      await access(false);
+      await newHome();
+      await hit('同意代管');
+      await hit('确认同意');
+      await see('已开启共同代管');
+    }
+    await access(true);
+    for (final user in [me, other]) {
+      await mount(user);
+      await see('家庭管理');
+      final home = (await api.myFamilies(
+        await token(user == me ? vault : peer),
+      )).items.singleWhere((x) => x.familyId == pair.familyId);
+      expect(home.members, hasLength(2));
+      final child = home.children.single;
+      expect(child.nickname, '暖暖');
+      expect(child.parentRole, dad ? 'father' : 'mother');
+      expect(child.otherParents.single.role, dad ? 'mother' : 'father');
+      expect(child.linkedElders, isEmpty);
+      expect(child.parentInvitations, isEmpty);
+    }
+    await mount(me);
+    await hit('切换家庭');
+    await hit('七人原家');
+    await see('普通成员');
+    expect(find.text('家庭管理'), findsNothing);
+    expect(find.textContaining('暖暖'), findsNothing);
+    final old = (await api.localFamilies(await token(originalParent)))
+        .items
+        .single;
+    expect(old.names.split('、'), hasLength(7));
+    expect(old.names, isNot(contains('暖暖')));
+  });
+}
