@@ -195,6 +195,14 @@ void main() {
     await hit('我们的小家');
     await see('2 位家人');
     expect(old.names, '豆豆');
+    if (const bool.fromEnvironment('YY_ADULT_WISHES')) {
+      await hit('家庭管理');
+      await hit('共同心愿清单');
+      await see('加入共同心愿');
+      await t.enterText(find.byType(TextField).last, '一起看海');
+      await hit('加入共同心愿');
+      await see('一起看海');
+    }
     if (const bool.fromEnvironment('YY_ADULT_QUESTIONS')) {
       await hit('家庭管理');
       await hit('双人问答');

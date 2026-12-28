@@ -228,3 +228,22 @@ class QuestionAccess(Base):
     actor: Mapped[UUID]
     action: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CoupleWish(Base):
+    __tablename__ = "couple_wish"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    ref: Mapped[UUID] = mapped_column(primary_key=True)
+    author: Mapped[UUID]
+    peer: Mapped[UUID]
+    sealed: Mapped[bytes]
+    planned: Mapped[str]
+    done: Mapped[str]
+    author_story: Mapped[UUID | None]
+    peer_story: Mapped[UUID | None]
+    proposed_by: Mapped[UUID | None]
+    revision: Mapped[int] = mapped_column(default=0)
+    author_revision: Mapped[int] = mapped_column(default=0)
+    peer_revision: Mapped[int] = mapped_column(default=0)
+    author_version: Mapped[int] = mapped_column(default=0)
+    peer_version: Mapped[int] = mapped_column(default=0)

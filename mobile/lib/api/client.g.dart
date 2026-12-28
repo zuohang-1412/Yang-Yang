@@ -12861,6 +12861,112 @@ final class WeekendTask {
   };
 }
 
+final class WishBoard {
+  const WishBoard({required this.day, required this.items});
+  final String day;
+  final List<WishItem> items;
+  factory WishBoard.fromJson(Map<String, dynamic> data) => WishBoard(
+    day: data['day'] as String,
+    items: (data['items'] as List)
+        .map((item) => WishItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'day': day,
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class WishEdit {
+  const WishEdit({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.action,
+    required this.ref,
+    this.title = '',
+    this.day = '',
+    this.revision = 0,
+    this.story = '',
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final String action;
+  final String ref;
+  final String title;
+  final String day;
+  final int revision;
+  final String story;
+  factory WishEdit.fromJson(Map<String, dynamic> data) => WishEdit(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    relation: data['relation'] as String,
+    action: data['action'] as String,
+    ref: data['ref'] as String,
+    title: (data['title'] ?? '') as String,
+    day: (data['day'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
+    story: (data['story'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'action': action,
+    'ref': ref,
+    'title': title,
+    'day': day,
+    'revision': revision,
+    'story': story,
+  };
+}
+
+final class WishItem {
+  const WishItem({
+    required this.ref,
+    required this.title,
+    required this.revision,
+    required this.privateRevision,
+    required this.proposed,
+    required this.mine,
+    required this.planned,
+    required this.done,
+    required this.story,
+  });
+  final String ref;
+  final String title;
+  final int revision;
+  final int privateRevision;
+  final String proposed;
+  final bool mine;
+  final String planned;
+  final String done;
+  final String story;
+  factory WishItem.fromJson(Map<String, dynamic> data) => WishItem(
+    ref: data['ref'] as String,
+    title: data['title'] as String,
+    revision: data['revision'] as int,
+    privateRevision: data['privateRevision'] as int,
+    proposed: data['proposed'] as String,
+    mine: data['mine'] as bool,
+    planned: data['planned'] as String,
+    done: data['done'] as String,
+    story: data['story'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'title': title,
+    'revision': revision,
+    'privateRevision': privateRevision,
+    'proposed': proposed,
+    'mine': mine,
+    'planned': planned,
+    'done': done,
+    'story': story,
+  };
+}
+
 final class WithParentRequest {
   const WithParentRequest({
     required this.familyId,
@@ -15092,6 +15198,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/choose',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WishBoard> coupleWishes(WishEdit body, String token) async {
+    return WishBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/wishes',
         body: body.toJson(),
         token: token,
       ),

@@ -11,6 +11,7 @@ import 'family_card.dart';
 import 'partnership.dart';
 import 'wedding.dart';
 import 'questions.dart';
+import 'wishes.dart';
 import 'elder_invitation_screen.dart';
 
 class RosterScreen extends ConsumerStatefulWidget {
@@ -678,6 +679,22 @@ class _RosterState extends ConsumerState<RosterScreen> {
                                 ),
                               ),
                               note: '都回答后才互见，也可以跳过',
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            FamilyLink(
+                              Icons.favorite_border,
+                              '共同心愿清单',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => WishesPage(
+                                    ref.read(identityProvider),
+                                    family: overview.familyId,
+                                    partner: partner.profile,
+                                  ),
+                                ),
+                              ),
+                              note: '安排约会，记录实现的那一天',
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             PartnershipPanel(
