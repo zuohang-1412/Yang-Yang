@@ -44,10 +44,14 @@ Future<_MediaOptions> _mediaForHome(
   String member,
   String home, {
   String? session,
+  bool photoTargets = false,
 }) async {
   final board = await repo.authenticatedOwner(
     owner,
-    (api, t) => api.mediaBoard(PhotoScope(family: family, member: member), t),
+    (api, t) => api.mediaBoard(
+      MediaScope(family: family, member: member, photoTargets: photoTargets),
+      t,
+    ),
   );
   if (session != null && board.here != session) {
     throw const ApiFailure('session_changed');
@@ -148,7 +152,14 @@ extension _DirectMedia on _DiaryState {
       if (!here()) return;
       final boards = await Future.wait([
         for (final home in homes.items)
-          _mediaForHome(repo, account, home.familyId, home.member, home.name),
+          _mediaForHome(
+            repo,
+            account,
+            home.familyId,
+            home.member,
+            home.name,
+            photoTargets: !video,
+          ),
       ]);
       if (!here() || !mounted) return;
       final sent = [
@@ -690,7 +701,7 @@ class _GrantedPreviewState extends State<_GrantedPreview> {
         .authenticatedOwner(
           owner,
           (api, t) => api.mediaBoard(
-            PhotoScope(family: item.family, member: item.member),
+            MediaScope(family: item.family, member: item.member),
             t,
           ),
         )

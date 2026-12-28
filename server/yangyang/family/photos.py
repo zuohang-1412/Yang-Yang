@@ -26,7 +26,15 @@ from yangyang.identity.schema import Model, Problem
 from .admin import adult, members
 from .assign import roster
 from .elder_models import ElderInvitation, ElderLink
-from .models import CoupleGrant, CoupleRetry, Family, Partnership, PhotoGrant, VideoGrant
+from .models import (
+    CoupleGrant,
+    CoupleRetry,
+    Family,
+    Membership,
+    Partnership,
+    PhotoGrant,
+    VideoGrant,
+)
 from .redaction import MaskBox, MaskResult, render
 
 router = APIRouter(
@@ -100,11 +108,31 @@ class PhotoFile(Model):
     size: int
 
 
-def check(body, current, db):
+def check(body, current, db, *, photo=False):
     if not current[0].trusted:
         raise HTTPException(403, "trusted_device_required")
     db.get(Family, body.family, with_for_update=True)
     people = {m.member_ref: m.person_id for m in members(db, body.family) if adult(db, m)}
+    # Only photo grants include independently managed adults.
+    # Never promote a former child into the general device directory.
+    if photo:
+        from yangyang.identity.models import Account
+
+        from .api import require_new_home
+
+        for m in members(db, body.family):
+            if m.member_ref in people:
+                continue
+            person = db.get(Person, m.person_id)
+            if not person.account_id or not db.get(Account, person.account_id).active:
+                continue
+            try:
+                require_new_home(db, person)
+            except HTTPException as exc:
+                if exc.detail != "partner_unavailable":
+                    raise
+                continue
+            people[m.member_ref] = m.person_id
     if people.get(body.member) != current[2].person_id:
         raise HTTPException(403, "membership_required")
     return people
@@ -136,7 +164,7 @@ def former_peers(db, family, me):
 
 
 def media_board(body, current, db, grant):
-    people = check(body, current, db)
+    people = check(body, current, db, photo=grant is PhotoGrant)
     rows = db.scalars(
         select(grant).where(
             grant.family == body.family,
@@ -299,7 +327,7 @@ def media_change(
         account, _ = lock_self(db, current)
         if protection(db, account.account_id, body.digest):
             raise HTTPException(403, "photo_protected")
-    people = check(body, current, db)
+    people = check(body, current, db, photo=grant is PhotoGrant)
     row = db.get(grant, body.asset, with_for_update=True)
     if (
         row
@@ -467,7 +495,7 @@ def readable(db, row, people):
 
 
 def media_read(body, request, current, db, grant):
-    people = check(body, current, db)
+    people = check(body, current, db, photo=grant is PhotoGrant)
     # The original may be fetched lazily in another statement. Keep the grant
     # stable until decryption finishes, including against a bulk record deletion.
     row = db.get(grant, body.asset, with_for_update={"read": True})
@@ -702,16 +730,42 @@ class MediaBoard(Model):
     items: list[MediaItem]
 
 
+class MediaScope(PhotoScope):
+    photo_targets: bool = False
+
+
+def photo_destinations(db, body, people):
+    me = people[body.member]
+    blocked = set()
+    for pair in db.scalars(
+        select(Partnership).where((Partnership.first_id == me) | (Partnership.second_id == me))
+    ):
+        if pair.ended_at or pair.first_stopped or pair.second_stopped:
+            blocked.update((pair.first_id, pair.second_id))
+    return {ref: pid for ref, pid in people.items() if pid != me and pid not in blocked}
+
+
 @router.post("/media", operation_id="mediaBoard")
-def media_board_for_diary(body: PhotoScope, current: Current, db: DB) -> MediaBoard:
-    people, pair, directions = couple_scope(body, current, db)
+def media_board_for_diary(body: MediaScope, current: Current, db: DB) -> MediaBoard:
+    photos = check(body, current, db, photo=True)
+    general, pair, directions = {}, None, {}
+    if adult(db, db.get(Membership, (body.family, current[2].person_id))):
+        general, pair, directions = couple_scope(body, current, db)
     here = current[0].scope_id
-    pairs = roster(db, current)
-    available = {
-        ref: pid for ref, pid in people.items() if ref in pairs and pairs[ref][0] == body.member
-    }
+    if body.photo_targets:
+        available = photo_destinations(db, body, photos)
+    else:
+        pairs = roster(db, current)
+        available = {
+            ref: pid
+            for ref, pid in general.items()
+            if ref in pairs and pairs[ref][0] == body.member
+        }
     items = []
     for kind, grant in MEDIA_GRANTS.items():
+        people = photos if grant is PhotoGrant else general
+        if body.member not in people:
+            continue
         rows = db.scalars(
             select(grant)
             .options(defer(grant.preview))
@@ -915,12 +969,15 @@ class PhotoReview(Model):
 
 def checked_destination(body, current, db):
     account, _ = lock_self(db, current)
-    people = check(body, current, db)
-    pairs = roster(db, current)
+    people = check(body, current, db, photo=not body.video)
+    if body.video:
+        pairs = roster(db, current)
+        allowed = body.recipient in pairs and pairs[body.recipient][0] == body.member
+    else:
+        allowed = body.recipient in photo_destinations(db, body, people)
     if (
         body.recipient not in people
-        or body.recipient not in pairs
-        or pairs[body.recipient][0] != body.member
+        or not allowed
         or not any(
             t.target == body.target for t in targets(db, {body.recipient: people[body.recipient]})
         )
@@ -1056,7 +1113,7 @@ class SentMedia(PhotoScope):
 
 
 def sent_grant(body, current, db):
-    people = check(body, current, db)
+    people = check(body, current, db, photo=body.kind == "photo")
     grant = MEDIA_GRANTS[body.kind]
     row = db.get(grant, body.asset, with_for_update=True)
     if not row or row.family != body.family or row.sender != body.member:

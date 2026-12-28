@@ -62,6 +62,7 @@ class _Media extends Transport {
     'time': date,
   };
 
+  bool requestedPhotoTargets = false;
   @override
   Future<Map<String, dynamic>> send(
     String method,
@@ -99,7 +100,12 @@ class _Media extends Transport {
           ],
         };
       case '/v1/photos/media':
-        expect(body, {'family': 'family', 'member': 'me'});
+        expect(body, {
+          'family': 'family',
+          'member': 'me',
+          'photoTargets': isA<bool>(),
+        });
+        if (body!['photoTargets'] == true) requestedPhotoTargets = true;
         return {
           'here': 'current-device',
           'items': items,
@@ -398,6 +404,7 @@ void main() {
       expect(service.shared, isNull);
       await t.tap(find.text('分享给小林'));
       await t.pumpAndSettle();
+      expect(service.requestedPhotoTargets, isFalse);
       expect(service.shared?['video'], isTrue);
       expect(
         service.shared?['access'],
@@ -443,6 +450,7 @@ void main() {
 
   testWidgets('原记录选择家人后只发送媒体授权，不带正文或原图', (t) async {
     final service = await chooseRecipient(t);
+    expect(service.requestedPhotoTargets, isTrue);
     expect(service.checked, service.shared);
     expect(service.shared?['access'], 'preview');
     expect(service.shared?['record'], isNotEmpty);
