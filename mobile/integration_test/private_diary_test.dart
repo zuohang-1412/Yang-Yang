@@ -228,7 +228,7 @@ void main() {
         expect(board.items, isEmpty);
         final scope = board.scopes.single;
         final media = await api.mediaBoard(
-          PhotoScope(family: scope.family, member: scope.member),
+          MediaScope(family: scope.family, member: scope.member),
           token,
         );
         expect(media.items, isEmpty);

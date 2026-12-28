@@ -7517,6 +7517,75 @@
         "title": "HealthSelection",
         "type": "object"
       },
+      "HomeLetter": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "HomeLetter",
+        "type": "object"
+      },
+      "HomeView": {
+        "additionalProperties": false,
+        "properties": {
+          "expenses": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseUse"
+            },
+            "title": "Expenses",
+            "type": "array"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "letters": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLetter"
+            },
+            "title": "Letters",
+            "type": "array"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoInfo"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "profileNumber": {
+            "title": "Profilenumber",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "owner",
+          "profileNumber",
+          "letters",
+          "photos",
+          "expenses"
+        ],
+        "title": "HomeView",
+        "type": "object"
+      },
       "HouseholdSelection": {
         "additionalProperties": false,
         "properties": {
@@ -9396,6 +9465,32 @@
           "time"
         ],
         "title": "MediaItem",
+        "type": "object"
+      },
+      "MediaScope": {
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "photoTargets": {
+            "default": false,
+            "title": "Phototargets",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "family",
+          "member"
+        ],
+        "title": "MediaScope",
         "type": "object"
       },
       "MedicationFact": {
@@ -25675,6 +25770,79 @@
         "summary": "Decide"
       }
     },
+    "/v1/home-view": {
+      "post": {
+        "operationId": "homeView",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Home View"
+      }
+    },
     "/v1/interests": {
       "get": {
         "operationId": "interests",
@@ -31659,7 +31827,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PhotoScope"
+                "$ref": "#/components/schemas/MediaScope"
               }
             }
           },

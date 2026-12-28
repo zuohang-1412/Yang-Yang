@@ -1,3 +1,4 @@
+import 'home_view_panel.dart';
 import "../../medicine.dart";
 
 import 'package:yangyang/app/design.dart';
@@ -31,6 +32,8 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   String? _homeId;
+  List<LocalFamily> _spaces = [];
+  int _selection = 0;
   List<LocalFamily> _otherHomes = [];
 
   List<FamilyOverview> get _active =>
@@ -38,6 +41,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
 
   void _select(String? id) {
     _homeId = id;
+    _selection++;
   }
 
   bool _waiting(FamilyOverview home) => home.children.any(
@@ -138,6 +142,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     _items = result.invites;
     _history = result.history;
     _homes = result.families;
+    _spaces = spaces.items;
     _otherHomes = spaces.items
         .where((s) => !_homes.any((home) => home.familyId == s.familyId))
         .toList();
@@ -568,6 +573,17 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                   ),
                                 ],
                               ),
+                            if (!_busy && _error == null)
+                              if (_spaces
+                                      .where((s) => s.familyId == _homeId)
+                                      .firstOrNull
+                                  case final LocalFamily selected)
+                                HomeViewPanel(
+                                  selected,
+                                  _owner!,
+                                  ref.read(identityProvider),
+                                  key: ValueKey(_selection),
+                                ),
                             if (space != null)
                               ListTile(
                                 title: Text(space.name),

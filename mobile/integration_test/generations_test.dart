@@ -351,7 +351,7 @@ void main() {
       expect((await board(gran, g)).items, isEmpty);
       expect(
         (await api.mediaBoard(
-          PhotoScope(family: family, member: gran),
+          MediaScope(family: family, member: gran),
           g,
         )).toJson().toString(),
         isNot(contains(asset)),

@@ -5533,6 +5533,57 @@ final class HealthSelection {
   Map<String, dynamic> toJson() => {'owner': owner, 'target': target};
 }
 
+final class HomeLetter {
+  const HomeLetter({required this.text});
+  final String text;
+  factory HomeLetter.fromJson(Map<String, dynamic> data) =>
+      HomeLetter(text: data['text'] as String);
+  Map<String, dynamic> toJson() => {'text': text};
+}
+
+final class HomeView {
+  const HomeView({
+    required this.family,
+    required this.member,
+    required this.owner,
+    required this.profileNumber,
+    required this.letters,
+    required this.photos,
+    required this.expenses,
+  });
+  final String family;
+  final String member;
+  final String owner;
+  final String profileNumber;
+  final List<HomeLetter> letters;
+  final List<PhotoInfo> photos;
+  final List<ExpenseUse> expenses;
+  factory HomeView.fromJson(Map<String, dynamic> data) => HomeView(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    owner: data['owner'] as String,
+    profileNumber: data['profileNumber'] as String,
+    letters: (data['letters'] as List)
+        .map((item) => HomeLetter.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    photos: (data['photos'] as List)
+        .map((item) => PhotoInfo.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    expenses: (data['expenses'] as List)
+        .map((item) => ExpenseUse.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'owner': owner,
+    'profileNumber': profileNumber,
+    'letters': letters.map((item) => item.toJson()).toList(),
+    'photos': photos.map((item) => item.toJson()).toList(),
+    'expenses': expenses.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class HouseholdSelection {
   const HouseholdSelection({required this.familyId});
   final String familyId;
@@ -6910,6 +6961,27 @@ final class MediaItem {
     'name': name,
     'record': record,
     'time': time,
+  };
+}
+
+final class MediaScope {
+  const MediaScope({
+    required this.family,
+    required this.member,
+    this.photoTargets = false,
+  });
+  final String family;
+  final String member;
+  final bool photoTargets;
+  factory MediaScope.fromJson(Map<String, dynamic> data) => MediaScope(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    photoTargets: (data['photoTargets'] ?? false) as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'photoTargets': photoTargets,
   };
 }
 
@@ -12896,6 +12968,45 @@ final class ApiClient {
     );
   }
 
+  Future<GiftBoard> giftBoard(String token) async {
+    return GiftBoard.fromJson(
+      await transport.send('GET', '/v1/gifts', token: token),
+    );
+  }
+
+  Future<GiftItem> giftAction(GiftAction body, String token) async {
+    return GiftItem.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/gifts',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GiftBoard> reviewGift(GiftReview body, String token) async {
+    return GiftBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/gifts/review',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GiftReceipt> giftInvite(GiftInvite body, String token) async {
+    return GiftReceipt.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/gifts/invite',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
   Future<FocusBoard> focusBoard(String token) async {
     return FocusBoard.fromJson(
       await transport.send('GET', '/v1/focus', token: token),
@@ -13147,45 +13258,6 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/face-code',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<GiftBoard> giftBoard(String token) async {
-    return GiftBoard.fromJson(
-      await transport.send('GET', '/v1/gifts', token: token),
-    );
-  }
-
-  Future<GiftItem> giftAction(GiftAction body, String token) async {
-    return GiftItem.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/gifts',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<GiftBoard> reviewGift(GiftReview body, String token) async {
-    return GiftBoard.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/gifts/review',
-        body: body.toJson(),
-        token: token,
-      ),
-    );
-  }
-
-  Future<GiftReceipt> giftInvite(GiftInvite body, String token) async {
-    return GiftReceipt.fromJson(
-      await transport.send(
-        'POST',
-        '/v1/gifts/invite',
         body: body.toJson(),
         token: token,
       ),
@@ -13928,7 +14000,7 @@ final class ApiClient {
     );
   }
 
-  Future<MediaBoard> mediaBoard(PhotoScope body, String token) async {
+  Future<MediaBoard> mediaBoard(MediaScope body, String token) async {
     return MediaBoard.fromJson(
       await transport.send(
         'POST',
@@ -14939,6 +15011,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/health/timeline',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<HomeView> homeView(PhotoScope body, String token) async {
+    return HomeView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/home-view',
         body: body.toJson(),
         token: token,
       ),

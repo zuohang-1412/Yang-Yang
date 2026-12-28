@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from yangyang.children.growth import router as growth_router
+from yangyang.family.home_view import router as home_view_router
 from yangyang.identity.cards import router as cards_router
 
 from .care.api import router as care_router
@@ -109,6 +110,7 @@ def create_app(*, engine=None):
     app.include_router(enrollment_router)
     app.include_router(artwork_router)
     app.include_router(health_router)
+    app.include_router(home_view_router)
     app.include_router(stories_router)
 
     @app.middleware("http")
