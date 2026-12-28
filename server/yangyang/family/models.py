@@ -259,3 +259,14 @@ class CoupleNote(Base):
     voice: Mapped[bytes | None] = mapped_column(deferred=True)
     sealed: Mapped[bytes | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Seedling(Base):
+    __tablename__ = "seedling"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    first: Mapped[str]
+    second: Mapped[str]
+    decorated: Mapped[bool]
+    revision: Mapped[int]
+    first_revision: Mapped[int]
+    second_revision: Mapped[int]
