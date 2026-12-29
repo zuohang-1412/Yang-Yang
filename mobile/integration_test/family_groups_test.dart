@@ -203,6 +203,23 @@ void main() {
       await hit('预览');
       await hit('确认给此人看');
       await see('已分享 · 孩子作品');
+      await hit('长辈网页查看');
+      await see('生成专属链接');
+      for (final name in ['旅行', '孩子作品']) {
+        final box = find.widgetWithText(CheckboxListTile, name);
+        await Scrollable.ensureVisible(t.element(box), alignment: 0.5);
+        await t.pumpAndSettle();
+        await t.tap(box);
+        await t.pumpAndSettle();
+      }
+      await hit('评论');
+      await hit('下载预览图');
+      await hit('复制转发链接');
+      await hit('1 小时');
+      await hit('生成专属链接（2 项）');
+      await see('复制专属链接');
+      await hit('刷新邀请与记录');
+      await see('撤销网页邀请');
       await open(elder);
       await hit('查看旅行');
       await see('查看孩子作品');
@@ -218,6 +235,11 @@ void main() {
     await hit('重新核对');
     await see('查看旅行');
     await open(me);
+    await hit('按此人预览');
+    await hit('长辈网页查看');
+    await see('撤销网页邀请');
+    await hit('撤销网页邀请');
+    await see('网页邀请已撤销');
     await hit('移除');
     await hit('建组并加入');
     await see('按此人预览');

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
+import '../api/transport.dart';
 import 'identity/data/identity_repository.dart';
 
 class FamilyGroupsButton extends StatelessWidget {
@@ -284,6 +286,17 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
                     '仅给 ${person.name} 看',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                  _WebInvite(
+                    key: ValueKey((person.ref, b)),
+                    family: widget.family,
+                    reader: person.ref,
+                    tickets: b.groups
+                        .expand((item) => item.shared)
+                        .where((item) => item.reader == person.ref)
+                        .toList(),
+                    send: (body) =>
+                        repo.authenticated((a, t) => a.elderWeb(body, t)),
+                  ),
                   for (final t in g.shared.where((t) => t.reader == reader))
                     ListTile(
                       title: Text('已分享 · ${t.album}'),
@@ -336,6 +349,169 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _WebInvite extends StatefulWidget {
+  const _WebInvite({
+    super.key,
+    required this.family,
+    required this.reader,
+    required this.tickets,
+    required this.send,
+  });
+  final String family, reader;
+  final List<GroupTicket> tickets;
+  final Future<WebStatus> Function(WebRequest) send;
+  @override
+  State<_WebInvite> createState() => _WebInviteState();
+}
+
+class _WebInviteState extends State<_WebInvite> {
+  final selected = <String>{}, rights = <String>{};
+  static const labels = {
+    'comment': '评论',
+    'download': '下载预览图',
+    'forward': '复制转发链接',
+  };
+  WebStatus? status;
+  bool waiting = false;
+  int minutes = 1440;
+  String notice = '';
+  Future<void> refresh([String action = '']) async {
+    if (waiting) return;
+    final request = WebRequest(
+      family: widget.family,
+      reader: widget.reader,
+      tickets: selected.map((id) => WebEntry(text: id)).toList(),
+      action: action,
+      link: status?.link ?? '',
+      minutes: minutes,
+      comment: rights.contains('comment'),
+      download: rights.contains('download'),
+      forward: rights.contains('forward'),
+    );
+    setState(() {
+      waiting = true;
+      status = null;
+      notice = '';
+    });
+    try {
+      final data = await widget
+          .send(request)
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      setState(() {
+        status = data;
+        waiting = false;
+        if (action == 'revoke') notice = '网页邀请已撤销';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          waiting = false;
+          notice = '未能核实邀请，请刷新后重试';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = status;
+    return ExpansionTile(
+      title: const Text('长辈网页查看'),
+      onExpansionChanged: (open) {
+        if (open) refresh();
+      },
+      children: [
+        const Text('仅受邀人用已有手机号和密码验证后可看。家人可协助核对，须本人确认。网页不授予代记权限。'),
+        if (waiting) const LinearProgressIndicator(),
+        if (notice.isNotEmpty) Text(notice),
+        if (data != null) ...[
+          if (data.link.isEmpty) ...[
+            const Text('从此人已获分享中选 1 至 20 项。之后新增的内容不会加入。'),
+            for (final item in widget.tickets)
+              CheckboxListTile(
+                title: Text(item.album),
+                subtitle: Text(item.label),
+                value: selected.contains(item.ticket),
+                onChanged: (v) => setState(() {
+                  if (v == true) {
+                    selected.add(item.ticket);
+                  } else {
+                    selected.remove(item.ticket);
+                  }
+                }),
+              ),
+            for (final entry in labels.entries)
+              SwitchListTile(
+                title: Text(entry.value),
+                value: rights.contains(entry.key),
+                onChanged: (v) => setState(() {
+                  if (v) {
+                    rights.add(entry.key);
+                  } else {
+                    rights.remove(entry.key);
+                  }
+                }),
+              ),
+            const Text('仅提供预览图。已下载的文件无法收回，转发链接不会授权他人。'),
+            Wrap(
+              children: [
+                for (final e in const {
+                  60: '1 小时',
+                  1440: '1 天',
+                  10080: '7 天',
+                  43200: '30 天',
+                }.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: minutes == e.key,
+                    onSelected: (_) => setState(() => minutes = e.key),
+                  ),
+              ],
+            ),
+            FilledButton(
+              onPressed: selected.isEmpty || selected.length > 20
+                  ? null
+                  : () => refresh('create'),
+              child: Text('生成专属链接（${selected.length} 项）'),
+            ),
+          ] else ...[
+            Text('截止 ${DateTime.parse(data.expires).toLocal()}'),
+            Text(
+              [
+                '查看',
+                ...data.rights.map((r) => labels[r.text] ?? ''),
+              ].join(' · '),
+            ),
+            TextButton(
+              onPressed: () async {
+                final url = Transport.endpoint(
+                  Transport.origin,
+                  '/elder',
+                ).replace(fragment: data.link);
+                await Clipboard.setData(ClipboardData(text: url.toString()));
+                if (mounted) setState(() => notice = '已复制，请仅交给受邀人');
+              },
+              child: const Text('复制专属链接'),
+            ),
+            TextButton(
+              onPressed: () => refresh('revoke'),
+              child: const Text('撤销网页邀请'),
+            ),
+          ],
+          const Text('访问记录与留言（UTC）'),
+          if (data.events.isEmpty) const Text('暂无访问'),
+          for (final event in data.events.reversed) Text(event.text),
+        ],
+        TextButton(
+          onPressed: waiting ? null : () => refresh(),
+          child: const Text('刷新邀请与记录'),
+        ),
+      ],
     );
   }
 }
