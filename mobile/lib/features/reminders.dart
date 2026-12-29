@@ -1,3 +1,4 @@
+import 'repeat_page.dart';
 import 'appointment_alert.dart';
 import "parent_assistance.dart";
 import 'service_exit.dart';
@@ -301,6 +302,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
   final notifiedTodos = <String>{};
   String get key => 'reminders.v1.${widget.owner}';
   VoidCallback? changed;
+  Timer? repeatTimer;
   Timer? timer;
   bool ready = false, busy = false, failed = false;
   bool get valid =>
@@ -325,6 +327,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
 
   void clear() {
     hideEnvelopes();
+    repeatTimer?.cancel();
     timer?.cancel();
     setState(() {
       generation++;
@@ -346,6 +349,7 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
     letterChanges.removeListener(checkLetters);
     envelopeChanges.removeListener(checkEnvelopes);
     IdentityRepository.receiptScope.removeListener(hideEnvelopes);
+    repeatTimer?.cancel();
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(clear);
@@ -399,6 +403,11 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
         if (!await save() || !valid) return;
       }
       setState(() => ready = true);
+      repeatTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => checkRepeats(),
+      );
+      unawaited(checkRepeats());
       timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
       await refresh();
     } catch (_) {
@@ -427,6 +436,52 @@ class _BellState extends State<ReminderBell> with WidgetsBindingObserver {
       if (valid) setState(() => failed = true);
       changed?.call();
       return false;
+    }
+  }
+
+  // Independent of diary migrations and the duration of the regular poll.
+  bool checkingRepeats = false;
+  Future<void> checkRepeats() async {
+    final rule = rules[1];
+    final ticket = controls;
+    bool allowed() {
+      final now = DateTime.now();
+      return active &&
+          ready &&
+          !failed &&
+          controls == ticket &&
+          !rule.personal &&
+          rule.allows(now.hour * 60 + now.minute);
+    }
+
+    if (checkingRepeats || !allowed()) return;
+    checkingRepeats = true;
+    try {
+      Future<Set<String>> tokens() async => (await repeatSignals(
+        widget.repo,
+        widget.owner,
+      )).map((e) => fingerprint('1:$e')).toSet();
+      final fresh = (await tokens()).difference(seen);
+      if (fresh.isEmpty ||
+          !allowed() ||
+          await alerts.invokeMethod<bool>('authorized') != true) {
+        return;
+      }
+      await deliverReminder(
+        seen: seen,
+        fresh: fresh,
+        save: save,
+        allowed: allowed,
+        verify: () async =>
+            allowed() &&
+            (await tokens()).containsAll(fresh) &&
+            await alerts.invokeMethod<bool>('authorized') == true,
+        show: () async => await alerts.invokeMethod<bool>('show') == true,
+      );
+    } catch (_) {
+      // Recheck before expiry. Never replay missed minutes.
+    } finally {
+      checkingRepeats = false;
     }
   }
 
