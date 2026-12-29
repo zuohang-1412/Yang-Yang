@@ -405,6 +405,105 @@ class IdentityRepository {
     return result;
   }
 
+  // Shared totals have no dependency on the private ledger or its journal.
+  Future<
+    ({
+      int target,
+      int total,
+      bool manager,
+      bool shared,
+      bool contribute,
+      String version,
+    })?
+  >
+  savingsProgress(
+    String owner,
+    String peer, {
+    String action = '读取',
+    int cents = 0,
+    String version = '',
+  }) async {
+    final rev = sessionRevision.value;
+    ({
+      int target,
+      int total,
+      bool manager,
+      bool shared,
+      bool contribute,
+      String version,
+    })?
+    result;
+    await _change(() async {
+      final families = await authenticatedOwner(
+        owner,
+        (api, t) => api.myFamilies(t),
+      );
+      final family = families.items.singleWhere((f) {
+        final ids = f.members.map((m) => m.profile.yangyangId).toSet();
+        return owner != peer && ids.contains(owner) && ids.contains(peer);
+      });
+      final pair = [owner, peer]..sort();
+      final scope = jsonEncode([family.familyId, family.rosterVersion, pair]);
+      final key =
+          '$_scope.savingPair.${pair.map((id) => sha256.convert(utf8.encode(id))).join(".")}.${sha256.convert(utf8.encode(scope))}';
+      String stamp(int n) =>
+          n == 0 ? '' : sha256.convert(utf8.encode('$key/$n')).toString();
+      final raw = await _store.read(key: key);
+      final state = raw == null
+          ? <String, dynamic>{
+              'manager': owner,
+              'target': 0,
+              'total': 0,
+              'version': 0,
+              'shared': false,
+            }
+          : jsonDecode(raw) as Map<String, dynamic>;
+      final manager = state['manager'] == owner;
+      final current = state['version'] as int;
+      if (!manager && state['shared'] != true ||
+          raw == null && action != '设目标') {
+        if (action == '读取') return;
+        throw StateError('未授权');
+      }
+      if (action != '读取') {
+        if (version != stamp(current)) throw StateError('请重新核对进度');
+        if (action == '贡献' || action == '设目标') {
+          if (cents <= 0 || cents > 9999999999) throw StateError('请核对金额');
+        }
+        switch (action) {
+          case '贡献' when manager || state['contribute'] == true:
+            if (state['total'] + cents > state['target']) {
+              throw StateError('超过目标');
+            }
+            state['total'] += cents;
+          case '设目标' when manager && cents >= state['total']:
+            state['target'] = cents;
+          case '允许贡献' when manager:
+          case '授权进度' when manager:
+          case '撤权' when manager:
+            state['shared'] = action != '撤权';
+            state['contribute'] = action == '允许贡献';
+          default:
+            throw StateError('请核对权限与目标');
+        }
+        state['version'] = current + 1;
+        await _verifyOwner(owner, rev);
+        await _store.write(key: key, value: jsonEncode(state));
+      }
+      await _verifyOwner(owner, rev);
+      result = (
+        target: state['target'] as int,
+        total: state['total'] as int,
+        manager: manager,
+        shared: state['shared'] as bool,
+        contribute: state['contribute'] == true,
+        version: stamp(state['version'] as int),
+      );
+    });
+    await _verifyOwner(owner, rev);
+    return result;
+  }
+
   Future<Ledger> ledger(String owner, [Posting? entry]) async {
     final revision = sessionRevision.value;
     late Ledger result;
@@ -2762,6 +2861,12 @@ class IdentityRepository {
       }
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        final digest = sha256.convert(utf8.encode(owner)).toString();
+        for (final k in (await _store.readAll()).keys.where(
+          (k) => k.startsWith('$_scope.savingPair.') && k.contains('.$digest.'),
+        )) {
+          await _store.delete(key: k);
+        }
         await _store.delete(key: '$_scope.ledger.v1.$owner.pending');
         await _store.delete(key: '$_scope.ledger.v1.$owner');
         await _store.delete(key: '$_scope.hideAmounts.$owner');
