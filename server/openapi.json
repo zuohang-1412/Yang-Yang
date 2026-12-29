@@ -10889,6 +10889,118 @@
         "title": "MilkRequest",
         "type": "object"
       },
+      "MonthlyBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "month"
+        ],
+        "title": "MonthlyBoard",
+        "type": "object"
+      },
+      "MonthlyItem": {
+        "additionalProperties": false,
+        "properties": {
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "revision",
+          "label",
+          "mine",
+          "included"
+        ],
+        "title": "MonthlyItem",
+        "type": "object"
+      },
+      "MonthlyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "list",
+              "agree",
+              "cancel",
+              "preview",
+              "export"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "month": {
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "maxLength": 180,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "relation",
+          "month",
+          "action",
+          "source",
+          "revision"
+        ],
+        "title": "MonthlyRequest",
+        "type": "object"
+      },
       "MovieFrame": {
         "additionalProperties": false,
         "properties": {
@@ -35527,6 +35639,79 @@
           }
         ],
         "summary": "Choose Question"
+      }
+    },
+    "/v1/questions/monthly": {
+      "post": {
+        "operationId": "monthlyReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Monthly"
       }
     },
     "/v1/questions/notes": {

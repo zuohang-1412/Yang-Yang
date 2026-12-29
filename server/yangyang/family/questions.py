@@ -26,6 +26,7 @@ from .models import (
     Family,
     Invitation,
     Membership,
+    MonthlyEvent,
     Partnership,
     QuestionAccess,
     Seedling,
@@ -180,6 +181,20 @@ def choose_question(
             raise HTTPException(409, "question_changed")
     else:
         row.answer = b""
+        # Invalidate the existing selection, including the actual prompt if
+        # today’s prompt catalogue changed. Do not create one for a plain skip.
+        sources = db.scalars(
+            select(MonthlyEvent.source)
+            .where(
+                MonthlyEvent.relation == relation,
+                MonthlyEvent.actor == actor,
+                MonthlyEvent.source.startswith(f"{day}/question/"),
+                MonthlyEvent.event == "agree",
+            )
+            .distinct()
+        )
+        for source in sources:
+            db.add(MonthlyEvent(relation=relation, actor=actor, source=source, event="cancel"))
     db.add(QuestionAccess(relation=relation, day=day, actor=actor, action=body.action))
     db.commit()
     return ChoiceReceipt(saved=True)

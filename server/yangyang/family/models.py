@@ -305,3 +305,13 @@ class CheckInAudit(Base):
     actor: Mapped[UUID]
     event: Mapped[str]
     at: Mapped[int]
+
+
+class MonthlyEvent(Base):
+    __tablename__ = "monthly_event"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    relation: Mapped[UUID]
+    actor: Mapped[UUID]
+    source: Mapped[str]
+    event: Mapped[str]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=func.now())
