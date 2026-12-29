@@ -1358,6 +1358,12 @@
             "title": "Note",
             "type": "string"
           },
+          "occurred": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Occurred",
+            "type": "string"
+          },
           "quantity": {
             "maximum": 10000.0,
             "minimum": 0.0,

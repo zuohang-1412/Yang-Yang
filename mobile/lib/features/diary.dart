@@ -250,7 +250,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   late DiaryView _view = widget.initialView;
   DiaryView get view => _view;
   set view(DiaryView next) {
-    if (next != DiaryView.history) _care.clear();
+    if (next != DiaryView.history) {
+      _care.clear(keepFilter: next == DiaryView.write);
+    }
     _view = next;
     if (serverRecordsEnabled) {
       widget.guard?.writing.value = next == DiaryView.write;
@@ -398,11 +400,6 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     try {
       if (!await _leave() || !mounted || !active || busy) return;
       FocusScope.of(context).unfocus();
-      if (create && target == MomentKind.care) {
-        if (view != DiaryView.history) _show(DiaryView.history);
-        await _care.create();
-        return;
-      }
       if (create) {
         _show(DiaryView.write, kindToCreate: target);
         return;
@@ -600,6 +597,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   }
 
   void _resetComposer() {
+    if (_specialComposer == MomentKind.care) _care.resetDraft();
     clearDetails();
     body.clear();
     subject.clear();
@@ -863,12 +861,14 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   var todoKey = GlobalKey<TodosState>();
   Future<bool> _leave() async {
     if (busy ||
+        _care.saving ||
         todoKey.currentState?.saving == true ||
         _anniversaryKey.currentState?.saving == true ||
         _lettersKey.currentState?.saving == true) {
       return false;
     }
     final hasDraft =
+        _care.hasDraft ||
         (todoKey.currentState?.hasDraft ?? false) ||
         (_anniversaryKey.currentState?.hasDraft ?? false) ||
         (_lettersKey.currentState?.hasDraft ?? false);
@@ -970,6 +970,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
       syncOptions = false;
       clearFamilyTimeline();
     });
+    if (_specialComposer == MomentKind.care) unawaited(_care.refresh());
     if (next == DiaryView.history) {
       unawaited(refreshFamilyTimeline());
       _refreshOverview();
@@ -2829,6 +2830,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     '待办': '待办',
     '纪念日': '纪念日',
     '健康': '健康',
+    '照护': '照护',
     '账目': '账目',
     '购物清单': '购物清单',
     '日程': '日程',
@@ -2836,6 +2838,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   };
 
   static const _specialTypes = {
+    '照护': MomentKind.care,
     '待办': MomentKind.todo,
     '纪念日': MomentKind.anniversary,
     '未来的信': MomentKind.letter,
@@ -2858,7 +2861,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         _resetComposer();
         date = value == '约会';
         kind = date ? '日记' : value;
+        _care.clear(keepFilter: true);
       });
+      if (_specialComposer == MomentKind.care) unawaited(_care.refresh());
       if (scroll.hasClients) scroll.jumpTo(0);
     } finally {
       _leaving = false;
@@ -2877,7 +2882,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
             if (modern || !_specialTypes.containsKey(type.key))
               DropdownMenuItem(value: type.key, child: Text(type.value)),
         ],
-        onChanged: busy ? null : _changeRecordType,
+        onChanged: busy || _care.saving ? null : _changeRecordType,
       ),
     ),
   );
@@ -4852,6 +4857,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                         serverRecordsEnabled &&
                         editing == null) ...[
                       Text(switch (special) {
+                        MomentKind.care => '孩子的家长和已开启照护的长辈可见，只有记录人能修改或删除。',
                         MomentKind.todo => '仅自己可见，保存后可指派给家人。',
                         MomentKind.letter => '仅自己可见，到期后可拆阅。',
                         MomentKind.anniversary => '仅自己可见，可设置每年提醒。',
@@ -4961,6 +4967,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           return stillHere() && id != null && id == owner;
                         },
                       ),
+                    if (special == MomentKind.care) ..._care.composer(),
                     if (composing && special == null)
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

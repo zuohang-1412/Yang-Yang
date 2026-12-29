@@ -61,11 +61,13 @@ Future<TimeOfDay?> pickRecordTime(
   BuildContext context,
   TimeOfDay initial, {
   String helpText = '选择时间',
+  TransitionBuilder? builder,
 }) {
   if (Theme.of(context).platform != TargetPlatform.iOS) {
     return showTimePicker(
       context: context,
       initialTime: initial,
+      builder: builder,
       helpText: helpText,
       confirmText: '确定',
       cancelText: '取消',
@@ -79,54 +81,57 @@ Future<TimeOfDay?> pickRecordTime(
     isScrollControlled: true,
     showDragHandle: false,
     backgroundColor: Colors.white,
-    builder: (sheet) => SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(sheet),
-                  child: const Text('取消'),
-                ),
-                Expanded(
-                  child: Text(
-                    helpText,
-                    textAlign: TextAlign.center,
-                    style: Leaf.title.copyWith(fontSize: 17),
+    builder: (sheet) {
+      final content = SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheet),
+                    child: const Text('取消'),
                   ),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(sheet, selected),
-                  child: const Text('确定'),
-                ),
-              ],
-            ),
-          ),
-          Flexible(
-            child: SizedBox(
-              height: 216,
-              child: CupertinoDatePicker(
-                mode: CupertinoDatePickerMode.time,
-                use24hFormat: true,
-                initialDateTime: DateTime(
-                  2000,
-                  1,
-                  1,
-                  initial.hour,
-                  initial.minute,
-                ),
-                onDateTimeChanged: (date) =>
-                    selected = TimeOfDay.fromDateTime(date),
+                  Expanded(
+                    child: Text(
+                      helpText,
+                      textAlign: TextAlign.center,
+                      style: Leaf.title.copyWith(fontSize: 17),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheet, selected),
+                    child: const Text('确定'),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
-      ),
-    ),
+            Flexible(
+              child: SizedBox(
+                height: 216,
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat: true,
+                  initialDateTime: DateTime(
+                    2000,
+                    1,
+                    1,
+                    initial.hour,
+                    initial.minute,
+                  ),
+                  onDateTimeChanged: (date) =>
+                      selected = TimeOfDay.fromDateTime(date),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      return builder?.call(sheet, content) ?? content;
+    },
   );
 }
 

@@ -212,6 +212,8 @@ Future<void> _hit(WidgetTester t, Finder target) async {
 class _CareBoard extends _Board {
   bool enabled = true;
   bool second = true;
+  bool mine = false;
+  final changes = <String, Map<String, dynamic>>{};
   final mutations = <Map<String, dynamic>>[];
   @override
   Future<Map<String, dynamic>> send(
@@ -246,7 +248,10 @@ class _CareBoard extends _Board {
     }
     final child = (body!['ref'] as String).substring(4);
     final allowed = child == '芽芽' && second || (child == '豆豆' && enabled);
-    if (path.endsWith('/entries')) mutations.add(body);
+    if (path.endsWith('/entries')) {
+      mutations.add(body);
+      if (body['action'] != 'add') changes[body['recordId']] = body;
+    }
     final now = DateTime.now();
     return {
       'enabled': allowed,
@@ -256,23 +261,26 @@ class _CareBoard extends _Board {
       'items': [
         if (allowed)
           for (final offset in [0, 1])
-            {
-              'id': '$child-$offset',
-              'category': 'bowel',
-              'note': '第$offset次',
-              'author': '阿远',
-              'mine': false,
-              'version': '1',
-              'quantity': 0.0,
-              'unit': '',
-              'occurred': DateTime(
-                now.year,
-                now.month,
-                now.day - offset,
-                16,
-                30,
-              ).toUtc().toIso8601String(),
-            },
+            if (changes['$child-$offset']?['action'] != 'delete')
+              {
+                'id': '$child-$offset',
+                'category': 'bowel',
+                'note': changes['$child-$offset']?['note'] ?? '第$offset次',
+                'author': '阿远',
+                'mine': mine,
+                'version': changes.containsKey('$child-$offset') ? '2' : '1',
+                'quantity': 0.0,
+                'unit': '',
+                'occurred':
+                    changes['$child-$offset']?['occurred'] ??
+                    DateTime(
+                      now.year,
+                      now.month,
+                      now.day - offset,
+                      16,
+                      30,
+                    ).toUtc().toIso8601String(),
+              },
       ],
     };
   }
@@ -304,9 +312,218 @@ void main() {
       expect(find.textContaining('第0次'), findsNothing);
       await _hit(t, find.textContaining('芽芽 · 排便'));
       expect(find.textContaining('阿远'), findsWidgets);
-      for (final label in ['修改', '删除', '分享']) {
+      expect(find.text('照护详情'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('已开启照护的长辈'), findsOneWidget);
+      for (final label in ['修改记录', '删除记录', '管理分享']) {
         expect(find.text(label), findsNothing);
       }
+      await t.pumpWidget(const SizedBox());
+    });
+    Future<void> chooseChild(WidgetTester t, String name) async {
+      await _hit(t, find.text('照护孩子'));
+      expect(find.text('选择孩子'), findsOneWidget);
+      expect(find.text('果果'), findsNothing);
+      expect(find.text('全部孩子'), findsNothing);
+      await _hit(t, find.text(name).last);
+    }
+
+    Future<void> pick(WidgetTester t, String field, DateTime when) async {
+      await _hit(t, find.text(field));
+      Navigator.of(t.element(find.text('确定').last))
+          .pop(DateUtils.dateOnly(when));
+      await t.pumpAndSettle();
+      Navigator.of(t.element(find.text('确定').last))
+          .pop(TimeOfDay.fromDateTime(when));
+      await t.pumpAndSettle();
+    }
+
+    Future<_CareBoard> ownDetail(WidgetTester t) async {
+      final board = _CareBoard()
+        ..mine = true
+        ..second = false;
+      await _start(t, board);
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-yesterday'));
+      await _hit(t, find.textContaining('豆豆 · 排便'));
+      expect(find.text('照护详情'), findsOneWidget);
+      expect(find.text('第1次'), findsOneWidget);
+      expect(find.text('管理分享'), findsNothing);
+      return board;
+    }
+
+    testWidgets('本人从详情编辑，保存后详情和时光展示新内容及发生时间', (t) async {
+      final board = await ownDetail(t);
+      await _hit(t, find.text('修改记录'));
+      expect(find.text('编辑记录'), findsOneWidget);
+      expect(find.textContaining('豆豆 · 排便'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('第1次'), findsOneWidget);
+      await t.enterText(find.byType(TextField), ' ');
+      await _hit(t, find.text('保存修改'));
+      expect(find.text('请填写排便情况'), findsOneWidget);
+      expect(board.mutations, isEmpty);
+      final now = DateTime.now();
+      final before = DateTime(now.year, now.month, now.day - 2, 8, 15);
+      await pick(t, '发生时间', before);
+      await t.enterText(find.byType(TextField), '早上一次');
+      await _hit(t, find.text('保存修改'));
+      final change = board.mutations.single;
+      expect(change['recordId'], '豆豆-1');
+      expect(change['version'], '1');
+      expect(change['action'], 'edit');
+      expect(change['occurred'], before.toUtc().toIso8601String());
+      expect(find.text('照护详情'), findsOneWidget);
+      expect(find.text('早上一次'), findsOneWidget);
+      expect(find.textContaining(minuteLabel(before)), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.textContaining('豆豆 · 排便 · 早上一次'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('离开编辑页时只提示实际修改，继续编辑保留内容，放弃回到原详情', (t) async {
+      final board = await ownDetail(t);
+      await _hit(t, find.text('修改记录'));
+      await _hit(t, find.byTooltip('返回'));
+      expect(find.text('照护详情'), findsOneWidget);
+      await _hit(t, find.text('修改记录'));
+      await t.enterText(find.byType(TextField), '未保存');
+      await _hit(t, find.byTooltip('返回'));
+      await _hit(t, find.text('继续编辑'));
+      expect(find.text('未保存'), findsOneWidget);
+      await _hit(t, find.byTooltip('返回'));
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('照护详情'), findsOneWidget);
+      expect(find.text('第1次'), findsOneWidget);
+      expect(board.mutations, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('取消删除仍在照护详情，确认删除后返回时光', (t) async {
+      final board = await ownDetail(t);
+      await _hit(t, find.text('删除记录'));
+      await _hit(t, find.text('取消'));
+      expect(find.text('照护详情'), findsOneWidget);
+      expect(board.mutations, isEmpty);
+      await _hit(t, find.text('删除记录'));
+      await _hit(t, find.text('确认删除'));
+      expect(board.mutations.single['action'], 'delete');
+      expect(find.text('照护详情'), findsNothing);
+      expect(find.text('时光'), findsOneWidget);
+      expect(find.textContaining('豆豆 · 排便'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    for (final action in ['选择日期', '放弃修改', '确认删除']) {
+      testWidgets('长辈在$action时被撤权，收起整个照护页面和弹窗', (t) async {
+        final board = await ownDetail(t);
+        if (action == '确认删除') {
+          await _hit(t, find.text('删除记录'));
+          expect(find.text('确认删除'), findsOneWidget);
+        } else {
+          await _hit(t, find.text('修改记录'));
+          await t.enterText(find.byType(TextField), '未保存');
+          if (action == '选择日期') {
+            await _hit(t, find.text('发生时间'));
+            expect(find.text('确定'), findsOneWidget);
+          } else {
+            await _hit(t, find.byTooltip('返回'));
+            expect(find.text('放弃修改'), findsOneWidget);
+          }
+        }
+        board.enabled = false;
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpAndSettle();
+        expect(find.text('时光'), findsOneWidget);
+        expect(find.textContaining('豆豆'), findsNothing);
+        expect(find.text('未保存'), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('确定'), findsNothing);
+        expect(board.mutations, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('只有一个可照护孩子也可以查看选择列表，重新打开能选新加入的孩子', (t) async {
+      final board = _CareBoard()..second = false;
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      expect(find.text('豆豆'), findsOneWidget);
+      await chooseChild(t, '豆豆');
+      await _hit(t, find.text('排便'));
+      board.second = true;
+      await chooseChild(t, '芽芽');
+      await t.enterText(find.byType(TextField), '记录给芽芽');
+      await _hit(t, find.text('保存'));
+      expect(board.mutations.single['ref'], 'tie-芽芽');
+      await t.pumpWidget(const SizedBox());
+    });
+
+    for (final kind in ['排便', '饮食']) {
+      testWidgets('$kind 可以补记到昨天，在照护请求中提交所选本地时间', (t) async {
+        final board = _CareBoard()..second = false;
+        await _start(t, board);
+        await _hit(t, find.byTooltip('新建记录'));
+        await _hit(t, key('create-care'));
+        await _hit(t, find.text(kind));
+        final now = DateTime.now();
+        final yesterday = DateTime(now.year, now.month, now.day - 1, 9, 23);
+        await pick(t, '发生时间', yesterday);
+        expect(find.text(minuteLabel(yesterday)), findsOneWidget);
+        await t.enterText(
+          find.byType(TextField).first,
+          kind == '饮食' ? '90' : '上午一次',
+        );
+        await _hit(t, find.text('保存'));
+        expect(
+          board.mutations.single['occurred'],
+          yesterday.toUtc().toIso8601String(),
+        );
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+    for (final timeOpen in [false, true]) {
+      testWidgets('家长关闭权限时，连同未提交表单一起关闭${timeOpen ? '时间' : '日期'}选择器', (t) async {
+        final board = _CareBoard()..second = false;
+        await _start(t, board);
+        await _hit(t, find.byTooltip('新建记录'));
+        await _hit(t, key('create-care'));
+        await _hit(t, find.text('排便'));
+        await t.enterText(find.byType(TextField), '暂不保存');
+        await _hit(t, find.text('发生时间'));
+        if (timeOpen) await _hit(t, find.text('确定').last);
+        expect(find.text('确定'), findsOneWidget);
+        board.enabled = false;
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpAndSettle();
+        expect(find.text('确定'), findsNothing);
+        expect(find.text('暂不保存'), findsNothing);
+        expect(board.mutations, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+    testWidgets('跨夜睡眠按入睡时间记录，自动计算时长，醒来不能早于入睡', (t) async {
+      final board = _CareBoard()..second = false;
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await _hit(t, find.text('睡眠'));
+      final now = DateTime.now();
+      final start = DateTime(now.year, now.month, now.day - 2, 23, 55);
+      final end = DateTime(now.year, now.month, now.day - 1, 0, 25);
+      await pick(t, '入睡时间', start);
+      await pick(t, '醒来时间', start.subtract(const Duration(minutes: 1)));
+      await _hit(t, find.text('保存'));
+      expect(board.mutations, isEmpty);
+      expect(find.textContaining('醒来时间应晚于入睡时间'), findsOneWidget);
+      await pick(t, '醒来时间', end);
+      expect(find.text('30'), findsOneWidget);
+      await _hit(t, find.text('保存'));
+      final saved = board.mutations.single;
+      expect(saved['quantity'], 30);
+      expect(saved['occurred'], start.toUtc().toIso8601String());
       await t.pumpWidget(const SizedBox());
     });
     testWidgets('新建照护只列可用孩子，错误数量不发送，饮食由服务端署名', (t) async {
@@ -314,13 +531,28 @@ void main() {
       await _start(t, board);
       await _hit(t, find.byTooltip('新建记录'));
       await _hit(t, key('create-care'));
+      expect(find.text('新建记录'), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(key('filter-category'), findsNothing);
+      expect(
+        t
+            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+            .value,
+        '照护',
+      );
+      expect(find.textContaining('仅自己可见'), findsNothing);
       expect(find.text('果果'), findsNothing);
-      await _hit(t, find.text('芽芽'));
+      await chooseChild(t, '芽芽');
       await _hit(t, find.text('饮食'));
-      await _hit(t, find.text('保存记录'));
+      await t.enterText(find.byType(TextField).first, '0');
+      await _hit(t, find.text('保存'));
       expect(board.mutations, isEmpty);
+      expect(find.textContaining('请输入 1 至'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '90');
-      await _hit(t, find.text('保存记录'));
+      await t.pump();
+      expect(find.textContaining('请输入 1 至'), findsNothing);
+      await _hit(t, find.text('保存'));
       final body = board.mutations.single;
       expect(body['ref'], 'tie-芽芽');
       expect(body['familyId'], 'home');
@@ -328,6 +560,9 @@ void main() {
       expect(body['quantity'], 90);
       expect(body['unit'], '毫升');
       expect(body.containsKey('author'), false);
+      expect(find.text('时光'), findsOneWidget);
+      expect(find.text('芽芽'), findsOneWidget);
+      expect(find.text('保存'), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
     testWidgets('无可用孩子时，照护分类和新建均提示权限状态，恢复后重新可见', (t) async {
@@ -348,6 +583,8 @@ void main() {
       expect(find.text('饮食'), findsNothing);
       board.enabled = true;
       await _hit(t, find.text('重新核对'));
+      expect(find.text('饮食'), findsOneWidget);
+      await _hit(t, find.byTooltip('返回'));
       expect(find.textContaining('豆豆 · 排便'), findsOneWidget);
       expect(board.mutations, isEmpty);
       await t.pumpWidget(const SizedBox());
@@ -357,7 +594,7 @@ void main() {
       await _start(t, board);
       await _hit(t, find.byTooltip('新建记录'));
       await _hit(t, key('create-care'));
-      await _hit(t, find.text('芽芽'));
+      await chooseChild(t, '芽芽');
       await _hit(t, find.text('排便'));
       await t.enterText(find.byType(TextField), '未填完');
       board.enabled = false;
@@ -377,7 +614,7 @@ void main() {
       await _start(t, board);
       await _hit(t, find.byTooltip('新建记录'));
       await _hit(t, key('create-care'));
-      await _hit(t, find.text('豆豆'));
+      await chooseChild(t, '豆豆');
       await _hit(t, find.text('排便'));
       await t.enterText(find.byType(TextField), '待提交');
       board.enabled = false;
@@ -385,12 +622,109 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('豆豆'), findsNothing);
       expect(find.textContaining('芽芽 · 排便'), findsOneWidget);
-      expect(find.text('保存记录'), findsNothing);
+      expect(find.text('保存'), findsNothing);
       expect(board.mutations, isEmpty);
       board.enabled = true;
       await t.pump(const Duration(seconds: 6));
       await t.pumpAndSettle();
       expect(find.textContaining('豆豆 · 排便'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('照护页返回保留原有孩子筛选，不把草稿当成已保存记录', (t) async {
+      final board = _CareBoard();
+      await _start(t, board);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-care'));
+      await _hit(t, find.byTooltip('按孩子'));
+      await _hit(t, find.text('芽芽'));
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await chooseChild(t, '豆豆');
+      await _hit(t, find.text('排便'));
+      await t.enterText(find.byType(TextField), '未填完');
+      await _hit(t, find.byTooltip('返回'));
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('芽芽'), findsOneWidget);
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(board.mutations, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('新建页可以从日记切到照护，唯一孩子直接选中，放弃或保留草稿', (t) async {
+      final board = _CareBoard()..second = false;
+      await _start(t, board);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-diary'));
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, key('sharing-sent'));
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-diary'));
+      Future<void> changeType(String label) async {
+        await _hit(t, find.byType(DropdownButton<String>));
+        await _hit(t, find.text(label).last);
+      }
+
+      await changeType('照护');
+      expect(find.text('豆豆'), findsOneWidget);
+      await _hit(t, find.text('排便'));
+      await t.enterText(find.byType(TextField), '未保存的排便');
+      await changeType('日记');
+      await _hit(t, find.text('继续编辑'));
+      expect(find.text('未保存的排便'), findsOneWidget);
+      await changeType('日记');
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('未保存的排便'), findsNothing);
+      await changeType('照护');
+      await _hit(t, find.text('睡眠'));
+      await t.enterText(find.byType(TextField), '35');
+      await _hit(t, find.byTooltip('返回'));
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('我分享的'), findsOneWidget);
+      expect(find.text('日记'), findsOneWidget);
+      expect(board.mutations, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('更换孩子或照护类型不能带入前一份输入，窄屏也能保存', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 620));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final board = _CareBoard();
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await chooseChild(t, '豆豆');
+      await _hit(t, find.text('饮食'));
+      await t.enterText(find.byType(TextField).first, '90');
+      await _hit(t, find.text('睡眠'));
+      await _hit(t, find.text('继续编辑'));
+      expect(find.text('90'), findsOneWidget);
+      await _hit(t, find.text('睡眠'));
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('90'), findsNothing);
+      await t.enterText(find.byType(TextField), '30');
+      await chooseChild(t, '芽芽');
+      await _hit(t, find.text('放弃修改'));
+      expect(find.text('30'), findsNothing);
+      await t.enterText(find.byType(TextField), '40');
+      await _hit(t, find.text('保存'));
+      expect(board.mutations.single['ref'], 'tie-芽芽');
+      expect(board.mutations.single['category'], 'sleep');
+      expect(board.mutations.single['quantity'], 40);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('照护表单在应用离开前台后清空，不把未提交内容写入记录', (t) async {
+      final board = _CareBoard()..second = false;
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await _hit(t, find.text('排便'));
+      await t.enterText(find.byType(TextField), '待保存');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('待保存'), findsNothing);
+      expect(find.text('排便'), findsOneWidget);
+      expect(board.mutations, isEmpty);
       await t.pumpWidget(const SizedBox());
     });
   }, skip: !serverRecordsEnabled);

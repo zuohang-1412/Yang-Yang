@@ -1006,6 +1006,7 @@ final class BasicCareChange {
     required this.requestId,
     required this.recordId,
     required this.version,
+    this.occurred = '',
     required this.revision,
   });
   final String familyId;
@@ -1019,6 +1020,7 @@ final class BasicCareChange {
   final String requestId;
   final String recordId;
   final String version;
+  final String occurred;
   final int revision;
   factory BasicCareChange.fromJson(Map<String, dynamic> data) =>
       BasicCareChange(
@@ -1033,6 +1035,7 @@ final class BasicCareChange {
         requestId: data['requestId'] as String,
         recordId: data['recordId'] as String,
         version: data['version'] as String,
+        occurred: (data['occurred'] ?? '') as String,
         revision: data['revision'] as int,
       );
   Map<String, dynamic> toJson() => {
@@ -1047,6 +1050,7 @@ final class BasicCareChange {
     'requestId': requestId,
     'recordId': recordId,
     'version': version,
+    'occurred': occurred,
     'revision': revision,
   };
 }

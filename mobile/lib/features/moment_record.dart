@@ -162,23 +162,29 @@ Widget recordAction(
   ),
 );
 
-Future<bool> confirmDiscardRecord(BuildContext context) async =>
+Future<bool> confirmDiscardRecord(
+  BuildContext context, {
+  ValueChanged<Route<dynamic>>? onShown,
+}) async =>
     await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('放弃未保存的修改？'),
-        content: const Text('离开后，本次未保存的输入会丢失。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('继续编辑'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('放弃修改'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        onShown?.call(ModalRoute.of(ctx)!);
+        return AlertDialog(
+          title: const Text('放弃未保存的修改？'),
+          content: const Text('离开后，本次未保存的输入会丢失。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('继续编辑'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('放弃修改'),
+            ),
+          ],
+        );
+      },
     ) ??
     false;
 
@@ -208,10 +214,30 @@ class _RecordEditPageState<T> extends State<RecordEditPage<T>> {
   bool saving = false, leaving = false;
   String? error;
 
+  Route<dynamic>? _discardDialog;
+
+  @override
+  void dispose() {
+    // The source record can disappear while confirmation is still on top.
+    final dialog = _discardDialog;
+    if (dialog != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (dialog.isActive) dialog.navigator?.removeRoute(dialog);
+      });
+    }
+    super.dispose();
+  }
+
   Future<void> back() async {
     if (saving || leaving) return;
     leaving = true;
-    final discard = !widget.hasDraft() || await confirmDiscardRecord(context);
+    final discard =
+        !widget.hasDraft() ||
+        await confirmDiscardRecord(
+          context,
+          onShown: (route) => _discardDialog = route,
+        );
+    _discardDialog = null;
     if (mounted && discard && ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop(context);
     }
