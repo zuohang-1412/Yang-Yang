@@ -1,3 +1,4 @@
+import CoreLocation
 import HealthKit
 import Speech
 import Vision
@@ -17,6 +18,7 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private var point = SinglePoint()
   private var drawingReply: FlutterResult?
 
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
@@ -659,6 +661,7 @@ import UserNotifications
           center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
             DispatchQueue.main.async { result(allowed) }
           }
+        case "onePoint": self.point.read(result)
         case "clearAppointment":
           center.removePendingNotificationRequests(withIdentifiers: ["appointment"])
           center.removeDeliveredNotifications(withIdentifiers: ["appointment"])
@@ -965,4 +968,67 @@ private func renderGrowth(_ images: [FlutterStandardTypedData], _ music: Data) t
   guard done.wait(timeout: .now() + 8) == .success else { export.cancelExport(); throw invalid }
   guard export.status == .completed else { throw invalid }
   return try Data(contentsOf: output)
+}
+
+private final class SinglePoint: NSObject, CLLocationManagerDelegate {
+  private var manager: CLLocationManager?
+  private var reply: FlutterResult?
+  private var requested = false
+
+  func read(_ result: @escaping FlutterResult) {
+    finish(nil)
+    reply = result
+    let source = CLLocationManager()
+    manager = source
+    source.delegate = self
+    source.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    NotificationCenter.default.addObserver(self, selector: #selector(resumePoint),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(stop),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+      if self?.manager === source { self?.finish(nil) }
+    }
+    if source.authorizationStatus == .notDetermined { source.requestWhenInUseAuthorization() }
+    else { locationManagerDidChangeAuthorization(source) }
+  }
+
+  @objc private func resumePoint() {
+    if let source = manager { locationManagerDidChangeAuthorization(source) }
+  }
+
+  @objc private func stop() { finish(nil) }
+
+  private func finish(_ value: [Double]?) {
+    NotificationCenter.default.removeObserver(self)
+    manager?.delegate = nil
+    manager?.stopUpdatingLocation()
+    manager = nil
+    requested = false
+    let callback = reply
+    reply = nil
+    callback?(value)
+  }
+
+  func locationManagerDidChangeAuthorization(_ source: CLLocationManager) {
+    guard source === manager else { return }
+    switch source.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways:
+      if !requested && UIApplication.shared.applicationState == .active {
+        requested = true
+        source.requestLocation()
+      }
+    case .notDetermined: break
+    default: finish(nil)
+    }
+  }
+
+  func locationManager(_ source: CLLocationManager, didFailWithError error: Error) {
+    if source === manager { finish(nil) }
+  }
+
+  func locationManager(_ source: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    guard source === manager else { return }
+    finish(locations.last.map { [$0.coordinate.latitude, $0.coordinate.longitude] })
+  }
 }

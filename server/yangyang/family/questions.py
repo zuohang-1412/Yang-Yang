@@ -8,7 +8,7 @@ from uuid import UUID
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from yangyang.children.eligibility import independent_adults
 from yangyang.identity.api import DB, Current, lock_self
@@ -18,6 +18,8 @@ from yangyang.identity.schema import Model, Problem
 
 from .models import (
     Appointment,
+    CheckIn,
+    CheckInAudit,
     CoupleNote,
     CoupleWish,
     DailyChoice,
@@ -684,3 +686,123 @@ def appointment(body: AppointmentEdit, current: Current, db: DB) -> AppointmentB
     )
     db.commit()
     return board
+
+
+class CheckInEdit(PhotoScope):
+    relation: UUID
+    request_id: UUID
+    action: Literal["read", "send", "cancel"]
+    kind: Literal["arrival", "departure"]
+    point: str = Field(
+        max_length=24,
+        pattern=r"^$|^-?([0-8]?\d\.\d{4}|90\.0000),-?(1[0-7]\d\.\d{4}|\d?\d\.\d{4}|180\.0000)$",
+    )
+
+
+class CheckInItem(Model):
+    point: str
+    ticket: UUID
+    mine: bool
+    kind: str
+    sent: int
+    visible: bool
+    remaining: int
+
+
+class CheckInBoard(Model):
+    items: list[CheckInItem]
+
+
+@router.post("/check-in", operation_id="manualCheckIn")
+def check_in(
+    body: CheckInEdit, current: Current, db: DB, request: Request, response: Response
+) -> CheckInBoard:
+    response.headers["Cache-Control"] = "no-store"
+    relation, _, me, peer, _, _ = context(body, current, db)
+    denied = HTTPException(403, "partner_unavailable")
+    if body.relation != relation:
+        raise denied
+    box = AESGCM(hmac.digest(request.app.state.key, b"manual-check-in-v1", "sha256"))
+    now = appointment_now()
+    ticket = body.request_id
+
+    def binding(item):
+        if {item.author, item.recipient} != {me, peer}:
+            raise denied
+        return f"{relation}/{item.ticket}/{item.author}/{item.recipient}/{item.sent}".encode()
+
+    def unpack(item):
+        return box.decrypt(item.payload[:12], item.payload[12:], binding(item))
+
+    def audit():
+        db.add(CheckInAudit(relation=relation, ticket=ticket, actor=me, event=body.action, at=now))
+
+    row = db.get(CheckIn, (relation, ticket))
+    if body.action == "send":
+        payload = bytes([body.kind == "arrival"]) + hmac.digest(
+            request.app.state.key, ticket.bytes + body.point.encode(), "sha256"
+        )
+        if row:
+            if row.author != me or unpack(row) != payload:
+                raise HTTPException(409, "check_in_changed")
+        else:
+            row = CheckIn(
+                relation=relation, ticket=ticket, author=me, recipient=peer, sent=now, stopped=False
+            )
+            nonce = os.urandom(12)
+            if body.point:
+                iv = os.urandom(12)
+                row.location = iv + box.encrypt(iv, body.point.encode(), binding(row) + b"/point")
+            row.payload = nonce + box.encrypt(nonce, payload, binding(row))
+            db.add(row)
+            audit()
+    elif body.action == "cancel":
+        if not row:
+            raise denied
+        binding(row)
+        if not row.stopped:
+            row.location = None
+            row.stopped = True
+            audit()
+    db.flush()
+    db.execute(
+        update(CheckIn)
+        .where(
+            CheckIn.relation == relation, CheckIn.sent <= now - 900, CheckIn.location.is_not(None)
+        )
+        .values(location=None)
+    )
+    items = []
+    recent = (
+        select(CheckIn.ticket)
+        .where(CheckIn.relation == relation)
+        .order_by(CheckIn.sent.desc(), CheckIn.ticket)
+        .limit(30)
+    )
+    for item in db.scalars(
+        select(CheckIn)
+        .where(CheckIn.ticket.in_(recent) | CheckIn.location.is_not(None))
+        .where(CheckIn.relation == relation)
+        .order_by(CheckIn.sent.desc(), CheckIn.ticket)
+    ):
+        arrival = unpack(item)[0]
+        attached = item.location
+        left = max(0, item.sent + 900 - now) if attached and not item.stopped else 0
+        if len(items) < 30 or left:
+            items.append(
+                CheckInItem(
+                    ticket=item.ticket,
+                    mine=item.author == me,
+                    kind="arrival" if arrival else "departure",
+                    sent=item.sent,
+                    point=box.decrypt(
+                        attached[:12], attached[12:], binding(item) + b"/point"
+                    ).decode()
+                    if left
+                    else "",
+                    visible=left > 0,
+                    remaining=left,
+                )
+            )
+    db.commit()
+    return CheckInBoard(items=items)

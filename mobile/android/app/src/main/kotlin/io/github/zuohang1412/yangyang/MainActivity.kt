@@ -13,6 +13,41 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    private var pointReply: MethodChannel.Result? = null
+    private var signal: android.os.CancellationSignal? = null
+
+    private fun finishPoint(value: List<Double>? = null) {
+        val reply = pointReply
+        pointReply = null
+        signal?.cancel()
+        signal = null
+        reply?.success(value)
+    }
+
+    override fun onStop() {
+        finishPoint()
+        super.onStop()
+    }
+
+    private fun onePoint() {
+        val pending = pointReply ?: return
+        val manager = getSystemService(android.location.LocationManager::class.java)
+        val provider = if (Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled("fused"))
+            "fused" else android.location.LocationManager.NETWORK_PROVIDER
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != 0 ||
+            !manager.isProviderEnabled(provider)) return finishPoint()
+        try {
+            val stop = android.os.CancellationSignal()
+            signal = stop
+            androidx.core.location.LocationManagerCompat.getCurrentLocation(
+                manager, provider, stop, androidx.core.content.ContextCompat.getMainExecutor(this)
+            ) { point ->
+                if (pending === pointReply) finishPoint(point?.let { listOf(it.latitude, it.longitude) })
+            }
+            window.decorView.postDelayed({ if (pending === pointReply) finishPoint() }, 15000)
+        } catch (_: RuntimeException) { finishPoint() }
+    }
+
     private var healthReply: MethodChannel.Result? = null
 
     @android.annotation.TargetApi(34)
@@ -167,6 +202,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
+        if (code == 817) onePoint()
         if (code == 754) {
             if (grants.singleOrNull() == 0) launchDrawingCamera() else finishDrawing(false, true)
         }
@@ -478,6 +514,13 @@ class MainActivity : FlutterFragmentActivity() {
                         call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
                     "courseRegistrations" -> result.success(CourseAlarms(this).registrations())
                     "courseReminders" -> result.success(CourseAlarms(this).pending())
+                    "onePoint" -> {
+                        finishPoint()
+                        pointReply = result
+                        val permission = android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        if (checkSelfPermission(permission) == 0) onePoint()
+                        else requestPermissions(arrayOf(permission), 817)
+                    }
                     "clearAppointment" -> { AppointmentAlerts(this).clear(); result.success(null) }
                     "appointmentStatus" -> result.success(AppointmentAlerts(this).status())
                     "showAppointment" -> result.success(AppointmentAlerts(this).submit(

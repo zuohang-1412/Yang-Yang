@@ -283,3 +283,25 @@ class Appointment(Base):
     revision: Mapped[int]
     author_sent: Mapped[bool]
     recipient_sent: Mapped[bool]
+
+
+class CheckIn(Base):
+    __tablename__ = "check_in"
+    relation: Mapped[UUID] = mapped_column(primary_key=True)
+    ticket: Mapped[UUID] = mapped_column(primary_key=True)
+    author: Mapped[UUID]
+    recipient: Mapped[UUID]
+    sent: Mapped[int]
+    payload: Mapped[bytes]
+    stopped: Mapped[bool]
+    location: Mapped[bytes | None]
+
+
+class CheckInAudit(Base):
+    __tablename__ = "check_in_audit"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    relation: Mapped[UUID]
+    ticket: Mapped[UUID]
+    actor: Mapped[UUID]
+    event: Mapped[str]
+    at: Mapped[int]

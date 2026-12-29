@@ -2202,6 +2202,93 @@ final class ChatEligibility {
   Map<String, dynamic> toJson() => {'owner': owner, 'eligible': eligible};
 }
 
+final class CheckInBoard {
+  const CheckInBoard({required this.items});
+  final List<CheckInItem> items;
+  factory CheckInBoard.fromJson(Map<String, dynamic> data) => CheckInBoard(
+    items: (data['items'] as List)
+        .map((item) => CheckInItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CheckInEdit {
+  const CheckInEdit({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.requestId,
+    required this.action,
+    required this.kind,
+    required this.point,
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final String requestId;
+  final String action;
+  final String kind;
+  final String point;
+  factory CheckInEdit.fromJson(Map<String, dynamic> data) => CheckInEdit(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    relation: data['relation'] as String,
+    requestId: data['requestId'] as String,
+    action: data['action'] as String,
+    kind: data['kind'] as String,
+    point: data['point'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'requestId': requestId,
+    'action': action,
+    'kind': kind,
+    'point': point,
+  };
+}
+
+final class CheckInItem {
+  const CheckInItem({
+    required this.point,
+    required this.ticket,
+    required this.mine,
+    required this.kind,
+    required this.sent,
+    required this.visible,
+    required this.remaining,
+  });
+  final String point;
+  final String ticket;
+  final bool mine;
+  final String kind;
+  final int sent;
+  final bool visible;
+  final int remaining;
+  factory CheckInItem.fromJson(Map<String, dynamic> data) => CheckInItem(
+    point: data['point'] as String,
+    ticket: data['ticket'] as String,
+    mine: data['mine'] as bool,
+    kind: data['kind'] as String,
+    sent: data['sent'] as int,
+    visible: data['visible'] as bool,
+    remaining: data['remaining'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'point': point,
+    'ticket': ticket,
+    'mine': mine,
+    'kind': kind,
+    'sent': sent,
+    'visible': visible,
+    'remaining': remaining,
+  };
+}
+
 final class CheckedChild {
   const CheckedChild({
     required this.childRef,
@@ -15498,6 +15585,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/appointment',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CheckInBoard> manualCheckIn(CheckInEdit body, String token) async {
+    return CheckInBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/check-in',
         body: body.toJson(),
         token: token,
       ),

@@ -3012,6 +3012,127 @@
         "title": "ChatEligibility",
         "type": "object"
       },
+      "CheckInBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CheckInBoard",
+        "type": "object"
+      },
+      "CheckInEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "send",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "arrival",
+              "departure"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member": {
+            "format": "uuid",
+            "title": "Member",
+            "type": "string"
+          },
+          "point": {
+            "maxLength": 24,
+            "pattern": "^$|^-?([0-8]?\\d\\.\\d{4}|90\\.0000),-?(1[0-7]\\d\\.\\d{4}|\\d?\\d\\.\\d{4}|180\\.0000)$",
+            "title": "Point",
+            "type": "string"
+          },
+          "relation": {
+            "format": "uuid",
+            "title": "Relation",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "member",
+          "relation",
+          "requestId",
+          "action",
+          "kind",
+          "point"
+        ],
+        "title": "CheckInEdit",
+        "type": "object"
+      },
+      "CheckInItem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "point": {
+            "title": "Point",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "ticket": {
+            "format": "uuid",
+            "title": "Ticket",
+            "type": "string"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "point",
+          "ticket",
+          "mine",
+          "kind",
+          "sent",
+          "visible",
+          "remaining"
+        ],
+        "title": "CheckInItem",
+        "type": "object"
+      },
       "CheckedChild": {
         "additionalProperties": false,
         "properties": {
@@ -35260,6 +35381,79 @@
           }
         ],
         "summary": "Appointment"
+      }
+    },
+    "/v1/questions/check-in": {
+      "post": {
+        "operationId": "manualCheckIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check In"
       }
     },
     "/v1/questions/choose": {
