@@ -1,3 +1,5 @@
+import 'ledger_panel.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -359,6 +361,12 @@ class _ExpensesState extends State<Expenses> {
                 onChanged: saving || busy ? null : toggle,
               ),
               if (foreground && !busy) ...[
+                LedgerPanel(
+                  widget.repo,
+                  widget.owner,
+                  masked,
+                  key: ValueKey(widget.owner),
+                ),
                 for (final item in inbox)
                   ExpansionTile(
                     key: ValueKey(item.receipt),
