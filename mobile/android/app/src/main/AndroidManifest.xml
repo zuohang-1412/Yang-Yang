@@ -31,6 +31,10 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/drawing_paths"/>
         </provider>
         <service android:name=".DailyJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <receiver android:name=".HomeSummary" android:exported="false" android:label="秧秧 · 今日待办或纪念日">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/home_summary"/>
+        </receiver>
         <receiver android:name=".AppointmentAlarm" android:exported="false" />
         <receiver android:name=".CourseAlarm" android:exported="false" />
         <activity

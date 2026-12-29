@@ -18,6 +18,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         val id = intent.getStringExtra("openEntry")
         if (id == entryId) openedEntry = id
     }
@@ -283,6 +284,22 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/home")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "active" -> result.success(HomeSummary.active(this))
+                    "take" -> {
+                        val kind = intent.getStringExtra("homeSummary")
+                        intent.removeExtra("homeSummary")
+                        result.success(kind)
+                    }
+                    "publish" -> {
+                        HomeSummary.publish(this, call.arguments as Map<*, *>)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         if (firstEngine.getAndSet(false)) {
             for (name in listOf("growth-render", "growth-preview")) File(cacheDir, name).deleteRecursively()
         }

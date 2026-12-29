@@ -109,7 +109,11 @@ class YangYangApp extends ConsumerWidget {
           nav?.popUntil((route) => route.isFirst);
           router.go('/');
         },
-        child: ForegroundHost(unlocked: () => !back.blocked, child: child!),
+        child: ForegroundHost(
+          navigator: router.routerDelegate.navigatorKey,
+          unlocked: () => !back.blocked,
+          child: child!,
+        ),
       ),
       debugShowCheckedModeBanner: false,
       theme: yangTheme(),

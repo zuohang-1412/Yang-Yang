@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>yangyang-home</string>
+			</array>
+		</dict>
+	</array>
+
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>仅在你点选报平安位置时获取一次，预览确认后才分享给伴侣。</string>
     <key>NSHealthShareUsageDescription</key>
