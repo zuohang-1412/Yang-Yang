@@ -16,6 +16,7 @@ from yangyang.family import (
     assistance,  # noqa: F401
     backups,  # noqa: F401
     child_works,  # noqa: F401
+    collaboration,  # noqa: F401
     elder_models,  # noqa: F401
     elder_web,  # noqa: F401
     excerpts,  # noqa: F401

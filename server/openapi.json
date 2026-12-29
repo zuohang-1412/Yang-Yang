@@ -120,6 +120,113 @@
         "title": "AdjustmentReceipt",
         "type": "object"
       },
+      "AlbumAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "entry": {
+            "default": "",
+            "title": "Entry",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Message",
+            "type": "string"
+          },
+          "position": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "reader": {
+            "default": "",
+            "title": "Reader",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "default": 0,
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Rights",
+            "type": "integer"
+          },
+          "room": {
+            "default": "",
+            "title": "Room",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "album"
+        ],
+        "title": "AlbumAction",
+        "type": "object"
+      },
+      "AlbumBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumRoom"
+            },
+            "title": "Rooms",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "sources",
+          "rooms",
+          "image"
+        ],
+        "title": "AlbumBoard",
+        "type": "object"
+      },
       "AlbumContact": {
         "additionalProperties": false,
         "properties": {
@@ -163,6 +270,99 @@
           "revoked"
         ],
         "title": "AlbumContact",
+        "type": "object"
+      },
+      "AlbumEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumNote"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "entry": {
+            "title": "Entry",
+            "type": "string"
+          },
+          "liked": {
+            "title": "Liked",
+            "type": "boolean"
+          },
+          "likes": {
+            "title": "Likes",
+            "type": "integer"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entry",
+          "mine",
+          "liked",
+          "likes",
+          "comments"
+        ],
+        "title": "AlbumEntry",
+        "type": "object"
+      },
+      "AlbumNote": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AlbumNote",
+        "type": "object"
+      },
+      "AlbumRoom": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "title": "Rights",
+            "type": "integer"
+          },
+          "room": {
+            "title": "Room",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "revision",
+          "reader",
+          "admin",
+          "rights",
+          "entries"
+        ],
+        "title": "AlbumRoom",
         "type": "object"
       },
       "AllowMedicine": {
@@ -24576,6 +24776,69 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/v1/collaboration": {
+      "post": {
+        "operationId": "collaboration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Collaboration"
       }
     },
     "/v1/content": {
