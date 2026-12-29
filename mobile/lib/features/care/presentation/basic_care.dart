@@ -216,10 +216,10 @@ class _CarePermissionsState extends ConsumerState<CarePermissionsPage>
     final b = board;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('照护权限'),
+        title: const Text('长辈照护权限'),
         actions: [
           IconButton(
-            tooltip: '刷新照护权限',
+            tooltip: '刷新长辈照护权限',
             onPressed: writing || !current ? null : () => load(),
             icon: const Icon(Icons.refresh),
           ),

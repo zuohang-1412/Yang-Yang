@@ -93,7 +93,9 @@ void main() {
 
   testWidgets('家长按孩子和长辈确认开关，取消无提交', (t) async {
     await open(t);
-    expect(find.text('照护权限'), findsOneWidget);
+    expect(find.text('长辈照护权限'), findsOneWidget);
+    expect(find.byTooltip('刷新长辈照护权限'), findsOneWidget);
+    expect(find.text('照护权限'), findsNothing);
     for (final title in ['记一笔', '排便', '照护记录', '上午一次']) {
       expect(find.textContaining(title), findsNothing);
     }
