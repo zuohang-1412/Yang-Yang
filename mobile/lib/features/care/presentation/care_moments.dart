@@ -45,8 +45,7 @@ class _CareTimeline {
   bool _writing = false, _disabled = false, _ready = false;
   String? _error;
   Route<dynamic>? _dialog;
-  _CareEntry? _detail;
-  _CareChild? _dialogChild;
+  _CareEntry? _deleting;
   bool get hasChildren => _children.isNotEmpty;
   _CareKey? _draftChild;
   String? _draftKind;
@@ -90,8 +89,7 @@ class _CareTimeline {
   void _dismiss() {
     final route = _dialog;
     _dialog = null;
-    _dialogChild = null;
-    _detail = null;
+    _deleting = null;
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
   }
 
@@ -186,20 +184,15 @@ class _CareTimeline {
         }
         next[key] = (key: key, label: label, board: b);
       }
-      final detail = _detail;
-      final target = _dialogChild;
+      final target = _deleting;
       bool changed(_CareChild c) =>
           next[c.key]?.board.revision != c.board.revision ||
           next[c.key]?.label != c.label;
       if (_dialog != null &&
-          ((target == null ? _children.values.any(changed) : changed(target)) ||
-              (detail != null &&
-                  next[detail.child.key]?.board.items.any(
-                        (r) =>
-                            r.id == detail.row.id &&
-                            r.version == detail.row.version,
-                      ) !=
-                      true))) {
+          (target == null
+              ? _children.values.any(changed)
+              : changed(target.child) ||
+                    !_canEdit(next[target.child.key], target.row))) {
         _dismiss();
       }
       final draft = _children[_draftChild];
@@ -265,15 +258,15 @@ class _CareTimeline {
     }
   }
 
-  Future<T?> _show<T>(Widget child, {_CareChild? target}) async {
+  Future<T?> _show<T>(Widget child, {_CareEntry? deleting}) async {
     if (!_active || _dialog != null) return null;
     final route = DialogRoute<T>(context: host.context, builder: (_) => child);
     _dialog = route;
-    _dialogChild = target;
+    _deleting = deleting;
     final result = await Navigator.of(host.context).push(route);
     if (!identical(_dialog, route) || !_active) return null;
     _dialog = null;
-    _dialogChild = null;
+    _deleting = null;
     return result;
   }
 
@@ -409,107 +402,160 @@ class _CareTimeline {
       yield const SizedBox(height: 16);
       yield _CareEditor(
         key: _editor,
-        child: child.label,
         kind: kind,
         row: null,
         saving: _writing,
-        onCreate: (data) => _write(child, kind, data: data),
+        onSubmit: (data) => _write(child, kind, data: data),
       );
     }
   }
 
-  Widget card(_CareEntry item, bool locked) => Card(
-    margin: const EdgeInsets.only(bottom: 10),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: Leaf.line),
+  Widget card(_CareEntry item, bool locked) => RecordLink(
+    key: ValueKey(('care', item.child.key, item.row.category, item.row.id)),
+    identity: (
+      host.owner,
+      item.child.board.revision,
+      item.child.label,
+      item.row.mine,
     ),
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-      leading: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: MomentKind.care.tint,
-          borderRadius: BorderRadius.circular(11),
+    row: (open) => Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Leaf.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: MomentKind.care.tint,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Icon(
+            _careIcons[item.row.category],
+            size: 19,
+            color: MomentKind.care.tone,
+            semanticLabel: '照护',
+          ),
         ),
-        child: Icon(
-          _careIcons[item.row.category],
-          size: 19,
-          color: MomentKind.care.tone,
-          semanticLabel: '照护',
+        title: Text(
+          '${item.title} · ${item.description}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Leaf.title.copyWith(fontSize: 16),
         ),
+        subtitle: Text(
+          '${_timeOf(item.date)}　记录人 · ${item.row.author}',
+          style: Leaf.caption,
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          size: 18,
+          color: Leaf.soft,
+        ),
+        onTap: locked || _writing ? null : open,
       ),
-      title: Text(
-        '${item.title} · ${item.description}',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: Leaf.title.copyWith(fontSize: 16),
-      ),
-      subtitle: Text(
-        '${_timeOf(item.date)}　记录人 · ${item.row.author}',
-        style: Leaf.caption,
-      ),
-      trailing: const Icon(
-        Icons.chevron_right_rounded,
-        size: 18,
-        color: Leaf.soft,
-      ),
-      onTap: locked || _writing ? null : () => _open(item),
     ),
+    detail: (_) => _detailPage(item, locked || _writing),
   );
 
-  Future<void> _open(_CareEntry item) async {
-    _detail = item;
-    final action = await _show<String>(
+  Widget _detailPage(_CareEntry item, bool locked) {
+    final row = item.row;
+    final sleep = row.category == 'sleep';
+    return RecordPage(
+      kind: MomentKind.care,
+      title: item.title,
+      date: sleep
+          ? [
+              '入睡　${minuteLabel(item.date)}',
+              if (row.quantity > 0)
+                '醒来　${minuteLabel(item.date.add(Duration(minutes: row.quantity.toInt())))}',
+            ].join('\n')
+          : minuteLabel(item.date),
+      shared: true,
+      visibility: '孩子的家长和已开启照护的长辈可见',
+      subject: '记录人 · ${row.author}',
+      actions: row.mine
+          ? Row(
+              children: [
+                RecordLink.edit(
+                  identity: row.version,
+                  locked: locked,
+                  page: () => _editPage(item),
+                ),
+                recordAction(
+                  '删除记录',
+                  () => _delete(item),
+                  danger: true,
+                  locked: locked,
+                ),
+              ],
+            )
+          : null,
+      children: [
+        Text(item.amount, style: Leaf.title),
+        if (row.category == 'food' && row.note.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(row.note),
+        ],
+      ],
+    );
+  }
+
+  Widget _editPage(_CareEntry item) {
+    final key = GlobalKey<_CareEditorState>();
+    return RecordEditPage<_CareValues>(
+      kind: MomentKind.care,
+      hint: '${item.title} · 孩子的家长和已开启照护的长辈可见',
+      hasDraft: () => key.currentState?.hasDraft ?? false,
+      fields: (save) => _CareEditor(
+        key: key,
+        row: item.row,
+        kind: item.row.category,
+        onSubmit: save,
+      ),
+      onSave: (values) =>
+          _write(item.child, item.row.category, row: item.row, data: values),
+    );
+  }
+
+  bool _canEdit(_CareChild? child, BasicCareItem row) =>
+      child != null &&
+      child.board.items.any(
+        (r) =>
+            r.mine &&
+            r.id == row.id &&
+            r.category == row.category &&
+            r.version == row.version,
+      );
+
+  Future<void> _delete(_CareEntry item) async {
+    final ok = await _show<bool>(
       AlertDialog(
-        title: Text(item.title),
-        scrollable: true,
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(item.description),
-            const SizedBox(height: 12),
-            Text(
-              item.row.category == 'sleep' && item.row.quantity > 0
-                  ? '入睡　${minuteLabel(item.date)}\n醒来　${minuteLabel(item.date.add(Duration(minutes: item.row.quantity.toInt())))}\n记录人 · ${item.row.author}'
-                  : '${minuteLabel(item.date)}　记录人 · ${item.row.author}',
-              style: Leaf.caption,
-            ),
-          ],
-        ),
+        title: Text('删除这条${_careTitles[item.row.category]}记录？'),
+        content: Text('删除后，其他家人也将看不到你为${item.child.label}填写的这条记录。'),
         actions: [
-          if (item.row.mine) ...[
-            TextButton(
-              onPressed: () => Navigator.pop(host.context, 'delete'),
-              child: const Text('删除'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(host.context, 'edit'),
-              child: const Text('修改'),
-            ),
-          ],
           TextButton(
             onPressed: () => Navigator.pop(host.context),
-            child: const Text('关闭'),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(host.context, true),
+            child: const Text('确认删除'),
           ),
         ],
       ),
-      target: item.child,
+      deleting: item,
     );
-    if (action != null && item.row.mine) {
-      await _write(
-        item.child,
-        item.row.category,
-        row: item.row,
-        remove: action == 'delete',
-      );
+    if (ok == true) {
+      await _write(item.child, item.row.category, row: item.row, remove: true);
     }
-    _detail = null;
   }
 
-  Future<void> _write(
+  Future<String?> _write(
     _CareChild c,
     String kind, {
     BasicCareItem? row,
@@ -517,36 +563,12 @@ class _CareTimeline {
     bool remove = false,
   }) async {
     final key = c.key;
+    const changed = '权限或记录已变化，请刷新后核对。';
     bool allowed() =>
-        _active && _children[key]?.board.revision == c.board.revision;
-    if (!allowed() || _writing) return;
-    if (remove) {
-      final ok = await _show<bool>(
-        AlertDialog(
-          title: Text('删除这条${_careTitles[kind]}记录？'),
-          content: Text('删除后，其他家人也将看不到你为${c.label}填写的这条记录。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(host.context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(host.context, true),
-              child: const Text('确认删除'),
-            ),
-          ],
-        ),
-        target: c,
-      );
-      if (ok != true) return;
-    } else if (data == null) {
-      data = await _show<_CareValues>(
-        _CareEditor(kind: kind, row: row, child: c.label),
-        target: c,
-      );
-      if (data == null) return;
-    }
-    if (!allowed()) return;
+        _active &&
+        _children[key]?.board.revision == c.board.revision &&
+        (row == null || _canEdit(_children[key], row));
+    if (!allowed() || _writing) return changed;
     final body = BasicCareChange(
       familyId: key.family,
       ref: key.ref,
@@ -580,7 +602,7 @@ class _CareTimeline {
         }
         return api.changeBasicCare(body, t);
       });
-      if (!allowed() || ticket != _generation) return;
+      if (!allowed() || ticket != _generation) return changed;
       if (!b.enabled || b.revision != c.board.revision) {
         throw const ApiFailure('care_changed');
       }
@@ -606,19 +628,24 @@ class _CareTimeline {
           );
         }
       }
+      return null;
     } catch (e) {
-      if (!host.mounted || !_active || ticket != _generation) return;
-      _children.remove(key);
-      if (selected == key) selected = null;
+      if (!host.mounted || !_active || ticket != _generation) return changed;
       final text = switch (e is ApiFailure ? e.code : '') {
         'care_disabled' || 'care_unavailable' => '这个孩子的照护权限已关闭。',
         'care_time' => '请选择已经发生的时间，睡眠的醒来时间不能晚于现在。',
-        'care_changed' || 'not_author' => '权限或记录已变化，请刷新后核对。',
+        'care_changed' || 'not_author' => changed,
         _ => '未能确认操作结果，请联网刷新后核对。',
       };
+      if (row != null && !remove && e is ApiFailure && e.code == 'care_time') {
+        return text;
+      }
+      _children.remove(key);
+      if (selected == key) selected = null;
       ScaffoldMessenger.of(host.context)
           .showSnackBar(SnackBar(content: Text(text)));
       _error = text;
+      return text;
     } finally {
       if (_active && ticket == _generation) {
         _writing = false;
@@ -647,14 +674,13 @@ typedef _CareValues = ({
 class _CareEditor extends StatefulWidget {
   const _CareEditor({
     super.key,
-    this.onCreate,
+    required this.onSubmit,
     this.saving = false,
-    required this.child,
     required this.kind,
     required this.row,
   });
-  final String child, kind;
-  final ValueChanged<_CareValues>? onCreate;
+  final String kind;
+  final ValueChanged<_CareValues> onSubmit;
   final bool saving;
   final BasicCareItem? row;
   @override
@@ -674,8 +700,19 @@ class _CareEditorState extends State<_CareEditor> {
           ? '毫升'
           : '');
   bool _validate = false, _timeChanged = false;
-  bool get hasDraft =>
-      _timeChanged || qty.text.isNotEmpty || note.text.isNotEmpty;
+  bool get hasDraft {
+    final row = widget.row;
+    if (row == null) {
+      return _timeChanged || qty.text.isNotEmpty || note.text.isNotEmpty;
+    }
+    final occurred = _sleep ? _sleepStart : _at;
+    return qty.text != row.quantity.toInt().toString() ||
+        note.text != row.note ||
+        unit != row.unit ||
+        occurred == null ||
+        !occurred.isAtSameMomentAs(DateTime.parse(row.occurred));
+  }
+
   bool get _sleep => widget.kind == 'sleep';
   // For sleep, the end anchors manual duration entry. Picking both endpoints
   // instead uses the elapsed minutes, including intervals across midnight.
@@ -814,11 +851,7 @@ class _CareEditorState extends State<_CareEditor> {
       unit: unit,
       occurred: _sleep ? _sleepStart! : _at,
     );
-    if (widget.onCreate case final submit?) {
-      submit(values);
-    } else {
-      Navigator.pop(context, values);
-    }
+    widget.onSubmit(values);
   }
 
   @override
@@ -883,29 +916,15 @@ class _CareEditorState extends State<_CareEditor> {
           ),
       ],
     );
-    if (widget.onCreate != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          fields,
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: widget.saving ? null : save,
-            child: const Text('保存'),
-          ),
-        ],
-      );
-    }
-    return AlertDialog(
-      scrollable: true,
-      title: Text('${widget.child} · ${_careTitles[widget.kind]}'),
-      content: fields,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        fields,
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: widget.saving ? null : save,
+          child: Text(widget.row == null ? '保存' : '保存修改'),
         ),
-        FilledButton(onPressed: save, child: const Text('保存记录')),
       ],
     );
   }
