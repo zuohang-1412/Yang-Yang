@@ -788,6 +788,18 @@ void main() {
     revision = IdentityRepository.sessionRevision.value;
   });
 
+  test('个人阶段切换保留本机卡包规则', () async {
+    await repo.writeCardAlerts('owner', revision, '虚构规则');
+    for (final stage in [
+      PersonalStage.pregnant,
+      PersonalStage.period,
+      PersonalStage.off,
+    ]) {
+      await repo.personalStage('owner', revision, select: stage);
+      expect(await repo.readCardAlerts('owner', revision), '虚构规则');
+    }
+  });
+
   for (final failure in [#read, #delete]) {
     test('注销时留言清理失败仍删除旧账号资料 $failure', () async {
       FlutterSecureStorage.setMockInitialValues({});
@@ -814,6 +826,8 @@ void main() {
         vault.data['${sha256.convert(utf8.encode('$local.$slot'))}.data'] =
             '虚构资料';
       }
+      await closing.writeCardAlerts('owner', revision, '虚构资料');
+      vault.data[IdentityRepository.cardAlertKey('other')] = '他人规则';
       vault.target = failure == #read ? '.noteIndex' : key;
       vault.failure = failure;
       await expectLater(
@@ -825,6 +839,7 @@ void main() {
       expect(vault.data.containsKey(IdentityRepository.sessionKey), isFalse);
       expect(vault.data.containsKey(IdentityRepository.bindingKey), isFalse);
       expect(vault.data.values, isNot(contains('虚构资料')));
+      expect(vault.data[IdentityRepository.cardAlertKey('other')], '他人规则');
       expect(vault.data.keys.where((s) => s.endsWith('.2026-12-25')), isEmpty);
       expect(vault.data['personal.record'], 'keep');
     });

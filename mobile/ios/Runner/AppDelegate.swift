@@ -585,13 +585,13 @@ import UserNotifications
               DispatchQueue.main.async { result(saved) }
             })
           }
-        case "setCourse", "setTodo", "setAnniversary":
+        case "setCard", "setCourse", "setTodo", "setAnniversary":
           let anniversary = call.method == "setAnniversary"
           guard let args = call.arguments as? [String: Any],
                 let key = args["id"] as? String,
                 key.count == 64, key.allSatisfy({ "0123456789abcdef".contains($0) }),
                 let due = args["dueMs"] as? NSNumber else { result(false); return }
-          let identifier = (call.method == "setCourse" ? "course." : anniversary ? "anniversary." : "todo.") + key
+          let identifier = (call.method == "setCard" ? "card." : call.method == "setCourse" ? "course." : anniversary ? "anniversary." : "todo.") + key
           center.removePendingNotificationRequests(withIdentifiers: [identifier])
           center.removeDeliveredNotifications(withIdentifiers: [identifier])
           if due.int64Value == 0 { result(true); return }
@@ -603,7 +603,7 @@ import UserNotifications
             }
             let content = UNMutableNotificationContent()
             content.title = "秧秧"
-            content.body = call.method == "setCourse" ? "有一节课即将开始，请打开应用查看" : anniversary ? "有一条纪念日提醒，打开秧秧查看" : "有一项待办到期了，打开秧秧查看"
+            content.body = call.method == "setCard" ? "有新提醒，请打开应用查看" : call.method == "setCourse" ? "有一节课即将开始，请打开应用查看" : anniversary ? "有一条纪念日提醒，打开秧秧查看" : "有一项待办到期了，打开秧秧查看"
             content.userInfo = ["dueMs": due]
             content.sound = .default
             let trigger: UNNotificationTrigger
@@ -628,8 +628,14 @@ import UserNotifications
               DispatchQueue.main.async { result(error == nil) }
             }
           }
-        case "courseRegistrations", "courseReminders", "anniversaryReminders", "pendingTodoReminders":
-          let prefix = call.method.hasPrefix("course") ? "course." : call.method == "anniversaryReminders" ? "anniversary." : "todo."
+        case "deliveredCards":
+          center.getDeliveredNotifications { delivered in
+            let keys = delivered.map { $0.request.identifier }.filter { $0.hasPrefix("card.") }
+              .map { String($0.dropFirst(5)) }
+            DispatchQueue.main.async { result(keys) }
+          }
+        case "cardReminders", "courseRegistrations", "courseReminders", "anniversaryReminders", "pendingTodoReminders":
+          let prefix = call.method == "cardReminders" ? "card." : call.method.hasPrefix("course") ? "course." : call.method == "anniversaryReminders" ? "anniversary." : "todo."
           center.getPendingNotificationRequests { pending in
             var values = [String: Int64]()
             for request in pending where request.identifier.hasPrefix(prefix) {
@@ -651,8 +657,8 @@ import UserNotifications
               DispatchQueue.main.async { [reminders] in result(reminders) }
             }
           }
-        case "clearCourses", "clearTodos", "clearAnniversaries":
-          let prefix = call.method == "clearCourses" ? "course." : call.method == "clearTodos" ? "todo." : "anniversary."
+        case "clearCards", "clearCourses", "clearTodos", "clearAnniversaries":
+          let prefix = call.method == "clearCards" ? "card." : call.method == "clearCourses" ? "course." : call.method == "clearTodos" ? "todo." : "anniversary."
           center.getPendingNotificationRequests { pending in
             let ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
             center.removePendingNotificationRequests(withIdentifiers: ids)
