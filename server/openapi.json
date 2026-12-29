@@ -7775,6 +7775,191 @@
         "title": "Grant",
         "type": "object"
       },
+      "GroupBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RelativeGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/GroupTicket"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/GroupSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "groups",
+          "sources",
+          "received"
+        ],
+        "title": "GroupBoard",
+        "type": "object"
+      },
+      "GroupImage": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "GroupImage",
+        "type": "object"
+      },
+      "GroupPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name"
+        ],
+        "title": "GroupPerson",
+        "type": "object"
+      },
+      "GroupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "album": {
+            "default": "",
+            "title": "Album",
+            "type": "string"
+          },
+          "family": {
+            "format": "uuid",
+            "title": "Family",
+            "type": "string"
+          },
+          "reader": {
+            "default": "",
+            "title": "Reader",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "side": {
+            "default": "",
+            "title": "Side",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "ticket": {
+            "default": "",
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family"
+        ],
+        "title": "GroupRequest",
+        "type": "object"
+      },
+      "GroupSource": {
+        "additionalProperties": false,
+        "properties": {
+          "artwork": {
+            "title": "Artwork",
+            "type": "boolean"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "artwork",
+          "candidates"
+        ],
+        "title": "GroupSource",
+        "type": "object"
+      },
+      "GroupTicket": {
+        "additionalProperties": false,
+        "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "album",
+          "reader",
+          "label"
+        ],
+        "title": "GroupTicket",
+        "type": "object"
+      },
       "GrowthCard": {
         "additionalProperties": false,
         "properties": {
@@ -15194,6 +15379,41 @@
           "recordedAt"
         ],
         "title": "RelationSource",
+        "type": "object"
+      },
+      "RelativeGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/GroupPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/GroupTicket"
+            },
+            "title": "Shared",
+            "type": "array"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "revision",
+          "people",
+          "shared"
+        ],
+        "title": "RelativeGroup",
         "type": "object"
       },
       "Reminder": {
@@ -26948,6 +27168,132 @@
           }
         ],
         "summary": "Families"
+      }
+    },
+    "/v1/family-groups": {
+      "post": {
+        "operationId": "familyGroups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      }
+    },
+    "/v1/family-groups/image": {
+      "post": {
+        "operationId": "familyGroupImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupImage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Image"
       }
     },
     "/v1/family-permissions": {

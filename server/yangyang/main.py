@@ -58,6 +58,7 @@ from .family.calendar import router as calendar_router
 from .family.content import router as content_router
 from .family.elders import router as elder_router
 from .family.expenses import router as expense_router
+from .family.family_groups import router as family_groups_router
 from .family.monthly import router as monthly_router
 from .family.photos import router as photos_router
 from .family.questions import router as questions_router
@@ -121,6 +122,7 @@ def create_app(*, engine=None):
     app.include_router(pickup_router)
     app.include_router(enrollment_router)
     app.include_router(artwork_router)
+    app.include_router(family_groups_router)
     app.include_router(health_router)
     app.include_router(home_view_router)
     app.include_router(stories_router)

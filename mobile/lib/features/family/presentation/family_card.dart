@@ -1,3 +1,4 @@
+import "../../family_groups.dart";
 import '../../care/presentation/basic_care.dart';
 import "../../museum.dart";
 import "../../oral_history.dart";
@@ -45,6 +46,7 @@ class FamilyCard extends StatelessWidget {
             _Members(home.members, kids, onManage),
             AssistanceButton(family: home.familyId),
             MuseumButton(home.familyId),
+            FamilyGroupsButton(home.familyId),
             OralButton(home.familyId),
             if (waiting.isNotEmpty)
               TextButton.icon(

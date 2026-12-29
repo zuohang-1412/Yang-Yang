@@ -15,6 +15,11 @@ from .models import CareGrant
 
 def eligible(sender_id: UUID):
     """本阶段只给实际代管本家孩子的主要代管人列出该孩子已确认的长辈。"""
+    return confirmed_elders(sender_id).where(ElderLink.basic_enabled)
+
+
+def confirmed_elders(sender_id: UUID):
+    """只核对关系，不授予照护权限。"""
     child, elder, parent = aliased(Person), aliased(Person), aliased(Person)
     manager_account = aliased(Account)
     target, member = aliased(Membership), aliased(Membership)
@@ -68,7 +73,6 @@ def eligible(sender_id: UUID):
         )
         .where(
             ElderInvitation.status == "accepted",
-            ElderLink.basic_enabled,
             ElderInvitation.recipient_id == elder.account_id,
             Account.active,
             manager_account.active,
