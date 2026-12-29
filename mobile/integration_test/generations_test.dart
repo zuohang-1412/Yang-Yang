@@ -13,6 +13,7 @@ import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/diary_store.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'care_route.dart';
 import 'accounts.dart';
 
 class _Link extends Transport {
@@ -117,8 +118,7 @@ void main() {
       );
       await see('按人选择首页');
       await hit('家人');
-      await hit('照护与共享');
-      await hit('照护权限');
+      await openGrantRoute(t);
     }
 
     Future<String> session() async =>

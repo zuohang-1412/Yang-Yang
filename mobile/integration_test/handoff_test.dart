@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
+
+import 'care_route.dart';
+
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
@@ -110,8 +113,7 @@ void main() {
       await hit('准备交班');
     } else {
       await hit('家人');
-      await hit('照护与共享');
-      await hit('照护权限');
+      await openGrantRoute(t);
     }
     Future<void> inspect() async {
       await hit('筛选交班清单');

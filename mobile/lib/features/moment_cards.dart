@@ -2,6 +2,7 @@ part of 'diary.dart';
 
 typedef _Moment = ({
   DateTime? date,
+  _CareEntry? care,
   Map<String, dynamic>? own,
   LifeItem? shared,
   TodoRow? task,

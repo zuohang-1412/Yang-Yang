@@ -68,6 +68,7 @@ def eligible(sender_id: UUID):
         )
         .where(
             ElderInvitation.status == "accepted",
+            ElderLink.basic_enabled,
             ElderInvitation.recipient_id == elder.account_id,
             Account.active,
             manager_account.active,

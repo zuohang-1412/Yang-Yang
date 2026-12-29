@@ -626,8 +626,8 @@ class _RosterState extends ConsumerState<RosterScreen> {
                           padding: const EdgeInsets.only(top: 9),
                           child: Text(
                             h.founder
-                                ? '可委托一人管理名单。照护和账本需单独授权。'
-                                : '你可以管理名单。照护和账本需单独授权。',
+                                ? '可委托一人管理名单。管理名单不会获得照护或账本权限。'
+                                : '你可以管理名单。管理名单不会获得照护或账本权限。',
                             style: Leaf.caption,
                           ),
                         ),

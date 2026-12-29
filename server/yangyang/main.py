@@ -12,6 +12,7 @@ from yangyang.identity.cards import router as cards_router
 
 from .care.api import router as care_router
 from .care.artwork import router as artwork_router
+from .care.basic import router as basic_care_router
 from .care.enrollment import router as enrollment_router
 from .care.pickups import router as pickup_router
 from .children.api import router as child_router
@@ -116,6 +117,7 @@ def create_app(*, engine=None):
     app.include_router(reviews_router)
     app.include_router(solo_router)
     app.include_router(care_router)
+    app.include_router(basic_care_router)
     app.include_router(pickup_router)
     app.include_router(enrollment_router)
     app.include_router(artwork_router)

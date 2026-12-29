@@ -960,6 +960,230 @@ final class BackupInfo {
   };
 }
 
+final class BasicCareBoard {
+  const BasicCareBoard({
+    required this.enabled,
+    required this.child,
+    required this.revision,
+    required this.links,
+    required this.items,
+  });
+  final bool enabled;
+  final String child;
+  final int revision;
+  final List<BasicCareLink> links;
+  final List<BasicCareItem> items;
+  factory BasicCareBoard.fromJson(Map<String, dynamic> data) => BasicCareBoard(
+    enabled: data['enabled'] as bool,
+    child: data['child'] as String,
+    revision: data['revision'] as int,
+    links: (data['links'] as List)
+        .map((item) => BasicCareLink.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    items: (data['items'] as List)
+        .map((item) => BasicCareItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'child': child,
+    'revision': revision,
+    'links': links.map((item) => item.toJson()).toList(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class BasicCareChange {
+  const BasicCareChange({
+    required this.familyId,
+    required this.ref,
+    required this.elder,
+    required this.action,
+    required this.category,
+    required this.note,
+    required this.quantity,
+    required this.unit,
+    required this.requestId,
+    required this.recordId,
+    required this.version,
+    required this.revision,
+  });
+  final String familyId;
+  final String ref;
+  final bool elder;
+  final String action;
+  final String category;
+  final String note;
+  final int quantity;
+  final String unit;
+  final String requestId;
+  final String recordId;
+  final String version;
+  final int revision;
+  factory BasicCareChange.fromJson(Map<String, dynamic> data) =>
+      BasicCareChange(
+        familyId: data['familyId'] as String,
+        ref: data['ref'] as String,
+        elder: data['elder'] as bool,
+        action: data['action'] as String,
+        category: data['category'] as String,
+        note: data['note'] as String,
+        quantity: data['quantity'] as int,
+        unit: data['unit'] as String,
+        requestId: data['requestId'] as String,
+        recordId: data['recordId'] as String,
+        version: data['version'] as String,
+        revision: data['revision'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'ref': ref,
+    'elder': elder,
+    'action': action,
+    'category': category,
+    'note': note,
+    'quantity': quantity,
+    'unit': unit,
+    'requestId': requestId,
+    'recordId': recordId,
+    'version': version,
+    'revision': revision,
+  };
+}
+
+final class BasicCareItem {
+  const BasicCareItem({
+    required this.id,
+    required this.version,
+    required this.category,
+    required this.note,
+    required this.quantity,
+    required this.unit,
+    required this.author,
+    required this.mine,
+    required this.occurred,
+  });
+  final String id;
+  final String version;
+  final String category;
+  final String note;
+  final double quantity;
+  final String unit;
+  final String author;
+  final bool mine;
+  final String occurred;
+  factory BasicCareItem.fromJson(Map<String, dynamic> data) => BasicCareItem(
+    id: data['id'] as String,
+    version: data['version'] as String,
+    category: data['category'] as String,
+    note: data['note'] as String,
+    quantity: data['quantity'] as double,
+    unit: data['unit'] as String,
+    author: data['author'] as String,
+    mine: data['mine'] as bool,
+    occurred: data['occurred'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'version': version,
+    'category': category,
+    'note': note,
+    'quantity': quantity,
+    'unit': unit,
+    'author': author,
+    'mine': mine,
+    'occurred': occurred,
+  };
+}
+
+final class BasicCareLink {
+  const BasicCareLink({
+    required this.relationId,
+    required this.name,
+    required this.role,
+    required this.tail,
+    required this.enabled,
+    required this.revision,
+  });
+  final String relationId;
+  final String name;
+  final String role;
+  final String tail;
+  final bool enabled;
+  final int revision;
+  factory BasicCareLink.fromJson(Map<String, dynamic> data) => BasicCareLink(
+    relationId: data['relationId'] as String,
+    name: data['name'] as String,
+    role: data['role'] as String,
+    tail: data['tail'] as String,
+    enabled: data['enabled'] as bool,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'relationId': relationId,
+    'name': name,
+    'role': role,
+    'tail': tail,
+    'enabled': enabled,
+    'revision': revision,
+  };
+}
+
+final class BasicCareScope {
+  const BasicCareScope({
+    required this.familyId,
+    required this.ref,
+    required this.elder,
+  });
+  final String familyId;
+  final String ref;
+  final bool elder;
+  factory BasicCareScope.fromJson(Map<String, dynamic> data) => BasicCareScope(
+    familyId: data['familyId'] as String,
+    ref: data['ref'] as String,
+    elder: data['elder'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'ref': ref,
+    'elder': elder,
+  };
+}
+
+final class BasicCareSwitch {
+  const BasicCareSwitch({
+    required this.familyId,
+    required this.ref,
+    required this.elder,
+    required this.relationId,
+    required this.enabled,
+    required this.revision,
+  });
+  final String familyId;
+  final String ref;
+  final bool elder;
+  final String relationId;
+  final bool enabled;
+  final int revision;
+  factory BasicCareSwitch.fromJson(Map<String, dynamic> data) =>
+      BasicCareSwitch(
+        familyId: data['familyId'] as String,
+        ref: data['ref'] as String,
+        elder: data['elder'] as bool,
+        relationId: data['relationId'] as String,
+        enabled: data['enabled'] as bool,
+        revision: data['revision'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'familyId': familyId,
+    'ref': ref,
+    'elder': elder,
+    'relationId': relationId,
+    'enabled': enabled,
+    'revision': revision,
+  };
+}
+
 final class Batch {
   const Batch({required this.items, required this.key, required this.mode});
   final List<Selection> items;
@@ -16655,6 +16879,45 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/milk-record',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BasicCareBoard> basicCare(BasicCareScope body, String token) async {
+    return BasicCareBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/basic-care',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BasicCareBoard> switchBasicCare(
+    BasicCareSwitch body,
+    String token,
+  ) async {
+    return BasicCareBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/basic-care/switch',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<BasicCareBoard> changeBasicCare(
+    BasicCareChange body,
+    String token,
+  ) async {
+    return BasicCareBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/basic-care/entries',
         body: body.toJson(),
         token: token,
       ),

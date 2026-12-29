@@ -20,7 +20,6 @@ import '../../identity/data/identity_repository.dart';
 import '../data/solo_households.dart';
 import 'invite_form.dart';
 import 'invitation_widgets.dart';
-import 'content_screen.dart';
 import 'family_card.dart';
 import 'invitation_history.dart';
 import 'roster_screen.dart';
@@ -397,59 +396,24 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       tone: Leaf.ochre,
       tint: Leaf.cream,
     );
-    final access = [
+    if (!general && _joined.isEmpty) return const SizedBox.shrink();
+    final more = <Widget>[
+      if (_active.isEmpty) archive,
       FamilyLink(
-        Icons.shield_outlined,
-        '照护权限',
-        () => _open(
-          _homeId == null
-              ? '/care'
-              : '/care?family=${Uri.encodeQueryComponent(_homeId!)}',
-        ),
-        note: '安排照护和查看邀请',
-        tone: Leaf.lake,
-        tint: Leaf.sky,
+        Icons.groups_outlined,
+        '成员与退出家庭',
+        () => _page(const RosterScreen()),
       ),
-      if (!general || _solo.isNotEmpty)
-        FamilyLink(
-          Icons.share_outlined,
-          '共享与权限',
-          () => _page(const ContentScreen()),
-          note: '选择和家人共享的内容',
-        ),
     ];
     return Surface(
       padding: 0,
-      child: Column(
-        children: [
-          ExpansionTile(
-            key: ValueKey(general),
-            leading: Icon(
-              general ? Icons.more_horiz_rounded : Icons.verified_user_outlined,
-              color: Leaf.lake,
-            ),
-            title: Text(
-              general ? '更多服务' : '照护与共享',
-              style: Leaf.title.copyWith(fontSize: 16),
-            ),
-            tilePadding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 4,
-            ),
-            childrenPadding: const EdgeInsets.only(bottom: 6),
-            children: [
-              if (_active.isEmpty) archive,
-              ...access,
-              if (general || _joined.isNotEmpty)
-                FamilyLink(
-                  Icons.groups_outlined,
-                  '成员与退出家庭',
-                  () => _page(const RosterScreen()),
-                ),
-            ],
-          ),
-        ],
-      ),
+      child: general
+          ? ExpansionTile(
+              leading: const Icon(Icons.more_horiz_rounded, color: Leaf.lake),
+              title: Text('更多服务', style: Leaf.title.copyWith(fontSize: 16)),
+              children: more,
+            )
+          : Column(children: more),
     );
   }
 

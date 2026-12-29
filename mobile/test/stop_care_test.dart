@@ -112,12 +112,12 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     disconnected = true;
-    await tapText(tester, '照护权限');
+    await openCareForTest(tester);
     await tapText(tester, '暂存睡眠 · 小家 · 豆豆 · ABC123');
     expect(find.textContaining('待核验草稿'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tapText(tester, '照护权限');
+    await openCareForTest(tester);
     expect(find.textContaining('待核验草稿'), findsOneWidget);
     disconnected = false;
     state = 'revoked';

@@ -60,6 +60,8 @@ class ElderInvitation(Base):
 
 
 class ElderLink(Base):
+    basic_enabled: Mapped[bool] = mapped_column(server_default="true")
+    basic_revision: Mapped[int] = mapped_column(server_default="0")
     __tablename__ = "elder_links"
     family_id: Mapped[UUID] = mapped_column(primary_key=True)
     child_id: Mapped[UUID] = mapped_column(primary_key=True)

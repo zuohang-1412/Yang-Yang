@@ -1,5 +1,3 @@
-import '../../care/presentation/sibling_care.dart';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/client.g.dart';
@@ -51,14 +49,6 @@ class ElderFamilyCard extends StatelessWidget {
             style: const TextStyle(color: Color(0xFF526754), fontSize: 16),
           ),
         ],
-        if (home.ties.length > 1)
-          FilledButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => SiblingCare(home)),
-            ),
-            child: const Text('切换孩子 · 午睡照护'),
-          ),
         const SizedBox(height: 18),
         const Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -70,7 +60,7 @@ class ElderFamilyCard extends StatelessWidget {
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                '照护、账本和旧相册需另行授权。',
+                '在「时光」查看照护记录，点底部「＋」选择「照护」来添加。家长可以按孩子关闭或恢复权限。账本和相册需另行授权。',
                 style: TextStyle(fontSize: 16, height: 1.5),
               ),
             ),

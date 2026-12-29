@@ -17,6 +17,7 @@ enum MomentKind {
     Color(0xff16716d),
     Color(0xffdef3ed),
   ),
+  care('照护', Icons.volunteer_activism_outlined, Leaf.clay, Leaf.blush),
   money('账目', Icons.account_balance_wallet_outlined, Leaf.ochre, Leaf.cream),
   shopping(
     '购物清单',
@@ -161,7 +162,9 @@ class MomentPicker extends StatelessWidget {
     required this.onDay,
     this.sharing = MomentSharing.all,
     this.onSharing,
+    this.childFilter,
   });
+  final Widget? childFilter;
   final MomentSharing sharing;
   final ValueChanged<MomentSharing>? onSharing;
   final MomentKind selected;
@@ -225,22 +228,25 @@ class MomentPicker extends StatelessWidget {
                     },
             ),
             divider,
-            MomentFilterButton(
-              key: const ValueKey('filter-sharing'),
-              tooltip: '按分享范围',
-              label: bySharing ? sharing.label : '分享范围',
-              highlighted: bySharing,
-              onTap: onSharing == null
-                  ? null
-                  : () async {
-                      final result = await _filterSheet<MomentSharing>(
-                        context,
-                        '分享范围',
-                        _SharingChoices(selected: sharing),
-                      );
-                      if (context.mounted && result != null) onSharing!(result);
-                    },
-            ),
+            childFilter ??
+                MomentFilterButton(
+                  key: const ValueKey('filter-sharing'),
+                  tooltip: '按分享范围',
+                  label: bySharing ? sharing.label : '分享范围',
+                  highlighted: bySharing,
+                  onTap: onSharing == null
+                      ? null
+                      : () async {
+                          final result = await _filterSheet<MomentSharing>(
+                            context,
+                            '分享范围',
+                            _SharingChoices(selected: sharing),
+                          );
+                          if (context.mounted && result != null) {
+                            onSharing!(result);
+                          }
+                        },
+                ),
           ],
         ),
       ),

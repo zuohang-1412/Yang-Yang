@@ -1041,7 +1041,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0136"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0137"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -1173,4 +1173,4 @@ def test_annual_selection_guard(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="年度回忆"):
             migration.downgrade()
         assert conn.execute(stored).one() == before
-        assert conn.scalar(text("select version_num from alembic_version")) == "0136"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0137"

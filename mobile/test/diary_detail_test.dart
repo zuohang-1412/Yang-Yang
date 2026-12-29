@@ -209,7 +209,192 @@ Future<void> _hit(WidgetTester t, Finder target) async {
   await t.pumpAndSettle();
 }
 
+class _CareBoard extends _Board {
+  bool enabled = true;
+  bool second = true;
+  final mutations = <Map<String, dynamic>>[];
+  @override
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    if (path == '/v1/families') return {'items': []};
+    if (path == '/v1/elder-families') {
+      return {
+        'items': [
+          {
+            'familyId': 'home',
+            'familyName': '小家',
+            'ties': [
+              for (final child in ['豆豆', '芽芽', '果果'])
+                {
+                  'childName': child,
+                  'relationId': 'tie-$child',
+                  'role': 'maternal_grandmother',
+                  'inviterNickname': '小禾',
+                  'invitationTail': '123456',
+                },
+            ],
+          },
+        ],
+      };
+    }
+    if (!path.startsWith('/v1/basic-care')) {
+      return super.send(method, path, body: body, token: token);
+    }
+    final child = (body!['ref'] as String).substring(4);
+    final allowed = child == '芽芽' && second || (child == '豆豆' && enabled);
+    if (path.endsWith('/entries')) mutations.add(body);
+    final now = DateTime.now();
+    return {
+      'enabled': allowed,
+      'child': child,
+      'revision': allowed ? 0 : 1,
+      'links': [],
+      'items': [
+        if (allowed)
+          for (final offset in [0, 1])
+            {
+              'id': '$child-$offset',
+              'category': 'bowel',
+              'note': '第$offset次',
+              'author': '阿远',
+              'mine': false,
+              'version': '1',
+              'quantity': 0.0,
+              'unit': '',
+              'occurred': DateTime(
+                now.year,
+                now.month,
+                now.day - offset,
+                16,
+                30,
+              ).toUtc().toIso8601String(),
+            },
+      ],
+    };
+  }
+}
+
 void main() {
+  group('照护时光', () {
+    Finder key(String name) => find.byKey(ValueKey(name));
+    testWidgets('照护和日记按发生时间混排，孩子、日期联合筛选，分享列表不混入照护', (t) async {
+      await _start(t, _CareBoard(), title: '水彩画');
+      final first = find.textContaining('豆豆 · 排便');
+      expect(first, findsOneWidget);
+      expect(t.getCenter(first).dy, lessThan(t.getCenter(find.text('水彩画')).dy));
+      expect(find.textContaining('果果'), findsNothing);
+      await _hit(t, key('filter-sharing'));
+      await _hit(t, key('sharing-sent'));
+      expect(first, findsNothing);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-care'));
+      expect(find.text('水彩画'), findsNothing);
+      expect(first, findsOneWidget);
+      await _hit(t, find.byTooltip('按孩子'));
+      expect(find.text('果果'), findsNothing);
+      await _hit(t, find.text('芽芽'));
+      await _hit(t, key('filter-date'));
+      await _hit(t, key('date-yesterday'));
+      expect(first, findsNothing);
+      expect(find.textContaining('第1次'), findsOneWidget);
+      expect(find.textContaining('第0次'), findsNothing);
+      await _hit(t, find.textContaining('芽芽 · 排便'));
+      expect(find.textContaining('阿远'), findsWidgets);
+      for (final label in ['修改', '删除', '分享']) {
+        expect(find.text(label), findsNothing);
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('新建照护只列可用孩子，错误数量不发送，饮食由服务端署名', (t) async {
+      final board = _CareBoard();
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      expect(find.text('果果'), findsNothing);
+      await _hit(t, find.text('芽芽'));
+      await _hit(t, find.text('饮食'));
+      await _hit(t, find.text('保存记录'));
+      expect(board.mutations, isEmpty);
+      await t.enterText(find.byType(TextField).first, '90');
+      await _hit(t, find.text('保存记录'));
+      final body = board.mutations.single;
+      expect(body['ref'], 'tie-芽芽');
+      expect(body['familyId'], 'home');
+      expect(body['elder'], true);
+      expect(body['quantity'], 90);
+      expect(body['unit'], '毫升');
+      expect(body.containsKey('author'), false);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('无可用孩子时，照护分类和新建均提示权限状态，恢复后重新可见', (t) async {
+      final board = _CareBoard()..second = false;
+      await _start(t, board);
+      await _hit(t, key('filter-category'));
+      await _hit(t, key('moment-care'));
+      await _hit(t, find.textContaining('豆豆 · 排便'));
+      board.enabled = false;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.textContaining('家长已关闭'), findsOneWidget);
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(find.textContaining('阿远'), findsNothing);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      expect(find.textContaining('家长已关闭'), findsOneWidget);
+      expect(find.text('饮食'), findsNothing);
+      board.enabled = true;
+      await _hit(t, find.text('重新核对'));
+      expect(find.textContaining('豆豆 · 排便'), findsOneWidget);
+      expect(board.mutations, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('另一孩子的开关变化不打断手头的记录，换账号立即清除输入', (t) async {
+      final board = _CareBoard();
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await _hit(t, find.text('芽芽'));
+      await _hit(t, find.text('排便'));
+      await t.enterText(find.byType(TextField), '未填完');
+      board.enabled = false;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text('未填完'), findsOneWidget);
+      expect(find.textContaining('豆豆'), findsNothing);
+      IdentityRepository.sessionRevision.value++;
+      await t.pumpAndSettle();
+      expect(find.text('未填完'), findsNothing);
+      expect(find.textContaining('芽芽'), findsNothing);
+      expect(board.mutations, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('关闭权限时收起长辈输入和记录，其他孩子仍可见，恢复后原记录重新出现', (t) async {
+      final board = _CareBoard();
+      await _start(t, board);
+      await _hit(t, find.byTooltip('新建记录'));
+      await _hit(t, key('create-care'));
+      await _hit(t, find.text('豆豆'));
+      await _hit(t, find.text('排便'));
+      await t.enterText(find.byType(TextField), '待提交');
+      board.enabled = false;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.textContaining('豆豆'), findsNothing);
+      expect(find.textContaining('芽芽 · 排便'), findsOneWidget);
+      expect(find.text('保存记录'), findsNothing);
+      expect(board.mutations, isEmpty);
+      board.enabled = true;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.textContaining('豆豆 · 排便'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }, skip: !serverRecordsEnabled);
+
   if (serverRecordsEnabled) {
     testWidgets('账号版换号关闭搜索并清除未提交查询，保留本人日记', checkPrivateSearch);
     testWidgets('旧页迟到的家庭文字和缩略图不回显，新账号可阅读自己的记录', (t) async {

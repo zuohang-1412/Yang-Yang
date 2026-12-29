@@ -120,6 +120,39 @@ void main() {
     expect(find.text('阿远是爸爸'), findsOneWidget);
   });
 
+  testWidgets('按孩子显示长辈照护权限，待确认的邀请不算已加入', (t) async {
+    final home = _family('home', '我们的小家', '豆豆');
+    final children = home['children'] as List;
+    final first = children.single as Map;
+    first['pendingElderInvitations'] = [
+      {'invitationId': 'pending'},
+    ];
+    children.add({
+      ...Map<String, Object>.from(first),
+      'nickname': '小满',
+      'childRef': 'kid-2',
+      'pendingElderInvitations': [],
+      'linkedElders': [
+        {
+          'profile': {'nickname': '云姨', 'yangyangId': 'YY0000000003'},
+          'role': 'maternal_grandmother',
+          'invitationTail': '123456',
+        },
+      ],
+    });
+    await _open(t, [home]);
+    await tapText(t, '家庭管理');
+    await tapText(t, '豆豆');
+    expect(find.textContaining('照护权限'), findsNothing);
+    expect(find.text('邀请长辈'), findsOneWidget);
+    await tapText(t, '小满');
+    expect(find.text('长辈照护权限'), findsOneWidget);
+    expect(find.text('照护权限'), findsNothing);
+    expect(find.textContaining('云姨 · 姥姥'), findsOneWidget);
+    await tapText(t, '小满');
+    expect(find.textContaining('照护权限'), findsNothing);
+  });
+
   testWidgets('缺少监护核验时不显示可发送的代管按钮', (t) async {
     final h = _family('aaaaaa01', '我们的小家', '豆豆');
     final child = (h['children'] as List).single as Map;
@@ -142,7 +175,7 @@ void main() {
     }
     await tapText(t, '更多服务');
     expect(find.text('孩子的档案'), findsOneWidget);
-    expect(find.text('照护权限'), findsOneWidget);
+    expect(find.textContaining('照护权限'), findsNothing);
   });
   testWidgets('已有家庭只在需要时展开孩子与权限，邀请和伴侣设置不堆在首页', (t) async {
     await _open(t, [_family('home', '我们的小家', '豆豆')]);
@@ -154,23 +187,24 @@ void main() {
       '给宝宝留出生故事',
       '邀请另一位家长',
       '照护权限',
+      '长辈照护权限',
       '共享与权限',
     ]) {
       expect(find.text(name), findsNothing, reason: name);
     }
-    for (final name in ['家庭管理', '家庭关系', '豆豆', '照护与共享']) {
+    for (final name in ['家庭管理', '家庭关系', '豆豆']) {
       expect(find.text(name), findsOneWidget);
     }
     await tapText(t, '豆豆');
+    expect(find.textContaining('照护权限'), findsNothing);
     expect(find.text('孩子的档案'), findsOneWidget);
     expect(find.text('添加孩子'), findsOneWidget);
     expect(find.text('邀请另一位家长'), findsOneWidget);
     expect(find.text('邀请长辈'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await tapText(t, '照护与共享');
-    expect(find.text('照护权限'), findsOneWidget);
-    expect(find.text('共享与权限'), findsOneWidget);
+    expect(find.text('照护与共享'), findsNothing);
+    expect(find.text('共享与权限'), findsNothing);
     await t.tap(find.byTooltip('邀请记录'));
     await t.pumpAndSettle();
     expect(find.text('邀请伴侣'), findsOneWidget);
