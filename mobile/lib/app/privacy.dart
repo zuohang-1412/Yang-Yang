@@ -1,3 +1,5 @@
+import '../features/lock_entry.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -88,6 +90,7 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
   }
 
   void changed() {
+    LockEntry.revoke();
     // 会话边界同样适用于未开启应用锁的共用设备。
     imageCache.clear();
     imageCache.clearLiveImages();
@@ -99,6 +102,7 @@ class _PrivacyState extends State<Privacy> with WidgetsBindingObserver {
   }
 
   void _lock() {
+    LockEntry.revoke();
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       epoch++;

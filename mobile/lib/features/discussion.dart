@@ -18,6 +18,88 @@ class EventDiscussion extends StatefulWidget {
 
 class _DiscussionState extends State<EventDiscussion>
     with WidgetsBindingObserver {
+  final entry = LockEntry();
+  final focus = FocusNode();
+  String? photo;
+  String shortcutStatus = '';
+  bool posting = false;
+  final top = ScrollController();
+
+  Future<void> choose(LockChoice mode, [String? attachment]) async {
+    if (posting || busy || !active || !sameScope) return;
+    setState(() {
+      posting = true;
+      shortcutStatus = '';
+    });
+    final success = await entry.enable(mode, () async {
+      if (!mounted || !active || !await widget.verify()) return false;
+      final view = await send(request('read'));
+      return mounted &&
+          active &&
+          sameScope &&
+          (attachment == null ||
+              view.lines.any((l) => l.attachment == attachment));
+    });
+    if (!mounted || !sameScope) return;
+    setState(() {
+      posting = false;
+      photo = success ? attachment : null;
+      shortcutStatus = success ? '已请求系统显示，手表需配对并开启通知镜像' : '未开启，请在应用内查看';
+    });
+  }
+
+  Future<void> openEntry(int ticket) async {
+    final attachment = photo;
+    VisibleAppointment? latest;
+    final mode = await entry.consume(() async {
+      if (!mounted ||
+          ticket != generation ||
+          !active ||
+          !await widget.verify()) {
+        return false;
+      }
+      final calendars = await widget.repo.authenticated(
+        (a, t) => a.readCalendar(const CalendarSearch(query: ''), t),
+      );
+      latest = calendars.items
+          .where((h) => h.selfRef == widget.home.selfRef)
+          .expand((h) => h.events)
+          .where(
+            (e) =>
+                e.key == widget.event.key &&
+                e.owner == widget.event.owner &&
+                e.thread == widget.event.thread,
+          )
+          .firstOrNull;
+      return latest != null &&
+          mounted &&
+          active &&
+          ticket == generation &&
+          await widget.verify();
+    });
+    if (mode == null ||
+        !mounted ||
+        ticket != generation ||
+        !active ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (top.hasClients) top.jumpTo(0);
+    if (mode == LockChoice.photo && attachment != null) {
+      await refresh(request('photo', attachment: attachment));
+    } else if (mode == LockChoice.record) {
+      focus.requestFocus();
+    } else if (mode == LockChoice.countdown) {
+      final today = DateTime.now();
+      final start = DateTime.fromMillisecondsSinceEpoch(latest!.start);
+      DateTime day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+      final days = day(start).difference(day(today)).inDays;
+      setState(
+        () => shortcutStatus = days < 0 ? '已过 ${-days} 天' : '还有 $days 天',
+      );
+    }
+  }
+
   final draft = TextEditingController();
   DiscussionView? data;
   DiscussionRequest? retry;
@@ -27,14 +109,25 @@ class _DiscussionState extends State<EventDiscussion>
   int generation = 0;
   late final Timer poll;
   final session = IdentityRepository.sessionRevision.value;
+  final scope = IdentityRepository.receiptScope.value;
+  bool get sameScope =>
+      session == IdentityRepository.sessionRevision.value &&
+      scope == IdentityRepository.receiptScope.value;
   void changedSession() {
     poll.cancel();
+    entry.clear();
     setState(clear);
   }
 
   @override
   void initState() {
     super.initState();
+    entry.onClear = () {
+      photo = null;
+      shortcutStatus = '';
+      if (mounted) setState(() {});
+    };
+    IdentityRepository.receiptScope.addListener(changedSession);
     WidgetsBinding.instance.addObserver(this);
     poll = Timer.periodic(const Duration(seconds: 4), (_) {
       if (active && !busy) refresh();
@@ -46,6 +139,7 @@ class _DiscussionState extends State<EventDiscussion>
   void clear() {
     generation++;
     data = null;
+    if (entry.choice == null) shortcutStatus = "";
     draft.clear();
     image = '';
     retry = null;
@@ -70,6 +164,11 @@ class _DiscussionState extends State<EventDiscussion>
 
   @override
   void dispose() {
+    entry.onClear = null;
+    entry.clear();
+    focus.dispose();
+    top.dispose();
+    IdentityRepository.receiptScope.removeListener(changedSession);
     poll.cancel();
     IdentityRepository.sessionRevision.removeListener(changedSession);
     WidgetsBinding.instance.removeObserver(this);
@@ -97,9 +196,7 @@ class _DiscussionState extends State<EventDiscussion>
       widget.repo.authenticated((api, t) => api.eventDiscussion(r, t));
 
   Future<void> refresh([DiscussionRequest? write, bool pick = false]) async {
-    if (!active ||
-        busy ||
-        session != IdentityRepository.sessionRevision.value) {
+    if (!active || busy || !sameScope) {
       return;
     }
     final ticket = ++generation;
@@ -138,6 +235,10 @@ class _DiscussionState extends State<EventDiscussion>
         throw StateError('session');
       }
       data = view;
+      if (photo != null &&
+          !view.lines.any((line) => line.attachment == photo)) {
+        entry.clear();
+      }
       if (write != null) {
         preview?.dispose();
         preview = next;
@@ -160,6 +261,7 @@ class _DiscussionState extends State<EventDiscussion>
       }
     } catch (error) {
       if (!live()) return;
+      entry.clear();
       final pending = write ?? retry;
       clear();
       if (error is ApiFailure && error.code == 'network') {
@@ -176,6 +278,7 @@ class _DiscussionState extends State<EventDiscussion>
         setState(() => busy = false);
       }
     }
+    if (mounted && live() && entry.choice != null) await openEntry(ticket);
   }
 
   String name(String id) =>
@@ -189,6 +292,7 @@ class _DiscussionState extends State<EventDiscussion>
       appBar: AppBar(title: const Text('事项讨论')),
       body: SafeArea(
         child: ListView(
+          controller: top,
           padding: const EdgeInsets.all(16),
           children: [
             if (status.isNotEmpty) Text(status),
@@ -219,6 +323,7 @@ class _DiscussionState extends State<EventDiscussion>
                 )
               else ...[
                 TextField(
+                  focusNode: focus,
                   controller: draft,
                   maxLength: 500,
                   readOnly: busy,
@@ -248,6 +353,40 @@ class _DiscussionState extends State<EventDiscussion>
                   ],
                 ),
               ],
+              if (shortcutStatus.isNotEmpty) Text(shortcutStatus),
+              ExpansionTile(
+                title: const Text('锁屏与手表快捷入口'),
+                children: [
+                  const Text('本页单选，最长 15 分钟。系统仅提示解锁查看，退出本页或应用锁生效即关闭。设备支持待验证。'),
+                  for (final item in [
+                    (LockChoice.countdown, '倒数日'),
+                    (LockChoice.record, '快捷记录'),
+                  ])
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: entry.choice == item.$1,
+                      onSelected: posting || busy
+                          ? null
+                          : (_) => choose(item.$1),
+                    ),
+                  for (final line in view.lines.where(
+                    (l) => l.attachment.isNotEmpty,
+                  ))
+                    ChoiceChip(
+                      label: Text('照片 · 第 ${view.lines.indexOf(line) + 1} 条'),
+                      selected: photo == line.attachment,
+                      onSelected: posting || busy
+                          ? null
+                          : (_) => choose(LockChoice.photo, line.attachment),
+                    ),
+                  if (!view.lines.any((l) => l.attachment.isNotEmpty))
+                    const Text('有附图后可选照片'),
+                  TextButton(
+                    onPressed: entry.clear,
+                    child: const Text('关闭快捷入口'),
+                  ),
+                ],
+              ),
               if (preview != null)
                 RawImage(image: preview, height: 180, fit: BoxFit.contain),
               for (final line in view.lines.reversed)

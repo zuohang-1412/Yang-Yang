@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -8,6 +9,7 @@ import '../api/client.g.dart';
 import '../api/transport.dart';
 import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
+import 'lock_entry.dart';
 
 part 'milk.dart';
 
@@ -33,6 +35,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       note = TextEditingController(),
       feeder = TextEditingController();
   String unit = '毫升', message = '', requestId = const Uuid().v4();
+  final timerEntry = LockEntry();
+  bool obscured = false;
   bool timing = false;
   bool denied = false;
   String? draftId;
@@ -127,6 +131,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   }
 
   void close() {
+    timerEntry.clear();
     watch?.cancel();
     if (!mounted || closed) return;
     setState(() => closed = true);
@@ -137,12 +142,34 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      if (timerEntry.choice == LockChoice.timer && live) {
+        setState(() => obscured = true);
+      } else {
+        close();
+      }
+    } else if (state == AppLifecycleState.resumed && obscured) {
+      recheck();
+    }
+  }
+
+  Future<void> recheck() async {
+    try {
+      await widget.repo.authenticated(
+        (a, t) => a.milkHistory(FeedScope(target: widget.target), t),
+      );
+      await timerEntry.consume();
+      if (live &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        setState(() => obscured = false);
+      }
+    } catch (_) {
       close();
     }
   }
 
   @override
   void dispose() {
+    timerEntry.clear();
     watch?.cancel();
     expiry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -319,7 +346,9 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!live) return const SizedBox.shrink();
-    if (timing && history != null) return _MilkPanel(this);
+    if (timing && history != null) {
+      return Offstage(offstage: obscured, child: _MilkPanel(this));
+    }
     final conflict = candidate;
     return Scaffold(
       appBar: AppBar(

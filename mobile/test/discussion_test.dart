@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/api/client.g.dart';
@@ -119,6 +120,46 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  for (final change in ['换号', '切家', '系统撤权']) {
+    testWidgets('$change清除原生快捷入口，回来不能复用', (t) async {
+      const channel = MethodChannel('yangyang/reminders');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? id;
+      var allowed = true;
+      final removed = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map;
+        if (call.method == 'postEntry') id = args['id'];
+        if (call.method == 'removeEntry') removed.add(args['id']);
+        if (call.method == 'authorized') return allowed;
+        return call.method != 'consumeEntry';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await open(t, _Repo());
+      await t.tap(find.text('锁屏与手表快捷入口'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('倒数日'));
+      await t.pumpAndSettle();
+      expect(id, isNotNull);
+      if (change == '换号') {
+        IdentityRepository.sessionRevision.value++;
+      } else if (change == '切家') {
+        IdentityRepository.receiptScope.value++;
+      } else {
+        allowed = false;
+        await t.pump(const Duration(seconds: 5));
+      }
+      await t.pumpAndSettle();
+      expect(removed, [id]);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.textContaining('已请求系统显示'), findsNothing);
+      if (allowed) expect(find.text('虚构评论'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('断网清屏，恢复核权后相同操作号重试', (t) async {
     final repo = _Repo();
     await open(t, repo);

@@ -46,7 +46,10 @@ void main() {
     t.testTextInput.register();
     addTearDown(t.testTextInput.unregister);
     const vault = FlutterSecureStorage(
+      aOptions: AndroidOptions(storageNamespace: 'milk322'),
+
       iOptions: IOSOptions(
+        accountName: 'milk322',
         accessibility: KeychainAccessibility.unlocked_this_device,
       ),
     );
@@ -156,6 +159,27 @@ void main() {
 
     await open();
     if (!cold) {
+      if (const bool.fromEnvironment('LOCK_TEST')) {
+        await hit('左侧开始');
+        await Future<void>.delayed(const Duration(seconds: 2));
+        await hit('换到右侧');
+        await see('换到左侧');
+        await hit('开启锁屏计时');
+        if (const bool.fromEnvironment('LOCK_ANDROID')) {
+          await see('关闭锁屏计时');
+          debugPrint('LOCK_ACTIVE');
+          await Future<void>.delayed(const Duration(seconds: 8));
+          await hit('关闭锁屏计时');
+          await see('开启锁屏计时');
+        } else {
+          await see('当前无法显示');
+          if (const bool.fromEnvironment('KILL_ACTIVE')) {
+            debugPrint('KILL_ACTIVE_READY');
+            await Future<void>.delayed(const Duration(seconds: 45));
+          }
+        }
+        return;
+      }
       await hit('吸奶');
       await hit('左侧开始');
       await see('换到右侧');
@@ -172,8 +196,31 @@ void main() {
       return;
     }
     await see('换到左侧');
+    final finish = t
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '结束计时'))
+        .onPressed!;
     await hit('结束计时');
     await see('待确认');
+    if (const bool.fromEnvironment('LOCK_TEST')) {
+      finish();
+      await t.pumpAndSettle();
+      expect(find.text('结束计时'), findsNothing);
+      expect(
+        (await repo.authenticated(
+          (a, t) => a.milkHistory(FeedScope(target: target), t),
+        )).items,
+        isEmpty,
+      );
+      await hit('确认实记');
+      await see('上次亲喂');
+      expect(
+        (await repo.authenticated(
+          (a, t) => a.milkHistory(FeedScope(target: target), t),
+        )).items.length,
+        1,
+      );
+      return;
+    }
     await t.enterText(find.byType(TextField).first, '30');
     await t.enterText(find.byType(TextField).last, '50');
     await hit('确认实记');

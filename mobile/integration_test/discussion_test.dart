@@ -100,7 +100,7 @@ void main() {
       expect(fresh.lead, h.selfRef);
       return;
     }
-    final now = DateTime.now().millisecondsSinceEpoch;
+    var now = DateTime.now().millisecondsSinceEpoch;
     final key = const Uuid().v4();
     Future<void> save(bool invite) async {
       final current = await home(repo);
@@ -232,6 +232,52 @@ void main() {
       ),
     );
     await waitFor(find.text('带上餐垫'));
+    if (const bool.fromEnvironment('LOCK_TEST')) {
+      Future<void> select(String label) async {
+        if (find.text(label).evaluate().isEmpty) {
+          await tap(find.text('锁屏与手表快捷入口'));
+        }
+        await tap(find.text(label));
+        debugPrint('SYSTEM_WAIT $label');
+      }
+
+      Future<void> waitSystem(bool Function() ready) async {
+        for (var i = 0; i < 300 && !ready(); i++) {
+          await t.pump(const Duration(milliseconds: 200));
+        }
+        expect(ready(), isTrue);
+      }
+
+      now = DateTime.now().add(const Duration(days: 3)).millisecondsSinceEpoch;
+      await save(true);
+      await select('倒数日');
+      await waitSystem(() => find.text('还有 3 天').evaluate().isNotEmpty);
+      debugPrint('DAY_OK');
+      await select('照片 · 第 1 条');
+      await waitSystem(() => find.byType(RawImage).evaluate().isNotEmpty);
+      debugPrint('PHOTO_OK');
+      await select('快捷记录');
+      await waitSystem(
+        () =>
+            find.byType(TextField).evaluate().isNotEmpty &&
+            t
+                .widget<TextField>(find.byType(TextField).first)
+                .focusNode!
+                .hasFocus,
+      );
+      debugPrint('RECORD_OK');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await select('照片 · 第 1 条');
+      await waitFor(find.textContaining('已请求系统显示'));
+      await save(false);
+      await waitFor(find.textContaining('无法打开讨论'));
+      expect(find.text('带上餐垫'), findsNothing);
+      expect(find.byType(RawImage), findsNothing);
+      expect((await home(guest)).events, isEmpty);
+      debugPrint('REVOKED_OK');
+      return;
+    }
     await tap(find.text('查看附图'));
     await waitFor(find.byType(RawImage));
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

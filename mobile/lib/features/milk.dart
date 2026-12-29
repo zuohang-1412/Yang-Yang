@@ -32,6 +32,7 @@ class _MilkState extends State<_MilkPanel> {
 
   @override
   void dispose() {
+    page.timerEntry.clear();
     tick?.cancel();
     left.dispose();
     right.dispose();
@@ -47,6 +48,7 @@ class _MilkState extends State<_MilkPanel> {
     try {
       await action();
     } catch (e) {
+      page.timerEntry.clear();
       if (!live) return;
       final code = e is ApiFailure ? e.code : '';
       if (code == 'milk_unavailable' || code == 'care_time') {
@@ -80,6 +82,7 @@ class _MilkState extends State<_MilkPanel> {
   }
 
   Future<void> save(Map<String, dynamic>? next) async {
+    if (next?["since"] == null) page.timerEntry.clear();
     final encoded = next == null ? null : jsonEncode(next);
     await feed.repo.milkDraft(
       feed.target,
@@ -107,6 +110,7 @@ class _MilkState extends State<_MilkPanel> {
     });
   });
   void advance(bool end) => run(() async {
+    if (draft?["since"] == null) return;
     final d = {...draft!};
     final time = now;
     final side = d['side'];
@@ -308,6 +312,39 @@ class _MilkState extends State<_MilkPanel> {
                               const Text('已到提醒时间，可换边'),
                             button('换到$other侧', () => advance(false)),
                             button('结束计时', () => advance(true)),
+                            if (d['kind'] == '亲喂') ...[
+                              const Text('仅显示“计时中”，最长一分钟。设备支持待验证。'),
+                              button(
+                                page.timerEntry.choice == null
+                                    ? '开启锁屏计时'
+                                    : '关闭锁屏计时',
+                                () => run(() async {
+                                  if (page.timerEntry.choice != null) {
+                                    page.timerEntry.clear();
+                                    return;
+                                  }
+                                  final ok =
+                                      Platform.isAndroid &&
+                                      await page.timerEntry.enable(
+                                        LockChoice.timer,
+                                        () async {
+                                          if (!live || !writable) return false;
+                                          await feed.repo.authenticated(
+                                            (a, t) => a.milkHistory(
+                                              FeedScope(target: feed.target),
+                                              t,
+                                            ),
+                                          );
+                                          return live &&
+                                              writable &&
+                                              draft?['since'] != null;
+                                        },
+                                        until: feed.endsAt,
+                                      );
+                                  if (!ok) error = '当前无法显示，请回应用查看计时';
+                                }),
+                              ),
+                            ],
                           ] else ...[
                             if (take) Text('批次 ${d["batch"].substring(0, 8)}'),
                             if (d['order'] == null) ...[
