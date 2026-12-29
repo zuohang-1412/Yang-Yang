@@ -3562,6 +3562,71 @@ final class DeviceRevocation {
   };
 }
 
+final class DiscussionRequest {
+  const DiscussionRequest({
+    required this.owner,
+    required this.key,
+    required this.thread,
+    this.action = '',
+    this.operation = '',
+    this.message = '',
+    this.image = '',
+    this.assignee = '',
+  });
+  final String owner;
+  final String key;
+  final String thread;
+  final String action;
+  final String operation;
+  final String message;
+  final String image;
+  final String assignee;
+  factory DiscussionRequest.fromJson(Map<String, dynamic> data) =>
+      DiscussionRequest(
+        owner: data['owner'] as String,
+        key: data['key'] as String,
+        thread: data['thread'] as String,
+        action: (data['action'] ?? '') as String,
+        operation: (data['operation'] ?? '') as String,
+        message: (data['message'] ?? '') as String,
+        image: (data['image'] ?? '') as String,
+        assignee: (data['assignee'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'key': key,
+    'thread': thread,
+    'action': action,
+    'operation': operation,
+    'message': message,
+    'image': image,
+    'assignee': assignee,
+  };
+}
+
+final class DiscussionView {
+  const DiscussionView({
+    required this.lead,
+    required this.lines,
+    this.image = '',
+  });
+  final String lead;
+  final List<EventLine> lines;
+  final String image;
+  factory DiscussionView.fromJson(Map<String, dynamic> data) => DiscussionView(
+    lead: data['lead'] as String,
+    lines: (data['lines'] as List)
+        .map((item) => EventLine.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    image: (data['image'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'lead': lead,
+    'lines': lines.map((item) => item.toJson()).toList(),
+    'image': image,
+  };
+}
+
 final class DrillReceipt {
   const DrillReceipt({required this.state, required this.revision});
   final String state;
@@ -3963,6 +4028,27 @@ final class EraseRecord {
     'asset': asset,
     'version': version,
     'reason': reason,
+  };
+}
+
+final class EventLine {
+  const EventLine({
+    required this.author,
+    required this.message,
+    required this.attachment,
+  });
+  final String author;
+  final String message;
+  final String attachment;
+  factory EventLine.fromJson(Map<String, dynamic> data) => EventLine(
+    author: data['author'] as String,
+    message: data['message'] as String,
+    attachment: data['attachment'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'author': author,
+    'message': message,
+    'attachment': attachment,
   };
 }
 
@@ -13045,6 +13131,8 @@ final class VisibleAppointment {
     required this.guests,
     required this.owner,
     required this.changed,
+    this.thread = '',
+    this.notice = '',
   });
   final String key;
   final String book;
@@ -13058,6 +13146,8 @@ final class VisibleAppointment {
   final List<CalendarRef> guests;
   final String owner;
   final int changed;
+  final String thread;
+  final String notice;
   factory VisibleAppointment.fromJson(Map<String, dynamic> data) =>
       VisibleAppointment(
         key: data['key'] as String,
@@ -13074,6 +13164,8 @@ final class VisibleAppointment {
             .toList(),
         owner: data['owner'] as String,
         changed: data['changed'] as int,
+        thread: (data['thread'] ?? '') as String,
+        notice: (data['notice'] ?? '') as String,
       );
   Map<String, dynamic> toJson() => {
     'key': key,
@@ -13088,6 +13180,8 @@ final class VisibleAppointment {
     'guests': guests.map((item) => item.toJson()).toList(),
     'owner': owner,
     'changed': changed,
+    'thread': thread,
+    'notice': notice,
   };
 }
 
@@ -15795,6 +15889,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/calendar/departures',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<DiscussionView> eventDiscussion(
+    DiscussionRequest body,
+    String token,
+  ) async {
+    return DiscussionView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/calendar/discussion',
         body: body.toJson(),
         token: token,
       ),

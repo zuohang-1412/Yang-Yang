@@ -16,7 +16,13 @@ String _ref(Object value) =>
     sha256.convert(utf8.encode(jsonEncode(value))).toString();
 String choreSource(ChoreCard c) => _ref(['chore', c.toJson()]);
 String eventSource(CalendarHome h, VisibleAppointment e) =>
-    _ref([h.selfRef, e.toJson()]);
+    // Keep the v0.19.8 field order and exclude discussion-only changes.
+    _ref([
+      h.selfRef,
+      e.toJson()
+        ..remove('thread')
+        ..remove('notice'),
+    ]);
 Map<String, RepeatPlan> _decode(String? raw) =>
     (jsonDecode(raw ?? '{}') as Map<String, dynamic>).map(
       (k, v) => MapEntry(k, RepeatPlan.read(v)),
