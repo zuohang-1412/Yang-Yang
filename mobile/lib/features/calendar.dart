@@ -1,3 +1,4 @@
+import 'repeat_page.dart';
 import 'family/presentation/wishes.dart';
 
 import 'dart:async';
@@ -846,6 +847,14 @@ class _CalendarState extends State<SharedCalendar>
           }),
         ],
       ),
+      if (query.isEmpty)
+        button(
+          '重复安排',
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => RepeatPage(widget.repo)),
+          ),
+        ),
       const Text('本地时间 · 未授权时段未知，不能视为空闲'),
       for (final w in h.slots)
         if (visible(w.ref, w.start, w.end))
@@ -853,6 +862,22 @@ class _CalendarState extends State<SharedCalendar>
       for (final e in [...h.events]..sort((x, y) => x.start.compareTo(y.start)))
         if (visible(e.owner, e.start, e.end))
           ListTile(
+            trailing: e.owner == ref && query.isEmpty
+                ? IconButton(
+                    tooltip: '重复此安排',
+                    icon: const Icon(Icons.repeat),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => RepeatPage(
+                          widget.repo,
+                          source: eventSource(h, e),
+                          start: DateTime.fromMillisecondsSinceEpoch(e.start),
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
             leading: Icon(Icons.circle, color: color(e.owner)),
             title: Text('${who(h, e.owner)} ${e.book} ${e.title}'),
             subtitle: Text(

@@ -1,3 +1,5 @@
+import 'repeat_page.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -292,6 +294,17 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                 button('接受家务', () => send('accept', task: r)),
                 button('拒绝家务', () => send('decline', task: r)),
               ],
+            ),
+          if (r.state == 'accept')
+            button(
+              '重复家务提醒',
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      RepeatPage(widget.repo, source: choreSource(r)),
+                ),
+              ),
             ),
           if (r.state == 'accept' && r.partner.asChild)
             button('我做完了', () => send('done', task: r)),
