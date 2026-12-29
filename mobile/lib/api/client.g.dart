@@ -7987,6 +7987,88 @@ final class MilkRequest {
   };
 }
 
+final class MonthlyBoard {
+  const MonthlyBoard({required this.items, required this.month});
+  final List<MonthlyItem> items;
+  final String month;
+  factory MonthlyBoard.fromJson(Map<String, dynamic> data) => MonthlyBoard(
+    items: (data['items'] as List)
+        .map((item) => MonthlyItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    month: data['month'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'items': items.map((item) => item.toJson()).toList(),
+    'month': month,
+  };
+}
+
+final class MonthlyItem {
+  const MonthlyItem({
+    required this.source,
+    required this.revision,
+    required this.label,
+    required this.mine,
+    required this.included,
+  });
+  final String source;
+  final int revision;
+  final String label;
+  final bool mine;
+  final bool included;
+  factory MonthlyItem.fromJson(Map<String, dynamic> data) => MonthlyItem(
+    source: data['source'] as String,
+    revision: data['revision'] as int,
+    label: data['label'] as String,
+    mine: data['mine'] as bool,
+    included: data['included'] as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'source': source,
+    'revision': revision,
+    'label': label,
+    'mine': mine,
+    'included': included,
+  };
+}
+
+final class MonthlyRequest {
+  const MonthlyRequest({
+    required this.family,
+    required this.member,
+    required this.relation,
+    required this.month,
+    required this.action,
+    required this.source,
+    required this.revision,
+  });
+  final String family;
+  final String member;
+  final String relation;
+  final String month;
+  final String action;
+  final String source;
+  final int revision;
+  factory MonthlyRequest.fromJson(Map<String, dynamic> data) => MonthlyRequest(
+    family: data['family'] as String,
+    member: data['member'] as String,
+    relation: data['relation'] as String,
+    month: data['month'] as String,
+    action: data['action'] as String,
+    source: data['source'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'member': member,
+    'relation': relation,
+    'month': month,
+    'action': action,
+    'source': source,
+    'revision': revision,
+  };
+}
+
 final class MovieFrame {
   const MovieFrame({
     required this.family,
@@ -15596,6 +15678,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/questions/check-in',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<MonthlyBoard> monthlyReport(MonthlyRequest body, String token) async {
+    return MonthlyBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/questions/monthly',
         body: body.toJson(),
         token: token,
       ),

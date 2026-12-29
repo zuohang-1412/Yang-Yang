@@ -1,3 +1,5 @@
+import 'monthly.dart';
+
 import 'package:yangyang/app/design.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -763,6 +765,22 @@ class _RosterState extends ConsumerState<RosterScreen> {
                                 ),
                               ),
                               note: '手动发送到达或离开，可选一次位置',
+                            ),
+                            const Divider(height: 1, indent: 16, endIndent: 16),
+                            FamilyLink(
+                              Icons.calendar_month,
+                              '两人月报',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MonthlyPage(
+                                    overview.familyId,
+                                    partner.profile,
+                                    ref.read(identityProvider),
+                                  ),
+                                ),
+                              ),
+                              note: '一起选择本月想留下的事',
                             ),
                             const Divider(height: 1, indent: 16, endIndent: 16),
                             PartnershipPanel(
