@@ -20,6 +20,10 @@ String eventSource(CalendarHome h, VisibleAppointment e) =>
     _ref([
       h.selfRef,
       e.toJson()
+        ..remove('steps')
+        ..remove('tag')
+        ..remove('stage')
+        ..remove('priority')
         ..remove('thread')
         ..remove('notice'),
     ]);

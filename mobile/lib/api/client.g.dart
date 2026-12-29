@@ -247,6 +247,10 @@ final class AnniversaryState {
 
 final class Appointment {
   const Appointment({
+    this.steps = const [],
+    this.tag = '',
+    this.priority = 0,
+    this.stage = 0,
     required this.key,
     required this.book,
     required this.title,
@@ -258,6 +262,10 @@ final class Appointment {
     required this.second,
     required this.guests,
   });
+  final List<BoardStep> steps;
+  final String tag;
+  final int priority;
+  final int stage;
   final String key;
   final String book;
   final String title;
@@ -269,6 +277,12 @@ final class Appointment {
   final int second;
   final List<CalendarRef> guests;
   factory Appointment.fromJson(Map<String, dynamic> data) => Appointment(
+    steps: ((data['steps'] ?? const []) as List)
+        .map((item) => BoardStep.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    tag: (data['tag'] ?? '') as String,
+    priority: (data['priority'] ?? 0) as int,
+    stage: (data['stage'] ?? 0) as int,
     key: data['key'] as String,
     book: data['book'] as String,
     title: data['title'] as String,
@@ -283,6 +297,10 @@ final class Appointment {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'steps': steps.map((item) => item.toJson()).toList(),
+    'tag': tag,
+    'priority': priority,
+    'stage': stage,
     'key': key,
     'book': book,
     'title': title,
@@ -1109,6 +1127,15 @@ final class BindingVote {
     'target': target,
     'approve': approve,
   };
+}
+
+final class BoardStep {
+  const BoardStep({required this.label, required this.done});
+  final String label;
+  final bool done;
+  factory BoardStep.fromJson(Map<String, dynamic> data) =>
+      BoardStep(label: data['label'] as String, done: data['done'] as bool);
+  Map<String, dynamic> toJson() => {'label': label, 'done': done};
 }
 
 final class BowelEntry {
@@ -13119,6 +13146,10 @@ final class VideoRead {
 
 final class VisibleAppointment {
   const VisibleAppointment({
+    this.steps = const [],
+    this.tag = '',
+    this.priority = 0,
+    this.stage = 0,
     required this.key,
     required this.book,
     required this.title,
@@ -13134,6 +13165,10 @@ final class VisibleAppointment {
     this.thread = '',
     this.notice = '',
   });
+  final List<BoardStep> steps;
+  final String tag;
+  final int priority;
+  final int stage;
   final String key;
   final String book;
   final String title;
@@ -13150,6 +13185,12 @@ final class VisibleAppointment {
   final String notice;
   factory VisibleAppointment.fromJson(Map<String, dynamic> data) =>
       VisibleAppointment(
+        steps: ((data['steps'] ?? const []) as List)
+            .map((item) => BoardStep.fromJson(item as Map<String, dynamic>))
+            .toList(),
+        tag: (data['tag'] ?? '') as String,
+        priority: (data['priority'] ?? 0) as int,
+        stage: (data['stage'] ?? 0) as int,
         key: data['key'] as String,
         book: data['book'] as String,
         title: data['title'] as String,
@@ -13168,6 +13209,10 @@ final class VisibleAppointment {
         notice: (data['notice'] ?? '') as String,
       );
   Map<String, dynamic> toJson() => {
+    'steps': steps.map((item) => item.toJson()).toList(),
+    'tag': tag,
+    'priority': priority,
+    'stage': stage,
     'key': key,
     'book': book,
     'title': title,
