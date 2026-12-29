@@ -135,6 +135,23 @@ def check_care_boundary(client, owner, elder, read, reader):
         client.post(SAMPLE, json=sample, headers={"Authorization": "Bearer " + token}).status_code
         == 401
     )
+    # The care grant, web login and group ticket are all distinct from an album room.
+    url = "/v1/collaboration"
+    query = {"family": read["family"], "album": "宝宝"}
+    assert (
+        client.post(url, json=query, headers={"Authorization": "Bearer " + token}).status_code
+        == 401
+    )
+    for user in (helper, elder):
+        assert post(client, user, url, query)["rooms"] == []
+        for action in ("upload", "download", "like", "comment"):
+            post(
+                client,
+                user,
+                url,
+                query | {"action": action, "room": link, "entry": read["ticket"]},
+                403,
+            )
     return params
 
 

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
 import '../api/transport.dart';
+import 'collaboration.dart';
 import 'identity/data/identity_repository.dart';
 
 class FamilyGroupsButton extends StatelessWidget {
@@ -230,6 +231,17 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
               TextButton(onPressed: () => load(), child: const Text('重新核对')),
             ],
             if (b != null && g != null) ...[
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => Collaboration(widget.family),
+                        ),
+                      ),
+                child: const Text('相册协作'),
+              ),
               Text('收到的分享', style: Theme.of(context).textTheme.titleMedium),
               if (b.received.isEmpty) const Text('暂无分享'),
               for (final t in b.received) ...[

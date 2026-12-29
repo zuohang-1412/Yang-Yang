@@ -86,6 +86,90 @@ final class AdjustmentReceipt {
   };
 }
 
+final class AlbumAction {
+  const AlbumAction({
+    required this.family,
+    required this.album,
+    this.room = '',
+    this.reader = '',
+    this.action = '',
+    this.source = '',
+    this.entry = '',
+    this.position = 0,
+    this.message = '',
+    this.rights = 0,
+    this.revision = 0,
+  });
+  final String family;
+  final String album;
+  final String room;
+  final String reader;
+  final String action;
+  final String source;
+  final String entry;
+  final int position;
+  final String message;
+  final int rights;
+  final int revision;
+  factory AlbumAction.fromJson(Map<String, dynamic> data) => AlbumAction(
+    family: data['family'] as String,
+    album: data['album'] as String,
+    room: (data['room'] ?? '') as String,
+    reader: (data['reader'] ?? '') as String,
+    action: (data['action'] ?? '') as String,
+    source: (data['source'] ?? '') as String,
+    entry: (data['entry'] ?? '') as String,
+    position: (data['position'] ?? 0) as int,
+    message: (data['message'] ?? '') as String,
+    rights: (data['rights'] ?? 0) as int,
+    revision: (data['revision'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'album': album,
+    'room': room,
+    'reader': reader,
+    'action': action,
+    'source': source,
+    'entry': entry,
+    'position': position,
+    'message': message,
+    'rights': rights,
+    'revision': revision,
+  };
+}
+
+final class AlbumBoard {
+  const AlbumBoard({
+    required this.people,
+    required this.sources,
+    required this.rooms,
+    required this.image,
+  });
+  final List<GroupPerson> people;
+  final List<GroupPerson> sources;
+  final List<AlbumRoom> rooms;
+  final String image;
+  factory AlbumBoard.fromJson(Map<String, dynamic> data) => AlbumBoard(
+    people: (data['people'] as List)
+        .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    sources: (data['sources'] as List)
+        .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    rooms: (data['rooms'] as List)
+        .map((item) => AlbumRoom.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    image: data['image'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'people': people.map((item) => item.toJson()).toList(),
+    'sources': sources.map((item) => item.toJson()).toList(),
+    'rooms': rooms.map((item) => item.toJson()).toList(),
+    'image': image,
+  };
+}
+
 final class AlbumContact {
   const AlbumContact({
     required this.member,
@@ -120,6 +204,80 @@ final class AlbumContact {
     'sent': sent,
     'received': received,
     'revoked': revoked,
+  };
+}
+
+final class AlbumEntry {
+  const AlbumEntry({
+    required this.entry,
+    required this.mine,
+    required this.liked,
+    required this.likes,
+    required this.comments,
+  });
+  final String entry;
+  final bool mine;
+  final bool liked;
+  final int likes;
+  final List<AlbumNote> comments;
+  factory AlbumEntry.fromJson(Map<String, dynamic> data) => AlbumEntry(
+    entry: data['entry'] as String,
+    mine: data['mine'] as bool,
+    liked: data['liked'] as bool,
+    likes: data['likes'] as int,
+    comments: (data['comments'] as List)
+        .map((item) => AlbumNote.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'entry': entry,
+    'mine': mine,
+    'liked': liked,
+    'likes': likes,
+    'comments': comments.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class AlbumNote {
+  const AlbumNote({required this.text});
+  final String text;
+  factory AlbumNote.fromJson(Map<String, dynamic> data) =>
+      AlbumNote(text: data['text'] as String);
+  Map<String, dynamic> toJson() => {'text': text};
+}
+
+final class AlbumRoom {
+  const AlbumRoom({
+    required this.room,
+    required this.revision,
+    required this.reader,
+    required this.admin,
+    required this.rights,
+    required this.entries,
+  });
+  final String room;
+  final int revision;
+  final String reader;
+  final bool admin;
+  final int rights;
+  final List<AlbumEntry> entries;
+  factory AlbumRoom.fromJson(Map<String, dynamic> data) => AlbumRoom(
+    room: data['room'] as String,
+    revision: data['revision'] as int,
+    reader: data['reader'] as String,
+    admin: data['admin'] as bool,
+    rights: data['rights'] as int,
+    entries: (data['entries'] as List)
+        .map((item) => AlbumEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'room': room,
+    'revision': revision,
+    'reader': reader,
+    'admin': admin,
+    'rights': rights,
+    'entries': entries.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -17265,6 +17423,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/elder-web',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<AlbumBoard> collaboration(AlbumAction body, String token) async {
+    return AlbumBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/collaboration',
         body: body.toJson(),
         token: token,
       ),
