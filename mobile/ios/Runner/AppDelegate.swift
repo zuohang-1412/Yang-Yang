@@ -18,6 +18,24 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private var openedEntry: String?
+  private var entryID: String?
+
+  override func userNotificationCenter(_ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void) {
+    let request = response.notification.request
+    guard request.content.categoryIdentifier == "YY_ENTRY" else {
+      super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
+      return
+    }
+    if request.identifier == entryID &&
+        (response.actionIdentifier == "YY_OPEN" || response.actionIdentifier == UNNotificationDefaultActionIdentifier) {
+      openedEntry = request.identifier
+    }
+    completionHandler()
+  }
+
   private var point = SinglePoint()
   private var drawingReply: FlutterResult?
 
@@ -194,7 +212,17 @@ import UserNotifications
     BGTaskScheduler.shared.register(forTaskWithIdentifier: dailyID, using: .main) { [weak self] task in
       self?.refresh(task)
     }
-    UNUserNotificationCenter.current().delegate = self
+    let notifications = UNUserNotificationCenter.current()
+    let open = UNNotificationAction(identifier: "YY_OPEN", title: "在手机打开",
+      options: [.foreground, .authenticationRequired])
+    notifications.setNotificationCategories([UNNotificationCategory(identifier: "YY_ENTRY",
+      actions: [open], intentIdentifiers: [], options: [])])
+    notifications.getDeliveredNotifications { items in
+      notifications.removeDeliveredNotifications(withIdentifiers: items.filter {
+        $0.request.content.categoryIdentifier == "YY_ENTRY"
+      }.map { $0.request.identifier })
+    }
+    notifications.delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -202,6 +230,10 @@ import UserNotifications
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    if #available(iOS 14.0, *), notification.request.content.categoryIdentifier == "YY_ENTRY" {
+      completionHandler([.banner, .list])
+      return
+    }
     if notification.request.identifier == "appointment" {
       let end = notification.request.content.userInfo["end"] as? NSNumber
       guard let end = end, Date().timeIntervalSince1970 * 1000 < end.doubleValue else {
@@ -653,6 +685,35 @@ import UserNotifications
           }
           guard let url = URL(string: path) else { result(false); return }
           UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+        case "removeEntry", "consumeEntry", "postEntry":
+          guard let args = call.arguments as? [String: Any], let id = args["id"] as? String else {
+            result(false)
+            return
+          }
+          if call.method == "consumeEntry" {
+            let match = self.openedEntry == id && self.entryID == id
+            if match { self.openedEntry = nil }
+            result(match)
+          } else if call.method == "removeEntry" {
+            if self.entryID == id { self.entryID = nil; self.openedEntry = nil }
+            center.removePendingNotificationRequests(withIdentifiers: [id])
+            center.removeDeliveredNotifications(withIdentifiers: [id])
+            result(true)
+          } else {
+            // No OS-enforced expiry for a delivered timer on this path.
+            guard args["timer"] as? Bool == false else { result(false); return }
+            self.entryID = id
+            let content = UNMutableNotificationContent()
+            content.title = "秧秧"
+            content.body = "解锁查看"
+            content.categoryIdentifier = "YY_ENTRY"
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+              DispatchQueue.main.async {
+                if self.entryID != id { center.removeDeliveredNotifications(withIdentifiers: [id]) }
+                result(error == nil && self.entryID == id)
+              }
+            }
+          }
         case "authorized":
           center.getNotificationSettings { settings in
             DispatchQueue.main.async { result(settings.authorizationStatus == .authorized) }

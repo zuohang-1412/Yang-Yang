@@ -13,6 +13,15 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    private var entryId: String? = null
+    private var openedEntry: String? = null
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val id = intent.getStringExtra("openEntry")
+        if (id == entryId) openedEntry = id
+    }
+
     private var pointReply: MethodChannel.Result? = null
     private var signal: android.os.CancellationSignal? = null
 
@@ -311,6 +320,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         DailyJob.attach(applicationContext, flutterEngine)
         val manager = getSystemService(NotificationManager::class.java)
+        manager.cancel(722)
         val channel = "reminders"
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(
@@ -526,6 +536,58 @@ class MainActivity : FlutterFragmentActivity() {
                     "showAppointment" -> result.success(AppointmentAlerts(this).submit(
                         call.argument<Boolean>("silent") ?: true, call.argument<Number>("end")?.toLong() ?: 0))
                     "clearCourses" -> { CourseAlarms(this).clear(); result.success(null) }
+                    "removeEntry" -> {
+                        if (entryId == call.argument<String>("id")) {
+                            manager.cancel(722)
+                            entryId = null
+                            openedEntry = null
+                        }
+                        result.success(true)
+                    }
+                    "consumeEntry" -> {
+                        val match = openedEntry != null && openedEntry == call.argument<String>("id")
+                        if (match) openedEntry = null
+                        result.success(match)
+                    }
+                    "postEntry" -> {
+                        val id = call.argument<String>("id")!!
+                        if (Build.VERSION.SDK_INT < 26 || !manager.areNotificationsEnabled()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val key = "lock_shortcut"
+                        manager.createNotificationChannel(NotificationChannel(
+                            key, "锁屏快捷入口", NotificationManager.IMPORTANCE_LOW))
+                        if (manager.getNotificationChannel(key).importance == NotificationManager.IMPORTANCE_NONE) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val launch = android.content.Intent(this, MainActivity::class.java)
+                            .putExtra("openEntry", id).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        val action = android.app.PendingIntent.getActivity(this, 722, launch,
+                            android.app.PendingIntent.FLAG_CANCEL_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                        val timer = call.argument<Boolean>("timer") == true
+                        val ttl = call.argument<Number>("deadline")!!.toLong() - System.currentTimeMillis()
+                        if (ttl <= 0) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val item = Notification.Builder(this, key)
+                            .setSmallIcon(applicationInfo.icon).setContentTitle("秧秧")
+                            .setContentText(if (timer) "计时中" else "解锁查看")
+                            .setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC)
+                            .setTimeoutAfter(ttl)
+                            .setContentIntent(action).setAutoCancel(true)
+                            .setLocalOnly(timer)
+                        if (!timer) {
+                            val open = Notification.Action.Builder(null as android.graphics.drawable.Icon?, "在手机打开", action).build()
+                            item.extend(Notification.WearableExtender().addAction(open))
+                        }
+                        entryId = id
+                        openedEntry = null
+                        manager.notify(722, item.build())
+                        result.success(true)
+                    }
                     "authorized" -> result.success(manager.areNotificationsEnabled())
                     "request" -> {
                         if (Build.VERSION.SDK_INT >= 33 && !manager.areNotificationsEnabled()) {
