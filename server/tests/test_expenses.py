@@ -77,6 +77,9 @@ def test_expenses(client):
     for who in (a, b):
         old = books(who)[-1]
         assert not old["active"]
+        original = next(r for r in old["entries"] if r["operation"] == body["operation"])
+        paid = original["ownPaid"] if original["author"] == old["owner"] else original["peerPaid"]
+        assert paid == (7000 if who == a else 5000)
         assert sum(r["cents"] for r in old["entries"]) == 24000 + (status == 200)
 
 

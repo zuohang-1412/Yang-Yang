@@ -1,3 +1,4 @@
+import 'package:yangyang/features/ledger.dart';
 import 'package:yangyang/features/medication.dart';
 import 'package:yangyang/features/bowel.dart';
 import 'package:yangyang/features/sleep.dart';
@@ -255,6 +256,60 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  test('账户落盘前中断和落盘后丢回执均按原单恢复，注销清理本人', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Closure();
+    addTearDown(link.close);
+    final vault = _Vault();
+    IdentityRepository restart() => IdentityRepository(ApiClient(link), vault);
+    final repo = restart();
+    Posting row(String id, String account, [String to = '']) => Posting(
+      id,
+      '家',
+      account,
+      to.isEmpty ? '收入' : '转账',
+      100,
+      20260101,
+      ['', '', '', ''],
+      to,
+    );
+    await repo.ledger('owner', row('1', '现金'));
+    await repo.ledger('owner', row('2', '卡'));
+    for (final id in ['3', '4']) {
+      final transfer = row(id, '现金', '卡');
+      vault.afterWrite = () {
+        if (id == '3') {
+          throw StateError('journal');
+        }
+        vault.afterWrite = () => throw StateError('lost');
+      };
+      await expectLater(repo.ledger('owner', transfer), throwsStateError);
+      final next = restart();
+      final recovered = await next.ledger('owner');
+      expect(recovered.balance('家', '卡'), id == '3' ? 200 : 300);
+      await Future.wait([
+        next.ledger('owner', transfer),
+        repo.ledger('owner', transfer),
+      ]);
+      expect(
+        (await repo.ledger('owner')).balance('家', '现金'),
+        id == '3' ? 0 : -100,
+      );
+    }
+    await repo.hideAmounts('owner', true);
+    expect(await repo.amountsHidden('owner'), true);
+    await expectLater(repo.ledger('other'), throwsA(isA<ApiFailure>()));
+    await repo.decideClosure(
+      const Decision(ticket: 'fixture', confirmed: true),
+    );
+    expect(
+      vault.data.keys.any(
+        (k) => k.contains('.ledger.') || k.contains('.hideAmounts.'),
+      ),
+      isFalse,
+    );
+  });
+
   testWidgets('离线重开不显示旧计时，联网核权恢复跨夜提醒，撤权关闭', (t) async {
     final api = _Feeds()..failure = 'network';
     final vault = _Vault();

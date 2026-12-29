@@ -10,6 +10,9 @@ import '../../plan.dart';
 import '../../diary_store.dart' show pruneVideos;
 
 import 'dart:convert';
+
+import '../../ledger.dart';
+
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart' show MethodChannel;
@@ -399,6 +402,33 @@ class IdentityRepository {
           entry.value;
     }
     await _verifyOwner(owner, revision);
+    return result;
+  }
+
+  Future<Ledger> ledger(String owner, [Posting? entry]) async {
+    final revision = sessionRevision.value;
+    late Ledger result;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final key = '$_scope.ledger.v1.$owner';
+      result = Ledger(await _store.read(key: key));
+      // Journal one confirmed intent before replacing the immutable event list.
+      final journal = '$key.pending';
+      final previous = await _store.read(key: journal);
+      if (previous != null) {
+        result.post(Posting.read(jsonDecode(previous)));
+        await _store.write(key: key, value: result.encode());
+        await _store.delete(key: journal);
+      }
+      if (entry != null) {
+        result.post(entry);
+        await _store.write(key: journal, value: jsonEncode(entry));
+        await _verifyOwner(owner, revision);
+        await _store.write(key: key, value: result.encode());
+        await _store.delete(key: journal);
+      }
+      await _verifyOwner(owner, revision);
+    });
     return result;
   }
 
@@ -2732,6 +2762,9 @@ class IdentityRepository {
       }
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: '$_scope.ledger.v1.$owner.pending');
+        await _store.delete(key: '$_scope.ledger.v1.$owner');
+        await _store.delete(key: '$_scope.hideAmounts.$owner');
         await _store.delete(key: cardAlertKey(owner));
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
