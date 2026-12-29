@@ -5688,6 +5688,149 @@ final class Grant {
   Map<String, dynamic> toJson() => {'key': key, 'revision': revision};
 }
 
+final class GroupBoard {
+  const GroupBoard({
+    required this.people,
+    required this.groups,
+    required this.sources,
+    required this.received,
+  });
+  final List<GroupPerson> people;
+  final List<RelativeGroup> groups;
+  final List<GroupSource> sources;
+  final List<GroupTicket> received;
+  factory GroupBoard.fromJson(Map<String, dynamic> data) => GroupBoard(
+    people: (data['people'] as List)
+        .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    groups: (data['groups'] as List)
+        .map((item) => RelativeGroup.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    sources: (data['sources'] as List)
+        .map((item) => GroupSource.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    received: (data['received'] as List)
+        .map((item) => GroupTicket.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'people': people.map((item) => item.toJson()).toList(),
+    'groups': groups.map((item) => item.toJson()).toList(),
+    'sources': sources.map((item) => item.toJson()).toList(),
+    'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GroupImage {
+  const GroupImage({required this.image});
+  final String image;
+  factory GroupImage.fromJson(Map<String, dynamic> data) =>
+      GroupImage(image: data['image'] as String);
+  Map<String, dynamic> toJson() => {'image': image};
+}
+
+final class GroupPerson {
+  const GroupPerson({required this.ref, required this.name});
+  final String ref;
+  final String name;
+  factory GroupPerson.fromJson(Map<String, dynamic> data) =>
+      GroupPerson(ref: data['ref'] as String, name: data['name'] as String);
+  Map<String, dynamic> toJson() => {'ref': ref, 'name': name};
+}
+
+final class GroupRequest {
+  const GroupRequest({
+    required this.family,
+    this.action = '',
+    this.side = '',
+    this.revision = 0,
+    this.reader = '',
+    this.source = '',
+    this.album = '',
+    this.ticket = '',
+  });
+  final String family;
+  final String action;
+  final String side;
+  final int revision;
+  final String reader;
+  final String source;
+  final String album;
+  final String ticket;
+  factory GroupRequest.fromJson(Map<String, dynamic> data) => GroupRequest(
+    family: data['family'] as String,
+    action: (data['action'] ?? '') as String,
+    side: (data['side'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
+    reader: (data['reader'] ?? '') as String,
+    source: (data['source'] ?? '') as String,
+    album: (data['album'] ?? '') as String,
+    ticket: (data['ticket'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'action': action,
+    'side': side,
+    'revision': revision,
+    'reader': reader,
+    'source': source,
+    'album': album,
+    'ticket': ticket,
+  };
+}
+
+final class GroupSource {
+  const GroupSource({
+    required this.ref,
+    required this.label,
+    required this.artwork,
+    required this.candidates,
+  });
+  final String ref;
+  final String label;
+  final bool artwork;
+  final List<GroupPerson> candidates;
+  factory GroupSource.fromJson(Map<String, dynamic> data) => GroupSource(
+    ref: data['ref'] as String,
+    label: data['label'] as String,
+    artwork: data['artwork'] as bool,
+    candidates: (data['candidates'] as List)
+        .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'ref': ref,
+    'label': label,
+    'artwork': artwork,
+    'candidates': candidates.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class GroupTicket {
+  const GroupTicket({
+    required this.ticket,
+    required this.album,
+    required this.reader,
+    required this.label,
+  });
+  final String ticket;
+  final String album;
+  final String reader;
+  final String label;
+  factory GroupTicket.fromJson(Map<String, dynamic> data) => GroupTicket(
+    ticket: data['ticket'] as String,
+    album: data['album'] as String,
+    reader: data['reader'] as String,
+    label: data['label'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'ticket': ticket,
+    'album': album,
+    'reader': reader,
+    'label': label,
+  };
+}
+
 final class GrowthCard {
   const GrowthCard({
     this.toothHistory = const [],
@@ -11150,6 +11293,35 @@ final class RelationSource {
     'kind': kind,
     'actorNickname': actorNickname,
     'recordedAt': recordedAt,
+  };
+}
+
+final class RelativeGroup {
+  const RelativeGroup({
+    required this.side,
+    required this.revision,
+    required this.people,
+    required this.shared,
+  });
+  final String side;
+  final int revision;
+  final List<GroupPerson> people;
+  final List<GroupTicket> shared;
+  factory RelativeGroup.fromJson(Map<String, dynamic> data) => RelativeGroup(
+    side: data['side'] as String,
+    revision: data['revision'] as int,
+    people: (data['people'] as List)
+        .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    shared: (data['shared'] as List)
+        .map((item) => GroupTicket.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'side': side,
+    'revision': revision,
+    'people': people.map((item) => item.toJson()).toList(),
+    'shared': shared.map((item) => item.toJson()).toList(),
   };
 }
 
@@ -16976,6 +17148,28 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/artwork',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GroupBoard> familyGroups(GroupRequest body, String token) async {
+    return GroupBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/family-groups',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<GroupImage> familyGroupImage(GroupRequest body, String token) async {
+    return GroupImage.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/family-groups/image',
         body: body.toJson(),
         token: token,
       ),
