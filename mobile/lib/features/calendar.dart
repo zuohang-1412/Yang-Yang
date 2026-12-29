@@ -20,6 +20,7 @@ part 'today_sources.dart';
 part 'common_week.dart';
 part 'meal.dart';
 part 'discussion.dart';
+part 'list_board.dart';
 part 'departures.dart';
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
@@ -703,10 +704,17 @@ class _CalendarState extends State<SharedCalendar>
       setState(() => error = '请选择日历、填写标题并使用不同提醒时间');
       return;
     }
+    final original = h.events
+        .where((e) => e.owner == h.selfRef && e.key == key)
+        .firstOrNull;
     if (key.isEmpty) key = const Uuid().v4();
     save(
       h,
       event: Appointment(
+        steps: original?.steps ?? const [],
+        priority: original?.priority ?? 0,
+        tag: original?.tag ?? '',
+        stage: original?.stage ?? 0,
         key: key,
         book: book,
         title: title.text.trim(),
@@ -805,6 +813,19 @@ class _CalendarState extends State<SharedCalendar>
         Colors.primaries[h.people.indexWhere((p) => p.ref == id) %
             Colors.primaries.length];
     return [
+      button('清单与看板', () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ListBoard(
+              repo: widget.repo,
+              member: h.selfRef,
+              verify: widget.verify,
+            ),
+          ),
+        );
+        if (mounted && home?.selfRef == h.selfRef) load();
+      }),
       ...invitationView(h),
       if (selected.contains(h.selfRef))
         WishesPage(

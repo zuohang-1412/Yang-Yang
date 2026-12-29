@@ -367,15 +367,44 @@
             "title": "Place",
             "type": "string"
           },
+          "priority": {
+            "default": 0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "type": "integer"
+          },
           "second": {
             "maximum": 10080.0,
             "minimum": 0.0,
             "title": "Second",
             "type": "integer"
           },
+          "stage": {
+            "default": 0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Stage",
+            "type": "integer"
+          },
           "start": {
             "title": "Start",
             "type": "integer"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BoardStep"
+            },
+            "maxItems": 30,
+            "title": "Steps",
+            "type": "array"
+          },
+          "tag": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Tag",
+            "type": "string"
           },
           "title": {
             "maxLength": 120,
@@ -1475,6 +1504,28 @@
           "approve"
         ],
         "title": "BindingVote",
+        "type": "object"
+      },
+      "BoardStep": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "done"
+        ],
+        "title": "BoardStep",
         "type": "object"
       },
       "BowelEntry": {
@@ -17906,15 +17957,44 @@
             "title": "Place",
             "type": "string"
           },
+          "priority": {
+            "default": 0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "type": "integer"
+          },
           "second": {
             "maximum": 10080.0,
             "minimum": 0.0,
             "title": "Second",
             "type": "integer"
           },
+          "stage": {
+            "default": 0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Stage",
+            "type": "integer"
+          },
           "start": {
             "title": "Start",
             "type": "integer"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BoardStep"
+            },
+            "maxItems": 30,
+            "title": "Steps",
+            "type": "array"
+          },
+          "tag": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Tag",
+            "type": "string"
           },
           "thread": {
             "default": "",

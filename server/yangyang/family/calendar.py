@@ -40,7 +40,23 @@ class Slot(CalendarRef):
     end: int
 
 
+BOARD_FIELDS = {"steps", "tag", "priority", "stage"}
+
+
+def schedule_fields(event):
+    return {k: v for k, v in event.items() if k not in BOARD_FIELDS}
+
+
+class BoardStep(Model):
+    label: str = Field(min_length=1, max_length=64, pattern=r"\S")
+    done: bool
+
+
 class Appointment(Model):
+    steps: list[BoardStep] = Field(default=[], max_length=30)
+    tag: str = Field(default="", max_length=40)
+    priority: int = Field(default=0, ge=0, le=2)
+    stage: int = Field(default=0, ge=0, le=2)
     key: str = Field(min_length=1, max_length=64)
     book: str
     title: str = Field(min_length=1, max_length=120)
@@ -277,13 +293,20 @@ def save(body: CalendarEdit, current: Current, db: DB):
     if not me or not adult(db, me):
         raise HTTPException(404, "calendar")
     raw = body.model_dump(mode="json")
-    if raw == me.calendar.get("edit"):
+    previous = {e["key"]: e for e in me.calendar.get("edit", {}).get("events", [])}
+    # Older clients replace the entire calendar without knowing board fields.
+    for event, submitted in zip(raw["events"], body.events, strict=True):
+        old = previous.get(event["key"], {})
+        for field in BOARD_FIELDS - submitted.model_fields_set:
+            if field in old:
+                event[field] = old[field]
+    stored = me.calendar.get("edit")
+    if stored and raw == CalendarEdit.model_validate(stored).model_dump(mode="json"):
         return
     if body.revision != me.calendar.get("revision", 0):
         raise HTTPException(409, "refresh")
     targets = set(eligible(db, me.family_id)) - {body.owner}
     books = body.books.splitlines()
-    previous = {e["key"]: e for e in me.calendar.get("edit", {}).get("events", [])}
     changes = {}
     if len(set(books)) != len(books) or any(not b.strip() for b in books):
         raise HTTPException(422, "books")
@@ -310,7 +333,7 @@ def save(body: CalendarEdit, current: Current, db: DB):
         )
     epochs = dict(me.calendar.get("epochs", {}))
     for event in raw["events"]:
-        if event != previous.get(event["key"]):
+        if schedule_fields(event) != schedule_fields(previous.get(event["key"], {})):
             epochs[event["key"]] = body.revision + 1
     me.calendar = {
         **me.calendar,
@@ -706,7 +729,7 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
                     identity(db, sender),
                     ref,
                     identity(db, target),
-                    raw,
+                    schedule_fields(raw),
                 )
                 token = e.key if meal_target else digest(request, "schedule", str(source)).hex()
                 record = history.get(token, {})
@@ -734,7 +757,7 @@ def invitations(body: ScheduleRequest, current: Current, db: DB, request: Reques
                         edit.books = edit.books or "个人"
                         edit.revision = me.calendar.get("revision", 0)
                         edit.events.append(
-                            e.model_copy(
+                            Appointment.model_validate(schedule_fields(raw)).model_copy(
                                 update={
                                     "key": token,
                                     "book": edit.books.splitlines()[0],
