@@ -296,6 +296,32 @@ void main() {
         id == '3' ? 0 : -100,
       );
     }
+    final before = await repo.ledger('owner');
+    final plan = await repo.ledger(
+      'owner',
+      before.order('series', '周期支出', '家', '卡', 20260131, 50, 2),
+    );
+    final confirm = plan.order(
+      'actual',
+      '实付',
+      '家',
+      '卡',
+      20260201,
+      60,
+      0,
+      'series/0',
+    );
+    vault.afterWrite = () {
+      vault.afterWrite = () => throw StateError('lost');
+    };
+    await expectLater(repo.ledger('owner', confirm), throwsStateError);
+    final cold = restart();
+    expect((await cold.ledger('owner')).balance('家', '卡'), 240);
+    await Future.wait([
+      cold.ledger('owner', confirm),
+      repo.ledger('owner', confirm),
+    ]);
+    expect((await cold.ledger('owner')).balance('家', '卡'), 240);
     await repo.hideAmounts('owner', true);
     expect(await repo.amountsHidden('owner'), true);
     await expectLater(repo.ledger('other'), throwsA(isA<ApiFailure>()));
