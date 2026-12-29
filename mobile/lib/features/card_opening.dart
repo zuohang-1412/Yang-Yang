@@ -1,3 +1,5 @@
+import 'card_alerts.dart';
+
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -60,6 +62,7 @@ class _ShelfState extends State<_Shelf> {
       shop = TextEditingController(),
       code = TextEditingController(),
       balance = TextEditingController();
+  bool verified = false;
   String query = '', merchant = '', form = '实体', face = '', notice = '';
   bool money = true, busy = false;
   List<CardOpening> cards = [];
@@ -345,6 +348,7 @@ class _ShelfState extends State<_Shelf> {
     }
     setState(() {
       busy = true;
+      verified = false;
       notice = '正在核对卡包';
     });
     try {
@@ -380,6 +384,7 @@ class _ShelfState extends State<_Shelf> {
         (api, t) => api.myCards(t),
       );
       if (!current) return;
+      verified = true;
       cards = result.items;
       history = result.history;
       adjustments = result.adjustments;
@@ -495,6 +500,7 @@ class _ShelfState extends State<_Shelf> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (verified) CardAlerts(widget.repo, widget.owner, cards),
             ListTile(
               title: const Text('共同课次'),
               subtitle: const Text('登记购课 · 确认出席 · 回查流水'),

@@ -13,29 +13,32 @@ import android.os.Build
 class CourseAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.data?.lastPathSegment ?: return
-        val prefs = context.getSharedPreferences("course", Context.MODE_PRIVATE)
+        val card = intent.data?.host == "card"
+        val prefs = context.getSharedPreferences(if (card) "card" else "course", Context.MODE_PRIVATE)
         val due = prefs.getLong(key, 0)
         if (due == 0L || due != intent.getLongExtra("due", 0)) return
         prefs.edit().remove(key).apply()
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled() || System.currentTimeMillis() >= due + 900000) return
+        if (!manager.areNotificationsEnabled() || System.currentTimeMillis() >= due + (if (card) 86400000L else 900000L)) return
         val builder = if (Build.VERSION.SDK_INT >= 26)
             Notification.Builder(context, "reminders") else Notification.Builder(context)
-        manager.notify(key, 718, builder.setSmallIcon(context.applicationInfo.icon)
+        manager.notify(key, if (card) 728 else 718, builder.setSmallIcon(context.applicationInfo.icon)
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .setContentTitle("秧秧").setContentText("有一节课即将开始，请打开应用查看").build())
+            .setContentTitle("秧秧").setContentText(if (card) "有新提醒，请打开应用查看" else "有一节课即将开始，请打开应用查看").build())
     }
 }
 
-class CourseAlarms(private val context: Context) {
-    private val prefs = context.getSharedPreferences("course", Context.MODE_PRIVATE)
+class CourseAlarms(private val context: Context, card: Boolean = false) {
+    private val scope = if (card) "card" else "course"
+    private val code = if (card) 728 else 718
+    private val prefs = context.getSharedPreferences(scope, Context.MODE_PRIVATE)
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     private fun handle(key: String, due: Long, flags: Int): PendingIntent? {
         val intent = Intent(context, CourseAlarm::class.java)
-            .setData(Uri.parse("yangyang://course/$key")).putExtra("due", due)
-        return PendingIntent.getBroadcast(context, 718, intent, flags or PendingIntent.FLAG_IMMUTABLE)
+            .setData(Uri.parse("yangyang://$scope/$key")).putExtra("due", due)
+        return PendingIntent.getBroadcast(context, code, intent, flags or PendingIntent.FLAG_IMMUTABLE)
     }
 
     fun registrations() = prefs.all
@@ -51,13 +54,13 @@ class CourseAlarms(private val context: Context) {
 
     fun clear() {
         prefs.all.keys.forEach { set(it, 0) }
-        manager.activeNotifications.filter { it.id == 718 }.forEach { manager.cancel(it.tag, 718) }
+        manager.activeNotifications.filter { it.id == code }.forEach { manager.cancel(it.tag, code) }
     }
 
     fun set(key: String, due: Long): Boolean {
         if (!key.matches(Regex("[a-f0-9]{64}"))) return false
         handle(key, 0, PendingIntent.FLAG_NO_CREATE)?.let { alarms.cancel(it); it.cancel() }
-        manager.cancel(key, 718)
+        manager.cancel(key, code)
         prefs.edit().remove(key).apply()
         if (due == 0L) return true
         if (!enabled() || due <= System.currentTimeMillis()) return false

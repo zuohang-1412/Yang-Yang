@@ -2679,15 +2679,30 @@ class IdentityRepository {
     await _store.delete(key: prefix);
   }
 
-  Future<void> _clearCourses() async {
-    if (!Platform.isIOS && !Platform.isAndroid) return;
-    try {
-      await const MethodChannel('yangyang/reminders')
-          .invokeMethod<void>('clearCourses');
-      await const MethodChannel('yangyang/reminders')
-          .invokeMethod<void>('clearAppointment');
-    } catch (_) {
-      // The notification channel is optional on unsupported platforms.
+  static String cardAlertKey(String owner) =>
+      '$_scope.cards.v1.${sha256.convert(utf8.encode(owner))}';
+
+  Future<String?> readCardAlerts(String owner, int revision) async {
+    await _verifyOwner(owner, revision);
+    final raw = await _store.read(key: cardAlertKey(owner));
+    await _verifyOwner(owner, revision);
+    return raw;
+  }
+
+  Future<void> writeCardAlerts(String owner, int revision, String raw) =>
+      _change(() async {
+        await _verifyOwner(owner, revision);
+        await _store.write(key: cardAlertKey(owner), value: raw);
+      });
+
+  static Future<void> clearSessionAlarms() async {
+    for (final method in ['clearCourses', 'clearAppointment', 'clearCards']) {
+      try {
+        await const MethodChannel('yangyang/reminders')
+            .invokeMethod<void>(method);
+      } catch (_) {
+        // One unavailable native handler must not prevent the other cleanups.
+      }
     }
   }
 
@@ -2704,9 +2719,12 @@ class IdentityRepository {
       await _store.delete(key: sessionKey);
       sessionRevision.value++;
       detached = true;
-      await _clearCourses();
+      if (Platform.isIOS || Platform.isAndroid) {
+        await clearSessionAlarms();
+      }
       await _store.delete(key: bindingKey);
       if (owner != null) {
+        await _store.delete(key: cardAlertKey(owner));
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
@@ -2824,7 +2842,9 @@ class IdentityRepository {
         await _bind(session.token, session.profile);
         await _store.write(key: sessionKey, value: session.token);
         sessionRevision.value++;
-        await _clearCourses();
+        if (Platform.isIOS || Platform.isAndroid) {
+          await clearSessionAlarms();
+        }
       });
     } catch (_) {
       await _api.signOut(session.token);

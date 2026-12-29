@@ -537,6 +537,12 @@ class MainActivity : FlutterFragmentActivity() {
                             runOnUiThread { result.success(values) }
                         }.start()
                     }
+                    "setCard" -> result.success(CourseAlarms(this, true).set(
+                        call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
+                    "deliveredCards" -> result.success(manager.activeNotifications
+                        .filter { it.id == 728 }.mapNotNull { it.tag })
+                    "cardReminders" -> result.success(CourseAlarms(this, true).pending())
+                    "clearCards" -> { CourseAlarms(this, true).clear(); result.success(null) }
                     "setCourse" -> result.success(CourseAlarms(this).set(
                         call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
                     "courseRegistrations" -> result.success(CourseAlarms(this).registrations())
