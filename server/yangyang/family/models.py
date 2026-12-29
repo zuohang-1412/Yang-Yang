@@ -315,3 +315,16 @@ class MonthlyEvent(Base):
     source: Mapped[str]
     event: Mapped[str]
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=func.now())
+
+
+class EventPost(Base):
+    __tablename__ = "event_post"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread: Mapped[UUID] = mapped_column(index=True)
+    actor: Mapped[UUID]
+    operation: Mapped[UUID]
+    action: Mapped[str]
+    sealed: Mapped[bytes]
+    photo: Mapped[bytes]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("thread", "actor", "operation"),)

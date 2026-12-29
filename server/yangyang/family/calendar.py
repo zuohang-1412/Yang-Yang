@@ -1,9 +1,17 @@
+import base64
+import hmac
+import io
+import json
+import os
 from time import time
-from uuid import UUID
+from uuid import UUID, uuid4, uuid5
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, HTTPException, Request
+from PIL import Image
 from pydantic import Field
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import defer
 
 from yangyang.identity.api import DB, Current, digest
@@ -11,7 +19,7 @@ from yangyang.identity.models import Person
 from yangyang.identity.schema import Model, Problem
 
 from .admin import adult, members
-from .models import Family, Partnership
+from .models import EventPost, Family, Partnership
 from .models import Membership as M
 
 router = APIRouter(
@@ -56,6 +64,8 @@ class CalendarEdit(Model):
 class VisibleAppointment(Appointment):
     owner: UUID
     changed: int
+    thread: str = ""
+    notice: str = ""
 
 
 class CalendarHome(Model):
@@ -200,21 +210,38 @@ def read(body: CalendarSearch, current: Current, db: DB) -> Calendars:
                     slots.extend(gaps)
         visible = db.execute(
             text("""
-            SELECT m.member_ref,e,m.calendar->'changes'->>(e->>'key')
+            SELECT m.member_ref,e,m.calendar->'threads'->>(e->>'key'),m.calendar->'changes'->>(e->>'key')
             FROM memberships m, json_array_elements(m.calendar->'edit'->'events') e
             WHERE m.member_ref=ANY(:refs) AND (m.member_ref=:me OR EXISTS (
                 SELECT FROM json_array_elements(e->'guests') g WHERE g->>'ref'=:viewer))
         """),
             {"refs": list(people), "me": me.member_ref, "viewer": str(me.member_ref)},
         )
-        for ref, raw, changed in visible:
+        for ref, raw, stored, changed in visible:
             if body.query.strip().casefold() not in raw["title"].casefold():
                 continue
             if ref != me.member_ref:
                 raw.update(book="", guests=[])
             else:
                 raw["guests"] = [g for g in raw["guests"] if UUID(g["ref"]) in people]
-            events.append(VisibleAppointment(**raw, owner=ref, changed=int(changed or 0)))
+            thread = UUID(stored) if stored else uuid5(ref, raw["key"])
+            events.append(
+                VisibleAppointment(**raw, owner=ref, changed=int(changed or 0), thread=str(thread))
+            )
+        if events:
+            notices = dict(
+                db.execute(
+                    select(EventPost.thread, EventPost.operation)
+                    .where(
+                        EventPost.thread.in_([UUID(e.thread) for e in events]),
+                        EventPost.actor != me.member_ref,
+                    )
+                    .ext(distinct_on(EventPost.thread))
+                    .order_by(EventPost.thread, EventPost.id.desc())
+                ).all()
+            )
+            for event in events:
+                event.notice = str(notices.get(UUID(event.thread), ""))
         homes.append(
             CalendarHome(
                 grants=[
@@ -287,6 +314,15 @@ def save(body: CalendarEdit, current: Current, db: DB):
             epochs[event["key"]] = body.revision + 1
     me.calendar = {
         **me.calendar,
+        "threads": {
+            e.key: (
+                me.calendar.get("threads", {}).get(e.key, str(uuid5(body.owner, e.key)))
+                if e.key in previous
+                and {g["ref"] for g in previous[e.key]["guests"]} == {str(g.ref) for g in e.guests}
+                else str(uuid4())
+            )
+            for e in body.events
+        },
         "epochs": epochs,
         "edit": raw,
         "revision": body.revision + 1,
@@ -896,3 +932,141 @@ def departure_tasks(
         raise HTTPException(409, "refresh")
     db.commit()
     return DepartureList(cards=cards)
+
+
+class DiscussionRequest(Model):
+    owner: UUID
+    key: str = Field(max_length=64)
+    thread: UUID
+    action: str = ""
+    operation: str = Field(default="", max_length=36)
+    message: str = Field(default="", max_length=500)
+    image: str = Field(default="", max_length=700000)
+    assignee: str = Field(default="", max_length=36)
+
+
+class EventLine(Model):
+    author: str
+    message: str
+    attachment: str
+
+
+class DiscussionView(Model):
+    lead: str
+    lines: list[EventLine]
+    image: str = ""
+
+
+def clean_image(value):
+    if not value:
+        return b""
+    try:
+        with Image.open(
+            io.BytesIO(base64.b64decode(value, validate=True)), formats=["JPEG", "PNG"]
+        ) as im:
+            if max(im.size) > 4096 or im.width * im.height > 8000000:
+                raise ValueError
+            out = io.BytesIO()
+            im.thumbnail((960, 960))
+            im.convert("RGB").save(out, format="JPEG", quality=78)
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, "photo") from exc
+
+
+@router.post("/discussion", operation_id="eventDiscussion")
+def discussion(
+    body: DiscussionRequest, current: Current, db: DB, request: Request
+) -> DiscussionView:
+    owner = db.scalar(select(M).where(M.member_ref == body.owner).with_for_update())
+    denied = HTTPException(404, "event")
+    if not owner:
+        raise denied
+    people = participants(db, owner.family_id)
+    event = next(
+        (e for e in owner.calendar.get("edit", {}).get("events", []) if e["key"] == body.key), None
+    )
+    thread = owner.calendar.get("threads", {}).get(body.key, str(uuid5(body.owner, body.key)))
+    if not event or str(body.thread) != thread or body.owner not in people:
+        raise denied
+    allowed = {body.owner, *(UUID(g["ref"]) for g in event["guests"])} & people.keys()
+    actor = next((r for r in allowed if people[r].person_id == current[2].person_id), None)
+    if not actor:
+        raise denied
+    box = AESGCM(hmac.digest(request.app.state.key, b"event-discussion-v1", "sha256"))
+
+    def binding(row):
+        return row.thread.bytes + row.actor.bytes + row.operation.bytes + row.action.encode()
+
+    def seal(data, aad):
+        iv = os.urandom(12)
+        return iv + box.encrypt(iv, data, aad)
+
+    def unpack(data, aad):
+        return box.decrypt(data[:12], data[12:], aad)
+
+    query = select(EventPost).where(EventPost.thread == body.thread)
+    if body.action == "photo":
+        if not body.operation.isdecimal() or len(body.operation) > 9:
+            raise denied
+        row = db.scalar(query.where(EventPost.id == int(body.operation)))
+        if not row or not row.photo:
+            raise denied
+        return DiscussionView(
+            lead="",
+            lines=[],
+            image=base64.b64encode(unpack(row.photo, b"photo" + binding(row))).decode(),
+        )
+
+    if body.action not in ("", "read"):
+        try:
+            op = UUID(body.operation)
+        except ValueError as exc:
+            raise HTTPException(422, "operation") from exc
+        if body.action == "assign":
+            if (
+                actor != body.owner
+                or body.assignee not in {str(r) for r in allowed}
+                or body.image
+                or body.message
+            ):
+                raise denied
+        elif body.action != "comment" or body.assignee or not (body.message.strip() or body.image):
+            raise HTTPException(422, "comment")
+        photo = clean_image(body.image)
+        data = json.dumps([body.message, body.assignee]).encode()
+        old = db.scalar(query.where(EventPost.actor == actor, EventPost.operation == op))
+        if old:
+            if (
+                old.action != body.action
+                or unpack(old.sealed, binding(old)) != data
+                or (unpack(old.photo, b"photo" + binding(old)) if old.photo else b"") != photo
+            ):
+                raise HTTPException(409, "operation")
+        else:
+            row = EventPost(thread=body.thread, actor=actor, operation=op, action=body.action)
+            row.sealed = seal(data, binding(row))
+            row.photo = seal(photo, b"photo" + binding(row)) if photo else b""
+            db.add(row)
+            db.flush()
+    result = DiscussionView(lead=str(body.owner), lines=[])
+    # Keep attachment bytes out of the polling path.
+    timeline = (
+        query.options(defer(EventPost.photo, raiseload=True))
+        .add_columns(EventPost.photo != b"")
+        .order_by(EventPost.id)
+    )
+    for row, attached in db.execute(timeline):
+        message, lead = json.loads(unpack(row.sealed, binding(row)))
+        if lead:
+            result.lead = lead if UUID(lead) in allowed else str(body.owner)
+        else:
+            result.lines.append(
+                EventLine(
+                    author=str(row.actor),
+                    message=message,
+                    attachment=str(row.id) if attached else "",
+                )
+            )
+    db.commit()
+    return result

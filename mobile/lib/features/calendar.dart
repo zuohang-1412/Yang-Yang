@@ -2,6 +2,12 @@ import 'repeat_page.dart';
 import 'family/presentation/wishes.dart';
 
 import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show MethodChannel, Uint8List;
+
+import '../api/transport.dart' show ApiFailure;
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +19,7 @@ part "text_todo.dart";
 part 'today_sources.dart';
 part 'common_week.dart';
 part 'meal.dart';
+part 'discussion.dart';
 part 'departures.dart';
 
 (DateTime, DateTime) calendarRange(DateTime d, String mode) {
@@ -30,6 +37,11 @@ part 'departures.dart';
 }
 
 List<String> calendarSignals(Calendars data, int now, int category) => [
+  if (category == 0)
+    for (final h in data.items)
+      for (final e in h.events)
+        if (e.notice.isNotEmpty)
+          'discussion:${h.selfRef}:${e.thread}:${e.notice}',
   for (final h in data.items)
     for (final e in h.events)
       if (category == 0 && e.changed > 0 && e.owner != h.selfRef)
@@ -878,7 +890,21 @@ class _CalendarState extends State<SharedCalendar>
                     ),
                   )
                 : null,
-            leading: Icon(Icons.circle, color: color(e.owner)),
+            leading: IconButton(
+              tooltip: '事项讨论',
+              icon: Icon(Icons.forum_outlined, color: color(e.owner)),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => EventDiscussion(
+                    home: h,
+                    event: e,
+                    repo: widget.repo,
+                    verify: widget.verify,
+                  ),
+                ),
+              ),
+            ),
             title: Text('${who(h, e.owner)} ${e.book} ${e.title}'),
             subtitle: Text(
               '${e.changed > 0 ? "已改期 " : ""}${e.day ? "全天 " : ""}${stamp(e.start)} 至 ${stamp(e.end)} ${e.place}',

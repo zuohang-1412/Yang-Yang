@@ -4829,6 +4829,89 @@
         "title": "DeviceRevocation",
         "type": "object"
       },
+      "DiscussionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "",
+            "title": "Action",
+            "type": "string"
+          },
+          "assignee": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Assignee",
+            "type": "string"
+          },
+          "image": {
+            "default": "",
+            "maxLength": 700000,
+            "title": "Image",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 64,
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "operation": {
+            "default": "",
+            "maxLength": 36,
+            "title": "Operation",
+            "type": "string"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "thread": {
+            "format": "uuid",
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "key",
+          "thread"
+        ],
+        "title": "DiscussionRequest",
+        "type": "object"
+      },
+      "DiscussionView": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "default": "",
+            "title": "Image",
+            "type": "string"
+          },
+          "lead": {
+            "title": "Lead",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/EventLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lead",
+          "lines"
+        ],
+        "title": "DiscussionView",
+        "type": "object"
+      },
       "DrillReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -5395,6 +5478,30 @@
           "reason"
         ],
         "title": "EraseRecord",
+        "type": "object"
+      },
+      "EventLine": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment": {
+            "title": "Attachment",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "message",
+          "attachment"
+        ],
+        "title": "EventLine",
         "type": "object"
       },
       "ExcerptBoard": {
@@ -17784,6 +17891,11 @@
             "title": "Key",
             "type": "string"
           },
+          "notice": {
+            "default": "",
+            "title": "Notice",
+            "type": "string"
+          },
           "owner": {
             "format": "uuid",
             "title": "Owner",
@@ -17803,6 +17915,11 @@
           "start": {
             "title": "Start",
             "type": "integer"
+          },
+          "thread": {
+            "default": "",
+            "title": "Thread",
+            "type": "string"
           },
           "title": {
             "maxLength": 120,
@@ -21041,6 +21158,79 @@
           }
         ],
         "summary": "Departure Tasks"
+      }
+    },
+    "/v1/calendar/discussion": {
+      "post": {
+        "operationId": "eventDiscussion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscussionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discussion"
       }
     },
     "/v1/calendar/invitations": {
