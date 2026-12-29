@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
 from .test_care_grants import GRANTS, bootstrap, request_for
@@ -120,3 +121,63 @@ def test_switch_is_independent_per_child_and_elder(client, engine):
     assert post(client, second, BOARD, elder(scope, grandpa))["enabled"]
     assert len(post(client, a, BOARD, scope)["items"]) == 1
     assert not any(g["status"] in ("pending", "accepted") for g in items(client, c))
+
+
+def test_backdate_care_edit_and_retry(client, engine):
+    a, _, c = bootstrap(client, engine, 894)
+    scope = parent(client, a)
+    [link] = post(client, a, BOARD, scope)["links"]
+    target = elder(scope, link)
+    local = timezone(timedelta(hours=8))
+    earlier = (datetime.now(local) - timedelta(days=2)).replace(
+        hour=23, minute=45, second=0, microsecond=0
+    )
+    for kind in ("sleep", "food", "bowel"):
+        data = entry(target, kind) | {"occurred": earlier.isoformat()}
+        result = post(client, c, SAVE, data)
+        assert post(client, c, SAVE, data) == result
+        [item] = [r for r in result["items"] if r["category"] == kind]
+        assert datetime.fromisoformat(item["occurred"]) == earlier
+        assert datetime.fromisoformat(item["version"]) > earlier + timedelta(days=1)
+        assert item["quantity"] == data["quantity"]
+        later = earlier + timedelta(hours=1)
+        post(client, c, SAVE, data | {"occurred": later.isoformat()}, 409)
+        edit = data | {
+            "action": "edit",
+            "version": item["version"],
+            "recordId": item["id"],
+            "occurred": later.astimezone(UTC).isoformat(),
+        }
+        post(client, a, SAVE, edit | scope, 403)
+        post(client, c, SAVE, edit)
+        [updated] = [r for r in post(client, a, BOARD, scope)["items"] if r["id"] == item["id"]]
+        assert datetime.fromisoformat(updated["occurred"]) == later
+        assert updated["quantity"] == data["quantity"]
+        assert not updated["mine"]
+        post(client, c, SAVE, edit, 409)
+
+
+def test_reject_impossible_care_time_and_preserve_legacy_requests(client, engine):
+    a, _, _ = setup(client, engine, 897)
+    scope = parent(client, a)
+    now = datetime.now(UTC)
+    for invalid in ["not-a-date", "2025-02-30T09:00:00Z", "2026-01-01T00:00:00"]:
+        post(client, a, SAVE, entry(scope) | {"occurred": invalid}, 422)
+    for kind in ("food", "bowel", "sleep"):
+        future = (now + timedelta(days=1)).isoformat()
+        post(client, a, SAVE, entry(scope, kind) | {"occurred": future}, 409)
+    recent = (now - timedelta(minutes=10)).isoformat()
+    post(client, a, SAVE, entry(scope, "sleep") | {"occurred": recent}, 409)
+    assert post(client, a, BOARD, scope)["items"] == []
+    [item] = post(client, a, SAVE, entry(scope, "sleep"))["items"]
+    end = datetime.fromisoformat(item["occurred"]) + timedelta(minutes=30)
+    assert end == datetime.fromisoformat(item["version"])
+    change = entry(scope, "sleep") | {
+        "action": "edit",
+        "recordId": item["id"],
+        "version": item["version"],
+        "quantity": 45,
+    }
+    post(client, a, SAVE, change | {"occurred": recent}, 409)
+    [updated] = post(client, a, SAVE, change)["items"]
+    assert datetime.fromisoformat(updated["occurred"]) == end - timedelta(minutes=45)

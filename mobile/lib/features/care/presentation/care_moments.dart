@@ -277,26 +277,41 @@ class _CareTimeline {
     return result;
   }
 
-  Future<void> _chooseFilter() async {
+  Future<void> _chooseChild({bool forRecord = false}) async {
+    if (forRecord) {
+      // A new relationship may have been confirmed since the form opened.
+      await refresh();
+      if (!_creating || !_active || _writing || !hasChildren) return;
+    }
+    final current = forRecord ? _draftChild : selected;
     final choice = await _show<({_CareKey? key})>(
       SimpleDialog(
         title: const Text('选择孩子'),
         children: [
-          ListTile(
-            title: const Text('全部孩子'),
-            selected: selected == null,
-            onTap: () => Navigator.pop(host.context, (key: null as _CareKey?)),
-          ),
+          if (!forRecord)
+            ListTile(
+              title: const Text('全部孩子'),
+              selected: selected == null,
+              onTap: () =>
+                  Navigator.pop(host.context, (key: null as _CareKey?)),
+            ),
           for (final c in _children.values)
             ListTile(
               title: Text(c.label),
-              selected: c.key == selected,
+              selected: c.key == current,
+              trailing: c.key == current
+                  ? const Icon(Icons.check_rounded)
+                  : null,
               onTap: () => Navigator.pop(host.context, (key: c.key)),
             ),
         ],
       ),
     );
     if (choice == null) return;
+    if (forRecord) {
+      if (choice.key != null) await _select(choice.key!, _draftKind);
+      return;
+    }
     selected = choice.key;
     host.redrawUpdates();
     if (host.scroll.hasClients) host.scroll.jumpTo(0);
@@ -306,7 +321,7 @@ class _CareTimeline {
     tooltip: '按孩子',
     label: _children[selected]?.label ?? '全部孩子',
     highlighted: selected != null,
-    onTap: locked || !hasChildren ? null : _chooseFilter,
+    onTap: locked || !hasChildren ? null : _chooseChild,
   );
 
   Iterable<Widget> indicators() sync* {
@@ -361,21 +376,19 @@ class _CareTimeline {
     if (!hasChildren) return;
     final child = _children[_draftChild];
     final kind = _draftKind;
-    yield InputDecorator(
-      decoration: const InputDecoration(labelText: '照护孩子'),
-      child: _children.length == 1
-          ? Text(_children.values.single.label)
-          : Wrap(
-              spacing: 8,
-              children: [
-                for (final c in _children.values)
-                  ChoiceChip(
-                    label: Text(c.label, overflow: TextOverflow.ellipsis),
-                    selected: c.key == _draftChild,
-                    onSelected: _writing ? null : (_) => _select(c.key, kind),
-                  ),
-              ],
-            ),
+    yield Semantics(
+      button: true,
+      child: InkWell(
+        key: const ValueKey('care-child'),
+        onTap: _writing ? null : () => _chooseChild(forRecord: true),
+        child: InputDecorator(
+          decoration: const InputDecoration(
+            labelText: '照护孩子',
+            suffixIcon: Icon(Icons.arrow_drop_down),
+          ),
+          child: Text(child?.label ?? '请选择孩子', overflow: TextOverflow.ellipsis),
+        ),
+      ),
     );
     yield const SizedBox(height: 16);
     yield Text('照护类型', style: Leaf.caption);
@@ -459,7 +472,9 @@ class _CareTimeline {
             Text(item.description),
             const SizedBox(height: 12),
             Text(
-              '${minuteLabel(item.date)}　记录人 · ${item.row.author}',
+              item.row.category == 'sleep' && item.row.quantity > 0
+                  ? '入睡　${minuteLabel(item.date)}\n醒来　${minuteLabel(item.date.add(Duration(minutes: item.row.quantity.toInt())))}\n记录人 · ${item.row.author}'
+                  : '${minuteLabel(item.date)}　记录人 · ${item.row.author}',
               style: Leaf.caption,
             ),
           ],
@@ -542,6 +557,7 @@ class _CareTimeline {
           : row == null
           ? 'add'
           : 'edit',
+      occurred: data?.occurred.toUtc().toIso8601String() ?? '',
       note: data?.note ?? '',
       quantity: data?.quantity ?? 0,
       unit: data?.unit ?? '',
@@ -596,6 +612,7 @@ class _CareTimeline {
       if (selected == key) selected = null;
       final text = switch (e is ApiFailure ? e.code : '') {
         'care_disabled' || 'care_unavailable' => '这个孩子的照护权限已关闭。',
+        'care_time' => '请选择已经发生的时间，睡眠的醒来时间不能晚于现在。',
         'care_changed' || 'not_author' => '权限或记录已变化，请刷新后核对。',
         _ => '未能确认操作结果，请联网刷新后核对。',
       };
@@ -620,7 +637,12 @@ class _CareTimeline {
   }
 }
 
-typedef _CareValues = ({String note, int quantity, String unit});
+typedef _CareValues = ({
+  String note,
+  int quantity,
+  String unit,
+  DateTime occurred,
+});
 
 class _CareEditor extends StatefulWidget {
   const _CareEditor({
@@ -651,16 +673,127 @@ class _CareEditorState extends State<_CareEditor> {
           : widget.kind == 'food'
           ? '毫升'
           : '');
-  bool _validate = false;
-  bool get hasDraft => qty.text.isNotEmpty || note.text.isNotEmpty;
+  bool _validate = false, _timeChanged = false;
+  bool get hasDraft =>
+      _timeChanged || qty.text.isNotEmpty || note.text.isNotEmpty;
+  bool get _sleep => widget.kind == 'sleep';
+  // For sleep, the end anchors manual duration entry. Picking both endpoints
+  // instead uses the elapsed minutes, including intervals across midnight.
+  late DateTime _at;
+  DateTime? _start;
+
+  @override
+  void initState() {
+    super.initState();
+    final row = widget.row;
+    final now = DateTime.now();
+    _at = row == null
+        ? DateTime(now.year, now.month, now.day, now.hour, now.minute)
+        : DateTime.parse(row.occurred).toLocal();
+    if (_sleep && row != null) {
+      _start = _at;
+      _at = _at.add(Duration(minutes: _quantity));
+    }
+  }
+
+  DateTime? get _sleepStart =>
+      _start ??
+      (_quantity > 0 && _quantity <= 1440
+          ? _at.subtract(Duration(minutes: _quantity))
+          : null);
+
+  ModalRoute<dynamic>? _picker;
+
+  Widget _trackPicker(BuildContext context, Widget? child) {
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent) _picker = route;
+    return child!;
+  }
+
+  Future<void> _pickTime(String title, {bool start = false}) async {
+    FocusScope.of(context).unfocus();
+    final now = DateTime.now();
+    final initial = start ? _sleepStart ?? _at : _at;
+    final day = await showDatePicker(
+      builder: _trackPicker,
+      context: context,
+      initialDate: initial.isAfter(now) ? now : initial,
+      firstDate: DateTime(1),
+      lastDate: now,
+      helpText: title.replaceFirst('时间', '日期'),
+      confirmText: '确定',
+      cancelText: '取消',
+    );
+    _picker = null;
+    if (day == null || !mounted) return;
+    final time = await pickRecordTime(
+      context,
+      TimeOfDay.fromDateTime(initial),
+      helpText: title,
+      builder: _trackPicker,
+    );
+    _picker = null;
+    if (time == null || !mounted) return;
+    final value = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
+    );
+    setState(() {
+      _timeChanged = true;
+      // Ignore hidden seconds on older records when editing either endpoint.
+      if (start) {
+        _start = value;
+        _at = _at.copyWith(second: 0, millisecond: 0, microsecond: 0);
+      } else {
+        _at = value;
+        _start = _start?.copyWith(second: 0, millisecond: 0, microsecond: 0);
+      }
+      if (_start != null) {
+        final minutes = _at.difference(_start!).inMinutes;
+        qty.text = minutes > 0 ? minutes.toString() : '';
+      }
+    });
+  }
+
+  Widget _timeField(String label, DateTime? value, {bool start = false}) =>
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        enabled: !widget.saving,
+        leading: const Icon(Icons.event_outlined),
+        title: Text(label),
+        subtitle: Text(value == null ? '选择日期和时间' : minuteLabel(value)),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => _pickTime(label, start: start),
+      );
   @override
   void dispose() {
+    // Revocation, sign-out or backgrounding can dispose the form under a picker.
+    final route = _picker;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
     qty.dispose();
     note.dispose();
     super.dispose();
   }
 
   int get _quantity => int.tryParse(qty.text.trim()) ?? 0;
+
+  String? get _timeError {
+    if (_at.isAfter(DateTime.now())) {
+      return _sleep ? '醒来时间不能晚于现在' : '发生时间不能晚于现在';
+    }
+    if (_start != null) {
+      if (!_at.isAfter(_start!)) return '醒来时间应晚于入睡时间';
+      if (_quantity > 1440) return '单次睡眠不能超过 24 小时';
+    }
+    return null;
+  }
 
   String? get _error {
     if (widget.kind == 'bowel') {
@@ -671,11 +804,16 @@ class _CareEditorState extends State<_CareEditor> {
   }
 
   void save() {
-    if (_error != null) {
+    if (_timeError != null || _error != null) {
       setState(() => _validate = true);
       return;
     }
-    final values = (quantity: _quantity, note: note.text.trim(), unit: unit);
+    final values = (
+      quantity: _quantity,
+      note: note.text.trim(),
+      unit: unit,
+      occurred: _sleep ? _sleepStart! : _at,
+    );
     if (widget.onCreate case final submit?) {
       submit(values);
     } else {
@@ -685,13 +823,17 @@ class _CareEditorState extends State<_CareEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final error = _validate ? _error : null;
+    final error = _timeError ?? (_validate ? _error : null);
     final fields = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (widget.kind == 'sleep')
-          Text(widget.row == null ? '按现在醒来计算入睡时间。' : '修改时长会调整入睡时间，醒来时间不变。'),
+        if (_sleep) ...[
+          _timeField('入睡时间', _sleepStart, start: true),
+          _timeField('醒来时间', _at),
+          const Text('选好起止时间后自动计算时长。直接填分钟数，会从醒来时间倒推入睡时间。', style: Leaf.caption),
+        ] else
+          _timeField('发生时间', _at),
         if (widget.kind == 'food')
           Wrap(
             spacing: 6,
@@ -711,7 +853,9 @@ class _CareEditorState extends State<_CareEditor> {
           TextField(
             enabled: !widget.saving,
             controller: qty,
-            onChanged: _validate ? (_) => setState(() {}) : null,
+            onChanged: _sleep || _validate
+                ? (_) => setState(() => _start = null)
+                : null,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: widget.kind == 'sleep' ? '睡了多久（分钟）' : '数量（$unit）',

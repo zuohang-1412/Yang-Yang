@@ -1,6 +1,6 @@
 """Family care is scoped to a live relationship, never a family-wide grant."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -44,6 +44,7 @@ class BasicCareChange(BasicCareScope):
     request_id: UUID
     record_id: str = Field(max_length=36)
     version: str = Field(max_length=48)
+    occurred: str = Field(default="", max_length=48)
     revision: int = Field(ge=0)
 
 
@@ -275,6 +276,23 @@ def fields(body):
     raise HTTPException(422, "invalid_input")
 
 
+def occurrence(body: BasicCareChange, now: datetime) -> datetime | None:
+    # Older clients omit this field. Sleep is anchored at the start of the interval.
+    if not body.occurred:
+        return None
+    try:
+        when = datetime.fromisoformat(body.occurred)
+        if when.tzinfo is None:
+            raise ValueError
+        when = when.astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "invalid_input") from None
+    latest = now - timedelta(minutes=body.quantity) if body.category == "sleep" else now
+    if when > latest:
+        raise HTTPException(409, "care_time")
+    return when
+
+
 @router.post("/entries", operation_id="changeBasicCare")
 def change_basic(body: BasicCareChange, current: Current, db: DB) -> BasicCareBoard:
     kid, tie, now = resolve(db, current, body)
@@ -292,10 +310,12 @@ def change_basic(body: BasicCareChange, current: Current, db: DB) -> BasicCareBo
         if body.record_id or body.version:
             raise HTTPException(422, "invalid_input")
         values = fields(body)
+        when = occurrence(body, now)
         old = db.scalar(select(table).filter_by(author_id=actor, request_id=body.request_id))
         if old:
             if (
                 (old.family_id, old.child_id, old.target) != (family, child, target)
+                or (when is not None and when != old.occurred)
                 or any(getattr(old, k) != v for k, v in values.items())
                 or (
                     table is SleepStart
@@ -304,11 +324,11 @@ def change_basic(body: BasicCareChange, current: Current, db: DB) -> BasicCareBo
             ):
                 raise HTTPException(409, "request_changed")
         else:
-            when = now
             if table is SleepStart:
-                when -= timedelta(minutes=body.quantity)
+                duration = timedelta(minutes=body.quantity)
+                when = when or now - duration
                 values.update(
-                    ended=now,
+                    ended=when + duration,
                     end_recorded=now,
                     end_actor=actor,
                     end_author=author,
@@ -326,7 +346,7 @@ def change_basic(body: BasicCareChange, current: Current, db: DB) -> BasicCareBo
                     target=target,
                     request_id=body.request_id,
                     recorded=now,
-                    occurred=when,
+                    occurred=when or now,
                     **values,
                 )
             )
@@ -347,10 +367,17 @@ def change_basic(body: BasicCareChange, current: Current, db: DB) -> BasicCareBo
         if body.action == "delete":
             db.delete(row)
         else:
-            for key, value in fields(body).items():
+            values = fields(body)
+            when = occurrence(body, now)
+            for key, value in values.items():
                 setattr(row, key, value)
             if table is SleepStart:
-                row.occurred = row.ended - timedelta(minutes=body.quantity)
+                duration = timedelta(minutes=body.quantity)
+                row.occurred = when or row.ended - duration
+                row.ended = row.occurred + duration
+                row.end_recorded = now
+            elif when is not None:
+                row.occurred = when
             row.recorded = now
     db.flush()
     result = board(db, body, kid, tie, actor)
