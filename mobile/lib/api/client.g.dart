@@ -13655,6 +13655,90 @@ final class WakeRequest {
   };
 }
 
+final class WebEntry {
+  const WebEntry({required this.text});
+  final String text;
+  factory WebEntry.fromJson(Map<String, dynamic> data) =>
+      WebEntry(text: data['text'] as String);
+  Map<String, dynamic> toJson() => {'text': text};
+}
+
+final class WebRequest {
+  const WebRequest({
+    required this.family,
+    required this.reader,
+    required this.tickets,
+    this.action = '',
+    this.link = '',
+    this.minutes = 0,
+    this.comment = false,
+    this.download = false,
+    this.forward = false,
+  });
+  final String family;
+  final String reader;
+  final List<WebEntry> tickets;
+  final String action;
+  final String link;
+  final int minutes;
+  final bool comment;
+  final bool download;
+  final bool forward;
+  factory WebRequest.fromJson(Map<String, dynamic> data) => WebRequest(
+    family: data['family'] as String,
+    reader: data['reader'] as String,
+    tickets: (data['tickets'] as List)
+        .map((item) => WebEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    action: (data['action'] ?? '') as String,
+    link: (data['link'] ?? '') as String,
+    minutes: (data['minutes'] ?? 0) as int,
+    comment: (data['comment'] ?? false) as bool,
+    download: (data['download'] ?? false) as bool,
+    forward: (data['forward'] ?? false) as bool,
+  );
+  Map<String, dynamic> toJson() => {
+    'family': family,
+    'reader': reader,
+    'tickets': tickets.map((item) => item.toJson()).toList(),
+    'action': action,
+    'link': link,
+    'minutes': minutes,
+    'comment': comment,
+    'download': download,
+    'forward': forward,
+  };
+}
+
+final class WebStatus {
+  const WebStatus({
+    required this.link,
+    required this.expires,
+    required this.events,
+    required this.rights,
+  });
+  final String link;
+  final String expires;
+  final List<WebEntry> events;
+  final List<WebEntry> rights;
+  factory WebStatus.fromJson(Map<String, dynamic> data) => WebStatus(
+    link: data['link'] as String,
+    expires: data['expires'] as String,
+    events: (data['events'] as List)
+        .map((item) => WebEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    rights: (data['rights'] as List)
+        .map((item) => WebEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'link': link,
+    'expires': expires,
+    'events': events.map((item) => item.toJson()).toList(),
+    'rights': rights.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class WeddingConfirmation {
   const WeddingConfirmation({
     required this.familyId,
@@ -17170,6 +17254,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/family-groups/image',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<WebStatus> elderWeb(WebRequest body, String token) async {
+    return WebStatus.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/elder-web',
         body: body.toJson(),
         token: token,
       ),

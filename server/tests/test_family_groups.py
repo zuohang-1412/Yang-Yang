@@ -79,6 +79,9 @@ def test_group_history_and_independent_reader(client, engine):
     [relation] = post(client, owner, BOARD, child_scope)["links"]
     switch = child_scope | {"relationId": relation["relationId"], "enabled": False, "revision": 0}
     post(client, owner, SWITCH, switch)
+    from .test_elder_web import check_care_boundary
+
+    params = check_care_boundary(client, owner, elder, read, reader)
     post(client, elder, SAVE, entry(care_target(child_scope, relation)), 403)
     assert post(client, elder, URL + "/image", read)["image"]
     post(client, owner, SWITCH, switch | {"enabled": True, "revision": 1})
@@ -88,6 +91,7 @@ def test_group_history_and_independent_reader(client, engine):
     assert len(board(elder)["received"]) == 1
     change(board(owner)["groups"][1], "publish", **share)
     change(board(owner)["groups"][0], "remove", reader=reader)
+    assert client.post("/elder/access", json=params).status_code == 403
     change(board(owner)["groups"][0], "join", reader=reader)
     assert len(board(elder)["received"]) == 1
     change(board(owner)["groups"][1], "remove", reader=reader)
@@ -203,17 +207,24 @@ def test_photo_snapshot(client, engine):
     assert len(result["received"]) == 3 and "不分享正文" not in str(result)
     read = {"family": family, "ticket": result["received"][0]["ticket"]}
     post(client, elder, URL + "/image", read)
+    from .test_elder_web import check_access
+
+    visit = check_access(client, owner, family, reader, result["received"], engine)
     act(action="withdraw", revision=4, ticket=read["ticket"], **change)
     post(client, elder, URL + "/image", read, 403)
+    assert client.post("/elder/access", json=visit).status_code == 200
+    assert client.post("/elder/access", json=visit | {"index": 0}).status_code == 403
     remaining = act(elder)["received"]
     assert len(remaining) == 2
     read["ticket"] = remaining[0]["ticket"]
     row["trashedAt"] = "2026-02-02"
     write(1)
+    assert client.post("/elder/access", json=visit).status_code == 403
     assert not act(elder)["received"]
     post(client, elder, URL + "/image", read, 403)
     act(status=403, action="publish", revision=5, source=source, album="宝宝", **change)
     row.pop("trashedAt")
     write(2)
+    assert client.post("/elder/access", json=visit).status_code == 403
     assert not act(elder)["received"]
     post(client, elder, URL + "/image", read, 403)

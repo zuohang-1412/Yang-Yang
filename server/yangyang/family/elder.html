@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>秧秧 · 家人分享</title>
+<style>
+body{font:1.2rem/1.6 system-ui;background:#faf7ef;color:#213e36;margin:6vh auto;padding:0 5%;max-width:28rem}
+h1{font-size:1.65rem}input,button{font:inherit;padding:.55rem;border:1px solid #78968b;border-radius:.7rem;margin:.45rem 0}
+input:not([type=checkbox]),button{width:100%;box-sizing:border-box}button{background:#205f4b;color:white}button:disabled{opacity:.55}
+img{width:100%;border-radius:1rem}input[type=checkbox]{width:1.35rem;height:1.35rem;vertical-align:middle}
+</style>
+<header>秧秧 · 亲友空间</header>
+<h1>家人分享给你</h1>
+<section id="proof">
+<p>不用安装 App。家人可以帮忙核对，请受邀人本人输入密码并确认。只在自己的设备上查看。</p>
+<label>受邀手机号<input id="phone" type="tel" maxlength="11" autocomplete="off"></label>
+<label>密码<input id="password" type="password" maxlength="128" autocomplete="off"></label>
+<label><input type="checkbox" id="agree"> 我是受邀人，本人确认查看</label>
+<button id="login">验证并查看</button>
+</section>
+<section hidden id="album">
+<img alt="家人分享的预览图" id="photo">
+<div id="count"></div><button id="next">下一张</button>
+<div id="comments"><input id="message" aria-label="留言给分享人" placeholder="留言给分享人" maxlength="200"><button id="comment">评论</button></div>
+<button id="download">下载预览图</button>
+<button id="forward">复制链接（他人仍需验证）</button>
+<button id="leave">退出或换号</button>
+</section>
+<p role="status" id="notice"></p>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), link=location.hash.slice(1);
+let index=0,items=[],token='', epoch=0, timer, expiry;
+function clearPage(text='请重新验证'){
+  epoch++; token=''; clearTimeout(timer);clearTimeout(expiry);
+  el('photo').removeAttribute('src');
+  for(const id of ['phone','password','message'])el(id).value='';
+  el('agree').checked=false;el('album').hidden=true;el('proof').hidden=false;
+  el('notice').textContent=text;el('login').disabled=false;
+}
+async function send(action,version,fields={}){
+  const r=await fetch('/elder/access',{method:'POST',cache:'no-store',credentials:'omit',
+    signal:AbortSignal.timeout(6000),headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({link,index,token,action,...fields})});
+  const data=await r.json();
+  if(!r.ok||version!==epoch||document.hidden)throw Error();
+  return data;
+}
+function fail(v){if(v===epoch)clearPage('无法查看。请核对身份、网络和邀请有效期后重试。')}
+function update(list){
+  items=list;
+  el('count').textContent='第 '+(items.indexOf(index)+1)+' 张，共 '+items.length+' 张';
+  el('next').hidden=items.length<2;
+}
+async function show(v,i){
+  el('photo').removeAttribute('src');
+  index=i;
+  const data=await send('view',v);
+  const check=await send('check',v);
+  if(!check.items.includes(i)||index!==i)throw Error();
+  update(check.items);
+  el('photo').src='data:image/jpeg;base64,'+data.image;
+}
+el('next').onclick=async()=>{
+  const v=++epoch;
+  clearTimeout(timer);el('next').disabled=true;
+  try{await show(v,items[(items.indexOf(index)+1)%items.length]);timer=setTimeout(()=>monitor(v),4000)}
+  catch{fail(v)}finally{el('next').disabled=false}
+};
+async function monitor(v){
+  if(v!==epoch)return;
+  try{
+    const check=await send('check',v);
+    if(!check.items.includes(index))await show(v,check.items[0]);
+    else update(check.items);
+    timer=setTimeout(()=>monitor(v),4000)}catch{fail(v)}
+}
+el('login').onclick=async()=>{
+  if(!el('agree').checked){el('notice').textContent='请受邀人本人确认';return}
+  const v=++epoch, start=performance.now();
+  el('login').disabled=true;
+  try{
+    const pending=send('login',v,{phone:el('phone').value,password:el('password').value,confirmed:true});
+    el('password').value='';
+    const info=await pending;
+    token=info.token;
+    await show(v,info.items[0]);
+    const left=info.remaining*1000-(performance.now()-start);
+    if(left<=0)throw Error();
+    expiry=setTimeout(()=>clearPage(left>900000?'为保护隐私，请重新验证':'邀请已到期'),Math.min(left,900000));
+    for(const name of ['comment','download','forward'])el(name==='comment'?'comments':name).hidden=!info.rights.includes(name);
+    el('proof').hidden=true;el('album').hidden=false;el('notice').textContent='';
+    timer=setTimeout(()=>monitor(v),4000);
+  }catch{fail(v)}
+};
+for(const name of ['comment','download','forward'])el(name).onclick=async()=>{
+  const v=epoch, original=index;
+  if(name==='comment'&&!el('message').value.trim())return;
+  el(name).disabled=true;
+  try{
+    const data=await send(name,v,{message:name==='comment'?el('message').value:''});
+    if(name==='download'){
+      const checked=await send('check',v); if(original!==index||!checked.items.includes(original))return;
+      const a=document.createElement('a');a.href='data:image/jpeg;base64,'+data.image;a.download='家人分享.jpg';a.click();
+    }
+    if(name==='forward')await navigator.clipboard.writeText(location.href);
+    if(v===epoch){el('message').value='';el('notice').textContent=({comment:'已留言',download:'已请求下载',forward:'已复制，链接不会授权他人'})[name]}
+  }catch{fail(v)}finally{el(name).disabled=false}
+};
+el('leave').onclick=()=>{send('logout',epoch).catch(()=>{});clearPage('已退出')};
+document.onvisibilitychange=()=>{if(document.hidden)clearPage()};
+window.onpagehide=()=>clearPage();
+window.onoffline=()=>clearPage('网络已断开，联网后请重新验证');
+window.onhashchange=()=>{clearPage();location.reload()};
+</script>
+</html>

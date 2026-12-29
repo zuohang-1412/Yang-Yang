@@ -93,14 +93,19 @@ def scope(body, current, db, response):
     response.headers["Cache-Control"] = "no-store"
     account, _me = lock_self(db, current)
     db.get(Family, body.family, with_for_update=True)
-    roster = {}
-    for m in members(db, body.family):
-        p = db.get(Person, m.person_id)
-        if p.account_id and db.get(Account, p.account_id).active and independent_adults(db, p):
-            roster[p.account_id] = m.member_ref
+    roster = adult_roster(db, body.family)
     if not current[0].trusted or account.account_id not in roster:
         raise HTTPException(403, "group_denied")
     return account.account_id, roster
+
+
+def adult_roster(db, family):
+    roster = {}
+    for m in members(db, family):
+        p = db.get(Person, m.person_id)
+        if p.account_id and db.get(Account, p.account_id).active and independent_adults(db, p):
+            roster[p.account_id] = m.member_ref
+    return roster
 
 
 def photo_contacts(db, family, owner, roster):
