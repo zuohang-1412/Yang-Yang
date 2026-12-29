@@ -8,6 +8,7 @@ import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
+import 'care_route.dart';
 import 'accounts.dart';
 
 class _Link extends Transport {
@@ -379,8 +380,10 @@ void main() {
           await mount(user);
           await hit('切换家庭');
           await hit(previous ? '七人原家' : pair.name);
-          await hit('照护与共享');
-          await hit('照护权限');
+          await openGrantRoute(
+            t,
+            family: previous ? original.familyId : pair.familyId,
+          );
         }
 
         Future<void> sleep() async {

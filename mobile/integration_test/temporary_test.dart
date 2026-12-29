@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/app/yangyang_app.dart';
+
+import 'care_route.dart';
+
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
@@ -100,8 +103,7 @@ void main() {
       );
       await see('家人');
       await hit('家人');
-      await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
-      await hit('照护权限');
+      await openGrantRoute(t);
       await see('临时照护');
     }
 

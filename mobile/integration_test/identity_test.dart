@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/family/presentation/family_card.dart';
 import 'package:yangyang/main.dart' as client;
 
+import 'care_route.dart';
 import 'accounts.dart';
 
 void main() {
@@ -35,10 +36,7 @@ void main() {
       if (find.byTooltip('刷新邀请').evaluate().isEmpty) {
         await tap(find.text('家人').last);
       }
-      if (find.text('照护权限').evaluate().isEmpty) {
-        await tap(find.text('照护与共享'));
-      }
-      await tap(find.text('照护权限'));
+      await openGrantRoute(tester);
     }
 
     Future<void> openArchive() async {
@@ -518,7 +516,7 @@ void main() {
           await tap(find.text('选择安姨'));
           await tap(find.text('姥姥'));
           await tap(find.text('核对长辈身份'));
-          expect(find.textContaining('不沿用其他孩子的照护权限'), findsOneWidget);
+          expect(find.textContaining('不影响其他孩子'), findsOneWidget);
           await tester.ensureVisible(find.text('发送长辈邀请'));
           await tester.pumpAndSettle();
           await capture('NEWCHECK');

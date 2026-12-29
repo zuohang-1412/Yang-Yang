@@ -1,3 +1,4 @@
+import '../../care/presentation/basic_care.dart';
 import "../../museum.dart";
 import "../../oral_history.dart";
 import "../../parent_assistance.dart";
@@ -387,6 +388,7 @@ class _ChildRowState extends State<_ChildRow> {
   Widget build(BuildContext context) {
     final child = widget.child;
     final canOpen =
+        child.parentNickname.isNotEmpty ||
         child.canInviteParent ||
         child.canInviteJoint ||
         child.canInviteElder ||
@@ -492,6 +494,18 @@ class _ChildRowState extends State<_ChildRow> {
                     child: child,
                     refresh: widget.refresh,
                   ),
+                  if (child.parentNickname.isNotEmpty)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.volunteer_activism_outlined),
+                      label: const Text('日常照护'),
+                      onPressed: () => openBasicCare(
+                        context,
+                        familyId: widget.home.familyId,
+                        ref: child.childRef,
+                        elder: false,
+                        name: child.nickname,
+                      ),
+                    ),
                   for (final link in child.linkedElders)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),

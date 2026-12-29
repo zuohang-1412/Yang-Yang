@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:yangyang/api/client.g.dart';
 import 'package:yangyang/api/transport.dart';
 import 'package:yangyang/app/yangyang_app.dart';
+import 'package:go_router/go_router.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 Future<void> tapText(WidgetTester tester, String text) async {
@@ -77,8 +78,17 @@ Future<void> openFamily(
   await tapText(tester, '家人');
   if (entry == '亲子邀请') {
     await tapText(tester, '邀请');
-  } else if (entry == '孩子的档案' || entry == '照护权限') {
+  } else if (entry == '照护权限') {
+    // Exercise the existing grant, handoff and offline flows directly.
+    await openCareForTest(tester);
+    return;
+  } else if (entry == '孩子的档案') {
     await tapText(tester, '更多服务');
   }
   if (entry != '家人') await tapText(tester, entry);
+}
+
+Future<void> openCareForTest(WidgetTester tester) async {
+  GoRouter.of(tester.element(find.text('家人').last)).push('/care');
+  await tester.pumpAndSettle();
 }

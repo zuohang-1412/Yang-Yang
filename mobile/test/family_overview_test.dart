@@ -142,7 +142,7 @@ void main() {
     }
     await tapText(t, '更多服务');
     expect(find.text('孩子的档案'), findsOneWidget);
-    expect(find.text('照护权限'), findsOneWidget);
+    expect(find.text('照护权限'), findsNothing);
   });
   testWidgets('已有家庭只在需要时展开孩子与权限，邀请和伴侣设置不堆在首页', (t) async {
     await _open(t, [_family('home', '我们的小家', '豆豆')]);
@@ -158,19 +158,19 @@ void main() {
     ]) {
       expect(find.text(name), findsNothing, reason: name);
     }
-    for (final name in ['家庭管理', '家庭关系', '豆豆', '照护与共享']) {
+    for (final name in ['家庭管理', '家庭关系', '豆豆']) {
       expect(find.text(name), findsOneWidget);
     }
     await tapText(t, '豆豆');
+    expect(find.text('日常照护'), findsOneWidget);
     expect(find.text('孩子的档案'), findsOneWidget);
     expect(find.text('添加孩子'), findsOneWidget);
     expect(find.text('邀请另一位家长'), findsOneWidget);
     expect(find.text('邀请长辈'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    await tapText(t, '照护与共享');
-    expect(find.text('照护权限'), findsOneWidget);
-    expect(find.text('共享与权限'), findsOneWidget);
+    expect(find.text('照护与共享'), findsNothing);
+    expect(find.text('共享与权限'), findsNothing);
     await t.tap(find.byTooltip('邀请记录'));
     await t.pumpAndSettle();
     expect(find.text('邀请伴侣'), findsOneWidget);

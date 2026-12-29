@@ -184,7 +184,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      '只为这个孩子确认关系，不增加成员。每个孩子的照护都要单独授权。',
+                      '只为这个孩子确认关系，不增加成员。确认后默认开启这个孩子的日常照护。',
                       style: TextStyle(height: 1.5),
                     ),
                     for (final person in relatives)
@@ -268,7 +268,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                             relatives.any(
                                   (p) => p.yangyangId == person.yangyangId,
                                 )
-                                ? '请对方确认是「$subject」的${elderRoles[_role]}。不增加成员，也不沿用其他孩子的照护权限。'
+                                ? '请对方确认是「$subject」的${elderRoles[_role]}。不增加成员，确认后默认开启这个孩子的日常照护，不影响其他孩子。'
                                 : '邀请对方以$subject的${elderRoles[_role]}身份加入「$name」。',
                             style: const TextStyle(height: 1.6),
                           ),
@@ -278,7 +278,7 @@ class _ElderInvitationScreenState extends ConsumerState<ElderInvitationScreen> {
                     const SizedBox(height: 14),
                   ],
                   const Text(
-                    '每位长辈用原账号单独确认，其他家庭的称呼不变。加入不授予代管或监护资格。加入后可看家庭名、邀请人和与孩子的称呼。照护、账本和旧相册需另行授权。',
+                    '每位长辈用原账号单独确认，其他家庭的称呼不变。加入不授予代管或监护资格。加入后可看家庭名、邀请人和与孩子的称呼。默认可查看和记录这个孩子的睡眠、饮食和排便。家长可随时关闭。账本和相册需另行授权。',
                     style: TextStyle(
                       fontSize: 16,
                       height: 1.6,

@@ -134,7 +134,9 @@ void main() {
       if (find.text('家庭管理').evaluate().isNotEmpty) {
         await hit('家庭管理');
       } else {
-        await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
+        if (find.text('更多服务').evaluate().isNotEmpty) {
+          await hit('更多服务');
+        }
         await hit('成员与退出家庭');
       }
       await t.pumpAndSettle();
@@ -195,7 +197,9 @@ void main() {
       if (find.text('家庭管理').evaluate().isNotEmpty) {
         await hit('家庭管理');
       } else {
-        await hit(find.text('更多服务').evaluate().isNotEmpty ? '更多服务' : '照护与共享');
+        if (find.text('更多服务').evaluate().isNotEmpty) {
+          await hit('更多服务');
+        }
         await hit('成员与退出家庭');
       }
       await t.pumpAndSettle();
