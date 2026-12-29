@@ -13,7 +13,12 @@ class _Wallet extends Fake implements IdentityRepository {
   @override
   Future<String?> readCardAlerts(String owner, int revision) async => raw;
   @override
-  Future<void> writeCardAlerts(String owner, int revision, String raw) async {
+  Future<void> writeCardAlerts(
+    String owner,
+    int revision,
+    String raw, {
+    required String? expected,
+  }) async {
     this.raw = raw;
   }
 }

@@ -2689,11 +2689,19 @@ class IdentityRepository {
     return raw;
   }
 
-  Future<void> writeCardAlerts(String owner, int revision, String raw) =>
-      _change(() async {
-        await _verifyOwner(owner, revision);
-        await _store.write(key: cardAlertKey(owner), value: raw);
-      });
+  Future<void> writeCardAlerts(
+    String owner,
+    int revision,
+    String raw, {
+    required String? expected,
+  }) => _change(() async {
+    await _verifyOwner(owner, revision);
+    if (await _store.read(key: cardAlertKey(owner)) != expected) {
+      throw StateError('卡包已更新，请刷新');
+    }
+    await _verifyOwner(owner, revision);
+    await _store.write(key: cardAlertKey(owner), value: raw);
+  });
 
   static Future<void> clearSessionAlarms() async {
     for (final method in ['clearCourses', 'clearAppointment', 'clearCards']) {

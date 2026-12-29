@@ -131,8 +131,13 @@ class _Alerts extends State<CardAlerts> {
     super.dispose();
   }
 
-  Future<void> persist() =>
-      repo.writeCardAlerts(owner, revision, jsonEncode(rules));
+  String? snapshot;
+  Future<void> persist() async {
+    final next = jsonEncode(rules);
+    await repo.writeCardAlerts(owner, revision, next, expected: snapshot);
+    snapshot = next;
+  }
+
   Future<void> refresh({
     String? id,
     AlertRule? rule,
@@ -146,9 +151,16 @@ class _Alerts extends State<CardAlerts> {
     try {
       final raw = await repo.readCardAlerts(owner, revision);
       if (!current) return;
+      final conflict = id != null && snapshot != raw;
+      snapshot = raw;
       rules = (jsonDecode(raw ?? '{}') as Map<String, dynamic>).map(
         (k, v) => MapEntry(k, AlertRule.read(v)),
       );
+      if (conflict) {
+        receipts = {};
+        issue = '卡包已更新，请重新核对';
+        return;
+      }
       if (id != null) {
         final saved = Map.of(rules);
         if (rule == null) {
@@ -283,7 +295,8 @@ class _Alerts extends State<CardAlerts> {
     editing = true;
     final old = rules[id];
     final plan = old?.plan;
-    var name = old?.name ?? '',
+    var account = plan?.account ?? '',
+        name = old?.name ?? '',
         amount = plan == null ? '' : yuan(plan.cents).split(' ').first,
         date = plan == null ? '' : day(plan.anchor),
         used = plan?.used == null ? '' : day(plan!.used!);
@@ -321,6 +334,7 @@ class _Alerts extends State<CardAlerts> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     input('订阅名称', name, (s) => name = s),
+                    input('账户代号（选填，勿填真实账号）', account, (s) => account = s),
                     SwitchListTile(
                       title: Text(annual ? '按年' : '按月'),
                       value: annual,
@@ -351,7 +365,35 @@ class _Alerts extends State<CardAlerts> {
                         update(() => error = '请核对名称、正金额和日期，最近使用不能晚于今天');
                         return;
                       }
+                      if (name.contains('#') ||
+                          account.contains('#') ||
+                          name.trim().runes.length +
+                                  account.trim().runes.length >
+                              (account.trim().isEmpty ? 40 : 39)) {
+                        update(() => error = '名称限 40 字，带代号合计限 39 字，不含 #');
+                        return;
+                      }
+                      if (rules.entries.any(
+                        (x) =>
+                            x.key != id &&
+                            x.value.plan?.reference(x.value.name) ==
+                                (account.trim().isEmpty
+                                    ? name.trim()
+                                    : '${name.trim()}#${account.trim()}'),
+                      )) {
+                        update(() => error = '同名订阅请使用不同账户代号');
+                        return;
+                      }
                       final months = annual ? 12 : 1;
+                      if (plan != null &&
+                          plan.payments.isNotEmpty &&
+                          (old!.name != name.trim() ||
+                              plan.account != account.trim() ||
+                              plan.months != months ||
+                              plan.anchor != anchor)) {
+                        update(() => error = '变更服务、账户或周期前请先解除付款标记');
+                        return;
+                      }
                       final p = Subscription(
                         anchor,
                         cents,
@@ -361,6 +403,9 @@ class _Alerts extends State<CardAlerts> {
                             anchor == plan?.anchor && months == plan?.months
                             ? plan?.skipped
                             : null,
+                        account: account.trim(),
+                        periods: plan?.periods ?? {},
+                        originals: plan?.originals ?? {},
                         payments: plan?.payments ?? {},
                       );
                       Navigator.pop(
@@ -435,13 +480,15 @@ class _Alerts extends State<CardAlerts> {
       final date = p.inMonth(month);
       if (date != null) {
         total += p.cents;
-        events.add((day: date.day, name: r.name, amount: p.cents));
+        events.add((day: date.day, name: p.reference(r.name), amount: p.cents));
       }
       if (period >= p.anchor.year * 100 + p.anchor.month) average += p.average;
       if (p.payments.length != checked.payments.length) uncertain = true;
       final amount = checked.paid(period);
       paid += amount;
-      if (amount > 0) payments.add(Text('${r.name} · 已核对 ${yuan(amount)}'));
+      if (amount > 0) {
+        payments.add(Text('${p.reference(r.name)} · 已核对 ${yuan(amount)}'));
+      }
     }
     events.sort((a, b) => a.day.compareTo(b.day));
     return Column(
@@ -480,6 +527,80 @@ class _Alerts extends State<CardAlerts> {
     );
   }
 
+  Future<String?> confirmRenewal(
+    BuildContext context,
+    ExpenseInput e,
+    int period,
+    Subscription plan,
+  ) {
+    String code = 'CNY', amount = '', error = '';
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => ValueListenableBuilder(
+        valueListenable: IdentityRepository.sessionRevision,
+        builder: (ctx, v, _) {
+          if (v != revision) return const AlertDialog(title: Text('账号已切换，请返回'));
+          return StatefulBuilder(
+            builder: (ctx, update) => AlertDialog(
+              scrollable: true,
+              title: const Text('确认续费实付'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${e.label} · 账期 $period'),
+                  Text(
+                    '预估 ${yuan(plan.cents)} · ${e.month} 实付 ${yuan(e.cents)}',
+                  ),
+                  const Text('仅在本机标记已有付款，不新增支出。外币请照原单填写，不换算。'),
+                  DropdownButton<String>(
+                    value: code,
+                    items: [
+                      for (final c in currencyDigits.keys)
+                        DropdownMenuItem(value: c, child: Text(c)),
+                    ],
+                    onChanged: (c) => update(() {
+                      code = c!;
+                      amount = '';
+                      error = '';
+                    }),
+                  ),
+                  if (code != 'CNY')
+                    TextField(
+                      key: ValueKey(code),
+                      decoration: const InputDecoration(labelText: '原币金额'),
+                      onChanged: (v) => amount = v,
+                    ),
+                  if (error.isNotEmpty) Text(error),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消核对'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final value = code == 'CNY'
+                        ? 'CNY ${yuan(e.cents).split(' ').first}'
+                        : originalAmount(code, amount);
+                    if (value == null) {
+                      update(
+                        () => error = '请输入正数，最多 ${currencyDigits[code]} 位小数',
+                      );
+                      return;
+                    }
+                    Navigator.pop(ctx, value);
+                  },
+                  child: const Text('确认已有实付'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> review(String id) async {
     if (!current || busy || editing) return;
     setState(() => editing = true);
@@ -492,18 +613,27 @@ class _Alerts extends State<CardAlerts> {
       if (!current) return;
       final entries = eligible(data);
       setState(() => receipts = {for (final e in entries) e.operation: e});
+      int billing(ExpenseInput e) => p.billingMonth(r.name, e.label, e.month);
       final rows = [
         for (final e in entries)
-          if (e.cents == p.cents &&
+          if (p.matches(r.name, e.label, e.month) &&
+              !p.taken(billing(e)) &&
               !rules.entries.any(
                 (x) =>
                     x.key != id &&
-                    x.value.plan?.payments.containsKey(e.operation) == true,
+                    x.value.plan?.conflicts(
+                          x.value.name,
+                          e.label,
+                          e.month,
+                          e.operation,
+                        ) ==
+                        true,
               ))
             e,
       ];
       bool recurring(ExpenseInput e) => rows.any(
         (x) =>
+            x.cents == e.cents &&
             x.label == e.label &&
             x.relation == e.relation &&
             ((x.month ~/ 100 - e.month ~/ 100) * 12 +
@@ -526,23 +656,41 @@ class _Alerts extends State<CardAlerts> {
               children: [
                 const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('仅列有月份的同额本人全付流水。相同账本和名称、间隔一期仅提示疑似。只在本机标记，不改账本。'),
+                  child: Text(
+                    '只关联本人全付流水，不改账本。消费名称须与订阅名称一致，有账户时追加 #代号。默认按付款月核对，跨月追加 ##YYYYMM 指定账期。共享账本勿写真实账号。',
+                  ),
                 ),
                 for (final k in p.payments.keys)
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(ctx, p.confirm(k, 0, 0)),
                     child: Text(
-                      '解除标记 · ${p.payments[k]!.first} · ${k.substring(30)}',
+                      '解除标记 · 账期 ${p.periodOf(k)} · 付款月 ${p.payments[k]!.first} · ${k.substring(30)}',
                     ),
                   ),
                 for (final e in rows.where(
                   (x) => !p.payments.containsKey(x.operation),
                 ))
                   SimpleDialogOption(
-                    onPressed: () => Navigator.pop(
-                      ctx,
-                      p.confirm(e.operation, e.month, e.cents),
-                    ),
+                    onPressed: () async {
+                      final original = await confirmRenewal(
+                        ctx,
+                        e,
+                        billing(e),
+                        p,
+                      );
+                      if (original != null && ctx.mounted && current) {
+                        Navigator.pop(
+                          ctx,
+                          p.confirm(
+                            e.operation,
+                            e.month,
+                            e.cents,
+                            period: billing(e),
+                            original: original,
+                          ),
+                        );
+                      }
+                    },
                     child: Text(
                       '${recurring(e) ? "疑似固定账单 · " : ""}${e.label} · ${e.month} · ${yuan(e.cents)} · 尾号 ${e.operation.substring(30)}',
                     ),
@@ -585,7 +733,7 @@ class _Alerts extends State<CardAlerts> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${r.name} · ${p.months == 12 ? "年费" : "月费"} ${yuan(p.cents)} · 月均 ${yuan(p.average)}',
+              '${p.reference(r.name)} · ${p.months == 12 ? "年费" : "月费"} ${yuan(p.cents)} · 月均 ${yuan(p.average)}',
             ),
             Text('计划 ${day(p.due(now))}、${day(p.due(p.due(now)))}'),
             Text(
@@ -597,6 +745,10 @@ class _Alerts extends State<CardAlerts> {
               '最近使用 ${p.used == null ? "未知" : day(p.used!)}${p.idle(now) ? " · 满 90 天，可能闲置，请本人核对" : ""}',
             ),
             if (p.payments.isEmpty) const Text('未关联付款 · 实付 0.00 元'),
+            for (final k in checked.originals.keys)
+              Text(
+                '账期 ${checked.periodOf(k)} · 原币 ${checked.originals[k]} · ${checked.payments[k]!.first} 结算 ${yuan(checked.payments[k]!.last)}',
+              ),
             for (final m in months) Text('$m 已核对实付 ${yuan(checked.paid(m))}'),
             Wrap(
               children: [
