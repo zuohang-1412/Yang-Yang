@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Network extends Transport {
+  static const renewal = bool.fromEnvironment('RENEWAL');
   bool offline = false, refund = false, revoked = false;
   @override
   Future<Map<String, dynamic>> send(
@@ -23,14 +24,16 @@ class _Network extends Transport {
       final b = data['books'].first;
       if (revoked) b['active'] = false;
       if (refund) {
-        final e = b['entries'].firstWhere((x) => x['month'] == 202612);
+        final e = b['entries'].firstWhere(
+          (x) => x['month'] == 202612 && (!renewal || x['cents'] == 7300),
+        );
         b['refunds'].add({
           'author': b['owner'],
           'relation': b['relation'],
           'operation': 'fixture',
           'originalAuthor': b['owner'],
           'originalOperation': e['operation'],
-          'cents': 24000,
+          'cents': renewal ? 7300 : 24000,
         });
       }
     }
@@ -123,11 +126,11 @@ void main() {
       await hit('添加订阅');
       await type('订阅名称', '虚构年刊');
       await type('每期金额（元）', '240');
-      await type('计划起算日 YYYY-MM-DD', '2032-02-29');
+      await type('计划起算日 YYYY-MM-DD', '2032-12-29');
       await hit('保存订阅');
       await ready();
       await see('月均 20.00 元');
-      await see('计划 2032-02-29、2033-02-28');
+      await see('计划 2032-12-29、2033-12-29');
       await see('最近使用 未知');
       expect(find.textContaining('可能闲置'), findsNothing);
       await see('未关联付款 · 实付 0.00 元');
@@ -154,7 +157,7 @@ void main() {
       await type('提前天数', '1');
       await hit('保存提醒');
       await ready();
-      final card = DateTime(2035, 3, 16, 9), due = DateTime(2032, 2, 29, 9);
+      final card = DateTime(2035, 3, 16, 9), due = DateTime(2032, 12, 29, 9);
       await pending([card]);
       await add();
       await pending([card, due]);
@@ -162,7 +165,7 @@ void main() {
       await ready();
       await t.pageBack();
       await t.pumpAndSettle();
-      await pending([card, DateTime(2033, 2, 28, 9)]);
+      await pending([card, DateTime(2033, 12, 29, 9)]);
       await hit('我的卡包');
       await ready();
       await hit('恢复下一期');
@@ -200,10 +203,25 @@ void main() {
       link.offline = true;
       await open();
       await see('暂时无法核对');
-      expect(find.textContaining('虚构年刊'), findsNothing);
+      expect(
+        find.textContaining(_Network.renewal ? '虚构月刊' : '虚构年刊'),
+        findsNothing,
+      );
+      expect(find.textContaining('USD 10.01'), findsNothing);
+      expect(find.textContaining('已核对实付'), findsNothing);
       link.offline = false;
       await hit('刷新卡包');
       await ready();
+      if (_Network.renewal) {
+        await see('账期 202611 · 原币 USD 10.01 · 202612 结算 73.00 元');
+        await see('202612 已核对实付 73.00 元');
+        await open(await login(n + 4));
+        await ready();
+        expect(find.textContaining('虚构月刊'), findsNothing);
+        expect(find.textContaining('USD 10.01'), findsNothing);
+        expect(find.textContaining('已核对实付 73.00'), findsNothing);
+        return;
+      }
       await see('下一期已暂停');
       await see('202612 已核对实付 240.00 元');
       await open(await login(n + 4));
@@ -218,6 +236,82 @@ void main() {
       (await api.myCards(user.token)).toJson(),
     ];
     final before = await snapshot();
+    if (_Network.renewal) {
+      await ready();
+      await hit('添加订阅');
+      await type('订阅名称', '虚构月刊');
+      await type('账户代号（选填，勿填真实账号）', '甲');
+      await type('每期金额（元）', '72');
+      await type('计划起算日 YYYY-MM-DD', '2026-11-01');
+      await hit('保存订阅');
+      await ready();
+      await see('未关联付款 · 实付 0.00 元');
+      await hit('核对已有付款');
+      expect(find.textContaining('虚构月刊#乙'), findsNothing);
+      expect(find.textContaining('74.00 元'), findsNothing);
+      expect(find.textContaining('75.00 元'), findsNothing);
+      await see('71.00 元');
+      await see('76.00 元');
+      await hit('71.00 元');
+      await see('账期 202511');
+      await hit('取消核对');
+      await hit('71.00 元');
+      await hit('确认已有实付');
+      await ready();
+      await see('202512 已核对实付 71.00 元');
+      await hit('核对已有付款');
+      await hit('解除标记');
+      await ready();
+      await see('未关联付款 · 实付 0.00 元');
+      await hit('核对已有付款');
+      await hit('73.00 元');
+      await see('预估 72.00 元 · 202612 实付 73.00 元');
+      await hit('取消核对');
+      await hit('暂不关联');
+      await see('未关联付款 · 实付 0.00 元');
+      expect(await snapshot(), before);
+      await hit('核对已有付款');
+      await hit('73.00 元');
+      await hit('CNY');
+      await hit('USD');
+      await type('原币金额', '10.001');
+      await hit('确认已有实付');
+      await see('最多 2 位小数');
+      await type('原币金额', '10.01');
+      await hit('确认已有实付');
+      await ready();
+      await see('账期 202611 · 原币 USD 10.01 · 202612 结算 73.00 元');
+      await see('202612 已核对实付 73.00 元');
+      final now = DateTime.now();
+      final offset = (now.year - 2026) * 12 + now.month - 12;
+      for (var i = 0; i < offset.abs(); i++) {
+        await hit(offset > 0 ? '上月' : '下月');
+      }
+      await see('本月已核对实付 73.00 元');
+      await hit('上月');
+      await see('计划合计 72.00 元');
+      await see('本月已核对实付 0.00 元');
+      await hit('核对已有付款');
+      await see('解除标记');
+      expect(find.textContaining('尾号'), findsOneWidget);
+      expect(find.textContaining('75.00 元'), findsNothing);
+      await see('71.00 元');
+      await hit('暂不关联');
+      for (final refund in [true, false]) {
+        link.refund = refund;
+        link.revoked = !refund;
+        await hit('核对通知权限');
+        await ready();
+        await see('部分付款无法核实');
+        expect(find.textContaining('USD 10.01'), findsNothing);
+      }
+      link.revoked = false;
+      await hit('核对通知权限');
+      await ready();
+      await see('202612 已核对实付 73.00 元');
+      expect(await snapshot(), before);
+      return;
+    }
     await add();
     await see('通知未开启');
     expect(alarms, isEmpty);
@@ -233,15 +327,16 @@ void main() {
     link.offline = false;
     await hit('核对已有付款');
     await hit('疑似固定账单 · 虚构年刊 · 202612');
+    await hit('确认已有实付');
     await ready();
     await see('202612 已核对实付 240.00 元');
     await hit('暂停下一期提醒');
     await ready();
     await see('下一期已暂停');
-    await see('计划 2032-02-29、2033-02-28');
+    await see('计划 2032-12-29、2033-12-29');
     expect(
       alarms.values.single,
-      DateTime(2033, 2, 28, 9).millisecondsSinceEpoch,
+      DateTime(2033, 12, 29, 9).millisecondsSinceEpoch,
     );
     for (final refund in [true, false]) {
       link.refund = refund;

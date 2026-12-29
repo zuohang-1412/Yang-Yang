@@ -788,8 +788,18 @@ void main() {
     revision = IdentityRepository.sessionRevision.value;
   });
 
+  test('同一快照并发确认只允许首笔，过期重试不覆盖', () async {
+    final a = repo.writeCardAlerts('owner', revision, 'a', expected: null);
+    final b = repo.writeCardAlerts('owner', revision, 'b', expected: null);
+    await Future.wait([a, expectLater(b, throwsStateError)]);
+    await expectLater(
+      repo.writeCardAlerts('owner', revision, 'a', expected: null),
+      throwsStateError,
+    );
+    expect(await repo.readCardAlerts('owner', revision), 'a');
+  });
   test('个人阶段切换保留本机卡包规则', () async {
-    await repo.writeCardAlerts('owner', revision, '虚构规则');
+    await repo.writeCardAlerts('owner', revision, '虚构规则', expected: null);
     for (final stage in [
       PersonalStage.pregnant,
       PersonalStage.period,
@@ -826,7 +836,7 @@ void main() {
         vault.data['${sha256.convert(utf8.encode('$local.$slot'))}.data'] =
             '虚构资料';
       }
-      await closing.writeCardAlerts('owner', revision, '虚构资料');
+      await closing.writeCardAlerts('owner', revision, '虚构资料', expected: null);
       vault.data[IdentityRepository.cardAlertKey('other')] = '他人规则';
       vault.target = failure == #read ? '.noteIndex' : key;
       vault.failure = failure;

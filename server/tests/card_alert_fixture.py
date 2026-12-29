@@ -16,11 +16,12 @@ from .test_invitations import register
 
 
 def main():
+    renewal = os.getenv("YY_RENEWAL_FIXTURE") == "1"
     calendar = os.getenv("YY_CALENDAR_FIXTURE") == "1"
     url = Settings.local().database
     if os.getenv("YY_ENV") != "test" or (url.host, url.port, url.database) != (
         "127.0.0.1",
-        56329 if calendar else 56328,
+        56330 if renewal else 56329 if calendar else 56328,
         "yangyang",
     ):
         raise RuntimeError("isolated test cluster required")
@@ -31,10 +32,19 @@ def main():
             for n in (8611, 8621):
                 users[n] = bootstrap(client, db, n)[0]
                 users[n + 4] = register(client, n + 4)
-                if calendar:
+                if calendar or renewal:
                     headers = bearer(users[n])
                     book = client.get("/v1/expenses", headers=headers).json()["books"][0]
-                    for month in (202512, 202612):
+                    rows = [(202512, "虚构年刊", 24000), (202612, "虚构年刊", 24000)]
+                    if renewal:
+                        rows = [
+                            (202612, "虚构月刊#甲##202611", 7300),
+                            (202612, "虚构月刊#甲##202611", 7600),
+                            (202612, "虚构月刊#乙##202611", 7400),
+                            (202612, "虚构月刊#甲##202610", 7500),
+                            (202512, "虚构月刊#甲##202511", 7100),
+                        ]
+                    for month, label, cents in rows:
                         client.post(
                             "/v1/expenses",
                             headers=headers,
@@ -42,13 +52,13 @@ def main():
                                 "author": book["owner"],
                                 "relation": book["relation"],
                                 "operation": str(uuid4()),
-                                "label": "虚构年刊",
+                                "label": label,
                                 "month": month,
-                                "cents": 24000,
-                                "ownPaid": 24000,
+                                "cents": cents,
+                                "ownPaid": cents,
                                 "peerPaid": 0,
                                 "beneficiary": "self",
-                                "uses": [{"label": "阅读", "cents": 24000}],
+                                "uses": [{"label": "阅读", "cents": cents}],
                             },
                         ).raise_for_status()
                 for unit, amount, name in (("cent", 8000, "虚构蓝卡"), ("visit", 5, "虚构次卡")):
@@ -72,7 +82,12 @@ def main():
         def fixture(number: int):
             return users[number]
 
-        uvicorn.run(app, host="127.0.0.1", port=18329 if calendar else 18328, access_log=False)
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=18330 if renewal else 18329 if calendar else 18328,
+            access_log=False,
+        )
 
 
 if __name__ == "__main__":
