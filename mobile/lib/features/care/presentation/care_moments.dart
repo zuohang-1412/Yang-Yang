@@ -48,17 +48,32 @@ class _CareTimeline {
   _CareEntry? _detail;
   _CareChild? _dialogChild;
   bool get hasChildren => _children.isNotEmpty;
-  bool get _inHistory =>
+  _CareKey? _draftChild;
+  String? _draftKind;
+  var _editor = GlobalKey<_CareEditorState>();
+  bool get _creating => host._specialComposer == MomentKind.care;
+  bool get saving => _creating && _writing;
+  bool get hasDraft => _creating && (_editor.currentState?.hasDraft ?? false);
+
+  void resetDraft() {
+    _draftChild = null;
+    _draftKind = null;
+    _editor = GlobalKey<_CareEditorState>();
+  }
+
+  bool get _inScope =>
       host.active &&
       host.owner != null &&
       host.modern &&
-      host.view == DiaryView.history &&
+      (host.view == DiaryView.history || _creating) &&
       (WidgetsBinding.instance.lifecycleState == null ||
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
-  bool get _active => _inHistory && host.updates.unlocked();
+  bool get _active => _inScope && host.updates.unlocked();
   bool get _visible =>
-      host.sharing == MomentSharing.all &&
-      (host.category == MomentKind.all || host.category == MomentKind.care);
+      _creating ||
+      (host.sharing == MomentSharing.all &&
+          (host.category == MomentKind.all ||
+              host.category == MomentKind.care));
 
   void refreshIfVisible() {
     if (_visible) {
@@ -85,14 +100,15 @@ class _CareTimeline {
     _generation++;
   }
 
-  void clear() {
+  void clear({bool keepFilter = false}) {
     dispose();
+    resetDraft();
     _dismiss();
     _children = {};
     _scopes = null;
     _disabled = _ready = _writing = false;
     _error = null;
-    selected = null;
+    if (!keepFilter) selected = null;
   }
 
   Future<Map<_CareKey, String>> _discover(ApiClient api, String token) async {
@@ -116,7 +132,7 @@ class _CareTimeline {
   // Only the relationship list is reused during polling. Every board read
   // checks current membership and permission, including while a dialog is up.
   Future<void> refresh({bool poll = false}) async {
-    if (!_inHistory || _writing) return;
+    if (!_inScope || _writing) return;
     _timer?.cancel();
     // Privacy unblocks after the first resumed frame or a later device unlock.
     if (!host.updates.unlocked()) {
@@ -186,14 +202,24 @@ class _CareTimeline {
                       true))) {
         _dismiss();
       }
+      final draft = _children[_draftChild];
       _children = next;
       if (!next.containsKey(selected)) selected = null;
       _disabled = boards.values.any((b) => !b.enabled);
       _ready = true;
       _error = null;
+      if (_creating) {
+        if (draft != null && changed(draft)) {
+          // Never reassign an open form to the last remaining child.
+          _finishCreate();
+          return;
+        }
+        if (next.length == 1) _draftChild = next.keys.single;
+      }
     } catch (_) {
       if (!valid()) return;
       _dismiss();
+      resetDraft();
       _children = {};
       selected = null;
       _scopes = null;
@@ -251,41 +277,36 @@ class _CareTimeline {
     return result;
   }
 
-  Future<_CareChild?> _choose({bool all = false}) async {
+  Future<void> _chooseFilter() async {
     final choice = await _show<({_CareKey? key})>(
       SimpleDialog(
         title: const Text('选择孩子'),
         children: [
-          if (all)
-            ListTile(
-              title: const Text('全部孩子'),
-              selected: selected == null,
-              onTap: () =>
-                  Navigator.pop(host.context, (key: null as _CareKey?)),
-            ),
+          ListTile(
+            title: const Text('全部孩子'),
+            selected: selected == null,
+            onTap: () => Navigator.pop(host.context, (key: null as _CareKey?)),
+          ),
           for (final c in _children.values)
             ListTile(
               title: Text(c.label),
-              selected: all && c.key == selected,
+              selected: c.key == selected,
               onTap: () => Navigator.pop(host.context, (key: c.key)),
             ),
         ],
       ),
     );
-    if (choice == null) return null;
-    if (all) {
-      selected = choice.key;
-      host.redrawUpdates();
-      if (host.scroll.hasClients) host.scroll.jumpTo(0);
-    }
-    return _children[choice.key];
+    if (choice == null) return;
+    selected = choice.key;
+    host.redrawUpdates();
+    if (host.scroll.hasClients) host.scroll.jumpTo(0);
   }
 
   Widget filter(bool locked) => MomentFilterButton(
     tooltip: '按孩子',
     label: _children[selected]?.label ?? '全部孩子',
     highlighted: selected != null,
-    onTap: locked || !hasChildren ? null : () => _choose(all: true),
+    onTap: locked || !hasChildren ? null : _chooseFilter,
   );
 
   Iterable<Widget> indicators() sync* {
@@ -306,31 +327,82 @@ class _CareTimeline {
     }
   }
 
-  Future<void> create() async {
-    if (_writing || _dialog != null) return;
-    await refresh();
-    if (!_active) return;
-    if (!hasChildren) {
-      host.chooseCategory(MomentKind.care);
+  void _finishCreate() {
+    host._resetComposer();
+    host._show(DiaryView.history);
+  }
+
+  Future<void> _select(_CareKey child, String? kind) async {
+    if (!_creating ||
+        !_active ||
+        _writing ||
+        (child == _draftChild && kind == _draftKind)) {
       return;
     }
-    final c = _children.length == 1 ? _children.values.single : await _choose();
-    if (c == null || !_active) return;
-    final kind = await _show<String>(
-      SimpleDialog(
-        title: Text('${c.label} · 记照护'),
-        children: [
-          for (final k in _careTitles.keys)
-            ListTile(
-              leading: Icon(_careIcons[k], color: Leaf.green),
-              title: Text(_careTitles[k]!),
-              onTap: () => Navigator.pop(host.context, k),
+    final editor = _editor;
+    if (hasDraft && !await confirmDiscardRecord(host.context)) return;
+    if (!host.mounted ||
+        !_active ||
+        !_creating ||
+        editor != _editor ||
+        _writing ||
+        !_children.containsKey(child)) {
+      return;
+    }
+    FocusScope.of(host.context).unfocus();
+    _draftChild = child;
+    _draftKind = kind;
+    _editor = GlobalKey<_CareEditorState>();
+    host.redrawUpdates();
+  }
+
+  Iterable<Widget> composer() sync* {
+    yield* indicators();
+    if (!hasChildren) return;
+    final child = _children[_draftChild];
+    final kind = _draftKind;
+    yield InputDecorator(
+      decoration: const InputDecoration(labelText: '照护孩子'),
+      child: _children.length == 1
+          ? Text(_children.values.single.label)
+          : Wrap(
+              spacing: 8,
+              children: [
+                for (final c in _children.values)
+                  ChoiceChip(
+                    label: Text(c.label, overflow: TextOverflow.ellipsis),
+                    selected: c.key == _draftChild,
+                    onSelected: _writing ? null : (_) => _select(c.key, kind),
+                  ),
+              ],
             ),
-        ],
-      ),
-      target: c,
     );
-    if (kind != null) await _write(c, kind);
+    yield const SizedBox(height: 16);
+    yield Text('照护类型', style: Leaf.caption);
+    yield Wrap(
+      spacing: 8,
+      children: [
+        for (final entry in _careTitles.entries)
+          ChoiceChip(
+            label: Text(entry.value),
+            selected: kind == entry.key,
+            onSelected: _writing || child == null
+                ? null
+                : (_) => _select(child.key, entry.key),
+          ),
+      ],
+    );
+    if (child != null && kind != null) {
+      yield const SizedBox(height: 16);
+      yield _CareEditor(
+        key: _editor,
+        child: child.label,
+        kind: kind,
+        row: null,
+        saving: _writing,
+        onCreate: (data) => _write(child, kind, data: data),
+      );
+    }
   }
 
   Widget card(_CareEntry item, bool locked) => Card(
@@ -426,13 +498,13 @@ class _CareTimeline {
     _CareChild c,
     String kind, {
     BasicCareItem? row,
+    _CareValues? data,
     bool remove = false,
   }) async {
     final key = c.key;
     bool allowed() =>
         _active && _children[key]?.board.revision == c.board.revision;
     if (!allowed() || _writing) return;
-    _CareValues? data;
     if (remove) {
       final ok = await _show<bool>(
         AlertDialog(
@@ -452,7 +524,7 @@ class _CareTimeline {
         target: c,
       );
       if (ok != true) return;
-    } else {
+    } else if (data == null) {
       data = await _show<_CareValues>(
         _CareEditor(kind: kind, row: row, child: c.label),
         target: c,
@@ -533,11 +605,15 @@ class _CareTimeline {
     } finally {
       if (_active && ticket == _generation) {
         _writing = false;
-        host.redrawUpdates();
-        if (_error != null) {
-          unawaited(refresh());
+        if (_creating) {
+          _finishCreate();
         } else {
-          _schedule();
+          host.redrawUpdates();
+          if (_error != null) {
+            unawaited(refresh());
+          } else {
+            _schedule();
+          }
         }
       }
     }
@@ -548,11 +624,16 @@ typedef _CareValues = ({String note, int quantity, String unit});
 
 class _CareEditor extends StatefulWidget {
   const _CareEditor({
+    super.key,
+    this.onCreate,
+    this.saving = false,
     required this.child,
     required this.kind,
     required this.row,
   });
   final String child, kind;
+  final ValueChanged<_CareValues>? onCreate;
+  final bool saving;
   final BasicCareItem? row;
   @override
   State<_CareEditor> createState() => _CareEditorState();
@@ -570,7 +651,8 @@ class _CareEditorState extends State<_CareEditor> {
           : widget.kind == 'food'
           ? '毫升'
           : '');
-  String? error;
+  bool _validate = false;
+  bool get hasDraft => qty.text.isNotEmpty || note.text.isNotEmpty;
   @override
   void dispose() {
     qty.dispose();
@@ -578,26 +660,33 @@ class _CareEditorState extends State<_CareEditor> {
     super.dispose();
   }
 
+  int get _quantity => int.tryParse(qty.text.trim()) ?? 0;
+
+  String? get _error {
+    if (widget.kind == 'bowel') {
+      return note.text.trim().isEmpty ? '请填写排便情况' : null;
+    }
+    final limit = unit == '分钟' ? 1440 : 10000;
+    return _quantity <= 0 || _quantity > limit ? '请输入 1 至 $limit 的整数' : null;
+  }
+
   void save() {
-    final n = int.tryParse(qty.text.trim()) ?? 0;
-    if (widget.kind == 'bowel'
-        ? note.text.trim().isEmpty
-        : n <= 0 || n > (unit == '分钟' ? 1440 : 10000)) {
-      setState(
-        () => error = widget.kind == 'bowel'
-            ? '请填写排便情况'
-            : '请输入 1 至 ${unit == "分钟" ? 1440 : 10000} 的整数',
-      );
+    if (_error != null) {
+      setState(() => _validate = true);
       return;
     }
-    Navigator.pop(context, (quantity: n, note: note.text.trim(), unit: unit));
+    final values = (quantity: _quantity, note: note.text.trim(), unit: unit);
+    if (widget.onCreate case final submit?) {
+      submit(values);
+    } else {
+      Navigator.pop(context, values);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text('${widget.child} · ${_careTitles[widget.kind]}'),
-    content: Column(
+  Widget build(BuildContext context) {
+    final error = _validate ? _error : null;
+    final fields = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -611,39 +700,69 @@ class _CareEditorState extends State<_CareEditor> {
                 ChoiceChip(
                   label: Text(u),
                   selected: unit == u,
-                  onSelected: (_) => setState(() => unit = u),
+                  onSelected: widget.saving
+                      ? null
+                      : (_) => setState(() => unit = u),
                 ),
             ],
           ),
-        if (widget.kind != 'bowel')
+        if (widget.kind != 'bowel') ...[
+          const SizedBox(height: 12),
           TextField(
+            enabled: !widget.saving,
             controller: qty,
+            onChanged: _validate ? (_) => setState(() {}) : null,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: widget.kind == 'sleep' ? '睡了多久（分钟）' : '数量（$unit）',
             ),
           ),
-        if (widget.kind != 'sleep')
+        ],
+        if (widget.kind != 'sleep') ...[
+          if (widget.kind == 'food') const SizedBox(height: 16),
           TextField(
+            enabled: !widget.saving,
             controller: note,
+            onChanged: _validate && widget.kind == 'bowel'
+                ? (_) => setState(() {})
+                : null,
             maxLength: 200,
             decoration: InputDecoration(
               labelText: widget.kind == 'bowel' ? '排便情况' : '食物或备注（选填）',
             ),
           ),
+        ],
         if (error != null)
           Text(
-            error!,
+            error,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
       ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: save, child: const Text('保存记录')),
-    ],
-  );
+    );
+    if (widget.onCreate != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          fields,
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: widget.saving ? null : save,
+            child: const Text('保存'),
+          ),
+        ],
+      );
+    }
+    return AlertDialog(
+      scrollable: true,
+      title: Text('${widget.child} · ${_careTitles[widget.kind]}'),
+      content: fields,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: save, child: const Text('保存记录')),
+      ],
+    );
+  }
 }
