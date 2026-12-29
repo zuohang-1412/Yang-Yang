@@ -68,6 +68,8 @@ Future<MediaReport> scanMedia(
   ArchiveMarks marks,
   bool Function() active, {
   bool archive = false,
+  List<MediaRef>? collected,
+  Set<String>? eligible,
 }) => _queued(owner, (db) async {
   if (owner != marks.owner) throw StateError('owner');
   final files = <MediaRef>[];
@@ -91,19 +93,26 @@ Future<MediaReport> scanMedia(
     final row =
         jsonDecode(record.read<String>('payload')) as Map<String, dynamic>;
     if (!personalSource(row, owner)) continue;
+    if (eligible != null &&
+        row["privateAttachment"] != null &&
+        row["privateAttachment"] != false) {
+      continue;
+    }
     final date = (row['occurredAt'] ?? row['time'] ?? '日期未知')
         .toString()
         .split('T')
         .first;
     final location = '本机 · $date · ${row['kind']} · ${id.split('-').first}';
-    if (row.containsKey('photo') || row.containsKey('photoHash')) {
+    if ((eligible == null || eligible.contains('$id/photo')) &&
+        (row.containsKey('photo') || row.containsKey('photoHash'))) {
       try {
         files.add(await _readPhoto(row, id, location, archive));
       } catch (_) {
         missing++;
       }
     }
-    if (row.containsKey('video') || row.containsKey('videoBytes')) {
+    if ((eligible == null || eligible.contains('$id/video')) &&
+        (row.containsKey('video') || row.containsKey('videoBytes'))) {
       if (await _clipPresent(db, id, row)) {
         files.add(
           MediaRef(
@@ -130,6 +139,7 @@ Future<MediaReport> scanMedia(
       );
     }
   }
+  collected?.addAll(files);
   return (
     groups: archive ? <MediaGroup>[] : mediaGroups(files),
     missing: missing,

@@ -1,3 +1,11 @@
+import 'clip_viewer.dart';
+import 'media_groups.dart' show MediaRef;
+import 'original_batch.dart';
+import 'reminders.dart' show vault;
+
+import 'package:uuid/uuid.dart';
+import 'package:path_provider/path_provider.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,6 +20,8 @@ import 'package:material_ui/material_ui.dart';
 import 'archive_marks.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
+
+part "original_picker.dart";
 
 @visibleForTesting
 Future<void> Function(File)? archiveDelivery;
@@ -273,6 +283,19 @@ class _FormatsState extends State<ArchiveFormats> with WidgetsBindingObserver {
                   ),
               ],
             ),
+            if (format == ArchiveFormat.originals && verified)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              _OriginalPicker(widget.owner, widget.repo),
+                        ),
+                      ),
+                child: const Text("原图整理与批量带走"),
+              ),
             Text(message),
             if (busy) const LinearProgressIndicator(),
             if (exporting)
