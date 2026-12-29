@@ -9,24 +9,237 @@ final _updatesProvider = Provider((ref) {
 class ForegroundHost extends ConsumerStatefulWidget {
   const ForegroundHost({
     required this.child,
+    this.navigator,
+    this.homeChannel = const MethodChannel('yangyang/home'),
     required this.unlocked,
     super.key,
   });
+  final MethodChannel homeChannel;
+  final GlobalKey<NavigatorState>? navigator;
   final Widget child;
   final bool Function() unlocked;
   @override
   ConsumerState<ForegroundHost> createState() => _HostState();
 }
 
-class _HostState extends ConsumerState<ForegroundHost> {
+class _HostState extends ConsumerState<ForegroundHost>
+    with WidgetsBindingObserver {
+  MethodChannel get channel => widget.homeChannel;
+  late final gate = WidgetGate((data) {
+    if (!mounted) return;
+    if (data.isEmpty || data['expires'] == 1) closeSummary();
+    reveal();
+    // One FIFO channel, both native handlers commit on the main thread.
+    unawaited(
+      channel.invokeMethod<void>('publish', data).catchError((Object _) {}),
+    );
+  });
+  Timer? poll;
+  bool reading = false;
+  bool checking = false;
+  int lifecycleRevision = 0;
+
+  void reveal() {
+    if (mounted && checking) setState(() => checking = false);
+  }
+
+  DateTime? next;
+  Route<void>? opened;
+  Set<String> ended = {};
+  Set<String> shared = {};
+  bool get ready =>
+      mounted &&
+      widget.unlocked() &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  void changed() {
+    ended = {};
+    shared = {};
+    gate.clear();
+    unawaited(
+      channel.invokeMethod<String>('take').catchError((Object _) => null),
+    );
+    next = null;
+  }
+
+  void closeSummary() {
+    final route = opened;
+    opened = null;
+    if (route != null && route.isActive) {
+      final nav = route.navigator!;
+      nav.popUntil((candidate) => candidate == route || candidate.isFirst);
+      if (route.isActive) nav.removeRoute(route);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    lifecycleRevision++;
+    if (state != AppLifecycleState.resumed && opened != null) {
+      setState(() => checking = true);
+    }
+    if (state == AppLifecycleState.resumed) {
+      next = null;
+      unawaited(sync());
+    }
+  }
+
+  Future<void> sync() async {
+    if (!ready || reading) return;
+    reading = true;
+    final revision = IdentityRepository.sessionRevision.value;
+    final cycle = lifecycleRevision;
+    bool current() =>
+        ready &&
+        cycle == lifecycleRevision &&
+        revision == IdentityRepository.sessionRevision.value;
+    try {
+      final kind = await channel.invokeMethod<String>('take');
+      if (!current()) return;
+      final tap = kind == 'days' || kind == 'today';
+      if (!tap && next?.isAfter(DateTime.now()) == true) return;
+      next = DateTime.now().add(const Duration(seconds: 30));
+      if (await channel.invokeMethod<bool>('active') != true) {
+        if (current()) gate.clear();
+        return;
+      }
+      if (!current()) return;
+      final repo = ref.read(identityProvider);
+      final owner = await repo.diaryOwner();
+      if (!current()) return;
+      if (owner == null) {
+        gate.clear();
+        return;
+      }
+      Future<bool> verify() async =>
+          current() && await repo.diaryOwner() == owner && current();
+      Future<Map<String, int>> read() async {
+        final archive = await checkArchive(repo, owner);
+        if (!await verify()) throw StateError('会话变化');
+        final board = await repo.authenticated((a, t) => a.todoBoard(t));
+        final rows = await todoRows(owner);
+        final dates = await specialDays(owner);
+        if (!await verify()) throw StateError('会话变化');
+        final confirmed = await repo.authenticated(
+          (a, t) => a.personalArchive(t),
+        );
+        if (confirmed.owner != owner ||
+            confirmed.ended.any(
+              (e) => !archive.ended.any((old) => old.relation == e.relation),
+            ) ||
+            !await verify()) {
+          throw StateError('会话变化');
+        }
+        final endedNow = confirmed.ended.map((e) => e.relation).toSet();
+        final sharedNow = board.items.map((e) => e.todo).toSet();
+        if (endedNow.difference(ended).isNotEmpty ||
+            shared.difference(sharedNow).isNotEmpty) {
+          closeSummary();
+        }
+        ended = endedNow;
+        shared = sharedNow;
+        final now = DateTime.now();
+        final today = DateTime.utc(now.year, now.month, now.day);
+        final remaining =
+            dates
+                .map(
+                  (d) => nextAnniversary(d.date, now).difference(today).inDays,
+                )
+                .toList()
+              ..sort();
+        final ids = {
+          for (final item in rows)
+            if (item.state == null &&
+                item.mine == 0 &&
+                item.peer == 0 &&
+                DateUtils.isSameDay(taskDay(item, now), now))
+              item.id,
+          for (final item in board.items)
+            if (item.accepted &&
+                item.senderMs == 0 &&
+                item.recipientMs == 0 &&
+                (item.dueMs == 0 ||
+                    DateUtils.isSameDay(
+                      DateTime.fromMillisecondsSinceEpoch(item.dueMs),
+                      now,
+                    )))
+              item.todo,
+        };
+        return widgetSummary(now, ids.length, remaining.firstOrNull);
+      }
+
+      final ok = await gate.refresh(() async {
+        try {
+          return await read();
+        } on ApiFailure catch (failure) {
+          if (failure.code == 'network') throw const WidgetOffline();
+          rethrow;
+        }
+      }, current);
+      final nav = widget.navigator?.currentState;
+      if (!ok || !tap || !current() || nav == null) return;
+      closeSummary();
+      final route = MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(kind == 'days' ? '纪念日' : '今日待办')),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: kind == 'days'
+                  ? Anniversaries(repo: repo, owner: owner, verify: verify)
+                  : Todos(repo: repo, owner: owner, verify: verify),
+            ),
+          ),
+        ),
+      );
+      opened = route;
+      unawaited(
+        nav.push(route).whenComplete(() {
+          if (opened == route) opened = null;
+        }),
+      );
+    } catch (_) {
+      if (current()) {
+        gate.clear();
+        next = DateTime.now().add(const Duration(seconds: 30));
+      }
+    } finally {
+      reading = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    IdentityRepository.sessionRevision.removeListener(changed);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    IdentityRepository.sessionRevision.addListener(changed);
+    poll = Timer.periodic(const Duration(seconds: 2), (_) => sync());
     ref.read(_updatesProvider).start(() => mounted && widget.unlocked());
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(
+        excluding: checking,
+        child: Offstage(offstage: checking, child: widget.child),
+      ),
+      if (checking)
+        const ColoredBox(
+          color: Color(0xFFF9F8F0),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+    ],
+  );
 }
 
 class _ForegroundUpdates with WidgetsBindingObserver {

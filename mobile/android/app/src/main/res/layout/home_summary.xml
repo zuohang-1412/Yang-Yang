@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="match_parent"
+ android:orientation="vertical" android:gravity="center" android:background="#174C43" android:padding="8dp">
+ <TextView android:id="@+id/metric" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="15sp" android:text="秧秧"/>
+ <TextView android:id="@+id/value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="18sp" android:text="打开更新"/>
+ <TextView android:id="@+id/mode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#BDE6DA" android:padding="6dp" android:text="切换内容"/>
+</LinearLayout>

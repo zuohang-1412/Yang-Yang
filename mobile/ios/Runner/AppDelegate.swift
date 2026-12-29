@@ -768,6 +768,7 @@ import UserNotifications
         default: result(FlutterMethodNotImplemented)
         }
       }
+    SceneDelegate.configureSummary(engineBridge.applicationRegistrar.messenger())
     SceneDelegate.privacy = FlutterMethodChannel(name: "yangyang/privacy", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     epochChannel(engineBridge.applicationRegistrar.messenger())
   }
