@@ -162,7 +162,7 @@ void main() {
       expect(find.text(name), findsOneWidget);
     }
     await tapText(t, '豆豆');
-    expect(find.text('日常照护'), findsOneWidget);
+    expect(find.text('照护权限'), findsOneWidget);
     expect(find.text('孩子的档案'), findsOneWidget);
     expect(find.text('添加孩子'), findsOneWidget);
     expect(find.text('邀请另一位家长'), findsOneWidget);

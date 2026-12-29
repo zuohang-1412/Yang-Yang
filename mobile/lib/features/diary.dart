@@ -73,6 +73,7 @@ part 'child_works.dart';
 part 'excerpts.dart';
 part 'focus_review.dart';
 part 'moment_cards.dart';
+part 'care/presentation/care_moments.dart';
 part 'moment_media.dart';
 part 'on_this_day.dart';
 part 'archive_view.dart';
@@ -249,6 +250,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   late DiaryView _view = widget.initialView;
   DiaryView get view => _view;
   set view(DiaryView next) {
+    if (next != DiaryView.history) _care.clear();
     _view = next;
     if (serverRecordsEnabled) {
       widget.guard?.writing.value = next == DiaryView.write;
@@ -260,7 +262,10 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   List<SpecialDay> _specialDays = const [];
   int _dateRequest = 0;
 
+  late final _care = _CareTimeline(this);
+
   void _refreshOverview() {
+    _care.refreshIfVisible();
     unawaited(_refreshTasks());
     unawaited(_refreshDates());
     unawaited(_refreshEnvelopes());
@@ -393,6 +398,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     try {
       if (!await _leave() || !mounted || !active || busy) return;
       FocusScope.of(context).unfocus();
+      if (create && target == MomentKind.care) {
+        if (view != DiaryView.history) _show(DiaryView.history);
+        await _care.create();
+        return;
+      }
       if (create) {
         _show(DiaryView.write, kindToCreate: target);
         return;
@@ -416,6 +426,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         _specialDays = const [];
       }
       chooseCategory(target);
+      if (target != MomentKind.all) _care.refreshIfVisible();
       if (target == MomentKind.all) {
         _refreshOverview();
       } else if (target == MomentKind.todo && sharing == MomentSharing.sent) {
@@ -834,6 +845,11 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   void chooseCategory(MomentKind next) {
     setState(() {
       if (next != MomentKind.album) albumPerson = null;
+      if (next == MomentKind.care) {
+        sharing = MomentSharing.all;
+      } else {
+        _care.selected = null;
+      }
       category = next;
       expandedStory = null;
       closeTags();
@@ -892,6 +908,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           decoration: InputDecoration(
             hintText: switch (category) {
               MomentKind.letter => '搜拆信日期、编号或状态',
+              MomentKind.care => '搜孩子、照护内容或记录人',
               MomentKind.todo => '搜待办标题',
               MomentKind.anniversary => '搜纪念日名称或日期',
               _ => '搜标题、地点、商品、金额或分享人',
@@ -1088,6 +1105,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
   }
 
   void lock() {
+    _care.clear();
     _clearSearch();
     albumPerson = null;
     syncOptions = false;
@@ -1156,6 +1174,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
     if (updates.attached == this) updates.attached = null;
     IdentityRepository.sessionRevision.removeListener(lock);
     WidgetsBinding.instance.removeObserver(this);
+    _care.dispose();
     familyTimelineTimer?.cancel();
     scroll.dispose();
     detail.dispose();
@@ -1688,6 +1707,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      setState(_care.clear);
+    }
     if (state != AppLifecycleState.resumed &&
         (searchDialog != null || search.isNotEmpty)) {
       setState(_clearSearch);
@@ -1885,6 +1907,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
       category = photos ? MomentKind.album : MomentKind.all;
       sharing = MomentSharing.all;
       showArchive = archive;
+      _care.clear();
       search = '';
       status = '';
     });
@@ -3481,6 +3504,9 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         await ref.read(identityProvider).diaryOwner() == account &&
         stillHere() &&
         owner == account;
+    if (entry.care case final item?) {
+      return _care.card(item, locked);
+    }
     if (entry.anniversary case final item?) {
       return RecordLink(
         key: ValueKey('timeline-anniversary-${item.id}'),
@@ -3934,7 +3960,19 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
         unrestricted &&
         category == MomentKind.all &&
         view == DiaryView.history;
+    final careOnly = modern && category == MomentKind.care;
     final timeline = <_Moment>[
+      if (overview || (careOnly && view == DiaryView.history))
+        for (final item in _care.entries(day, filterText, careOnly))
+          (
+            date: item.date,
+            care: item,
+            own: null,
+            shared: null,
+            task: null,
+            anniversary: null,
+            envelope: null,
+          ),
       for (final row in visible)
         (
           date: recordDay(row),
@@ -3942,6 +3980,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           shared: null,
           task: null,
           anniversary: null,
+          care: null,
           envelope: null,
         ),
       for (final item in received)
@@ -3951,6 +3990,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
           shared: item,
           task: null,
           anniversary: null,
+          care: null,
           envelope: null,
         ),
       if (overview)
@@ -3967,6 +4007,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 shared: null,
                 task: null,
                 anniversary: null,
+                care: null,
                 envelope: (number: index + 1, info: info, state: state),
               ),
       if (overview)
@@ -3978,6 +4019,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
               shared: null,
               task: null,
               anniversary: date,
+              care: null,
               envelope: null,
             ),
       if (overview ||
@@ -3997,6 +4039,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 shared: null,
                 task: task,
                 anniversary: null,
+                care: null,
                 envelope: null,
               ),
     ];
@@ -4237,6 +4280,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                           case 'archive':
                             selectHistoryMode(archive: true);
                           case 'refresh':
+                            _care.refreshIfVisible();
                             unawaited(refreshFamilyTimeline());
                           case 'letters':
                             showFutureLetters();
@@ -4339,6 +4383,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
                 child: MomentPicker(
+                  childFilter: careOnly ? _care.filter(locked) : null,
                   selected: category,
                   sharing: scope,
                   onSharing: locked
@@ -4363,6 +4408,8 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                 children: [
+                  if (historyPage && careOnly && owner != null)
+                    ..._care.indicators(),
                   if (historyPage &&
                       modern &&
                       album &&
@@ -5293,6 +5340,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                         day == null)
                       const Text('还没有时光日记。在「写日记」中选「时光日记」，写下文字即可。'),
                     if (modern &&
+                        (!careOnly || _care.hasChildren) &&
                         sharedMedia.isEmpty &&
                         timeline.isEmpty &&
                         (!unrestricted ||
@@ -5330,6 +5378,7 @@ class _DiaryState extends ConsumerState<Diary> with WidgetsBindingObserver {
                                         category = MomentKind.all;
                                         sharing = MomentSharing.all;
                                         search = '';
+                                        _care.refreshIfVisible();
                                       }
                                     }),
                               child: Text(day != null ? '查看所有日期' : '查看全部记录'),

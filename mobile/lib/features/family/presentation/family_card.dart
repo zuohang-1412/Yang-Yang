@@ -497,12 +497,11 @@ class _ChildRowState extends State<_ChildRow> {
                   if (child.parentNickname.isNotEmpty)
                     OutlinedButton.icon(
                       icon: const Icon(Icons.volunteer_activism_outlined),
-                      label: const Text('日常照护'),
-                      onPressed: () => openBasicCare(
+                      label: const Text('照护权限'),
+                      onPressed: () => openCarePermissions(
                         context,
                         familyId: widget.home.familyId,
                         ref: child.childRef,
-                        elder: false,
                         name: child.nickname,
                       ),
                     ),
