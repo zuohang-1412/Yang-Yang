@@ -12972,6 +12972,60 @@
         "title": "ParentResult",
         "type": "object"
       },
+      "ParentingIndex": {
+        "properties": {
+          "edition": {
+            "title": "Edition",
+            "type": "string"
+          },
+          "stages": {
+            "title": "Stages",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "stages"
+        ],
+        "title": "ParentingIndex",
+        "type": "object"
+      },
+      "ParentingReport": {
+        "additionalProperties": false,
+        "properties": {
+          "edition": {
+            "const": "CDC-20240515-1",
+            "title": "Edition",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "时长存疑",
+              "链接失效",
+              "范围有误"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "新生儿",
+              "婴儿",
+              "幼儿",
+              "学龄前"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "stage",
+          "reason"
+        ],
+        "title": "ParentingReport",
+        "type": "object"
+      },
       "PartnerInvitation": {
         "additionalProperties": false,
         "properties": {
@@ -30121,6 +30175,63 @@
           }
         },
         "summary": "Knowledge Index"
+      }
+    },
+    "/v1/knowledge/parenting": {
+      "get": {
+        "operationId": "parentingIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentingIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Parenting Index"
+      },
+      "post": {
+        "operationId": "reportParenting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentingReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Report Parenting"
       }
     },
     "/v1/knowledge/report": {

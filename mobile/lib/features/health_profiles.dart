@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Consumer;
+
+import 'parenting.dart';
 import "food_guidance.dart";
 import "knowledge.dart";
 import 'health_trends.dart';
@@ -317,6 +320,19 @@ class _HealthProfilesState extends State<HealthProfiles>
                         ),
                       );
                     }),
+                  button('查育儿知识百科', () {
+                    setState(clear);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => Consumer(
+                          builder: (_, ref, _) => Parenting(
+                            transport: ref.watch(parentingTransport),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                   button('能不能吃', () {
                     setState(clear);
                     Navigator.push(

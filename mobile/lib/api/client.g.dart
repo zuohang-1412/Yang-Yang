@@ -9512,6 +9512,39 @@ final class ParentResult {
   };
 }
 
+final class ParentingIndex {
+  const ParentingIndex({required this.edition, required this.stages});
+  final String edition;
+  final String stages;
+  factory ParentingIndex.fromJson(Map<String, dynamic> data) => ParentingIndex(
+    edition: data['edition'] as String,
+    stages: data['stages'] as String,
+  );
+  Map<String, dynamic> toJson() => {'edition': edition, 'stages': stages};
+}
+
+final class ParentingReport {
+  const ParentingReport({
+    required this.edition,
+    required this.stage,
+    required this.reason,
+  });
+  final String edition;
+  final String stage;
+  final String reason;
+  factory ParentingReport.fromJson(Map<String, dynamic> data) =>
+      ParentingReport(
+        edition: data['edition'] as String,
+        stage: data['stage'] as String,
+        reason: data['reason'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'edition': edition,
+    'stage': stage,
+    'reason': reason,
+  };
+}
+
 final class PartnerInvitation {
   const PartnerInvitation({
     required this.invitationId,
@@ -14964,6 +14997,20 @@ final class ApiClient {
 
   Future<void> reportIndex(IndexReport body) async {
     await transport.send('POST', '/v1/knowledge/report', body: body.toJson());
+  }
+
+  Future<ParentingIndex> parentingIndex() async {
+    return ParentingIndex.fromJson(
+      await transport.send('GET', '/v1/knowledge/parenting'),
+    );
+  }
+
+  Future<void> reportParenting(ParentingReport body) async {
+    await transport.send(
+      'POST',
+      '/v1/knowledge/parenting',
+      body: body.toJson(),
+    );
   }
 
   Future<Preview> closurePreview(PasswordProof body, String token) async {
