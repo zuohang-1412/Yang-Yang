@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 
 import 'media_groups.dart';
 
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'backup_copy.dart' show EmitBytes;
 import '../api/client.g.dart';
@@ -40,6 +40,7 @@ import 'archive_marks.dart';
 export 'account_storage.dart' show serverRecordsEnabled;
 
 part 'private_records.dart';
+part 'locations_store.dart';
 part 'visit_store.dart';
 part 'clinic_book.dart';
 part 'favorite_store.dart';
@@ -2229,7 +2230,12 @@ Future<bool> nasEligible(String owner, Map<String, dynamic> row) async =>
           r['videoBytes'] == row['videoBytes'],
     );
 
-Future<void> _consume(_Database db, StockUse use, bool returning) async {
+Future<void> _consume(
+  _Database db,
+  StockUse use,
+  bool returning, {
+  bool adjust = true,
+}) async {
   if (returning && (use.discard || use.batch == null)) {
     throw ArgumentError('return batch');
   }
@@ -2274,6 +2280,7 @@ Future<void> _consume(_Database db, StockUse use, bool returning) async {
     ],
   );
   if (changed != 1) throw StateError('stock');
+  if (adjust) await _adjustPlaces(db, use.item, -use.quantity);
   await db.customStatement('INSERT INTO inventory_uses VALUES(?,?,?,?,?,?)', [
     use.id,
     use.item,
@@ -2521,6 +2528,7 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
           ],
         );
         if (changed != 1) throw StateError('inventory');
+        await _adjustPlaces(db, batch.item, batch.quantity);
       }
       await db.customStatement(
         'INSERT INTO inventory_batches(id,item,quantity,bought,cents,expires) VALUES(?,?,?,?,?,?)',
@@ -2562,6 +2570,42 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   final rows = await db
       .customSelect('SELECT $columns FROM inventory ORDER BY rowid DESC')
       .get();
+  await _placeTables(db);
+  final events = <String, List<Map<String, dynamic>>>{};
+  final photos = <String, List<Map<String, dynamic>>>{};
+  if (!hidden && !omitPhotos) {
+    for (final e
+        in await db
+            .customSelect(
+              'SELECT rowid,* FROM place_events ORDER BY rowid DESC',
+            )
+            .get()) {
+      (events[e.read<String>('item')] ??= []).add(e.data);
+    }
+    for (final e in await db.customSelect('SELECT * FROM place_photos').get()) {
+      (photos[e.read<String>('item')] ??= []).add(e.data);
+    }
+  }
+  Map<String, dynamic> storage(Map<String, dynamic> row) {
+    if (omitPhotos && !hidden) return {};
+    if (hidden) return {'location': '位置已遮挡'};
+    final history = events[row['id']] ?? [];
+    final latest = history.firstOrNull;
+    final places = latest == null
+        ? <String, int>{
+            if (row['quantity'] > 0) row['location']: row['quantity'],
+          }
+        : _distribution(latest['distribution']);
+    if (_sum(places) != row['quantity']) throw StateError('distribution');
+    return {
+      'places': places,
+      'revision': latest?['rowid'] ?? -(row['quantity'] as int),
+      'events': history,
+      'labels': jsonDecode(latest?['labels'] ?? '{}'),
+      'markers': photos[row['id']] ?? [],
+    };
+  }
+
   final uses = <String, List<Map<String, dynamic>>>{};
   for (final row
       in await db
@@ -2622,6 +2666,7 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
         .map(
           (row) => {
             ...row.data,
+            ...storage(row.data),
             'job': jobs[rules[row.data['id']]?['proposal']],
             ...?rules[row.data['id']],
             'uses': uses[row.data['id']] ?? <Map<String, dynamic>>[],
@@ -2691,6 +2736,7 @@ Future<Map<String, dynamic>?> stockReceipt(
         ],
       );
       if (changed != 1) throw StateError('inventory');
+      await _adjustPlaces(db, data['item'], count);
       // Preserve the exact total when the unit price is a fraction of a cent.
       await _receiptSources(db);
       final extra = cost % count;
@@ -3188,13 +3234,23 @@ Future<StockEntry?> lookupStock(
   }
   final found = await db
       .customSelect(
-        'SELECT payload FROM intake_rows WHERE barcode=? ORDER BY rowid DESC LIMIT 1',
+        'SELECT a.payload,i.location,(SELECT hidden FROM inventory_mask) AS masked FROM intake_rows a JOIN inventory i ON i.id=a.item WHERE a.barcode=? ORDER BY a.rowid DESC LIMIT 1',
         variables: [Variable.withString(codeKey(code))],
       )
       .getSingleOrNull();
   if (found == null) return null;
   final v = jsonDecode(found.read<String>('payload')) as List;
-  return StockEntry('', v[0], v[1], v[2], 1, v[4], v[5], code);
+  if (!await verify()) throw StateError('session');
+  return StockEntry(
+    '',
+    v[0],
+    v[1],
+    found.data['masked'] == 1 ? '' : found.data['location'],
+    1,
+    v[4],
+    v[5],
+    code,
+  );
 });
 Future<bool> knownBarcode(
   String owner,

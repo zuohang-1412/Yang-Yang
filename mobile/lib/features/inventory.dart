@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:lpinyin/lpinyin.dart';
+
 import 'intake_panel.dart';
 import 'shopping.dart';
 import '../api/client.g.dart';
@@ -15,12 +19,21 @@ import 'package:material_ui/material_ui.dart';
 import 'identity/data/identity_repository.dart';
 import 'offline_record.dart';
 
+part 'locations_panel.dart';
+
 bool matchesItem(Map<String, dynamic> item, String query) {
   final key = query.trim().toLowerCase();
+  if (key.isEmpty) return true;
   return [
-    'name',
-    'location',
-  ].any((k) => (item[k] as String).toLowerCase().contains(key));
+    item['name'],
+    item['location'],
+    ...?item['places']?.keys,
+    ...?item['labels']?.values,
+  ].whereType<String>().any(
+    (v) =>
+        v.toLowerCase().contains(key) ||
+        PinyinHelper.getShortPinyin(v).toLowerCase().contains(key),
+  );
 }
 
 int? itemQuantity(String text) =>
@@ -112,7 +125,7 @@ class Inventory extends StatefulWidget {
 
 class _InventoryState extends State<Inventory> {
   final details = List.generate(4, (_) => TextEditingController());
-  String? selected;
+  String? selected, selectedPhoto;
   bool first = false, returning = false;
   final fields = List.generate(5, (_) => TextEditingController());
   final revision = IdentityRepository.sessionRevision.value;
@@ -237,7 +250,11 @@ class _InventoryState extends State<Inventory> {
     setState(() {
       busy = true;
       error = null;
-      if (mask == true) hidden = true;
+      if (mask == true) {
+        hidden = true;
+        items = [];
+        fields.last.clear();
+      }
     });
     try {
       if (planDraft != null) {
@@ -513,6 +530,8 @@ class _InventoryState extends State<Inventory> {
         Text(
           "${labels[u['batch']] ?? '未分批'} · 已${u['returned'] == 1
               ? '退货'
+              : u['id'].toString().startsWith('count:')
+              ? '盘亏'
               : u['discarded'] == 1
               ? '丢弃'
               : '领用'} ${u['quantity']} $unit${u['discarded'] == 1 ? ' · ${stockLoss(prices[u['batch']], u['quantity'])}' : ''} · ${DateTime.fromMillisecondsSinceEpoch(u['used_ms']).toString().substring(0, 16)}",
@@ -678,9 +697,22 @@ class _InventoryState extends State<Inventory> {
             key: const ValueKey('item4'),
             controller: fields.last,
             enabled: selected == null && pending == null,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() {
+              selectedPhoto = null;
+            }),
             decoration: const InputDecoration(labelText: '搜索名称或位置'),
           ),
+          if (!hidden)
+            for (final row in results)
+              for (final pin in row['markers'])
+                _Marker(
+                  row,
+                  pin,
+                  () => setState(() {
+                    fields.last.text = row['name'];
+                    selectedPhoto = row['id'];
+                  }),
+                ),
           if (pending != null)
             TextButton(
               onPressed: busy ? null : () => setState(() => pending = null),
@@ -689,7 +721,8 @@ class _InventoryState extends State<Inventory> {
           if (results.isEmpty) Text(items.isEmpty ? '还没有物品' : '没有匹配的物品'),
           for (final row in results)
             ExpansionTile(
-              key: ValueKey(row['id']),
+              key: ValueKey((row['id'], selectedPhoto == row['id'])),
+              initiallyExpanded: selectedPhoto == row['id'],
               title: Text(row['name']),
               subtitle: Text(row['location']),
               leading: hidden || row['photo'] == null
@@ -697,6 +730,43 @@ class _InventoryState extends State<Inventory> {
                   : thumbnail(row['photo']),
               children: [
                 Text("${row['quantity']} ${row['unit']}"),
+                if (!hidden)
+                  _LocationPanel(
+                    key: ValueKey((
+                      row['id'],
+                      row['revision'],
+                      row['quantity'],
+                    )),
+                    row: row,
+                    save: busy
+                        ? null
+                        : (from, to, n, labels, photo, x, y, id) async {
+                            setState(() => busy = true);
+                            try {
+                              await placeStock(
+                                widget.owner,
+                                () async =>
+                                    current &&
+                                    await widget.repo.diaryOwner() ==
+                                        widget.owner &&
+                                    current,
+                                item: row['id'],
+                                request: id,
+                                revision: row['revision'],
+                                from: from,
+                                to: to,
+                                quantity: n,
+                                labels: labels,
+                                photo: photo,
+                                x: x,
+                                y: y,
+                              );
+                            } finally {
+                              if (current) setState(() => busy = false);
+                            }
+                            await refresh();
+                          },
+                  ),
                 ...history(row),
                 StockRule(
                   key: ValueKey((
