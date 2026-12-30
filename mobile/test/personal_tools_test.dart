@@ -645,8 +645,10 @@ void main() {
     expect(await repo.bowelDraft('a', revision), isNull);
   });
 
-  for (final feed in [true, false]) {
-    testWidgets('首次断网恢复草稿，丢回执只手动按原编号重试 · $feed', (t) async {
+  for (final kind in ['喂养', '辅食', '睡眠']) {
+    final feed = kind != '睡眠';
+    final trial = kind == '辅食';
+    testWidgets('首次断网恢复草稿，丢回执只手动按原编号重试 · $kind', (t) async {
       final api = _Feeds()..failure = 'network';
       final repo = IdentityRepository(ApiClient(api), _Vault());
       final rev = IdentityRepository.sessionRevision.value;
@@ -661,7 +663,7 @@ void main() {
             amount: 120,
             unit: '毫升',
             feeder: '',
-            note: '原备注',
+            note: trial ? '〔辅食尝试 v1〕辅食 · 南瓜粥\n食材 · 大米\n观察 · 原备注' : '原备注',
             requestId: 'one',
             decision: 'check',
             candidate: '',
@@ -689,12 +691,22 @@ void main() {
       api.failure = null;
       await t.pump(const Duration(seconds: 6));
       await t.pumpAndSettle();
+      if (trial) {
+        expect(find.text('南瓜粥'), findsOneWidget);
+        await t.scrollUntilVisible(
+          find.text('一句观察'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+      }
       expect(find.textContaining(feed ? '原备注' : '待核验草稿'), findsOneWidget);
       expect(api.writes, isEmpty);
       for (final lose in [true, false]) {
         api.lose = lose;
         final button = find.text(feed ? '确认保存本次喂养' : '按原时间重试');
-        await t.ensureVisible(button);
+        await Scrollable.ensureVisible(t.element(button), alignment: 0.5);
+        await t.pumpAndSettle();
         await t.tap(button);
         await t.pumpAndSettle();
         await t.pump(const Duration(seconds: 6));
