@@ -18,6 +18,7 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private var openedCard: String?
   private var openedEntry: String?
   private var entryID: String?
 
@@ -25,6 +26,11 @@ import UserNotifications
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void) {
     let request = response.notification.request
+    if request.identifier.hasPrefix("card.") && response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+      openedCard = String(request.identifier.dropFirst(5))
+      completionHandler()
+      return
+    }
     guard request.content.categoryIdentifier == "YY_ENTRY" else {
       super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
       return
@@ -628,6 +634,9 @@ import UserNotifications
               DispatchQueue.main.async { result(error == nil) }
             }
           }
+        case "takeCardKey":
+          result(self.openedCard)
+          self.openedCard = nil
         case "deliveredCards":
           center.getDeliveredNotifications { delivered in
             let keys = delivered.map { $0.request.identifier }.filter { $0.hasPrefix("card.") }

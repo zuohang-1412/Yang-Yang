@@ -1,3 +1,4 @@
+import 'expiry.dart';
 import 'inventory_batch.dart';
 import 'intake.dart';
 import 'nas_store.dart';
@@ -48,11 +49,13 @@ part 'recovery_store.dart';
 part 'story_export.dart';
 part 'migration_store.dart';
 part 'archive_source.dart';
+part 'stock_alarms.dart';
 part 'media_scan.dart';
 part 'restore_store.dart';
 
 class _Database extends GeneratedDatabase {
   _Database(super.executor);
+  final changedStock = <String>{};
   @override
   int get schemaVersion => 18;
   Future<void> createUses() async {
@@ -876,7 +879,8 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
     ),
   );
   try {
-    return await db.transaction(() async {
+    final revision = IdentityRepository.sessionRevision.value;
+    final committed = await db.transaction(() async {
       await db.customStatement(
         'CREATE TABLE IF NOT EXISTS journal_clip(story TEXT,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(story,part)) WITHOUT ROWID',
       );
@@ -935,6 +939,10 @@ Future<T> _access<T>(String owner, Future<T> Function(_Database) action) async {
       }
       return result;
     });
+    if (db.changedStock.isNotEmpty) {
+      await _syncStock(db, owner, revision);
+    }
+    return committed;
   } finally {
     await db.close();
   }
@@ -2280,6 +2288,20 @@ Future<void> _consume(
     ],
   );
   if (changed != 1) throw StateError('stock');
+  if (use.batch != null) {
+    db.changedStock.add(use.batch!);
+    await db.customStatement(
+      'CREATE TABLE IF NOT EXISTS stock_openings(id TEXT PRIMARY KEY,batch TEXT,date TEXT,life INTEGER,closed INTEGER DEFAULT 0)',
+    );
+    await db.customStatement(
+      'UPDATE stock_openings SET closed=? WHERE id IN (SELECT id FROM stock_openings WHERE batch=? AND closed=0 ORDER BY rowid LIMIT ?)',
+      [
+        use.discard || returning ? 1 : DateTime.now().millisecondsSinceEpoch,
+        use.batch,
+        use.quantity,
+      ],
+    );
+  }
   if (adjust) await _adjustPlaces(db, use.item, -use.quantity);
   await db.customStatement('INSERT INTO inventory_uses VALUES(?,?,?,?,?,?)', [
     use.id,
@@ -2365,12 +2387,19 @@ typedef RestockDraft = ({
   String batches,
 });
 String restockBatches(List batches) => jsonEncode([
-  for (final b in batches) [b['id'], b['remaining']],
+  for (final b in batches)
+    [
+      b['id'],
+      b['remaining'],
+      if ((b['expiryRevision'] ?? 0) > 0) b['expiryRevision'],
+    ],
 ]);
 
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  StockLimits? limits,
+  BatchChange? change,
   RestockDraft? draft,
   DurableCost? cost,
   String? renew,
@@ -2545,6 +2574,25 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   await db.customStatement(
     'CREATE TABLE IF NOT EXISTS stock_rules(item TEXT PRIMARY KEY,minimum INTEGER NOT NULL,proposal TEXT NOT NULL)',
   );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS stock_limits(item TEXT PRIMARY KEY,days INTEGER,sealed INTEGER)',
+  );
+  if (limits != null) {
+    if (limits.days < 0 ||
+        limits.days > 365 ||
+        limits.sealed < 0 ||
+        limits.sealed > 99999999) {
+      throw ArgumentError('limits');
+    }
+    await db.customStatement(
+      'INSERT OR IGNORE INTO stock_rules VALUES(?,0,?)',
+      [limits.item, const Uuid().v4()],
+    );
+    await db.customStatement(
+      'INSERT OR REPLACE INTO stock_limits VALUES(?,?,?)',
+      [limits.item, limits.days, limits.sealed],
+    );
+  }
   if (reminder != null) {
     if (reminder.floor < 0 || reminder.floor > 99999999) {
       throw ArgumentError('floor');
@@ -2561,7 +2609,12 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
     );
   }
   final rules = {
-    for (final r in await db.customSelect('SELECT * FROM stock_rules').get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT * FROM stock_rules LEFT JOIN stock_limits USING(item)',
+            )
+            .get())
       r.data['item']: r.data,
   };
   final columns = hidden || omitPhotos
@@ -2620,8 +2673,101 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   for (final row in await db.customSelect(
     '''SELECT b.*,(SELECT reference FROM receipt_sources WHERE batch=b.id) AS original,b.quantity - COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=b.item AND batch=b.id),0) AS remaining FROM inventory_batches b ORDER BY b.bought,b.rowid''',
   ).get()) {
-    (groups[row.read<String>('item')] ??= []).add(row.data);
+    (groups[row.read<String>('item')] ??= []).add({...row.data});
   }
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS stock_openings(id TEXT PRIMARY KEY,batch TEXT,date TEXT,life INTEGER,closed INTEGER DEFAULT 0)',
+  );
+  await db.customStatement(
+    'CREATE TABLE IF NOT EXISTS stock_expiry(batch TEXT PRIMARY KEY,revision INTEGER,lead INTEGER)',
+  );
+  final settings = {
+    for (final r in await db.customSelect('SELECT * FROM stock_expiry').get())
+      r.data['batch']: r.data,
+  };
+  final opened = <String, List<Map<String, dynamic>>>{};
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT * FROM stock_openings WHERE closed=0 ORDER BY rowid',
+          )
+          .get()) {
+    (opened[r.read<String>('batch')] ??= []).add(r.data);
+  }
+  final durations = <String, List<String>>{};
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT * FROM stock_openings WHERE closed>1 ORDER BY closed DESC',
+          )
+          .get()) {
+    final start = r.read<String>('date');
+    final end = stockDay(
+      DateTime.fromMillisecondsSinceEpoch(r.read<int>('closed')),
+    );
+    final days =
+        end.difference(DateTime.parse('${start}T00:00:00Z')).inDays + 1;
+    if (days > 0) {
+      (durations[r.read<String>('batch')] ??= []).add('$start 开封至领用 · $days 天');
+    }
+  }
+  var found = false;
+  for (final b in groups.values.expand((g) => g)) {
+    final id = b['id'];
+    final active = opened[id] ?? <Map<String, dynamic>>[];
+    final config = settings[id];
+    int rev = config?['revision'] ?? 0;
+    int lead = config?['lead'] ?? -1;
+    if (change != null && change.batch == id) {
+      db.changedStock.add(id);
+      found = true;
+      if (change.revision != rev ||
+          change.remaining != b['remaining'] ||
+          change.lead < -1 ||
+          change.lead > 365) {
+        throw StateError('expired');
+      }
+      lead = change.lead;
+      if (change.undo.isNotEmpty) {
+        final previous = active.singleWhere((a) => a['id'] == change.undo);
+        await db.customStatement(
+          'UPDATE stock_openings SET closed=1 WHERE id=?',
+          [change.undo],
+        );
+        active.remove(previous);
+      } else if (change.date.isNotEmpty) {
+        if (active.length >= change.remaining ||
+            !validPurchase(b['bought'], change.date, DateTime.now()) ||
+            change.date.compareTo(
+                  DateTime.now().toIso8601String().substring(0, 10),
+                ) >
+                0 ||
+            change.life < 1 ||
+            change.life > 3650) {
+          throw ArgumentError('opening');
+        }
+        final key = const Uuid().v4();
+        await db.customStatement(
+          'INSERT INTO stock_openings VALUES(?,?,?,?,0)',
+          [key, id, change.date, change.life],
+        );
+        active.add({'id': key, 'date': change.date, 'life': change.life});
+      }
+      await db.customStatement(
+        'INSERT OR REPLACE INTO stock_expiry VALUES(?,?,?)',
+        [id, ++rev, lead],
+      );
+    }
+    if (config != null) db.changedStock.add(id);
+    b.addAll({
+      'durations': durations[id] ?? <String>[],
+      'opened': active.length,
+      'openings': active,
+      'expiryRevision': rev,
+      'lead': lead,
+    });
+  }
+  if (change != null && !found) throw StateError('batch');
   if (draft != null) {
     final rule = rules.values.singleWhere(
       (r) => r['proposal'] == draft.proposal,
@@ -2637,7 +2783,13 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
     if (draft.count < 1 ||
         draft.count > 99999999 ||
         draft.quantity < 0 ||
-        draft.quantity >= draft.floor ||
+        stockAdvice({
+              ...item,
+              ...rule,
+              'batches': batches,
+              'uses': uses[item['id']],
+            }, DateTime.now()).count ==
+            0 ||
         rule['minimum'] != draft.floor ||
         item['quantity'] != draft.quantity ||
         restockBatches(batches) != draft.batches) {

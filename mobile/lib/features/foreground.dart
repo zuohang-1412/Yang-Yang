@@ -52,7 +52,80 @@ class _HostState extends ConsumerState<ForegroundHost>
       widget.unlocked() &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
+  String? pendingStock;
+  bool checkingStock = false;
+  Future<void> receiveStock() async {
+    final nav = widget.navigator?.currentState;
+    if (!ready || checkingStock || nav == null) return;
+    checkingStock = true;
+    final session = IdentityRepository.sessionRevision.value;
+    bool current() =>
+        ready && session == IdentityRepository.sessionRevision.value;
+    try {
+      final key =
+          pendingStock ?? await clipChannel.invokeMethod<String>('takeCardKey');
+      if (key == null || !current()) return;
+      pendingStock = key;
+      final repo = ref.read(identityProvider);
+      final owner = await repo.diaryOwner();
+      if (owner == null || !current()) return;
+      final result = await localInventory(
+        owner,
+        () async => current() && await repo.diaryOwner() == owner && current(),
+        omitPhotos: true,
+      );
+      if (!current()) return;
+      pendingStock = null;
+      for (final row in result.items) {
+        for (final (i, b) in (row['batches'] as List).indexed) {
+          final now = DateTime.now();
+          final notice = expiryNotice(b, now);
+          if (notice == null) continue;
+          final end = DateTime.parse(expiryEnd(b));
+          final phase = stockDay(end).isAfter(stockDay(now)) ? 'soon' : 'end';
+          if (stockAlarmKey(owner, b['id'], phase) != key) continue;
+          final route = MaterialPageRoute<void>(
+            builder: (_) => ListenableBuilder(
+              listenable: IdentityRepository.sessionRevision,
+              builder: (_, _) =>
+                  session != IdentityRepository.sessionRevision.value
+                  ? const SizedBox.shrink()
+                  : Scaffold(
+                      appBar: AppBar(title: const Text('批次提醒')),
+                      body: SafeArea(
+                        child: ListView(
+                          padding: const EdgeInsets.all(20),
+                          children: [
+                            Text("${row['name']} · 第${i + 1}批"),
+                            Text(
+                              "${b['bought']} 购入 · 剩 ${b['remaining']} ${row['unit']}",
+                            ),
+                            Text(notice),
+                            Text("包装到期日 ${b['expires']}"),
+                            for (final entry in b['openings'])
+                              Text(
+                                "${entry['date']} 开封 · 开封期限至 ${effectiveExpiry(entry)}",
+                              ),
+                            const Text('打开时核对的余量，未自动扣减。'),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+          );
+          unawaited(nav.push(route));
+          return;
+        }
+      }
+    } catch (_) {
+      // Retry interrupted reads only while this unlocked session is current.
+    } finally {
+      checkingStock = false;
+    }
+  }
+
   void changed() {
+    pendingStock = null;
     ended = {};
     shared = {};
     gate.clear();
@@ -85,6 +158,7 @@ class _HostState extends ConsumerState<ForegroundHost>
   }
 
   Future<void> sync() async {
+    unawaited(receiveStock());
     if (!ready || reading) return;
     reading = true;
     final revision = IdentityRepository.sessionRevision.value;
