@@ -1,3 +1,4 @@
+import "food_guidance.dart";
 import "knowledge.dart";
 import 'health_trends.dart';
 import 'system_health.dart';
@@ -316,6 +317,13 @@ class _HealthProfilesState extends State<HealthProfiles>
                         ),
                       );
                     }),
+                  button('能不能吃', () {
+                    setState(clear);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const FoodGuidance()),
+                    );
+                  }),
                   button("核对知识来源并纠错", () {
                     setState(clear);
                     Navigator.push(
