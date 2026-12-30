@@ -23,6 +23,7 @@ import 'offline_record.dart';
 
 part 'locations_panel.dart';
 part 'expiry_panel.dart';
+part 'warranty_panel.dart';
 
 bool matchesItem(Map<String, dynamic> item, String query) {
   final key = query.trim().toLowerCase();
@@ -267,6 +268,7 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> refresh({
+    UnitEdit? unitEdit,
     StockLimits? limits,
     BatchChange? change,
     RestockDraft? planDraft,
@@ -289,7 +291,13 @@ class _InventoryState extends State<Inventory> {
       }
     });
     try {
-      if (change != null && change.lead >= 0) {
+      if (change != null && change.lead >= 0 ||
+          unitEdit != null &&
+              ['保存', '建档'].contains(unitEdit.action) &&
+              [
+                'care',
+                'warranty',
+              ].any((k) => unitEdit.fields[k]?.isNotEmpty == true)) {
         try {
           if (await clipChannel.invokeMethod<bool>('authorized') != true &&
               current) {
@@ -320,6 +328,7 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        unitEdit: unitEdit,
         limits: limits,
         change: change,
         draft: planDraft,
@@ -571,6 +580,25 @@ class _InventoryState extends State<Inventory> {
           ),
         ),
         Text("${labels[b['id']]} · 剩余 ${b['remaining']} $unit"),
+        if (b['units'] != null)
+          for (final u in [
+            ...b['units'],
+            if (b['remaining'] > b['reserved']) null,
+          ])
+            _UnitPanel(
+              b,
+              u,
+              (row['places'] as Map).keys.cast<String>(),
+              busy ? null : (edit) => refresh(unitEdit: edit),
+              key: ValueKey((
+                widget.owner,
+                b['id'],
+                u?['id'],
+                u?['revision'],
+                b['remaining'],
+                b['reserved'],
+              )),
+            ),
         if (batches.length > 1)
           Text(
             "本批 · ${stockAdvice({
@@ -586,7 +614,13 @@ class _InventoryState extends State<Inventory> {
             busy ? null : (v) => refresh(change: v),
             key: ValueKey((b['id'], b['expiryRevision'], b['remaining'])),
           ),
-        consume(row, b['id'], b['remaining'], labels[b['id']]!, b['cents']),
+        consume(
+          row,
+          b['id'],
+          b['remaining'] - b['reserved'],
+          labels[b['id']]!,
+          b['cents'],
+        ),
         calculator(b['id'], labels[b['id']]!, b),
       ],
       for (final u in uses)

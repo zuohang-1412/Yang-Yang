@@ -60,7 +60,12 @@ Future<void> _recordPlaces(
 }
 
 // Existing purchase and consumption paths operate on the first stocked location.
-Future<void> _adjustPlaces(_Database db, String item, int delta) async {
+Future<void> _adjustPlaces(
+  _Database db,
+  String item,
+  int delta, {
+  String? source,
+}) async {
   await _placeTables(db);
   final last = await db
       .customSelect(
@@ -84,12 +89,18 @@ Future<void> _adjustPlaces(_Database db, String item, int delta) async {
     final first = after.keys.firstOrNull ?? '待定位';
     after[first] = (after[first] ?? 0) + delta;
   } else {
+    final held = await _reserved(db, item);
     var left = -delta;
     for (final key in before.keys) {
-      final n = min(before[key]!, left);
+      if (source != null && source != key) continue;
+      final n = min(
+        before[key]! - (source == null ? (held[key] ?? 0) : 0),
+        left,
+      );
       after[key] = before[key]! - n;
       left -= n;
     }
+    if (left != 0) throw StateError("reserved");
   }
   await _recordPlaces(
     db,
@@ -190,6 +201,11 @@ Future<void> placeStock(
       ? <String, int>{if (total > 0) row['location']: total}
       : _distribution(last.read('distribution'));
   if (_sum(before) != total) throw StateError('distribution');
+  final held = await _reserved(db, item);
+  if ((moving ? (before[from] ?? 0) - quantity : quantity) <
+      (held[moving ? from : to] ?? 0)) {
+    throw StateError('reserved');
+  }
   final after = {...before};
   if (moving) {
     if ((before[from] ?? 0) < quantity) throw StateError('stock');
@@ -200,7 +216,7 @@ Future<void> placeStock(
     final delta = _sum(after) - total;
     if (delta < 0) {
       final batches = await db.customSelect(
-        '''SELECT b.id,b.quantity-COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE batch=b.id AND item=b.item),0) AS left_count FROM inventory_batches b WHERE item=? ORDER BY bought,rowid''',
+        '''SELECT id,remaining AS left_count,reserved FROM unit_stock WHERE item=? ORDER BY bought,(SELECT rowid FROM inventory_batches WHERE id=unit_stock.id)''',
         variables: vars,
       ).get();
       final loose =
@@ -209,7 +225,10 @@ Future<void> placeStock(
       for (final (id, n) in [
         (null, loose),
         for (final b in batches)
-          (b.read<String>('id'), b.read<int>('left_count')),
+          (
+            b.read<String>('id'),
+            b.read<int>('left_count') - b.read<int>('reserved'),
+          ),
       ]) {
         if (n < 0) throw StateError('batch');
         if (n == 0 || loss == 0) continue;
