@@ -7,7 +7,7 @@ import '../../preparation_record.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../plan.dart';
-import '../../diary_store.dart' show pruneVideos, freeSlot;
+import '../../diary_store.dart' show pruneVideos, freeSlot, trainingSlot;
 
 import 'dart:convert';
 
@@ -2867,6 +2867,22 @@ class IdentityRepository {
     slot == null ? null : freeSlot(slot.$1, slot.$2),
     revoke,
   );
+
+  Future<String?> trainingInvite(
+    String owner,
+    String peer, {
+    (String, String)? slot,
+    bool revoke = false,
+  }) async {
+    final result = await _familyNote(
+      owner,
+      peer,
+      'training',
+      slot == null ? null : freeSlot(slot.$1, slot.$2),
+      revoke,
+    );
+    return result == null ? null : trainingSlot(result);
+  }
 
   Future<String?> _familyNote(
     String owner,
