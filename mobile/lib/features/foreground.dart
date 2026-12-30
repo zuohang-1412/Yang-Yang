@@ -73,17 +73,22 @@ class _HostState extends ConsumerState<ForegroundHost>
         owner,
         () async => current() && await repo.diaryOwner() == owner && current(),
         omitPhotos: true,
+        reminderKey: key,
       );
       if (!current()) return;
       pendingStock = null;
       for (final row in result.items) {
         for (final (i, b) in (row['batches'] as List).indexed) {
           final now = DateTime.now();
-          final notice = expiryNotice(b, now);
+          final unitNotice = unitReminderDetail(owner, b, key, now);
+          final notice = unitNotice ?? expiryNotice(b, now);
           if (notice == null) continue;
           final end = DateTime.parse(expiryEnd(b));
           final phase = stockDay(end).isAfter(stockDay(now)) ? 'soon' : 'end';
-          if (stockAlarmKey(owner, b['id'], phase) != key) continue;
+          if (unitNotice == null &&
+              stockAlarmKey(owner, b['id'], phase) != key) {
+            continue;
+          }
           final route = MaterialPageRoute<void>(
             builder: (_) => ListenableBuilder(
               listenable: IdentityRepository.sessionRevision,
@@ -101,11 +106,13 @@ class _HostState extends ConsumerState<ForegroundHost>
                               "${b['bought']} 购入 · 剩 ${b['remaining']} ${row['unit']}",
                             ),
                             Text(notice),
-                            Text("包装到期日 ${b['expires']}"),
-                            for (final entry in b['openings'])
-                              Text(
-                                "${entry['date']} 开封 · 开封期限至 ${effectiveExpiry(entry)}",
-                              ),
+                            if (unitNotice == null)
+                              Text("包装到期日 ${b['expires']}"),
+                            if (unitNotice == null)
+                              for (final entry in b['openings'])
+                                Text(
+                                  "${entry['date']} 开封 · 开封期限至 ${effectiveExpiry(entry)}",
+                                ),
                             const Text('打开时核对的余量，未自动扣减。'),
                           ],
                         ),

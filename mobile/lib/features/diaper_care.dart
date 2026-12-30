@@ -180,7 +180,7 @@ class _CareState extends State<DiaperCare> with WidgetsBindingObserver {
         for (final (i, b) in (row['batches'] as List).indexed) {
           final n = b['remaining'] as int;
           loose -= n;
-          add(b['id'], '第${i + 1}批', n);
+          add(b['id'], '第${i + 1}批', n - (b['reserved'] as int));
         }
         add(null, '未分批', loose);
       }

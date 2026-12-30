@@ -50,6 +50,7 @@ part 'story_export.dart';
 part 'migration_store.dart';
 part 'archive_source.dart';
 part 'stock_alarms.dart';
+part 'warranty_store.dart';
 part 'media_scan.dart';
 part 'restore_store.dart';
 
@@ -2273,11 +2274,10 @@ Future<void> _consume(
     return;
   }
   // The total already includes all deductions. Subtract only live batch stock.
+  await _unitTables(db);
   final source = use.batch == null
-      ? '''quantity - COALESCE((SELECT SUM(quantity) FROM inventory_batches WHERE item=inventory.id),0)
-       + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=inventory.id AND batch IS NOT NULL),0)'''
-      : '''(SELECT b.quantity - COALESCE((SELECT SUM(u.quantity) FROM inventory_uses u WHERE u.item=b.item AND u.batch=b.id),0)
-         FROM inventory_batches b WHERE b.item=inventory.id AND b.id=?)''';
+      ? 'quantity - COALESCE((SELECT SUM(remaining) FROM unit_stock WHERE item=inventory.id),0)'
+      : '(SELECT remaining-reserved FROM unit_stock WHERE item=inventory.id AND id=?)';
   final changed = await db.customUpdate(
     'UPDATE inventory SET quantity=quantity-? WHERE id=? AND ($source)>=?',
     variables: [
@@ -2291,10 +2291,7 @@ Future<void> _consume(
   if (use.batch != null) {
     db.changedStock.add(use.batch!);
     await db.customStatement(
-      'CREATE TABLE IF NOT EXISTS stock_openings(id TEXT PRIMARY KEY,batch TEXT,date TEXT,life INTEGER,closed INTEGER DEFAULT 0)',
-    );
-    await db.customStatement(
-      'UPDATE stock_openings SET closed=? WHERE id IN (SELECT id FROM stock_openings WHERE batch=? AND closed=0 ORDER BY rowid LIMIT ?)',
+      "UPDATE stock_openings SET closed=? WHERE id IN (SELECT id FROM stock_openings WHERE batch=? AND closed=0 AND id NOT IN (SELECT opening FROM stock_units WHERE opening IS NOT NULL AND state IN ('在家','借出')) ORDER BY rowid LIMIT ?)",
       [
         use.discard || returning ? 1 : DateTime.now().millisecondsSinceEpoch,
         use.batch,
@@ -2398,6 +2395,7 @@ String restockBatches(List batches) => jsonEncode([
 Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   String owner,
   Future<bool> Function() verify, {
+  UnitEdit? unitEdit,
   StockLimits? limits,
   BatchChange? change,
   RestockDraft? draft,
@@ -2409,6 +2407,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
   StockBatch? batch,
   bool? mask,
   bool omitPhotos = false,
+  String? reminderKey,
   Map<String, dynamic>? add,
 }) => _queued(owner, (db) async {
   if (!await verify()) throw StateError('session');
@@ -2416,6 +2415,7 @@ Future<({bool hidden, List<Map<String, dynamic>> items})> localInventory(
 item TEXT NOT NULL REFERENCES inventory(id), source TEXT NOT NULL,
 repair INTEGER NOT NULL,resale INTEGER NOT NULL,times INTEGER NOT NULL,
 revision INTEGER NOT NULL, PRIMARY KEY(item,source))''');
+  await _unitTables(db);
   if (cost != null) {
     if ([add, batch, use, mask, reminder, renew].any((v) => v != null) ||
         cost.times < 0 ||
@@ -2427,7 +2427,7 @@ revision INTEGER NOT NULL, PRIMARY KEY(item,source))''');
         .customSelect(
           '''SELECT id FROM inventory WHERE id=? AND
 (EXISTS(SELECT 1 FROM inventory_batches WHERE item=inventory.id AND id=?)
-OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=inventory.id),0)
+OR (?='' AND quantity + (SELECT count(*) FROM stock_units WHERE item=inventory.id AND state='转赠') + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=inventory.id),0)
 > COALESCE((SELECT SUM(quantity) FROM inventory_batches WHERE item=inventory.id),0)))''',
           variables: [
             for (final v in [cost.item, cost.source, cost.source])
@@ -2571,6 +2571,25 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
               .getSingleOrNull())
           ?.read<int>('hidden') ==
       1;
+  if (unitEdit != null) {
+    if (hidden ||
+        omitPhotos ||
+        [use, add, batch, change, mask].any((v) => v != null)) {
+      throw StateError('private');
+    }
+    await _editUnit(db, unitEdit);
+  }
+  final units = <String, List<Map<String, dynamic>>>{};
+  for (final r
+      in await db
+          .customSelect('SELECT * FROM stock_units ORDER BY rowid')
+          .get()) {
+    db.changedStock.add(r.read<String>('batch'));
+    (units[r.read<String>('batch')] ??= []).add({
+      ...r.data,
+      ...jsonDecode(r.read<String>('payload')) as Map<String, dynamic>,
+    });
+  }
   await db.customStatement(
     'CREATE TABLE IF NOT EXISTS stock_rules(item TEXT PRIMARY KEY,minimum INTEGER NOT NULL,proposal TEXT NOT NULL)',
   );
@@ -2671,13 +2690,10 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   await _receiptSources(db);
   final groups = <String, List<Map<String, dynamic>>>{};
   for (final row in await db.customSelect(
-    '''SELECT b.*,(SELECT reference FROM receipt_sources WHERE batch=b.id) AS original,b.quantity - COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE item=b.item AND batch=b.id),0) AS remaining FROM inventory_batches b ORDER BY b.bought,b.rowid''',
+    '''SELECT b.*,(SELECT reference FROM receipt_sources WHERE batch=b.id) AS original FROM unit_stock b ORDER BY b.bought,(SELECT rowid FROM inventory_batches WHERE id=b.id)''',
   ).get()) {
     (groups[row.read<String>('item')] ??= []).add({...row.data});
   }
-  await db.customStatement(
-    'CREATE TABLE IF NOT EXISTS stock_openings(id TEXT PRIMARY KEY,batch TEXT,date TEXT,life INTEGER,closed INTEGER DEFAULT 0)',
-  );
   await db.customStatement(
     'CREATE TABLE IF NOT EXISTS stock_expiry(batch TEXT PRIMARY KEY,revision INTEGER,lead INTEGER)',
   );
@@ -2715,6 +2731,28 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
   for (final b in groups.values.expand((g) => g)) {
     final id = b['id'];
     final active = opened[id] ?? <Map<String, dynamic>>[];
+    final cards = units[id] ?? [];
+    final bound = cards.where((u) => ['在家', '借出'].contains(u['state']));
+    if (!hidden) {
+      if (!omitPhotos) b['units'] = cards;
+      if (reminderKey != null) {
+        b['unitNotices'] = [
+          for (final u in bound)
+            if (['care', 'warranty'].any(
+              (phase) => stockAlarmKey(owner, u['id'], phase) == reminderKey,
+            ))
+              {
+                for (final k in ['id', 'name', 'care', 'warranty', 'lead'])
+                  k: u[k],
+              },
+        ];
+      }
+    }
+    b['boundOpenings'] = bound
+        .map((u) => u['opening'])
+        .whereType<String>()
+        .toList();
+    b['boundSealed'] = bound.where((u) => u['opening'] == null).length;
     final config = settings[id];
     int rev = config?['revision'] ?? 0;
     int lead = config?['lead'] ?? -1;
@@ -2729,6 +2767,9 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
       }
       lead = change.lead;
       if (change.undo.isNotEmpty) {
+        if (bound.any((u) => u['opening'] == change.undo)) {
+          throw StateError('bound');
+        }
         final previous = active.singleWhere((a) => a['id'] == change.undo);
         await db.customStatement(
           'UPDATE stock_openings SET closed=1 WHERE id=?',
@@ -2736,7 +2777,8 @@ OR (?='' AND quantity + COALESCE((SELECT SUM(quantity) FROM inventory_uses WHERE
         );
         active.remove(previous);
       } else if (change.date.isNotEmpty) {
-        if (active.length >= change.remaining ||
+        if (active.length + bound.where((u) => u['opening'] == null).length >=
+                change.remaining ||
             !validPurchase(b['bought'], change.date, DateTime.now()) ||
             change.date.compareTo(
                   DateTime.now().toIso8601String().substring(0, 10),

@@ -37,17 +37,21 @@ class _ExpiryPanelState extends State<_ExpiryPanel> {
       title: Text("开封与保质期 · 未开封 ${b['remaining'] - b['opened']}"),
       subtitle: Text(b['lead'] < 0 ? '批次提醒已关闭' : "提前 ${b['lead']} 天及到期时发送本机提醒"),
       children: [
-        const Text('出库先扣最早登记开封的件。开封当天算第 1 天，以包装和开封期限中较早者为准。'),
+        const Text(
+          '批量出库跳过建档件，先扣最早登记开封的散件。建档件请在单件档案内操作。开封当天算第 1 天，以包装和开封期限中较早者为准。',
+        ),
         for (final entry in b['openings'])
           TextButton(
-            onPressed: widget.save == null
+            onPressed:
+                widget.save == null ||
+                    (b['boundOpenings'] ?? []).contains(entry['id'])
                 ? null
                 : () => submit(undo: entry['id']),
             child: Text(
               "${entry['date']} 开封 · 开封期限至 ${effectiveExpiry(entry)} · 撤销开封",
             ),
           ),
-        if (b['remaining'] > b['opened']) ...[
+        if (b['remaining'] > b['opened'] + (b['boundSealed'] ?? 0)) ...[
           TextField(
             key: const ValueKey('openDate'),
             decoration: const InputDecoration(labelText: '实际开封日 YYYY-MM-DD'),
