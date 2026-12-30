@@ -1,5 +1,6 @@
 import 'group_purchase.dart';
-import 'ledger.dart' show Posting;
+import 'ledger.dart' show Posting, Ledger, SaleHistory, dayNumber;
+import 'inventory_batch.dart' show unitCents;
 
 import 'dart:async';
 import 'dart:convert';
@@ -21,6 +22,7 @@ import 'identity/data/identity_repository.dart';
 
 part 'shortlist_panel.dart';
 part 'group_panel.dart';
+part 'after_sales_panel.dart';
 part 'menu_panel.dart';
 part 'nutrition_panel.dart';
 part 'body_rest_panel.dart';
@@ -363,6 +365,10 @@ class _ShoppingState extends ConsumerState<Shopping>
               ExpansionTile(
                 title: const Text('合购分配'),
                 children: [_GroupPanel(widget.repo, widget.owner)],
+              ),
+              ExpansionTile(
+                title: const Text('收货与售后'),
+                children: [_SalePanel(widget.repo, widget.owner)],
               ),
               const Text(
                 '每行一个品名，最多 12 行。可写「洗衣粉 2 袋」「橄榄油1瓶」或「纸巾 伴侣 2 12.50元」。对象可填本人、伴侣、父亲或母亲。省略表示未指定，总金额可未知。建待办前须填数量。',
