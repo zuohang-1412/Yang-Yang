@@ -3190,6 +3190,33 @@ class IdentityRepository {
     await _store.write(key: strollersKey(owner), value: raw);
   });
 
+  static String formulaLabelsKey(String owner) =>
+      '$_scope.formulaLabels.v1.${sha256.convert(utf8.encode(owner))}';
+
+  Future<String?> readFormulaLabels(String owner, int revision) async {
+    await _verifyOwner(owner, revision);
+    final raw = await _store.read(key: formulaLabelsKey(owner));
+    await _verifyOwner(owner, revision);
+    return raw;
+  }
+
+  Future<void> writeFormulaLabels(
+    String owner,
+    int revision,
+    String raw, {
+    required String? expected,
+  }) => _change(() async {
+    await _verifyOwner(owner, revision);
+    final current = await _store.read(key: formulaLabelsKey(owner));
+    // 写入成功后回执丢失，完全相同的重试只核对，不重复落盘。
+    if (current == raw) return _verifyOwner(owner, revision);
+    if (current != expected) {
+      throw StateError('信息卡已更新，请重新打开');
+    }
+    await _verifyOwner(owner, revision);
+    await _store.write(key: formulaLabelsKey(owner), value: raw);
+  });
+
   static String cardAlertKey(String owner) =>
       '$_scope.cards.v1.${sha256.convert(utf8.encode(owner))}';
 
