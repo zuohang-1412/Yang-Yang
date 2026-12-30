@@ -51,6 +51,7 @@ part 'migration_store.dart';
 part 'archive_source.dart';
 part 'stock_alarms.dart';
 part 'warranty_store.dart';
+part 'wardrobe_store.dart';
 part 'media_scan.dart';
 part 'restore_store.dart';
 
