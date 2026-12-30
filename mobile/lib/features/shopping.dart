@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 
 import 'plan.dart';
 import 'shortlist.dart';
+import 'stroller.dart';
 import 'chat_service.dart';
 import 'system_sample.dart';
 import 'exercise_review.dart';
@@ -21,6 +22,7 @@ import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
 
 part 'shortlist_panel.dart';
+part 'stroller_panel.dart';
 part 'group_panel.dart';
 part 'after_sales_panel.dart';
 part 'menu_panel.dart';
@@ -357,6 +359,10 @@ class _ShoppingState extends ConsumerState<Shopping>
                         active,
                   ),
                 ],
+              ),
+              ExpansionTile(
+                title: const Text('婴儿车使用评价'),
+                children: [_Strollers(widget.repo, widget.owner)],
               ),
               ExpansionTile(
                 title: const Text('家庭候选清单'),
