@@ -53,6 +53,7 @@ extension Reports on Ledger {
   }
 
   bool editable(Posting r) =>
+      !sales.containsKey(r.id) &&
       !_giftLinks.contains(r.id) &&
       r.kind != '转账' &&
       !_used.contains(r.id) &&

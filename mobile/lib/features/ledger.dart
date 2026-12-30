@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'subscription_calendar.dart' show originalAmount, currencyDigits;
 part 'loans.dart';
+part 'after_sales.dart';
 part 'reports.dart';
 
 int ledgerMonth(DateTime day, int start) {
@@ -114,8 +115,14 @@ BudgetMonth shiftMonth(BudgetMonth k, int offset) {
 }
 
 class Ledger {
-  Iterable<Posting> get purchaseExpenses => _rows.values.where(
-    (r) => editable(r) && r.kind == '支出' && _events[r.id]?.kind == '支出',
+  final sales = <String, SaleHistory>{};
+  Iterable<Posting> get purchaseExpenses =>
+      saleOrders.where((r) => sales[r.id]?.allocationValid ?? true);
+  Iterable<Posting> get saleOrders => _rows.values.where(
+    (r) =>
+        (sales.containsKey(r.id) || editable(r)) &&
+        r.kind == '支出' &&
+        _events[r.id]?.kind == '支出',
   );
 
   final loans = LoanJournal();
@@ -191,6 +198,7 @@ class Ledger {
         (r) =>
             r.kind == d.kind &&
             !_giftLinks.contains(r.id) &&
+            !sales.containsKey(r.id) &&
             !_used.contains(r.id),
       );
   Posting? receipt(Due d) => _rows[d.paid];
@@ -470,7 +478,13 @@ class Ledger {
       }
       return;
     }
-    if (const {'礼金关联', '收到回礼', '回礼提醒'}.contains(r.kind)) {
+    if (r.kind == '售后') {
+      final source = saleOrders.where((p) => p.id == r.to).singleOrNull;
+      if (source == null) throw StateError('请重新选择实付');
+      final history = sales[r.to] ?? SaleHistory();
+      history._append(source, r);
+      sales[r.to] = history;
+    } else if (const {'礼金关联', '收到回礼', '回礼提醒'}.contains(r.kind)) {
       if (!recovering &&
           r.kind == '收到回礼' &&
           r.date > dayNumber(DateTime.now())) {
@@ -480,6 +494,7 @@ class Ledger {
     } else if (r.kind == '纠错') {
       _correct(r);
     } else if (loanKinds.contains(r.kind)) {
+      if (sales.containsKey(r.to)) throw StateError("已关联售后");
       if (_giftLinks.contains(r.to)) throw StateError('已关联礼金');
       loans.apply(r, _rows[r.to]);
     } else if (r is PlanOrder) {
