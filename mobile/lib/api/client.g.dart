@@ -10551,6 +10551,48 @@ final class ProfileReview {
   };
 }
 
+final class PurchaseCommand {
+  const PurchaseCommand({
+    required this.grantId,
+    required this.requestId,
+    required this.action,
+    this.revision = 0,
+    this.monday = '',
+    this.authorizationId = '',
+    this.entryId = '',
+    this.cents = 0,
+  });
+  final String grantId;
+  final String requestId;
+  final String action;
+  final int revision;
+  final String monday;
+  final String authorizationId;
+  final String entryId;
+  final int cents;
+  factory PurchaseCommand.fromJson(Map<String, dynamic> data) =>
+      PurchaseCommand(
+        grantId: data['grantId'] as String,
+        requestId: data['requestId'] as String,
+        action: data['action'] as String,
+        revision: (data['revision'] ?? 0) as int,
+        monday: (data['monday'] ?? '') as String,
+        authorizationId: (data['authorizationId'] ?? '') as String,
+        entryId: (data['entryId'] ?? '') as String,
+        cents: (data['cents'] ?? 0) as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'grantId': grantId,
+    'requestId': requestId,
+    'action': action,
+    'revision': revision,
+    'monday': monday,
+    'authorizationId': authorizationId,
+    'entryId': entryId,
+    'cents': cents,
+  };
+}
+
 final class PurchaseInbox {
   const PurchaseInbox({required this.received});
   final List<SharedPurchase> received;
@@ -10561,6 +10603,74 @@ final class PurchaseInbox {
   );
   Map<String, dynamic> toJson() => {
     'received': received.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class PurchaseLine {
+  const PurchaseLine({
+    required this.entryId,
+    required this.cents,
+    required this.status,
+  });
+  final String entryId;
+  final int cents;
+  final String status;
+  factory PurchaseLine.fromJson(Map<String, dynamic> data) => PurchaseLine(
+    entryId: data['entryId'] as String,
+    cents: data['cents'] as int,
+    status: data['status'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'entryId': entryId,
+    'cents': cents,
+    'status': status,
+  };
+}
+
+final class PurchaseState {
+  const PurchaseState({
+    required this.monday,
+    required this.authorizationId,
+    required this.revision,
+    required this.replacing,
+    required this.remaining,
+    required this.entries,
+    required this.status,
+    required this.entryId,
+    required this.expiresAt,
+  });
+  final String monday;
+  final String authorizationId;
+  final int revision;
+  final bool replacing;
+  final int remaining;
+  final List<PurchaseLine> entries;
+  final String status;
+  final String entryId;
+  final String expiresAt;
+  factory PurchaseState.fromJson(Map<String, dynamic> data) => PurchaseState(
+    monday: data['monday'] as String,
+    authorizationId: data['authorizationId'] as String,
+    revision: data['revision'] as int,
+    replacing: data['replacing'] as bool,
+    remaining: data['remaining'] as int,
+    entries: (data['entries'] as List)
+        .map((item) => PurchaseLine.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    status: data['status'] as String,
+    entryId: data['entryId'] as String,
+    expiresAt: data['expiresAt'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'monday': monday,
+    'authorizationId': authorizationId,
+    'revision': revision,
+    'replacing': replacing,
+    'remaining': remaining,
+    'entries': entries.map((item) => item.toJson()).toList(),
+    'status': status,
+    'entryId': entryId,
+    'expiresAt': expiresAt,
   };
 }
 
@@ -15947,6 +16057,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/budget',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<PurchaseState> delegatedPurchase(
+    PurchaseCommand body,
+    String token,
+  ) async {
+    return PurchaseState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/delegated',
         body: body.toJson(),
         token: token,
       ),

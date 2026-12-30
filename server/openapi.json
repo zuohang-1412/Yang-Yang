@@ -14348,6 +14348,57 @@
         "title": "ProfileReview",
         "type": "object"
       },
+      "PurchaseCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "authorizationId": {
+            "default": "",
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "cents": {
+            "default": 0,
+            "title": "Cents",
+            "type": "integer"
+          },
+          "entryId": {
+            "default": "",
+            "title": "Entryid",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          },
+          "monday": {
+            "default": "",
+            "title": "Monday",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grantId",
+          "requestId",
+          "action"
+        ],
+        "title": "PurchaseCommand",
+        "type": "object"
+      },
       "PurchaseInbox": {
         "additionalProperties": false,
         "properties": {
@@ -14363,6 +14414,87 @@
           "received"
         ],
         "title": "PurchaseInbox",
+        "type": "object"
+      },
+      "PurchaseLine": {
+        "additionalProperties": false,
+        "properties": {
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "entryId": {
+            "title": "Entryid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entryId",
+          "cents",
+          "status"
+        ],
+        "title": "PurchaseLine",
+        "type": "object"
+      },
+      "PurchaseState": {
+        "additionalProperties": false,
+        "properties": {
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseLine"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "entryId": {
+            "title": "Entryid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "monday": {
+            "title": "Monday",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "replacing": {
+            "title": "Replacing",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "monday",
+          "authorizationId",
+          "revision",
+          "replacing",
+          "remaining",
+          "entries",
+          "status",
+          "entryId",
+          "expiresAt"
+        ],
+        "title": "PurchaseState",
         "type": "object"
       },
       "QuestionBoard": {
@@ -27027,6 +27159,79 @@
           }
         ],
         "summary": "Budget"
+      }
+    },
+    "/v1/expenses/delegated": {
+      "post": {
+        "operationId": "delegatedPurchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delegated"
       }
     },
     "/v1/expenses/received": {

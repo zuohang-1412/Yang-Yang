@@ -2727,6 +2727,56 @@ class IdentityRepository {
   }
 
   // Keep the request tied to the owner and the same token through sign-out.
+  // Only a pending command is kept in secure storage. Never cache balances,
+  // review lists or responses. Serialize with account changes and retries.
+  Future<PurchaseState> purchase(PurchaseCommand command) async {
+    final revision = sessionRevision.value;
+    final owner = await diaryOwner();
+    if (owner == null) throw const ApiFailure('session_changed');
+    late PurchaseState result;
+    await _change(() async {
+      await _verifyOwner(owner, revision);
+      final key = '$_scope.purchase.$owner.${command.grantId}';
+      final saved = await _store.read(key: key);
+      final pending = saved == null
+          ? command
+          : PurchaseCommand.fromJson(jsonDecode(saved));
+      if (pending.grantId != command.grantId) {
+        throw const ApiFailure('session_changed');
+      }
+      if (saved != null &&
+          command.action != 'recover' &&
+          pending.requestId != command.requestId) {
+        throw const ApiFailure('purchase_pending');
+      }
+      if (saved == null && command.action == 'recover') {
+        throw const ApiFailure('purchase_unavailable');
+      }
+      if (saved == null && pending.action != 'view') {
+        await _store.write(key: key, value: jsonEncode(pending.toJson()));
+      }
+      if (pending.action != 'view') await _flushLocal();
+      try {
+        result = await authenticatedOwner(
+          owner,
+          (api, t) => api.delegatedPurchase(pending, t),
+        );
+      } on ApiFailure catch (e) {
+        if (e.code == 'purchase_unavailable' && pending.action != 'view') {
+          await _store.delete(key: key);
+          await _flushLocal();
+        }
+        rethrow;
+      }
+      if (pending.action != 'view') {
+        await _store.delete(key: key);
+        await _flushLocal();
+      }
+    });
+    await _verifyOwner(owner, revision);
+    return result;
+  }
+
   Future<T> authenticatedOwner<T>(
     String owner,
     Future<T> Function(ApiClient, String) operation,
@@ -2881,7 +2931,9 @@ class IdentityRepository {
       if (owner != null) {
         final digest = sha256.convert(utf8.encode(owner)).toString();
         for (final k in (await _store.readAll()).keys.where(
-          (k) => k.startsWith('$_scope.savingPair.') && k.contains('.$digest.'),
+          (k) =>
+              k.startsWith('$_scope.purchase.$owner.') ||
+              (k.startsWith('$_scope.savingPair.') && k.contains('.$digest.')),
         )) {
           await _store.delete(key: k);
         }

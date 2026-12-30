@@ -24,6 +24,7 @@ import '../data/care_repository.dart';
 import 'care_form.dart';
 import 'checklist.dart';
 import 'temporary.dart';
+import 'delegated_purchase.dart';
 
 class CareScreen extends ConsumerStatefulWidget {
   const CareScreen({super.key, this.family});
@@ -589,6 +590,11 @@ class _CareScreenState extends ConsumerState<CareScreen>
     final view = _visible == g.grantId ? _view : null;
     final sleep = g.category == 'sleep';
     return _panel([
+      if (active &&
+          g.takenAt.isNotEmpty &&
+          g.relationId.isNotEmpty &&
+          g.role != 'temporary')
+        DelegatedPurchase(key: ValueKey(g.grantId), grant: g),
       if (active ||
           (mine &&
               !elapsed &&
