@@ -525,7 +525,7 @@ class IdentityRepository {
         if (row.kind == '纠错' && row.fields.first != owner) {
           throw StateError('请核对操作者');
         }
-        result.post(row);
+        result.post(row, recovering: recovering);
         if (!recovering) {
           await _store.write(key: journal, value: jsonEncode(row));
         }

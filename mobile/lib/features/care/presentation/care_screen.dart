@@ -25,6 +25,7 @@ import 'care_form.dart';
 import 'checklist.dart';
 import 'temporary.dart';
 import 'delegated_purchase.dart';
+import 'exchange_share.dart';
 
 class CareScreen extends ConsumerStatefulWidget {
   const CareScreen({super.key, this.family});
@@ -593,8 +594,10 @@ class _CareScreenState extends ConsumerState<CareScreen>
       if (active &&
           g.takenAt.isNotEmpty &&
           g.relationId.isNotEmpty &&
-          g.role != 'temporary')
+          g.role != 'temporary') ...[
         DelegatedPurchase(key: ValueKey(g.grantId), grant: g),
+        ExchangeShare(key: ValueKey(('gift', g.grantId)), grant: g),
+      ],
       if (active ||
           (mine &&
               !elapsed &&

@@ -4615,6 +4615,133 @@ final class ExcerptText {
   Map<String, dynamic> toJson() => {'text': text};
 }
 
+final class ExchangeBook {
+  const ExchangeBook({required this.spent, required this.received});
+  final int spent;
+  final int received;
+  factory ExchangeBook.fromJson(Map<String, dynamic> data) => ExchangeBook(
+    spent: data['spent'] as int,
+    received: data['received'] as int,
+  );
+  Map<String, dynamic> toJson() => {'spent': spent, 'received': received};
+}
+
+final class ExchangeCommand {
+  const ExchangeCommand({
+    required this.grantId,
+    required this.action,
+    this.revision = 0,
+    this.giftId = '',
+    this.spent = 0,
+    this.received = 0,
+    this.person = '',
+    this.occasion = '',
+    this.note = '',
+  });
+  final String grantId;
+  final String action;
+  final int revision;
+  final String giftId;
+  final int spent;
+  final int received;
+  final String person;
+  final String occasion;
+  final String note;
+  factory ExchangeCommand.fromJson(Map<String, dynamic> data) =>
+      ExchangeCommand(
+        grantId: data['grantId'] as String,
+        action: data['action'] as String,
+        revision: (data['revision'] ?? 0) as int,
+        giftId: (data['giftId'] ?? '') as String,
+        spent: (data['spent'] ?? 0) as int,
+        received: (data['received'] ?? 0) as int,
+        person: (data['person'] ?? '') as String,
+        occasion: (data['occasion'] ?? '') as String,
+        note: (data['note'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'grantId': grantId,
+    'action': action,
+    'revision': revision,
+    'giftId': giftId,
+    'spent': spent,
+    'received': received,
+    'person': person,
+    'occasion': occasion,
+    'note': note,
+  };
+}
+
+final class ExchangeNote {
+  const ExchangeNote({
+    required this.person,
+    required this.occasion,
+    required this.note,
+  });
+  final String person;
+  final String occasion;
+  final String note;
+  factory ExchangeNote.fromJson(Map<String, dynamic> data) => ExchangeNote(
+    person: data['person'] as String,
+    occasion: data['occasion'] as String,
+    note: data['note'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'person': person,
+    'occasion': occasion,
+    'note': note,
+  };
+}
+
+final class ExchangePermission {
+  const ExchangePermission({required this.giftId, required this.scope});
+  final String giftId;
+  final String scope;
+  factory ExchangePermission.fromJson(Map<String, dynamic> data) =>
+      ExchangePermission(
+        giftId: data['giftId'] as String,
+        scope: data['scope'] as String,
+      );
+  Map<String, dynamic> toJson() => {'giftId': giftId, 'scope': scope};
+}
+
+final class ExchangeState {
+  const ExchangeState({
+    required this.revision,
+    required this.expiresAt,
+    required this.permissions,
+    required this.books,
+    required this.notes,
+  });
+  final int revision;
+  final String expiresAt;
+  final List<ExchangePermission> permissions;
+  final List<ExchangeBook> books;
+  final List<ExchangeNote> notes;
+  factory ExchangeState.fromJson(Map<String, dynamic> data) => ExchangeState(
+    revision: data['revision'] as int,
+    expiresAt: data['expiresAt'] as String,
+    permissions: (data['permissions'] as List)
+        .map(
+          (item) => ExchangePermission.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+    books: (data['books'] as List)
+        .map((item) => ExchangeBook.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    notes: (data['notes'] as List)
+        .map((item) => ExchangeNote.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'revision': revision,
+    'expiresAt': expiresAt,
+    'permissions': permissions.map((item) => item.toJson()).toList(),
+    'books': books.map((item) => item.toJson()).toList(),
+    'notes': notes.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ExitBatch {
   const ExitBatch({
     required this.owner,
@@ -16071,6 +16198,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/expenses/delegated',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExchangeState> giftExchange(ExchangeCommand body, String token) async {
+    return ExchangeState.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/expenses/gift-exchange',
         body: body.toJson(),
         token: token,
       ),

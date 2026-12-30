@@ -6265,6 +6265,166 @@
         "title": "ExcerptText",
         "type": "object"
       },
+      "ExchangeBook": {
+        "additionalProperties": false,
+        "properties": {
+          "received": {
+            "title": "Received",
+            "type": "integer"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spent",
+          "received"
+        ],
+        "title": "ExchangeBook",
+        "type": "object"
+      },
+      "ExchangeCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "giftId": {
+            "default": "",
+            "title": "Giftid",
+            "type": "string"
+          },
+          "grantId": {
+            "format": "uuid",
+            "title": "Grantid",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "occasion": {
+            "default": "",
+            "title": "Occasion",
+            "type": "string"
+          },
+          "person": {
+            "default": "",
+            "title": "Person",
+            "type": "string"
+          },
+          "received": {
+            "default": 0,
+            "title": "Received",
+            "type": "integer"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "spent": {
+            "default": 0,
+            "title": "Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grantId",
+          "action"
+        ],
+        "title": "ExchangeCommand",
+        "type": "object"
+      },
+      "ExchangeNote": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "occasion": {
+            "title": "Occasion",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "occasion",
+          "note"
+        ],
+        "title": "ExchangeNote",
+        "type": "object"
+      },
+      "ExchangePermission": {
+        "additionalProperties": false,
+        "properties": {
+          "giftId": {
+            "title": "Giftid",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "giftId",
+          "scope"
+        ],
+        "title": "ExchangePermission",
+        "type": "object"
+      },
+      "ExchangeState": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeBook"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangePermission"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "expiresAt",
+          "permissions",
+          "books",
+          "notes"
+        ],
+        "title": "ExchangeState",
+        "type": "object"
+      },
       "ExitBatch": {
         "additionalProperties": false,
         "properties": {
@@ -27232,6 +27392,79 @@
           }
         ],
         "summary": "Delegated"
+      }
+    },
+    "/v1/expenses/gift-exchange": {
+      "post": {
+        "operationId": "giftExchange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Exchange"
       }
     },
     "/v1/expenses/received": {

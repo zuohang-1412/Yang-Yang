@@ -53,7 +53,10 @@ extension Reports on Ledger {
   }
 
   bool editable(Posting r) =>
-      r.kind != '转账' && !_used.contains(r.id) && !loans._linked.contains(r.id);
+      !_giftLinks.contains(r.id) &&
+      r.kind != '转账' &&
+      !_used.contains(r.id) &&
+      !loans._linked.contains(r.id);
   Iterable<Posting> history(String b, String a) => _events.values.where(
     (e) => e.kind == '纠错' && e.book == b && e.account == a,
   );

@@ -182,13 +182,13 @@ class Ledger {
     link,
     _events.length,
   );
-  Iterable<Posting> candidates(Due d) => find(
-    d.series.book,
-    d.series.account,
-    null,
-    1,
-    [],
-  ).where((r) => r.kind == d.kind && !_used.contains(r.id));
+  Iterable<Posting> candidates(Due d) =>
+      find(d.series.book, d.series.account, null, 1, []).where(
+        (r) =>
+            r.kind == d.kind &&
+            !_giftLinks.contains(r.id) &&
+            !_used.contains(r.id),
+      );
   Posting? receipt(Due d) => _rows[d.paid];
   int forecast(String b, String a, int end) {
     int value = 0;
@@ -380,7 +380,7 @@ class Ledger {
   Ledger([String? raw]) {
     if (raw != null) {
       for (final a in jsonDecode(raw) as List) {
-        post(Posting.read(a));
+        post(Posting.read(a), recovering: true);
       }
     }
   }
@@ -400,7 +400,65 @@ class Ledger {
       .toSet();
   int balance(String book, String account) => _balances[(book, account)] ?? 0;
 
-  void post(Posting r) {
+  final gifts = <String, Posting>{};
+  final giftReminders = <String, Posting>{};
+  final giftReceipts = <String, Posting>{};
+  final _giftLinks = <String>{};
+
+  void _gift(Posting r) {
+    final source = _rows[r.to];
+    if (source == null ||
+        source.kind != '支出' ||
+        source.book != r.book ||
+        source.account != r.account ||
+        source.private != r.private ||
+        r.date < source.date ||
+        r.date > 99991231 ||
+        dayNumber(ledgerDate(r.date)) != r.date ||
+        r.id.isEmpty ||
+        r is PlanOrder) {
+      throw StateError('请核对原交易和日期');
+    }
+    if (r.kind == '礼金关联') {
+      if (!editable(source) ||
+          r.cents != 0 ||
+          r.fields.length != 4 ||
+          r.fields.take(3).any((v) => v.trim().isEmpty)) {
+        throw StateError('请选择未关联的支出并填写来往人和场合');
+      }
+      gifts[r.to] = r;
+      _giftLinks.add(r.to);
+      return;
+    }
+    if (!gifts.containsKey(r.to) ||
+        giftReceipts.containsKey(r.to) ||
+        r.fields.isNotEmpty) {
+      throw StateError('请核对礼金记录，已收回礼不能重复登记');
+    }
+    if (r.kind == '回礼提醒') {
+      if (r.cents != 0) throw StateError('提醒不能记账');
+      giftReminders[r.to] = r;
+      return;
+    }
+    _cash(
+      Posting(
+        r.id,
+        r.book,
+        r.account,
+        '收入',
+        r.cents,
+        r.date,
+        const ['回礼', '', '', ''],
+        '',
+        private: r.private,
+      ),
+    );
+    giftReceipts[r.to] = r;
+    _giftLinks.add(r.id);
+    giftReminders.remove(r.to);
+  }
+
+  void post(Posting r, {bool recovering = false}) {
     final old = _events[r.id];
     if (old != null) {
       if (jsonEncode(old) != jsonEncode(r)) {
@@ -408,9 +466,17 @@ class Ledger {
       }
       return;
     }
-    if (r.kind == '纠错') {
+    if (const {'礼金关联', '收到回礼', '回礼提醒'}.contains(r.kind)) {
+      if (!recovering &&
+          r.kind == '收到回礼' &&
+          r.date > dayNumber(DateTime.now())) {
+        throw StateError('未来回礼只能留提醒');
+      }
+      _gift(r);
+    } else if (r.kind == '纠错') {
       _correct(r);
     } else if (loanKinds.contains(r.kind)) {
+      if (_giftLinks.contains(r.to)) throw StateError('已关联礼金');
       loans.apply(r, _rows[r.to]);
     } else if (r is PlanOrder) {
       _apply(r);

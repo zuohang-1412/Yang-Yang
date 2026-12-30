@@ -59,7 +59,11 @@ class _LoanPanelState extends State<LoanPanel> {
     final sources = l
         .find(widget.book, '', null, 1, [])
         .where(
-          (p) => p.kind == '支出' && p.private == priv && !linked.contains(p.id),
+          (p) =>
+              p.kind == '支出' &&
+              p.private == priv &&
+              !l.gifts.containsKey(p.id) &&
+              !linked.contains(p.id),
         )
         .toList();
     final opening = kind == '垫付';
