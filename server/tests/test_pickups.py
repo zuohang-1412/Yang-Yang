@@ -194,7 +194,7 @@ def test_nonempty_downgrade(client, engine):
         cfg.attributes["connection"] = conn
         command.downgrade(cfg, "0098")
     with engine.begin() as conn:
-        assert conn.scalar(text("select version_num from alembic_version")) == "0140"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0141"
         assert conn.scalar(text("select count(*) from pickups")) > 0
 
 

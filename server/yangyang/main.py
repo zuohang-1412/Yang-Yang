@@ -57,6 +57,7 @@ from .family.assign import router as assign_router
 from .family.calendar import router as calendar_router
 from .family.collaboration import router as collaboration_router
 from .family.content import router as content_router
+from .family.delegated import router as delegated_router
 from .family.elder_web import router as web_router
 from .family.elders import router as elder_router
 from .family.expenses import router as expense_router
@@ -101,6 +102,7 @@ def create_app(*, engine=None):
     app.include_router(family_router)
     app.include_router(assign_router)
     app.include_router(expense_router)
+    app.include_router(delegated_router)
     app.include_router(elder_router)
     app.include_router(admin_router)
     app.include_router(content_router)
