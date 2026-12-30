@@ -1,4 +1,5 @@
 import 'inventory_batch.dart';
+import 'intake.dart';
 import 'nas_store.dart';
 import 'migration.dart';
 
@@ -3109,3 +3110,94 @@ Future<Uint8List> carePhoto(
   if (!await verify()) throw StateError('session');
   return row.read<Uint8List>('photo');
 });
+
+Future<void> storeBasket(
+  String owner,
+  Future<bool> Function() verify,
+  List<StockEntry> basket,
+) {
+  final rows = List<StockEntry>.unmodifiable(basket);
+  return _queued(owner, (db) async {
+    if (!await verify() ||
+        rows.isEmpty ||
+        rows.map((r) => r.id).toSet().length != rows.length) {
+      throw StateError('basket');
+    }
+    await db.customStatement(
+      'CREATE TABLE IF NOT EXISTS intake_rows(item TEXT PRIMARY KEY REFERENCES inventory(id),barcode TEXT NOT NULL,payload TEXT NOT NULL)',
+    );
+    for (final r in rows) {
+      if (!r.valid) throw ArgumentError('row');
+      final key = codeKey(r.code);
+      final payload = jsonEncode([
+        r.name,
+        r.spec,
+        r.location,
+        r.count,
+        r.each,
+        r.unit,
+        r.code,
+      ]);
+      final prior = await db
+          .customSelect(
+            'SELECT payload FROM intake_rows WHERE item=?',
+            variables: [Variable.withString(r.id)],
+          )
+          .getSingleOrNull();
+      if (prior != null) {
+        if (prior.data['payload'] != payload) throw StateError('changed');
+        continue;
+      }
+      if (key.isNotEmpty &&
+          !r.approved &&
+          await db
+                  .customSelect(
+                    'SELECT item FROM intake_rows WHERE barcode=? LIMIT 1',
+                    variables: [Variable.withString(key)],
+                  )
+                  .getSingleOrNull() !=
+              null) {
+        throw StateError('duplicate');
+      }
+      await db.customStatement(
+        'INSERT INTO inventory(id,name,location,quantity,unit) VALUES(?,?,?,?,?)',
+        [r.id, r.label, r.location, r.total, r.unit],
+      );
+      await db.customStatement(
+        'INSERT INTO intake_rows(item,barcode,payload) VALUES(?,?,?)',
+        [r.id, key, payload],
+      );
+    }
+    if (!await verify()) throw StateError('session');
+  });
+}
+
+Future<StockEntry?> lookupStock(
+  String owner,
+  Future<bool> Function() verify,
+  String code,
+) => _queued(owner, (db) async {
+  if (!await verify()) throw StateError('session');
+  if (await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='intake_rows'",
+          )
+          .getSingleOrNull() ==
+      null) {
+    return null;
+  }
+  final found = await db
+      .customSelect(
+        'SELECT payload FROM intake_rows WHERE barcode=? ORDER BY rowid DESC LIMIT 1',
+        variables: [Variable.withString(codeKey(code))],
+      )
+      .getSingleOrNull();
+  if (found == null) return null;
+  final v = jsonDecode(found.read<String>('payload')) as List;
+  return StockEntry('', v[0], v[1], v[2], 1, v[4], v[5], code);
+});
+Future<bool> knownBarcode(
+  String owner,
+  Future<bool> Function() verify,
+  String code,
+) async => await lookupStock(owner, verify, code) != null;

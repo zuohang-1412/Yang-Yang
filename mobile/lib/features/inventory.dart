@@ -1,3 +1,4 @@
+import 'intake_panel.dart';
 import 'shopping.dart';
 import '../api/client.g.dart';
 import 'inventory_batch.dart';
@@ -591,6 +592,15 @@ class _InventoryState extends State<Inventory> {
         if (!ready && !busy)
           TextButton(onPressed: refresh, child: const Text('重新读取物品')),
         if (ready) ...[
+          IntakePanel(
+            widget.owner,
+            () async =>
+                current &&
+                await widget.repo.diaryOwner() == widget.owner &&
+                current,
+            refresh,
+            key: ValueKey(widget.owner),
+          ),
           ExpansionTile(
             title: const Text('汇总补货建议'),
             subtitle: const Text('仅本人开启下限的物品 · 采购单以上次指派同步为准'),
