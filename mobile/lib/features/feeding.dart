@@ -10,6 +10,7 @@ import '../api/transport.dart';
 import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
 import 'lock_entry.dart';
+import 'food_trial.dart';
 
 part 'milk.dart';
 
@@ -34,6 +35,9 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   final amount = TextEditingController(),
       note = TextEditingController(),
       feeder = TextEditingController();
+  final dish = TextEditingController(), ingredients = TextEditingController();
+  bool trial = false;
+  String? query;
   String unit = '毫升', message = '', requestId = const Uuid().v4();
   final timerEntry = LockEntry();
   bool obscured = false;
@@ -88,6 +92,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       close,
       () => setState(() {
         history = null;
+        query = null;
         message = '';
       }),
     );
@@ -111,7 +116,11 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           ? draft.amount.toInt().toString()
           : draft.amount.toString();
       feeder.text = draft.feeder;
-      note.text = draft.note;
+      final food = FoodTrial.read(draft.note);
+      trial = food != null && draft.unit != '分钟';
+      dish.text = food?.name ?? '';
+      ingredients.text = food?.ingredients ?? '';
+      note.text = trial ? food!.observation : draft.note;
       unit = draft.unit;
       occurred = DateTime.parse(draft.occurred).toLocal();
       requestId = draft.requestId;
@@ -175,7 +184,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(close);
     IdentityRepository.receiptScope.removeListener(close);
-    for (final c in [amount, note, feeder]) {
+    for (final c in [amount, note, feeder, dish, ingredients]) {
       c.dispose();
     }
     super.dispose();
@@ -193,6 +202,21 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
   Future<void> run(String action) async {
     if (!live) return;
     final load = action == 'load';
+    final details = trial
+        ? FoodTrial(
+            dish.text.trim(),
+            ingredients.text.trim(),
+            note.text.trim(),
+          ).note
+        : note.text.trim();
+    if (!load && trial && FoodTrial.read(details) == null) {
+      setState(() => message = '请填写辅食名称、食材和一句观察');
+      return;
+    }
+    if (!load && !trial && FoodTrial.read(details) != null) {
+      setState(() => message = '请用辅食尝试填写，或去掉备注中的辅食标记');
+      return;
+    }
     final number = double.tryParse(amount.text.trim());
     if (!load &&
         unit == '分钟' &&
@@ -235,7 +259,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           amount: number!,
           unit: unit,
           feeder: feeder.text.trim(),
-          note: note.text.trim(),
+          note: details,
           requestId: requestId,
           decision: action == 'draft' ? 'check' : action,
           candidate: candidate,
@@ -273,6 +297,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         edited = false;
         amount.clear();
         note.clear();
+        dish.clear();
+        ingredients.clear();
         feeder.clear();
         occurred = DateTime.now();
         requestId = const Uuid().v4();
@@ -282,6 +308,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       if (!live) return;
       if (e is ApiFailure && e.code == 'network') watch!.disconnect();
       history = null;
+      query = null;
       if (e is ApiFailure &&
           ![
             'network',
@@ -293,7 +320,12 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         amount.clear();
         feeder.clear();
         note.clear();
+        dish.clear();
+        ingredients.clear();
         occurred = DateTime.now();
+        trial = false;
+        edited = false;
+        candidate = '';
         unit = '毫升';
         if (const {
           'care_unavailable',
@@ -350,6 +382,13 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       return Offstage(offstage: obscured, child: _MilkPanel(this));
     }
     final conflict = candidate;
+    final rows = history?.items ?? <FeedEntry>[];
+    bool matches(FeedEntry row) =>
+        row.unit != '分钟' &&
+        FoodTrial.read(row.note)?.matches(query ?? '') == true;
+    final count = FoodTrial.meals(
+      rows.where(matches).map((r) => (id: r.id, mergedInto: r.mergedInto)),
+    );
     return Scaffold(
       appBar: AppBar(
         leading: TextButton(
@@ -359,6 +398,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
         title: const Text('喂养记录'),
       ),
       body: ListView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(1800),
         padding: const EdgeInsets.all(16),
         children: [
           Text(widget.label),
@@ -369,6 +409,42 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
             ),
           watch!.status(),
           if (widget.write && !denied) ...[
+            SwitchListTile(
+              title: const Text('辅食尝试'),
+              subtitle: const Text('只拍餐桌照无需登记，按实际吃下的量填写。'),
+              value: trial,
+              onChanged:
+                  busy ||
+                      draftId != null ||
+                      [
+                        dish,
+                        ingredients,
+                        note,
+                        amount,
+                        feeder,
+                      ].any((c) => c.text.isNotEmpty)
+                  ? null
+                  : (value) => setState(() {
+                      trial = value;
+                      unit = value ? '克' : '毫升';
+                    }),
+            ),
+            if (trial) ...[
+              TextField(
+                controller: dish,
+                enabled: !busy,
+                onChanged: edit,
+                maxLength: 40,
+                decoration: const InputDecoration(labelText: '辅食名称'),
+              ),
+              TextField(
+                controller: ingredients,
+                enabled: !busy,
+                onChanged: edit,
+                maxLength: 80,
+                decoration: const InputDecoration(labelText: '食材'),
+              ),
+            ],
             TextButton(
               onPressed: busy ? null : pick,
               child: Text('喂养时间 · ${occurred.toString().substring(0, 16)}'),
@@ -381,13 +457,17 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
                 decimal: unit != '分钟',
               ),
               decoration: InputDecoration(
-                labelText: unit == '分钟' ? '亲喂时长（分钟）' : '数量',
+                labelText: unit == '分钟'
+                    ? '亲喂时长（分钟）'
+                    : trial
+                    ? '实际吃下的量'
+                    : '数量',
               ),
             ),
             Wrap(
               spacing: 8,
               children: [
-                for (final u in ['毫升', '克', '分钟'])
+                for (final u in ['毫升', '克', if (!trial) '分钟'])
                   ChoiceChip(
                     label: Text(u == '分钟' ? '亲喂（分钟）' : u),
                     selected: unit == u,
@@ -413,8 +493,8 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
               controller: note,
               enabled: !busy,
               onChanged: edit,
-              maxLength: 300,
-              decoration: const InputDecoration(labelText: '备注（可选）'),
+              maxLength: trial ? 150 : 300,
+              decoration: InputDecoration(labelText: trial ? '一句观察' : '备注（可选）'),
             ),
             const Text(
               '确认保存即选择同步本次喂养，以登录账号署名。本家该孩子的代管人和时段内获准查看饮食的照护人可见本条及备注。暂存仅留本机，不自动提交。',
@@ -433,7 +513,24 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           if (!busy && history == null)
             TextButton(onPressed: () => run('load'), child: const Text('重新核权')),
           if (history?.items.isEmpty == true) const Text('暂无记录'),
-          for (final r in history?.items ?? <FeedEntry>[]) ...[
+          if (history != null) ...[
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() => query = query == null ? '' : null),
+              child: Text(query == null ? '查辅食' : '全部喂养'),
+            ),
+            if (query != null) ...[
+              TextField(
+                decoration: const InputDecoration(labelText: '搜索辅食、食材或观察'),
+                onChanged: (v) => setState(() => query = v),
+              ),
+              Text('匹配的辅食进食次数 · $count（同一次合并后只计一次）'),
+            ],
+          ],
+          for (final r in rows.where(
+            (r) => query == null || matches(r) || r.id == conflict,
+          )) ...[
             ListTile(
               title: Text(
                 '${r.mergedInto.isEmpty ? "" : "合并来源 · "}${r.unit == '分钟' ? '亲喂 · ${r.amount.toInt()}' : r.amount} ${r.unit} · ${DateTime.parse(r.occurred).toLocal()}',
