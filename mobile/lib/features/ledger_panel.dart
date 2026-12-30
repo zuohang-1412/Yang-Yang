@@ -1,3 +1,8 @@
+import "dart:convert";
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,12 +12,20 @@ import 'expenses.dart' show expenseCents, money;
 import 'identity/data/identity_repository.dart';
 import 'ledger.dart';
 import 'loan_panel.dart';
+part 'report_panel.dart';
 
 class LedgerPanel extends StatefulWidget {
-  const LedgerPanel(this.repo, this.owner, this.masked, {super.key});
+  const LedgerPanel(
+    this.repo,
+    this.owner,
+    this.masked, {
+    required this.saveReport,
+    super.key,
+  });
   final IdentityRepository repo;
   final String owner;
   final bool masked;
+  final Future<void> Function(String, String, bool Function()) saveReport;
   @override
   State<LedgerPanel> createState() => _LedgerPanelState();
 }
@@ -258,6 +271,11 @@ class _LedgerPanelState extends State<LedgerPanel> {
       final next = await widget.repo.ledger(widget.owner, entry);
       if (!mounted) return;
       data = next;
+      if (entry?.kind == '纠错') {
+        pending = null;
+        message = '纠错已记录';
+        return;
+      }
       if (entry != null && loanKinds.contains(entry.kind)) {
         pending = null;
         message = '已核对往来';
@@ -317,7 +335,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
         kind,
         amount,
         int.tryParse(date) ?? dayNumber(DateTime.now()),
-        [for (final d in dimensions) value(d)],
+        [for (final d in dimensions) value(d), value('消费类别')],
         kind == '转账' ? value('转入账户') : '',
         private: private,
       ),
@@ -539,9 +557,15 @@ class _LedgerPanelState extends State<LedgerPanel> {
                 ),
             ],
           ),
-          if (accounts.contains(account))
-            periods(l, account)
-          else if (accounts.isNotEmpty)
+          if (accounts.contains(account)) ...[
+            if (!widget.masked)
+              _ReportPanel(
+                this,
+                l,
+                key: ValueKey((widget.owner, book, account, family, l)),
+              ),
+            periods(l, account),
+          ] else if (accounts.isNotEmpty)
             const Text('选择一个账户查看周期收支与分期'),
           ExpansionTile(
             key: const ValueKey('组合筛选'),
@@ -607,6 +631,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
               field('金额（元）'),
               field('日期 YYYYMMDD'),
               for (final d in dimensions) field(d),
+              field('消费类别'),
               FilledButton(
                 onPressed: busy ? null : save,
                 child: Text(pending == null ? '确认登记' : '重试原单'),

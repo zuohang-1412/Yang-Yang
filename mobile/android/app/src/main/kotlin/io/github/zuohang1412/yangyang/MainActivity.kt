@@ -382,6 +382,7 @@ class MainActivity : FlutterFragmentActivity() {
                             val file = requireNotNull(DocumentsContract.createDocument(contentResolver, dir, when (name) {
                                 "Growth.mp4", "Copy.mp4" -> "video/mp4"
                                 "Copy.pdf" -> "application/pdf"
+                                "Copy.csv" -> "text/csv"
                                 "Copy.html" -> "text/html"
                                 "Copy.gif" -> "image/gif"
                                 "Growth.png", "Copy.png" -> "image/png"

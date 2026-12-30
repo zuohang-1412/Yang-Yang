@@ -1,7 +1,10 @@
+import 'package:crypto/crypto.dart';
+
 import 'dart:convert';
 
 import 'subscription_calendar.dart' show originalAmount, currencyDigits;
 part 'loans.dart';
+part 'reports.dart';
 
 int ledgerMonth(DateTime day, int start) {
   final last = DateTime.utc(day.year, day.month + 1, 0).day;
@@ -388,7 +391,8 @@ class Ledger {
       .where((e) => !family || !e.value)
       .map((e) => e.key.$1)
       .toSet();
-  Set<String> get books => _rows.values.map((r) => r.book).toSet();
+  final removed = <String, Posting>{};
+  Set<String> get books => visibleBooks(false).toSet();
   bool? hidden(String book, String account) => _privacy[(book, account)];
   Set<String> accounts(String book, {bool family = false}) => _privacy.entries
       .where((e) => e.key.$1 == book && (!family || !e.value))
@@ -404,7 +408,9 @@ class Ledger {
       }
       return;
     }
-    if (loanKinds.contains(r.kind)) {
+    if (r.kind == '纠错') {
+      _correct(r);
+    } else if (loanKinds.contains(r.kind)) {
       loans.apply(r, _rows[r.to]);
     } else if (r is PlanOrder) {
       _apply(r);
@@ -426,7 +432,7 @@ class Ledger {
         r.id.isEmpty ||
         r.cents <= 0 ||
         r.cents > 9999999999 ||
-        r.fields.length != 4 ||
+        !{4, 5}.contains(r.fields.length) ||
         r.date < 19000101 ||
         r.date > 99991231 ||
         dayNumber(ledgerDate(r.date)) != r.date ||
