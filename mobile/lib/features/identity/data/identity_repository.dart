@@ -1,3 +1,4 @@
+import '../../shortlist.dart';
 import '../../goal.dart';
 import '../../habit_values.dart';
 import '../../exercise_review.dart';
@@ -2951,7 +2952,12 @@ class IdentityRepository {
         await _store.delete(key: key);
       } else if (publish != null) {
         if (publish.trim().isEmpty ||
-            publish.length > (channel == 'careOrder' ? 1600 : 80) ||
+            publish.length >
+                (channel == 'careOrder'
+                    ? 1600
+                    : channel == 'shortlistOffer'
+                    ? 256
+                    : 80) ||
             publish.contains('\n')) {
           throw const FormatException();
         }
@@ -2992,6 +2998,49 @@ class IdentityRepository {
     }
     await _store.delete(key: prefix);
   }
+
+  Future<String?> sharedOffer(
+    String owner,
+    String peer, {
+    Offer? offer,
+    bool revoke = false,
+  }) async {
+    final raw = await _familyNote(
+      owner,
+      peer,
+      'shortlistOffer',
+      offer?.payload,
+      revoke,
+    );
+    return raw == null ? null : readOffer(raw);
+  }
+
+  static String shortlistKey(String owner) =>
+      '$_scope.shortlist.v1.${sha256.convert(utf8.encode(owner))}';
+
+  Future<String?> readShortlist(String owner, int revision) async {
+    await _verifyOwner(owner, revision);
+    final raw = await _store.read(key: shortlistKey(owner));
+    await _verifyOwner(owner, revision);
+    return raw;
+  }
+
+  Future<void> writeShortlist(
+    String owner,
+    int revision,
+    String raw, {
+    required String? expected,
+  }) => _change(() async {
+    await _verifyOwner(owner, revision);
+    final current = await _store.read(key: shortlistKey(owner));
+    // 写入成功后回执丢失，完全相同的重试只核对，不重复落盘。
+    if (current == raw) return _verifyOwner(owner, revision);
+    if (current != expected) {
+      throw StateError('清单已更新，请刷新');
+    }
+    await _verifyOwner(owner, revision);
+    await _store.write(key: shortlistKey(owner), value: raw);
+  });
 
   static String cardAlertKey(String owner) =>
       '$_scope.cards.v1.${sha256.convert(utf8.encode(owner))}';

@@ -9,12 +9,14 @@ import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
 
 import 'plan.dart';
+import 'shortlist.dart';
 import 'chat_service.dart';
 import 'system_sample.dart';
 import 'exercise_review.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
 
+part 'shortlist_panel.dart';
 part 'menu_panel.dart';
 part 'nutrition_panel.dart';
 part 'body_rest_panel.dart';
@@ -349,6 +351,10 @@ class _ShoppingState extends ConsumerState<Shopping>
                         active,
                   ),
                 ],
+              ),
+              ExpansionTile(
+                title: const Text('家庭候选清单'),
+                children: [_Shortlist(widget.repo, widget.owner)],
               ),
               const Text(
                 '每行一个品名，最多 12 行。可写「洗衣粉 2 袋」「橄榄油1瓶」或「纸巾 伴侣 2 12.50元」。对象可填本人、伴侣、父亲或母亲。省略表示未指定，总金额可未知。建待办前须填数量。',
