@@ -55,6 +55,7 @@ part 'menu_store.dart';
 part 'nutrition_store.dart';
 part 'body_rest_store.dart';
 part 'exercise_store.dart';
+part 'personal_care_store.dart';
 part 'wardrobe_store.dart';
 part 'media_scan.dart';
 part 'restore_store.dart';

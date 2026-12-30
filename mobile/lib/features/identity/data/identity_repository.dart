@@ -7,7 +7,8 @@ import '../../preparation_record.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../plan.dart';
-import '../../diary_store.dart' show pruneVideos, freeSlot, trainingSlot;
+import '../../diary_store.dart'
+    show pruneVideos, freeSlot, trainingSlot, careOrder, readCareOrder;
 
 import 'dart:convert';
 
@@ -2884,6 +2885,23 @@ class IdentityRepository {
     return result == null ? null : trainingSlot(result);
   }
 
+  Future<String?> sharedCareOrder(
+    String owner,
+    String peer, {
+    List<(String, String, int)>? items,
+    bool revoke = false,
+  }) async {
+    final result = await _familyNote(
+      owner,
+      peer,
+      'careOrder',
+      items == null ? null : careOrder(items),
+      revoke,
+    );
+    if (result != null) readCareOrder(result);
+    return result;
+  }
+
   Future<String?> _familyNote(
     String owner,
     String peer,
@@ -2916,7 +2934,7 @@ class IdentityRepository {
         await _store.delete(key: key);
       } else if (publish != null) {
         if (publish.trim().isEmpty ||
-            publish.length > 80 ||
+            publish.length > (channel == 'careOrder' ? 1600 : 80) ||
             publish.contains('\n')) {
           throw const FormatException();
         }
