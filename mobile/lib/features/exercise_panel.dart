@@ -55,6 +55,7 @@ class _ExerciseState extends State<_ExercisePanel> with WidgetsBindingObserver {
   bool busy = false, ready = false;
   Map<String, dynamic> data = {};
   Map<String, dynamic>? retry;
+  bool reviewing = false;
   Timer? ticker;
   int get now => DateTime.now().millisecondsSinceEpoch;
   ExerciseClock get clock => ExerciseClock(data['saved'] ?? 0, data['start']);
@@ -158,18 +159,26 @@ class _ExerciseState extends State<_ExercisePanel> with WidgetsBindingObserver {
       setState(() => message = '请先记组或清空次数，检查步数、心率和路线长度');
       return;
     }
+    final end = now;
     load({
       'finished': true,
+      'firstAt': null,
       'start': null,
       'saved': 0,
       'sets': null,
       'history': [
         ...history,
         {
-          'at': DateTime.now().toString().substring(0, 16),
+          'at': DateTime.fromMillisecondsSinceEpoch(end)
+              .toString()
+              .substring(0, 16),
+          'endedAt': end,
+          'firstAt':
+              data['firstAt'] ??
+              (clock.start == null && clock.saved == 0 ? end : null),
           'source': data['source'],
           'sets': sets,
-          'seconds': clock.elapsed(now) ~/ 1000,
+          'seconds': clock.elapsed(end) ~/ 1000,
           'route': value(2),
           'steps': int.tryParse(steps),
           'pulse': pulse,
@@ -202,6 +211,15 @@ class _ExerciseState extends State<_ExercisePanel> with WidgetsBindingObserver {
       padding: const EdgeInsets.all(12),
       child: Column(
         children: [
+          button(
+            reviewing ? '收起回顾' : '个人运动回顾',
+            () => setState(() => reviewing = !reviewing),
+          ),
+          if (reviewing)
+            _ReviewPanel(
+              widget,
+              key: ValueKey((widget.owner, history.length, goal)),
+            ),
           const Text('仅本人本机 · 切换目标会清空未保存输入'),
           Wrap(
             children: [
@@ -254,8 +272,16 @@ class _ExerciseState extends State<_ExercisePanel> with WidgetsBindingObserver {
                     ? '开始计时'
                     : '继续计时',
                 () {
-                  final c = clock.toggle(now);
-                  load({'saved': c.saved, 'start': c.start});
+                  final stamp = now;
+                  final c = clock.toggle(stamp);
+                  load({
+                    'saved': c.saved,
+                    'start': c.start,
+                    if (clock.start == null &&
+                        clock.saved == 0 &&
+                        data['firstAt'] == null)
+                      'firstAt': stamp,
+                  });
                 },
               ),
               Text("已记 ${sets.length} 组 · ${sets.join('、')}"),
