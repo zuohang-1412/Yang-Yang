@@ -513,18 +513,36 @@ class IdentityRepository {
       result = Ledger(await _store.read(key: key));
       // Journal one confirmed intent before replacing the immutable event list.
       final journal = '$key.pending';
-      final previous = await _store.read(key: journal);
-      if (previous != null) {
-        result.post(Posting.read(jsonDecode(previous)));
-        await _store.write(key: key, value: result.encode());
-        await _store.delete(key: journal);
+      Future<void> barrier() async {
+        try {
+          await _flushLocal();
+        } on StateError {
+          throw Exception('流水持久化未确认');
+        }
       }
-      if (entry != null) {
-        result.post(entry);
-        await _store.write(key: journal, value: jsonEncode(entry));
+
+      Future<void> apply(Posting row, {required bool recovering}) async {
+        if (row.kind == '纠错' && row.fields.first != owner) {
+          throw StateError('请核对操作者');
+        }
+        result.post(row);
+        if (!recovering) {
+          await _store.write(key: journal, value: jsonEncode(row));
+        }
+        await barrier();
         await _verifyOwner(owner, revision);
         await _store.write(key: key, value: result.encode());
+        await barrier();
         await _store.delete(key: journal);
+        await barrier();
+      }
+
+      final previous = await _store.read(key: journal);
+      if (previous != null) {
+        await apply(Posting.read(jsonDecode(previous)), recovering: true);
+      }
+      if (entry != null) {
+        await apply(entry, recovering: false);
       }
       await _verifyOwner(owner, revision);
     });

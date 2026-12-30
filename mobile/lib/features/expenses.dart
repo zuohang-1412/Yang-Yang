@@ -1,3 +1,9 @@
+import 'ledger.dart' show Reports;
+
+import 'dart:convert';
+
+import 'diary_store.dart' show clipChannel;
+import 'growth_movie.dart' show saveMovie;
 import 'ledger_panel.dart';
 
 import 'dart:async';
@@ -143,6 +149,48 @@ class _ExpensesState extends State<Expenses> {
         if (confirmed.isEmpty) status = failed ? '无法核对，已隐藏收到的代购，请刷新' : '分享已结束';
       });
     });
+  }
+
+  bool exporting = false;
+  Future<void> saveReport(
+    String snapshot,
+    String csv,
+    bool Function() active,
+  ) async {
+    if (exporting || !current || !active()) return;
+    exporting = true;
+    final owner = widget.owner;
+    var message = '保存未确认，请检查所选目录';
+    Future<void> verify() async {
+      if (!current || widget.owner != owner) throw StateError('会话变化');
+      final data = await widget.repo.ledger(owner);
+      if (!current || widget.owner != owner || data.snapshot != snapshot) {
+        throw StateError('快照变化');
+      }
+    }
+
+    try {
+      final ok = await saveMovie(
+        choose: () async =>
+            active() &&
+            await clipChannel.invokeMethod<bool>('pickStories') == true,
+        check: verify,
+        write: () => clipChannel.invokeMethod<void>('writeStory', {
+          'name': 'Copy.csv',
+          'bytes': utf8.encode(csv),
+          'append': false,
+        }),
+        finish: (keep) => clipChannel.invokeMethod<void>('finishStories', keep),
+      );
+      message = ok ? '已保存并回读 Stories 子目录中的 Copy.csv' : '未选择目录，未保存';
+    } catch (_) {
+    } finally {
+      exporting = false;
+      if (mounted && current && widget.owner == owner) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    }
   }
 
   bool masked = true, foreground = true, expanded = false, saving = false;
@@ -365,6 +413,7 @@ class _ExpensesState extends State<Expenses> {
                   widget.repo,
                   widget.owner,
                   masked,
+                  saveReport: saveReport,
                   key: ValueKey(widget.owner),
                 ),
                 for (final item in inbox)
