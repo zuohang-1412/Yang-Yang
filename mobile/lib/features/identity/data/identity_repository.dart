@@ -1,5 +1,6 @@
 import '../../goal.dart';
 import '../../habit_values.dart';
+import '../../exercise_review.dart';
 import '../../week_book.dart';
 import '../../health_log.dart';
 import '../../preparation_record.dart';
@@ -2868,6 +2869,22 @@ class IdentityRepository {
     slot == null ? null : freeSlot(slot.$1, slot.$2),
     revoke,
   );
+
+  Future<int?> sharedDuration(
+    String owner,
+    String peer, {
+    int? seconds,
+    bool revoke = false,
+  }) async {
+    final result = await _familyNote(
+      owner,
+      peer,
+      'exerciseDuration',
+      seconds == null ? null : readDuration('$seconds').toString(),
+      revoke,
+    );
+    return result == null ? null : readDuration(result);
+  }
 
   Future<String?> trainingInvite(
     String owner,
