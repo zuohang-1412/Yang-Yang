@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'subscription_calendar.dart' show originalAmount, currencyDigits;
+part 'loans.dart';
+
 int ledgerMonth(DateTime day, int start) {
   final last = DateTime.utc(day.year, day.month + 1, 0).day;
   final month = DateTime.utc(
@@ -108,6 +111,8 @@ BudgetMonth shiftMonth(BudgetMonth k, int offset) {
 }
 
 class Ledger {
+  final loans = LoanJournal();
+  Map<(String, bool, String), Advance> get advances => loans.items;
   final envelopes = <BudgetMonth, Map<String, int>>{};
   final rolling = <BudgetMonth>{};
   final savings = <BudgetMonth, Map<(int, String), int>>{};
@@ -399,7 +404,9 @@ class Ledger {
       }
       return;
     }
-    if (r is PlanOrder) {
+    if (loanKinds.contains(r.kind)) {
+      loans.apply(r, _rows[r.to]);
+    } else if (r is PlanOrder) {
       _apply(r);
     } else {
       _cash(r);

@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'expenses.dart' show expenseCents, money;
 import 'identity/data/identity_repository.dart';
 import 'ledger.dart';
+import 'loan_panel.dart';
 
 class LedgerPanel extends StatefulWidget {
   const LedgerPanel(this.repo, this.owner, this.masked, {super.key});
@@ -257,6 +258,11 @@ class _LedgerPanelState extends State<LedgerPanel> {
       final next = await widget.repo.ledger(widget.owner, entry);
       if (!mounted) return;
       data = next;
+      if (entry != null && loanKinds.contains(entry.kind)) {
+        pending = null;
+        message = '已核对往来';
+        return;
+      }
       if (entry is PlanOrder) {
         pending = null;
         message = '计划已更新';
@@ -476,6 +482,15 @@ class _LedgerPanelState extends State<LedgerPanel> {
           TextButton(onPressed: () => load(), child: const Text('重新读取')),
         if (l != null) ...[
           if (!widget.masked) commonGoal(),
+          if (!widget.masked)
+            LoanPanel(
+              key: ValueKey((widget.owner, book, family)),
+              ledger: l,
+              book: book,
+              family: family,
+              save: load,
+              locked: busy || pending != null,
+            ),
           Wrap(
             children: [
               for (final b in l.visibleBooks(family))

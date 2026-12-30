@@ -326,6 +326,59 @@ void main() {
     expect(keys, isEmpty);
   });
 
+  test('报销写前中断和写后丢回执，重建后并发换操作号仍只认领一次', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Closure();
+    addTearDown(link.close);
+    final vault = _Vault();
+    IdentityRepository restart() => IdentityRepository(ApiClient(link), vault);
+    final repo = restart();
+    for (final id in ['A', 'B']) {
+      await repo.ledger(
+        'owner',
+        Posting(id, '家', '卡', '支出', 1000, 20260101, ['', '', '', ''], ''),
+      );
+      await repo.ledger(
+        'owner',
+        Posting('开$id', '家', '卡', '垫付', 0, 20260101, [
+          id,
+          'CNY',
+          '1',
+          '10',
+          '甲:10',
+          '行:10',
+          '乙:10',
+        ], id),
+      );
+    }
+    for (final i in [1, 2]) {
+      Posting claim(String op) => Posting(op, '家', '', '报销', 0, 20260102, [
+        '票$i',
+        'CNY',
+        '3',
+        '乙',
+        '甲',
+        'A:1,B:2',
+      ], '');
+      vault.afterWrite = () {
+        if (i == 1) throw StateError('journal');
+        vault.afterWrite = () => throw StateError('lost');
+      };
+      await expectLater(repo.ledger('owner', claim('操作$i')), throwsStateError);
+      final cold = restart();
+      await Future.wait([
+        cold.ledger('owner', claim('重发$i')),
+        repo.ledger('owner', claim('操作$i')),
+      ]);
+      final l = await cold.ledger('owner');
+      for (final a in l.advances.values) {
+        expect(a.history, hasLength(i));
+        expect(a.due[('乙', '甲')], 1000 - i * (a.entry.to == 'A' ? 100 : 200));
+      }
+      expect(l.balance('家', '卡'), -2000);
+    }
+  });
+
   test('账户落盘前中断和落盘后丢回执均按原单恢复，注销清理本人', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final link = _Closure();
