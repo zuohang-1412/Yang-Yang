@@ -2847,6 +2847,51 @@ class IdentityRepository {
 
   // Repositories share the device slot. Serialize mutations across instances.
   static Future<void>? _writes;
+  // 同一安装内只投递一份菜名。方向、家庭及名单版本均参与隔离。
+  Future<String?> sharedDish(
+    String owner,
+    String peer, {
+    String? publish,
+    bool revoke = false,
+  }) async {
+    String? result;
+    final revision = sessionRevision.value;
+    await _change(() async {
+      final families = await authenticatedOwner(
+        owner,
+        (api, t) => api.myFamilies(t),
+      );
+      final family = families.items.singleWhere((f) {
+        final ids = f.members.map((m) => m.profile.yangyangId).toSet();
+        return peer != owner && ids.contains(owner) && ids.contains(peer);
+      });
+      final outbound = publish != null || revoke;
+      final scope = jsonEncode([
+        family.familyId,
+        family.rosterVersion,
+        if (outbound) ...[owner, peer] else ...[peer, owner],
+      ]);
+      final key = '$_scope.dish.${sha256.convert(utf8.encode(scope))}';
+      if (revision != sessionRevision.value || await diaryOwner() != owner) {
+        throw StateError('session');
+      }
+      if (revoke) {
+        await _store.delete(key: key);
+      } else if (publish != null) {
+        if (publish.trim().isEmpty ||
+            publish.length > 80 ||
+            publish.contains('\n')) {
+          throw const FormatException();
+        }
+        await _store.write(key: key, value: publish);
+      } else {
+        result = await _store.read(key: key);
+      }
+    });
+    if (revision != sessionRevision.value) throw StateError('session');
+    return result;
+  }
+
   Future<void> _change(Future<void> Function() work) {
     final next = (_writes ?? Future<void>.value()).then((_) => work());
     final tail = next.catchError((Object _) {});
