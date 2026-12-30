@@ -13,6 +13,13 @@ import android.app.NotificationManager
 import android.os.Build
 
 class MainActivity : FlutterFragmentActivity() {
+    private val soothing by lazy { Soothing(this) }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) soothing.stop()
+    }
+
     private var entryId: String? = null
     private var openedEntry: String? = null
 
@@ -237,6 +244,7 @@ class MainActivity : FlutterFragmentActivity() {
         reply?.success(text)
     }
     override fun onPause() {
+        soothing.stop()
         finishVoice()
         super.onPause()
     }
@@ -284,6 +292,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/soothing").setMethodCallHandler(soothing)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yangyang/home")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
