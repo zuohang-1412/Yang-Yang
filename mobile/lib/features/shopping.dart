@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:uuid/uuid.dart';
+
 import 'chat_service.dart';
 import 'diary_store.dart';
 import 'identity/data/identity_repository.dart';
+
+part 'menu_panel.dart';
 
 const goods =
     '纸巾 洗衣液 洗洁精 牙膏 牙刷 毛巾 垃圾袋 洗发水 香皂 水杯 雨伞 拖鞋 袜子 咖啡 茶叶 牛奶 鸡蛋 大米 面粉 食用油 苹果 香蕉 面包 矿泉水 电池 灯泡 笔记本 '
@@ -271,6 +275,18 @@ class _ShoppingState extends ConsumerState<Shopping>
         : ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              ExpansionTile(
+                title: const Text('菜谱和周菜单'),
+                children: [
+                  _MenuPanel(
+                    widget.owner,
+                    () async =>
+                        active &&
+                        await widget.repo.diaryOwner() == widget.owner &&
+                        active,
+                  ),
+                ],
+              ),
               const Text(
                 '每行一个品名，最多 12 行。可写「洗衣粉 2 袋」「橄榄油1瓶」或「纸巾 伴侣 2 12.50元」。对象可填本人、伴侣、父亲或母亲。省略表示未指定，总金额可未知。建待办前须填数量。',
               ),
