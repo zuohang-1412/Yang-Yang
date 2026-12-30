@@ -271,6 +271,12 @@ class _LedgerPanelState extends State<LedgerPanel> {
       final next = await widget.repo.ledger(widget.owner, entry);
       if (!mounted) return;
       data = next;
+      if (const {'礼金关联', '回礼提醒', '收到回礼'}.contains(entry?.kind)) {
+        pending = null;
+        clearGift();
+        message = '已保存到本机';
+        return;
+      }
       if (entry?.kind == '纠错') {
         pending = null;
         message = '纠错已记录';
@@ -288,6 +294,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
           control(label).clear();
         }
       } else if (entry != null) {
+        clearGift();
         book = entry.book;
         family = !entry.private;
         account = '';
@@ -312,6 +319,111 @@ class _LedgerPanelState extends State<LedgerPanel> {
         });
       }
     }
+  }
+
+  String selectedGift = '';
+  static const giftLabels = [
+    '来往人编号',
+    '姓名',
+    '场合',
+    '关系备注',
+    '回礼日期 YYYYMMDD',
+    '实收回礼（元）',
+  ];
+  void clearGift() {
+    selectedGift = '';
+    for (final key in giftLabels) {
+      inputs[key]?.clear();
+    }
+  }
+
+  @override
+  void didUpdateWidget(LedgerPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.masked || widget.owner != oldWidget.owner) clearGift();
+  }
+
+  Widget exchanges(Ledger l) {
+    void record(Posting row, String action) {
+      final linking = action == '礼金关联';
+      final date = linking
+          ? row.date
+          : int.tryParse(value('回礼日期 YYYYMMDD')) ?? 0;
+      if (action == '收到回礼' && date > dayNumber(DateTime.now())) {
+        setState(() => message = '未来回礼只能留提醒');
+        return;
+      }
+      load(
+        Posting(
+          const Uuid().v4(),
+          book,
+          account,
+          action,
+          action == '收到回礼' ? (expenseCents(value('实收回礼（元）')) ?? 0) : 0,
+          date,
+          linking
+              ? [
+                  for (final label in ['来往人编号', '姓名', '场合', '关系备注'])
+                    value(label),
+                ]
+              : [],
+          row.id,
+          private: row.private,
+        ),
+      );
+    }
+
+    final enabled = !busy && pending == null;
+    return ExpansionTile(
+      title: const Text('礼金与往来'),
+      onExpansionChanged: (open) {
+        if (!open) setState(clearGift);
+      },
+      children: [
+        const Text('仅本机记账。同名请使用不同编号。关联后原支出和回礼不可修改或删除。'),
+        for (final row in l.find(book, account, null, 1, [], family: family))
+          if (row.kind == '支出' &&
+              (l.editable(row) || l.gifts.containsKey(row.id)))
+            Column(
+              children: [
+                Text('${row.date} · ¥${amount(row.cents)} · 单号 ${row.id}'),
+                TextButton(
+                  onPressed: enabled
+                      ? () => setState(() {
+                          clearGift();
+                          selectedGift = row.id;
+                        })
+                      : null,
+                  child: const Text('选择这笔支出'),
+                ),
+                if (selectedGift == row.id) ...[
+                  if (!l.gifts.containsKey(row.id))
+                    for (final label in giftLabels.take(4)) field(label)
+                  else if (!l.giftReceipts.containsKey(row.id))
+                    for (final label in giftLabels.skip(4)) field(label),
+                  if (l.gifts[row.id] case final gift?) ...[
+                    Text(gift.fields.join(' · ')),
+                    if (l.giftReceipts[row.id] case final paid?)
+                      Text('${paid.date} 已收回礼 ¥${amount(paid.cents)}')
+                    else ...[
+                      if (l.giftReminders[row.id] case final reminder?)
+                        Text('${reminder.date} 提醒 · 未入账'),
+                      for (final action in ['回礼提醒', '收到回礼'])
+                        TextButton(
+                          onPressed: enabled ? () => record(row, action) : null,
+                          child: Text(action),
+                        ),
+                    ],
+                  ] else
+                    TextButton(
+                      onPressed: enabled ? () => record(row, '礼金关联') : null,
+                      child: const Text('关联原支出'),
+                    ),
+                ],
+              ],
+            ),
+      ],
+    );
   }
 
   void save() {
@@ -491,6 +603,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
     return ExpansionTile(
       title: const Text('多账本与账户'),
       onExpansionChanged: (open) {
+        if (!open) clearGift();
         if (open && data == null) load();
       },
       children: [
@@ -517,6 +630,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
                   selected: b == book,
                   onSelected: (_) => setState(() {
                     book = b;
+                    clearGift();
                     account = '';
                   }),
                 ),
@@ -539,6 +653,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
                     message = '';
                     private = true;
                     kind = '支出';
+                    clearGift();
                     account = '';
                   }),
           ),
@@ -553,7 +668,10 @@ class _LedgerPanelState extends State<LedgerPanel> {
                     '${l.hidden(book, a)! ? "私人" : "家庭"} · $a ¥${amount(l.balance(book, a))}',
                   ),
                   selected: a == account,
-                  onSelected: (v) => setState(() => account = v ? a : ''),
+                  onSelected: (v) => setState(() {
+                    clearGift();
+                    account = v ? a : '';
+                  }),
                 ),
             ],
           ),
@@ -564,6 +682,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
                 l,
                 key: ValueKey((widget.owner, book, account, family, l)),
               ),
+            if (!widget.masked) exchanges(l),
             periods(l, account),
           ] else if (accounts.isNotEmpty)
             const Text('选择一个账户查看周期收支与分期'),
@@ -577,6 +696,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
               const Text('账月按起始月命名，短月取最后一天。留空查全部，默认每月 1 日。'),
               TextButton(
                 onPressed: () => setState(() {
+                  clearGift();
                   account = '';
                   for (final e in inputs.entries) {
                     if (e.key.startsWith('筛选') ||

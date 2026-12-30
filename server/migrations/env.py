@@ -21,6 +21,7 @@ from yangyang.family import (
     elder_models,  # noqa: F401
     elder_web,  # noqa: F401
     excerpts,  # noqa: F401
+    exchanges,  # noqa: F401
     expenses,  # noqa: F401
     family_groups,  # noqa: F401
     focus,  # noqa: F401
