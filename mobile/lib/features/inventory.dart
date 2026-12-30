@@ -22,6 +22,7 @@ import 'identity/data/identity_repository.dart';
 import 'offline_record.dart';
 
 part 'locations_panel.dart';
+part 'wardrobe_panel.dart';
 part 'expiry_panel.dart';
 part 'warranty_panel.dart';
 
@@ -726,6 +727,15 @@ class _InventoryState extends State<Inventory> {
                     "${r['name']} · 第${index + 1}批 · ${b['bought']} 购入 · 剩 ${b['remaining']} ${r['unit']} · $message",
                   ),
                 ),
+          if (!hidden)
+            _Wardrobe(
+              widget.owner,
+              () async =>
+                  current &&
+                  await widget.repo.diaryOwner() == widget.owner &&
+                  current,
+              key: ValueKey(('closet', widget.owner, items)),
+            ),
           IntakePanel(
             widget.owner,
             () async =>
