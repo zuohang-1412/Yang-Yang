@@ -22,6 +22,14 @@ class CourseAlarm : BroadcastReceiver() {
         if (!manager.areNotificationsEnabled() || System.currentTimeMillis() >= due + (if (card) 86400000L else 900000L)) return
         val builder = if (Build.VERSION.SDK_INT >= 26)
             Notification.Builder(context, "reminders") else Notification.Builder(context)
+        if (card) {
+            val launch = Intent(context, MainActivity::class.java)
+                .setAction("stock.$key")
+                .putExtra("cardKey", key)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            builder.setAutoCancel(true).setContentIntent(PendingIntent.getActivity(
+                context, 728, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
         manager.notify(key, if (card) 728 else 718, builder.setSmallIcon(context.applicationInfo.icon)
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setContentTitle("秧秧").setContentText(if (card) "有新提醒，请打开应用查看" else "有一节课即将开始，请打开应用查看").build())

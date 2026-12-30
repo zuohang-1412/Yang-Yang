@@ -538,6 +538,11 @@ class MainActivity : FlutterFragmentActivity() {
                             runOnUiThread { result.success(values) }
                         }.start()
                     }
+                    "takeCardKey" -> {
+                        val key = intent.getStringExtra("cardKey")
+                        intent.removeExtra("cardKey")
+                        result.success(key)
+                    }
                     "setCard" -> result.success(CourseAlarms(this, true).set(
                         call.argument<String>("id") ?: "", call.argument<Number>("dueMs")?.toLong() ?: 0))
                     "deliveredCards" -> result.success(manager.activeNotifications

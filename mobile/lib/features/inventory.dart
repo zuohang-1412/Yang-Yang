@@ -1,3 +1,5 @@
+import 'expiry.dart';
+
 import 'dart:convert';
 
 import 'package:lpinyin/lpinyin.dart';
@@ -20,6 +22,7 @@ import 'identity/data/identity_repository.dart';
 import 'offline_record.dart';
 
 part 'locations_panel.dart';
+part 'expiry_panel.dart';
 
 bool matchesItem(Map<String, dynamic> item, String query) {
   final key = query.trim().toLowerCase();
@@ -48,15 +51,20 @@ String? restockLine(Map<String, dynamic> row, TodoBoard? board) =>
   Map<String, dynamic> row,
   TodoBoard? board,
 ) {
-  final floor = row['minimum'];
-  if (!row.containsKey('minimum') || floor == 0) return null;
+  final floor = row.containsKey('minimum') ? row['minimum'] : 0;
+  if (!row.containsKey('minimum') &&
+      row['days'] == null &&
+      row['sealed'] == null) {
+    return null;
+  }
   final label = "${row['name']} · ${row['location']}";
   final check = (text: '$label · 库存数值缺失或不一致，请本人核对', available: false);
   final quantity = row['quantity'];
-  if (floor is! int || floor < 1 || quantity is! int || quantity < 0) {
+  if (floor is! int || floor < 0 || quantity is! int || quantity < 0) {
     return check;
   }
-  if (quantity >= floor) return null;
+  final advice = stockAdvice(row, DateTime.now());
+  if (advice.count == 0) return null;
   final unit = row['unit'];
   final batches = row['batches'];
   if (batches is! List || unit is! String || unit.isEmpty) return check;
@@ -99,7 +107,7 @@ String? restockLine(Map<String, dynamic> row, TodoBoard? board) =>
         job == null &&
         !board.deleted.any((a) => a.todo == id),
     text:
-        '$label · 余量 $quantity $unit · 下限 $floor $unit\n${sources.join("\n")}\n$status',
+        '$label · 余量 $quantity $unit · 下限 $floor $unit · ${advice.basis}\n${sources.join("\n")}\n$status',
   );
 }
 
@@ -124,6 +132,23 @@ class Inventory extends StatefulWidget {
 }
 
 class _InventoryState extends State<Inventory> {
+  String? focused;
+  final target = GlobalKey();
+  int focusRevision = 0;
+  void locate(Map<String, dynamic> row, Map<String, dynamic> b) {
+    setState(() {
+      focusRevision++;
+      focused = b['id'];
+      selectedPhoto = row['id'];
+      fields.last.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (current && target.currentContext != null) {
+        Scrollable.ensureVisible(target.currentContext!, alignment: .35);
+      }
+    });
+  }
+
   final details = List.generate(4, (_) => TextEditingController());
   String? selected, selectedPhoto;
   bool first = false, returning = false;
@@ -139,6 +164,7 @@ class _InventoryState extends State<Inventory> {
   @override
   void initState() {
     super.initState();
+
     IdentityRepository.sessionRevision.addListener(invalidate);
   }
 
@@ -168,7 +194,11 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> plan(Map<String, dynamic> row) async {
-    final gap = row['minimum'] - row['quantity'];
+    final gap = stockAdvice(row, DateTime.now()).count;
+    if (gap == 0) {
+      await refresh();
+      return;
+    }
     var quantity = '$gap';
     var preview = false;
     final count = await showDialog<int>(
@@ -237,6 +267,8 @@ class _InventoryState extends State<Inventory> {
   }
 
   Future<void> refresh({
+    StockLimits? limits,
+    BatchChange? change,
     RestockDraft? planDraft,
     DurableCost? cost,
     String? renew,
@@ -257,6 +289,19 @@ class _InventoryState extends State<Inventory> {
       }
     });
     try {
+      if (change != null && change.lead >= 0) {
+        try {
+          if (await clipChannel.invokeMethod<bool>('authorized') != true &&
+              current) {
+            await clipChannel.invokeMethod<bool>('request');
+          }
+        } on PlatformException {
+          stockIssues.add(widget.owner);
+        } on MissingPluginException {
+          stockIssues.add(widget.owner);
+        }
+      }
+      if (!current) return;
       if (planDraft != null) {
         final latest = await widget.repo.authenticated(
           (api, t) => api.todoBoard(t),
@@ -275,6 +320,8 @@ class _InventoryState extends State<Inventory> {
             current &&
             await widget.repo.diaryOwner() == widget.owner &&
             current,
+        limits: limits,
+        change: change,
         draft: planDraft,
         cost: cost,
         renew: renew,
@@ -515,6 +562,7 @@ class _InventoryState extends State<Inventory> {
       ],
 
       for (final b in batches) ...[
+        if (focused == b['id']) Text('已定位到此批次', key: target),
         if (b['original'] != null) Text("收货原单 ${b['original']}"),
         ListTile(
           title: Text("${b['bought']} 购入 ${b['quantity']} $unit"),
@@ -523,6 +571,21 @@ class _InventoryState extends State<Inventory> {
           ),
         ),
         Text("${labels[b['id']]} · 剩余 ${b['remaining']} $unit"),
+        if (batches.length > 1)
+          Text(
+            "本批 · ${stockAdvice({
+              'quantity': b['remaining'],
+              'batches': [b],
+              'uses': uses.where((u) => u['batch'] == b['id']),
+            }, DateTime.now()).basis}",
+          ),
+        for (final duration in b['durations']) Text(duration),
+        if (b['remaining'] > 0)
+          _ExpiryPanel(
+            b,
+            busy ? null : (v) => refresh(change: v),
+            key: ValueKey((b['id'], b['expiryRevision'], b['remaining'])),
+          ),
         consume(row, b['id'], b['remaining'], labels[b['id']]!, b['cents']),
         calculator(b['id'], labels[b['id']]!, b),
       ],
@@ -600,6 +663,8 @@ class _InventoryState extends State<Inventory> {
         .where((r) => matchesItem(r, fields.last.text))
         .toList();
     return ExpansionTile(
+      key: ValueKey(focusRevision),
+      initiallyExpanded: focused != null,
       title: const Text('按位置找物品'),
       subtitle: const Text('本机保存 · 仅自己可见'),
       onExpansionChanged: (open) {
@@ -611,6 +676,22 @@ class _InventoryState extends State<Inventory> {
         if (!ready && !busy)
           TextButton(onPressed: refresh, child: const Text('重新读取物品')),
         if (ready) ...[
+          if (stockIssues.contains(widget.owner))
+            TextButton(
+              onPressed: busy ? null : () => refresh(),
+              child: const Text('系统提醒未确认，请检查通知权限后重试'),
+            ),
+          for (final r in items)
+            for (final (index, b) in (r['batches'] as List).indexed)
+              if (expiryNotice(b, DateTime.now()) case final message?)
+                TextButton(
+                  onPressed: busy || pending != null
+                      ? null
+                      : () => locate(r, b),
+                  child: Text(
+                    "${r['name']} · 第${index + 1}批 · ${b['bought']} 购入 · 剩 ${b['remaining']} ${r['unit']} · $message",
+                  ),
+                ),
           IntakePanel(
             widget.owner,
             () async =>
@@ -622,7 +703,7 @@ class _InventoryState extends State<Inventory> {
           ),
           ExpansionTile(
             title: const Text('汇总补货建议'),
-            subtitle: const Text('仅本人开启下限的物品 · 采购单以上次指派同步为准'),
+            subtitle: const Text('仅本人设置补货条件的物品 · 采购单以上次指派同步为准'),
             children: [
               if (!busy) ...[
                 TextButton(
@@ -768,9 +849,18 @@ class _InventoryState extends State<Inventory> {
                           },
                   ),
                 ...history(row),
+                Text(stockAdvice(row, DateTime.now()).basis),
+                _LimitsPanel(
+                  row,
+                  busy ? null : (v) => refresh(limits: v),
+                  key: ValueKey((row['id'], row['days'], row['sealed'])),
+                ),
                 StockRule(
                   key: ValueKey((
                     row['id'],
+                    row['days'],
+                    row['sealed'],
+                    stockAdvice(row, DateTime.now()).count,
                     row['minimum'],
                     row['quantity'],
                     row['proposal'],
@@ -819,7 +909,7 @@ class _StockRuleState extends State<StockRule> {
   Widget build(BuildContext context) {
     final r = widget.row;
     final floor = r['minimum'] as int? ?? 0;
-    final gap = floor - (r['quantity'] as int);
+    final gap = stockAdvice(r, DateTime.now()).count;
     final count = amount.isEmpty ? gap : itemQuantity(amount);
     final people = widget.board?.people ?? <Candidate>[];
     final existing = widget.board?.items
