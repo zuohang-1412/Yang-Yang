@@ -11,6 +11,7 @@ import 'identity/data/identity_repository.dart';
 
 part 'menu_panel.dart';
 part 'nutrition_panel.dart';
+part 'body_rest_panel.dart';
 
 const goods =
     '纸巾 洗衣液 洗洁精 牙膏 牙刷 毛巾 垃圾袋 洗发水 香皂 水杯 雨伞 拖鞋 袜子 咖啡 茶叶 牛奶 鸡蛋 大米 面粉 食用油 苹果 香蕉 面包 矿泉水 电池 灯泡 笔记本 '
@@ -292,6 +293,19 @@ class _ShoppingState extends ConsumerState<Shopping>
                 title: const Text('饮食与营养日记'),
                 children: [
                   _NutritionPanel(
+                    widget.repo,
+                    widget.owner,
+                    () async =>
+                        active &&
+                        await widget.repo.diaryOwner() == widget.owner &&
+                        active,
+                  ),
+                ],
+              ),
+              ExpansionTile(
+                title: const Text('身体指标和休息'),
+                children: [
+                  _BodyRestPanel(
                     widget.repo,
                     widget.owner,
                     () async =>

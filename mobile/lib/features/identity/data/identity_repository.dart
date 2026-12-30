@@ -7,7 +7,7 @@ import '../../preparation_record.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../plan.dart';
-import '../../diary_store.dart' show pruneVideos;
+import '../../diary_store.dart' show pruneVideos, freeSlot;
 
 import 'dart:convert';
 
@@ -2853,7 +2853,28 @@ class IdentityRepository {
     String peer, {
     String? publish,
     bool revoke = false,
-  }) async {
+  }) => _familyNote(owner, peer, 'dish', publish, revoke);
+
+  Future<String?> sharedFreeTime(
+    String owner,
+    String peer, {
+    (String, String)? slot,
+    bool revoke = false,
+  }) => _familyNote(
+    owner,
+    peer,
+    'freeTime',
+    slot == null ? null : freeSlot(slot.$1, slot.$2),
+    revoke,
+  );
+
+  Future<String?> _familyNote(
+    String owner,
+    String peer,
+    String channel,
+    String? publish,
+    bool revoke,
+  ) async {
     String? result;
     final revision = sessionRevision.value;
     await _change(() async {
@@ -2871,7 +2892,7 @@ class IdentityRepository {
         family.rosterVersion,
         if (outbound) ...[owner, peer] else ...[peer, owner],
       ]);
-      final key = '$_scope.dish.${sha256.convert(utf8.encode(scope))}';
+      final key = '$_scope.$channel.${sha256.convert(utf8.encode(scope))}';
       if (revision != sessionRevision.value || await diaryOwner() != owner) {
         throw StateError('session');
       }
