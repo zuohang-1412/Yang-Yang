@@ -100,7 +100,51 @@ class Due {
   bool matches(String b, String a) => series.book == b && series.account == a;
 }
 
+typedef BudgetMonth = (String, String, int);
+
+BudgetMonth shiftMonth(BudgetMonth k, int offset) {
+  final d = DateTime.utc(k.$3 ~/ 100, k.$3 % 100 + offset);
+  return (k.$1, k.$2, d.year * 100 + d.month);
+}
+
 class Ledger {
+  final envelopes = <BudgetMonth, Map<String, int>>{};
+  final rolling = <BudgetMonth>{};
+  final savings = <BudgetMonth, Map<(int, String), int>>{};
+  int allocated(BudgetMonth k) =>
+      (envelopes[k]?.values ?? const <int>[]).fold(0, (a, b) => a + b);
+  int unassigned(BudgetMonth k) =>
+      total(find(k.$1, k.$2, k.$3, 1, []), '收入') - allocated(k);
+  int saved(BudgetMonth k) =>
+      (savings[k]?.values ?? const <int>[]).fold(0, (a, b) => a + b);
+  int _net(BudgetMonth k) {
+    final (spent, due) = budget(k.$1, k.$2, k.$3);
+    return (limits[k] ?? allocated(k)) - spent - due - saved(k);
+  }
+
+  // Recompute closed months from the current journal, including late receipts.
+  int incoming(BudgetMonth k) {
+    final chain = <BudgetMonth>[];
+    for (
+      var prev = shiftMonth(k, -1);
+      rolling.contains(prev);
+      prev = shiftMonth(prev, -1)
+    ) {
+      chain.add(prev);
+    }
+    var sum = 0;
+    for (final month in chain.reversed) {
+      sum += _net(month);
+      if (sum < 0) sum = 0;
+    }
+    return sum;
+  }
+
+  int available(BudgetMonth k) {
+    final rest = incoming(k) + _net(k);
+    return rolling.contains(k) && rest > 0 ? 0 : rest;
+  }
+
   final _events = <String, Posting>{};
   final dues = <String, Due>{};
   final _used = <String>{};
@@ -171,7 +215,7 @@ class Ledger {
     for (final k in limits.keys) {
       if (_warned.contains(k)) continue;
       final (spent, reserved) = budget(k.$1, k.$2, k.$3);
-      if (spent + reserved >= limits[k]!) {
+      if (spent + reserved + saved(k) >= limits[k]! + incoming(k)) {
         _warned.add(k);
         alerts.add(k);
       }
@@ -196,6 +240,59 @@ class Ledger {
     if (!['取消计划', '关联', '取消本次'].contains(r.kind) &&
         (r.cents <= 0 || r.cents > 9999999999)) {
       throw StateError('请核对金额');
+    }
+    if (valid) {
+      final k = (r.book, r.account, r.date ~/ 100);
+      if (r.kind == '结转') {
+        if (k.$3 == 999912 || rolling.contains(k) || available(k) <= 0) {
+          throw StateError('没有可结转余额');
+        }
+        rolling.add(k);
+        return;
+      }
+      if (r.kind == '分配' ||
+          r.kind == '储蓄' ||
+          r.kind == '释放储蓄' ||
+          r.kind == '释放信封') {
+        if (r.target.trim().isEmpty) throw StateError('请填写用途');
+        final plan = (k.$3, r.target);
+        void release() {
+          for (final m in savings.keys.where(
+            (m) => m.$1 == k.$1 && m.$2 == k.$2,
+          )) {
+            savings[m]!.remove(plan);
+          }
+        }
+
+        if (r.kind == '释放储蓄') {
+          release();
+          return;
+        }
+        if (r.kind == '释放信封') {
+          envelopes[k]?.remove(r.target);
+          return;
+        }
+        if (r.kind == '分配') {
+          if (r.cents > unassigned(k) + (envelopes[k]?[r.target] ?? 0)) {
+            throw StateError('超过待分配收入');
+          }
+          (envelopes[k] ??= {})[r.target] = r.cents;
+        } else {
+          if (r.count < 1 ||
+              r.count > 120 ||
+              r.cents < r.count ||
+              shiftMonth(k, r.count - 1).$3 > 999912) {
+            throw StateError('请核对期数');
+          }
+          release();
+          for (var i = 0; i < r.count; i++) {
+            final month = shiftMonth(k, i);
+            (savings[month] ??= {})[plan] =
+                r.cents ~/ r.count + (i < r.cents % r.count ? 1 : 0);
+          }
+        }
+        return;
+      }
     }
     if (r.kind == '月预算' && valid) {
       limits[(r.book, r.account, r.date ~/ 100)] = r.cents;

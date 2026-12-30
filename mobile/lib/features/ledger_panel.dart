@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -16,9 +18,210 @@ class LedgerPanel extends StatefulWidget {
 
 class _LedgerPanelState extends State<LedgerPanel> {
   Ledger? data;
+  Timer? check;
+  int generation = 0;
+  void hideGoal() {
+    generation++;
+    check?.cancel();
+    progress = null;
+  }
+
+  Future<void> refreshGoal(int epoch) async {
+    if (!mounted || progress == null || epoch != generation) return;
+    try {
+      final current = await widget.repo
+          .savingsProgress(widget.owner, value('家庭成员秧秧 ID'))
+          .timeout(const Duration(seconds: 3));
+      if (mounted && epoch == generation && progress != current) {
+        setState(hideGoal);
+      }
+    } catch (_) {
+      if (mounted && epoch == generation) setState(hideGoal);
+    }
+  }
+
+  ({
+    int target,
+    int total,
+    bool manager,
+    bool shared,
+    bool contribute,
+    String version,
+  })?
+  progress;
+  Future<void> goal(String action) async {
+    if (busy) return;
+    final epoch = ++generation;
+    check?.cancel();
+    final version = progress?.version ?? '';
+    setState(() {
+      busy = true;
+      progress = null;
+      message = '';
+    });
+    try {
+      final updated = await widget.repo.savingsProgress(
+        widget.owner,
+        value('家庭成员秧秧 ID'),
+        action: action,
+        cents: expenseCents(value('目标或贡献金额（元）')) ?? 0,
+        version: version,
+      );
+      if (!mounted || generation != epoch) return;
+      progress = updated;
+      if (updated != null) {
+        check = Timer.periodic(
+          const Duration(seconds: 4),
+          (_) => refreshGoal(epoch),
+        );
+      }
+      control('目标或贡献金额（元）').clear();
+      if (progress == null) message = '没有已授权进度';
+    } catch (_) {
+      message = '请联网重新核对成员、金额和进度';
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+        });
+      }
+    }
+  }
+
+  Widget commonGoal() => ExpansionTile(
+    title: const Text('共同存钱目标'),
+    onExpansionChanged: (open) {
+      if (!open) {
+        setState(hideGoal);
+      }
+    },
+    children: [
+      const Text('每对成员本机一个目标。联网核对家庭，默认仅本人。授权进度只读，允许贡献可追加。仅模拟，不扣款。'),
+      field('家庭成员秧秧 ID'),
+      field('目标或贡献金额（元）'),
+      if (progress case final p?)
+        Text(
+          '已存 ¥${amount(p.total)} / ¥${amount(p.target)} · ${p.contribute
+              ? "可贡献"
+              : p.shared
+              ? "只读"
+              : "仅本人"}',
+        ),
+      Wrap(
+        children: [
+          for (final op in [
+            '读取',
+            if (progress?.manager ?? true) '设目标',
+            if (progress != null && (progress!.manager || progress!.contribute))
+              '贡献',
+            if (progress?.manager ?? false) ...['授权进度', '允许贡献'],
+            if ((progress?.manager ?? false) && progress!.shared) '撤权',
+          ])
+            TextButton(
+              onPressed: busy ? null : () => goal(op),
+              child: Text(op),
+            ),
+        ],
+      ),
+    ],
+  );
+
   String book = '', account = '', kind = '支出', message = '';
   bool family = true, private = true, busy = false;
   Posting? pending;
+  PlanOrder? draft;
+  String preview = '';
+  Widget envelopes(Ledger l, BudgetMonth k, int end) {
+    final locked = busy || pending != null;
+    void apply(String op) {
+      final name = value('信封用途');
+      final n = expenseCents(value('分配或储蓄总额（元）')) ?? 0;
+      final order = l.order(
+        const Uuid().v4(),
+        op,
+        k.$1,
+        k.$2,
+        end,
+        ['结转', '释放储蓄', '释放信封'].contains(op) ? 1 : n,
+        int.tryParse(value('储蓄期数')) ?? 0,
+        name,
+      );
+      if (op != '储蓄') {
+        load(order);
+        return;
+      }
+      try {
+        final next = Ledger(l.encode())..post(order);
+        final lines = <String>[];
+        for (var i = 0; i < order.count; i++) {
+          final m = shiftMonth(k, i);
+          final due = l.budget(m.$1, m.$2, m.$3).$2;
+          lines.add(
+            '${m.$3} 待付 ¥${amount(due)} · 本计划 ¥${amount(next.savings[m]![(k.$3, name)]!)} · 可安排 ¥${amount(next.available(m))}',
+          );
+        }
+        setState(() {
+          draft = order;
+          preview = lines.join('\n');
+        });
+      } on StateError catch (e) {
+        setState(() {
+          message = e.message;
+          draft = null;
+        });
+      }
+    }
+
+    return ExpansionTile(
+      key: ValueKey(('envelopes', k)),
+      title: const Text('储蓄与预算信封'),
+      children: [
+        Text(
+          '收入待分配 ¥${amount(l.unassigned(k))} · 已分配 ¥${amount(l.allocated(k))}',
+        ),
+        Text('上期转入 ¥${amount(l.incoming(k))} · 储蓄预留 ¥${amount(l.saved(k))}'),
+        const Text('待分配只统计当月收入用途，不代表余额。已有月预算优先，否则按信封合计。结转只将剩余额度移至下月，补录后重算。'),
+        for (final e
+            in l.envelopes[k]?.entries ?? const <MapEntry<String, int>>[])
+          Text('${e.key} ¥${amount(e.value)}'),
+        for (final e
+            in l.savings[k]?.entries ?? const <MapEntry<(int, String), int>>[])
+          Text('${e.key.$2} · ${e.key.$1} 起 · 本期 ¥${amount(e.value)}'),
+        field('信封用途'),
+        field('分配或储蓄总额（元）'),
+        field('储蓄期数'),
+        const Text('以截止月起算，同用途同起月会替换整份计划。释放请选原起月。试算不记账。'),
+        Wrap(
+          children: [
+            for (final op in ['分配', '释放信封', '结转', '储蓄', '释放储蓄'])
+              TextButton(
+                onPressed: locked ? null : () => apply(op),
+                child: Text(op == '储蓄' ? '试算储蓄' : op),
+              ),
+          ],
+        ),
+        if (draft != null &&
+            draft!.book == book &&
+            draft!.account == k.$2 &&
+            draft!.date == end) ...[
+          Text(preview),
+          TextButton(
+            onPressed: locked ? null : () => load(draft!),
+            child: const Text('确认预留'),
+          ),
+          TextButton(
+            onPressed: locked
+                ? null
+                : () => setState(() {
+                    draft = null;
+                  }),
+            child: const Text('取消试算'),
+          ),
+        ],
+      ],
+    );
+  }
+
   final inputs = <String, TextEditingController>{};
   static const dimensions = ['人', '项目', '商户', '标签'];
   TextEditingController control(String label) =>
@@ -26,6 +229,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
   String value(String label) => control(label).text.trim();
   @override
   void dispose() {
+    hideGoal();
     for (final c in inputs.values) {
       c.dispose();
     }
@@ -37,11 +241,15 @@ class _LedgerPanelState extends State<LedgerPanel> {
     enabled: !busy && pending == null,
     maxLength: 48,
     decoration: InputDecoration(labelText: label, counterText: ''),
-    onChanged: (_) => setState(() {}),
+    onChanged: (_) => setState(() {
+      if (label == "家庭成员秧秧 ID") hideGoal();
+      draft = null;
+    }),
   );
   Future<void> load([Posting? entry]) async {
     if (busy) return;
     setState(() {
+      draft = null;
       busy = true;
       message = '';
     });
@@ -120,7 +328,9 @@ class _LedgerPanelState extends State<LedgerPanel> {
     final month = end ~/ 100;
     final key = (book, a, month);
     final (spent, reserved) = l.budget(book, a, month);
-    final limit = l.limits[key];
+    final limit =
+        l.limits[key] ??
+        (l.allocated(key) + l.incoming(key) + l.saved(key) > 0 ? 0 : null);
     final blocked = busy || pending != null;
     Widget action(String name, String op, [Due? due, Posting? link]) =>
         TextButton(
@@ -158,8 +368,9 @@ class _LedgerPanelState extends State<LedgerPanel> {
           Text('预计余额（截至 $end） ¥${amount(l.forecast(book, a, end))}'),
           Text('$month 自然月 · 已花 ¥${amount(spent)} · 计划预留 ¥${amount(reserved)}'),
           Text(
-            '可安排 ${limit == null ? "待设预算" : "¥${amount(limit - spent - reserved)}"}',
+            '可安排 ${limit == null ? "待设预算" : "¥${amount(l.available(key))}"}',
           ),
+          envelopes(l, key, end),
           if (l.alerts.contains(key)) ...[
             const Text('已花与预留曾达到月预算'),
             action('知道了', '知道了'),
@@ -264,6 +475,7 @@ class _LedgerPanelState extends State<LedgerPanel> {
         if (l == null && !busy)
           TextButton(onPressed: () => load(), child: const Text('重新读取')),
         if (l != null) ...[
+          if (!widget.masked) commonGoal(),
           Wrap(
             children: [
               for (final b in l.visibleBooks(family))

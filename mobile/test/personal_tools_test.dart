@@ -79,6 +79,7 @@ class _Arrangements extends Transport {
 }
 
 class _Closure extends Transport {
+  int roster = 1;
   @override
   Future<Map<String, dynamic>> send(
     String method,
@@ -86,6 +87,25 @@ class _Closure extends Transport {
     Map<String, dynamic>? body,
     String? token,
   }) async {
+    if (path == '/v1/families') {
+      return {
+        'items': [
+          {
+            'familyId': 'family',
+            'name': '家',
+            'members': [
+              for (final id in ['owner', 'other'])
+                {
+                  'profile': {'yangyangId': id, 'nickname': '禾'},
+                  'relation': 'partner',
+                },
+            ],
+            'rosterVersion': roster,
+            'children': [],
+          },
+        ],
+      };
+    }
     if (path == '/v1/bindings/age-mode') {
       expect(method, 'GET');
       expect(body, isNull);
@@ -256,6 +276,56 @@ class _Feeds extends Transport {
 }
 
 void main() {
+  test('共同目标按名单隔离，同计数旧凭据无效，注销清理两个范围', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final link = _Closure();
+    addTearDown(link.close);
+    final vault = _Vault();
+    final repo = IdentityRepository(ApiClient(link), vault);
+    Future<String> setup() async {
+      final initial = (await repo.savingsProgress(
+        'owner',
+        'other',
+        action: '设目标',
+        cents: 100,
+      ))!;
+      return (await repo.savingsProgress(
+        'owner',
+        'other',
+        action: '允许贡献',
+        version: initial.version,
+      ))!.version;
+    }
+
+    final old = await setup();
+    link.roster++;
+    expect(await repo.savingsProgress('owner', 'other'), isNull);
+    final fresh = await setup();
+    expect(fresh, isNot(old));
+    Future<void> contribute(String stamp) async {
+      await repo.savingsProgress(
+        'owner',
+        'other',
+        action: '贡献',
+        cents: 20,
+        version: stamp,
+      );
+    }
+
+    await expectLater(contribute(old), throwsStateError);
+    await Future.wait([
+      contribute(fresh),
+      expectLater(contribute(fresh), throwsStateError),
+    ]);
+    expect((await repo.savingsProgress('owner', 'other'))!.total, 20);
+    final keys = vault.data.keys.where((k) => k.contains('.savingPair.'));
+    expect(keys, hasLength(2));
+    await repo.decideClosure(
+      const Decision(ticket: 'fixture', confirmed: true),
+    );
+    expect(keys, isEmpty);
+  });
+
   test('账户落盘前中断和落盘后丢回执均按原单恢复，注销清理本人', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final link = _Closure();
@@ -322,6 +392,21 @@ void main() {
       repo.ledger('owner', confirm),
     ]);
     expect((await cold.ledger('owner')).balance('家', '卡'), 240);
+    final saving = (await cold.ledger('owner'))
+        .order('saving', '储蓄', '家', '卡', 20260201, 101, 2, '旅行');
+    vault.afterWrite = () {
+      vault.afterWrite = () => throw StateError('lost');
+    };
+    await expectLater(repo.ledger('owner', saving), throwsStateError);
+    final restored = restart();
+    await Future.wait([
+      restored.ledger('owner', saving),
+      repo.ledger('owner', saving),
+    ]);
+    final recoveredPlan = await restored.ledger('owner');
+    expect(recoveredPlan.saved(('家', '卡', 202602)), 51);
+    expect(recoveredPlan.budget('家', '卡', 202602), (60, 50));
+    expect(recoveredPlan.balance('家', '卡'), 240);
     await repo.hideAmounts('owner', true);
     expect(await repo.amountsHidden('owner'), true);
     await expectLater(repo.ledger('other'), throwsA(isA<ApiFailure>()));
