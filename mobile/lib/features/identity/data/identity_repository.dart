@@ -1,3 +1,4 @@
+import '../../group_purchase.dart';
 import '../../shortlist.dart';
 import '../../goal.dart';
 import '../../habit_values.dart';
@@ -528,7 +529,16 @@ class IdentityRepository {
         if (row.kind == '纠错' && row.fields.first != owner) {
           throw StateError('请核对操作者');
         }
+        final before = {for (final r in result.purchaseExpenses) r.id: r.cents};
         result.post(row, recovering: recovering);
+        for (final r in result.purchaseExpenses) {
+          if (before[r.id] == r.cents) before.remove(r.id);
+        }
+        // Invalidate before committing the new ledger, including journal replay.
+        for (final id in before.keys) {
+          await _store.delete(key: _groupKey(owner, purchaseCode(id)));
+        }
+        if (before.isNotEmpty) await barrier();
         if (!recovering) {
           await _store.write(key: journal, value: jsonEncode(row));
         }
@@ -2997,6 +3007,117 @@ class IdentityRepository {
       await _store.delete(key: k);
     }
     await _store.delete(key: prefix);
+  }
+
+  String _groupKey(String payer, String code) =>
+      '$_scope.group.v1.${sha256.convert(utf8.encode(jsonEncode([payer, code])))}';
+
+  // One slot per original expense. Never serialize a Posting into a share.
+  Future<String?> groupPurchase(
+    String owner,
+    String peer,
+    String code, {
+    GroupPurchase? publish,
+    bool revoke = false,
+  }) async {
+    final revision = sessionRevision.value;
+    final scope = receiptScope.value;
+    if (!RegExp(r'^[0-9a-f]{12}$').hasMatch(code) ||
+        publish != null && revoke) {
+      throw const FormatException();
+    }
+    String? result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (scope != receiptScope.value) throw StateError('scope');
+      }
+
+      await verify();
+      final payer = publish != null || revoke ? owner : peer;
+      String digest(List<Object> values) =>
+          sha256.convert(utf8.encode(jsonEncode(values))).toString();
+      final key = _groupKey(payer, code);
+      if (revoke) {
+        await _store.delete(key: key);
+        await _flushLocal();
+        return;
+      }
+      final families = await authenticatedOwner(
+        owner,
+        (api, t) => api.myFamilies(t),
+      );
+      final rosters = await authenticatedOwner(
+        owner,
+        (api, t) => api.myRosters(t),
+      );
+      // The existing relationship authorizes contact only. Each side
+      // separately proves management of a home outside that relationship.
+      final bridge = families.items.singleWhere(
+        (f) =>
+            owner != peer &&
+            f.members.any(
+              (m) => m.profile.yangyangId == owner && m.relation == 'me',
+            ) &&
+            f.members.any(
+              (m) =>
+                  m.profile.yangyangId == peer &&
+                  const {'partner', 'elder', 'parent'}.contains(m.relation),
+            ),
+      );
+      final home = rosters.items.singleWhere(
+        (r) => r.founder && r.familyId != bridge.familyId,
+      );
+      families.items.singleWhere(
+        (f) =>
+            f.familyId == home.familyId &&
+            f.rosterVersion == home.rosterVersion &&
+            f.members.any(
+              (m) => m.profile.yangyangId == owner && m.relation == 'me',
+            ) &&
+            !f.members.any((m) => m.profile.yangyangId == peer),
+      );
+      final homeHash = digest([home.familyId]);
+      final binding = digest([
+        bridge.familyId,
+        bridge.rosterVersion,
+        payer,
+        publish == null ? owner : peer,
+        code,
+      ]);
+      final existing = await _store.read(key: key);
+      await verify();
+      if (publish == null) {
+        if (existing != null && existing.startsWith('$binding:')) {
+          final parts = existing.split(':');
+          if (parts.length != 3 ||
+              !RegExp(r'^[0-9a-f]{64}$').hasMatch(parts[1]) ||
+              parts[1] == homeHash) {
+            throw StateError('homes');
+          }
+          result = GroupPurchase.read(parts.last).payload;
+        }
+        return;
+      }
+      if (await _store.read(key: '$_scope.ledger.v1.$owner.pending') != null) {
+        throw StateError('pending');
+      }
+      final ledger = Ledger(await _store.read(key: '$_scope.ledger.v1.$owner'));
+      final source = ledger.purchaseExpenses.singleWhere(
+        (r) => purchaseCode(r.id) == code,
+      );
+      final value = '$binding:$homeHash:${publish.payload}';
+      if (source.cents != publish.paid ||
+          existing != null && existing != value) {
+        throw StateError('conflict');
+      }
+      await verify();
+      if (existing == null) await _store.write(key: key, value: value);
+      await _flushLocal();
+    });
+    await _verifyOwner(owner, revision);
+    if (scope != receiptScope.value) throw StateError('scope');
+    return result;
   }
 
   Future<String?> sharedOffer(

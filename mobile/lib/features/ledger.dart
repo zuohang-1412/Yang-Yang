@@ -114,6 +114,10 @@ BudgetMonth shiftMonth(BudgetMonth k, int offset) {
 }
 
 class Ledger {
+  Iterable<Posting> get purchaseExpenses => _rows.values.where(
+    (r) => editable(r) && r.kind == '支出' && _events[r.id]?.kind == '支出',
+  );
+
   final loans = LoanJournal();
   Map<(String, bool, String), Advance> get advances => loans.items;
   final envelopes = <BudgetMonth, Map<String, int>>{};
