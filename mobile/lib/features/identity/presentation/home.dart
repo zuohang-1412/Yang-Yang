@@ -1,3 +1,4 @@
+import '../../playlist.dart';
 import '../../habits.dart';
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
@@ -561,6 +562,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (serverRecordsEnabled)
+                          ListTile(
+                            title: const Text('家庭播单'),
+                            onTap: () => openPlaylist(
+                              context,
+                              widget.repository,
+                              profile.yangyangId,
+                            ),
+                          ),
                         if (serverRecordsEnabled)
                           ListTile(
                             leading: const Icon(Icons.menu_book_outlined),
