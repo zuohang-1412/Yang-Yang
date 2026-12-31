@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .capacity import CapacityRequest, CapacityState, capacity
+from .discussion import ExperienceRequest, ExperienceView, discuss
 from .models import Account, Challenge, CloudSample, Community, DeviceSession, Person
 from .moderation import ModerationRequest, ModerationView, moderate
 from .overflow import MigrationRequest, MigrationView, migration
@@ -619,3 +620,8 @@ def save_community(body: CommunityDraft, db: DB, current: Current) -> CommunityP
 @router.post("/me/moderation", operation_id="moderateExperience")
 def moderate_experience(body: ModerationRequest, db: DB, current: Current) -> ModerationView:
     return moderate(db, lock_account_session(db, current), body)
+
+
+@router.post("/me/discussion", operation_id="discussion")
+def discussion(body: ExperienceRequest, db: DB, current: Current) -> ExperienceView:
+    return discuss(db, lock_account_session(db, current), body)

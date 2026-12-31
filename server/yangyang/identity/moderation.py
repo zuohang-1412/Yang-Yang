@@ -1,6 +1,7 @@
 """Only explicitly provisioned test rooms. No family data or publishing route."""
 
 import os
+from copy import deepcopy
 from typing import Literal
 
 from fastapi import HTTPException
@@ -73,10 +74,25 @@ def record(db, room, actor, item, action, reason="账号注销"):
     ]
 
 
+def erase_discussion(room, keys, departing=None):
+    # Other readers retain only their own drafts and invalid bookmark references.
+    data = deepcopy(room.discussion)
+    for key in keys:
+        data.get("posts", {}).pop(key, None)
+        data.get("threads", {}).pop(key, None)
+    if departing:
+        for field in ("saved", "drafts"):
+            data.get(field, {}).pop(departing, None)
+        for messages in data.get("threads", {}).values():
+            messages[:] = [t for t in messages if t["reader"] != departing]
+    room.discussion = data
+
+
 def retire(db, account):
     for room in db.scalars(select(ModerationRoom).order_by(ModerationRoom.id).with_for_update()):
         actor = membership(room, account)
         if actor:
+            erase_discussion(room, [k for k, v in room.items.items() if v[0] == actor], actor)
             record(db, room, actor, "全部", "注销")
             room.roster = {**room.roster, actor: None}
             room.items = {
@@ -95,7 +111,7 @@ def membership(room, account):
     )
 
 
-def moderate(db, account, body):
+def locked_room(db, account):
     if os.getenv("YY_ENV") != "test" or os.getenv("YY_MODERATION_DRILL") != "1":
         raise HTTPException(404, "closed")
     room = next(
@@ -110,6 +126,14 @@ def moderate(db, account, body):
     )
     if not room:
         raise HTTPException(403, "restricted")
+    return room
+
+
+def moderate(db, account, body):
+    return evaluate(db, locked_room(db, account), account, body)
+
+
+def evaluate(db, room, account, body):
     actor = membership(room, account)
     item, action = body.item, body.action
     if not item and action == "查看":
@@ -237,6 +261,7 @@ def moderate(db, account, body):
         raise HTTPException(422, "reason_required")
     record(db, room, actor, item, action, body.reason)
     if action == "删除":
+        erase_discussion(room, [item])
         room.items = {**room.items, item: [owner, "", room.items[item][2]]}
 
     result, _ = view()

@@ -1,0 +1,401 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
+
+import '../../../api/client.g.dart';
+import '../data/identity_repository.dart';
+import 'profile_avatar.dart';
+
+@visibleForTesting
+void Function(String)? afterExperienceWrite;
+@visibleForTesting
+Future<XFile?> Function()? practicePicker;
+
+class ExperiencePage extends StatefulWidget {
+  const ExperiencePage(this.owner, this.repo, {super.key});
+  final String owner;
+  final IdentityRepository repo;
+  @override
+  State<ExperiencePage> createState() => _ExperienceState();
+}
+
+class _ExperienceState extends State<ExperiencePage>
+    with WidgetsBindingObserver {
+  final revision = IdentityRepository.sessionRevision.value;
+  final query = TextEditingController(),
+      question = TextEditingController(),
+      practice = TextEditingController();
+  final replies = <String, TextEditingController>{};
+  void resetInputs() {
+    question.clear();
+    practice.clear();
+    for (final c in replies.values) {
+      c.clear();
+    }
+  }
+
+  int epoch = 0;
+  bool busy = false;
+  String item = '', photo = '';
+  ExperienceView? view;
+  ExperienceRequest? retry;
+  late final Timer timer;
+  bool get active =>
+      mounted && revision == IdentityRepository.sessionRevision.value;
+
+  @override
+  void initState() {
+    super.initState();
+    IdentityRepository.sessionRevision.addListener(clear);
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 4), (_) => verify());
+    load('检索');
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    IdentityRepository.sessionRevision.removeListener(clear);
+    WidgetsBinding.instance.removeObserver(this);
+    query.dispose();
+    question.dispose();
+    practice.dispose();
+    for (final c in replies.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) clear();
+  }
+
+  void clear() {
+    epoch++;
+    resetInputs();
+    query.clear();
+    setState(() {
+      busy = false;
+      view = null;
+      retry = null;
+      photo = '';
+      item = '';
+    });
+  }
+
+  Future<ExperienceView> send(ExperienceRequest request) => widget.repo
+      .authenticatedOwner(widget.owner, (api, t) => api.discussion(request, t));
+  Future<void> verify() async {
+    final previous = view;
+    final id = epoch;
+    if (previous == null || !active) return;
+    try {
+      if ((await send(const ExperienceRequest(action: '核对'))).version ==
+          previous.version) {
+        return;
+      }
+    } catch (_) {}
+    if (active && id == epoch) clear();
+  }
+
+  Future<void> load(
+    String action, {
+    String? target,
+    String thread = '',
+    ExperienceRequest? again,
+  }) async {
+    if (!active || busy) return;
+    if (action == '检索' || action == '我的收藏') {
+      target = '';
+    }
+    if (target != null && target != item) {
+      resetInputs();
+      photo = '';
+      item = target;
+    }
+    final message = switch (action) {
+      '追评' => practice,
+      '回复' => replies[thread]!,
+      _ => question,
+    };
+    final writing = ['提问', '追评', '回复'].contains(action);
+    if (writing && message.text.trim().isEmpty && again == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先填写文字')));
+      return;
+    }
+    final req =
+        again ??
+        ExperienceRequest(
+          action: action,
+          item: item,
+          query: action == '检索' ? query.text : '',
+          thread: thread,
+          message: writing ? message.text : '',
+          picture: action == '追评' ? photo : '',
+        );
+    final id = ++epoch;
+    setState(() {
+      busy = true;
+      view = null;
+      retry = null;
+    });
+    ExperienceView? result;
+    try {
+      var response = await send(req);
+      if (!active || id != epoch) return;
+      if (item.isNotEmpty && action != '详情') {
+        afterExperienceWrite?.call(action);
+        response = await send(ExperienceRequest(action: '详情', item: item));
+      }
+      if (!active || id != epoch) return;
+      if ((await send(const ExperienceRequest(action: '核对'))).version ==
+          response.version) {
+        result = response;
+      }
+    } catch (_) {}
+    if (!active || id != epoch) return;
+    if (writing) message.clear();
+    if (result == null) resetInputs();
+    if (action == "追评" || result == null) {
+      photo = '';
+    }
+    setState(() {
+      busy = false;
+      view = result;
+      if (result == null) retry = req;
+    });
+  }
+
+  Future<void> attach() async {
+    final key = item;
+    try {
+      final file = practicePicker != null
+          ? await practicePicker!()
+          : await openFile(
+              acceptedTypeGroups: [
+                const XTypeGroup(
+                  label: '成品照片',
+                  extensions: ['png', 'jpg', 'jpeg'],
+                  uniformTypeIdentifiers: ['public.png', 'public.jpeg'],
+                ),
+              ],
+            );
+      if (file == null || !active) return;
+      final data = base64Encode(await readAvatar(file));
+      if (!active || busy || item.isNotEmpty && item != key) return;
+      await load('详情', target: key);
+      if (active && item == key && view != null) setState(() => photo = data);
+    } catch (_) {
+      if (mounted && active) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('请选择有效的虚构成品照片')));
+      }
+    }
+  }
+
+  Widget button(String title, VoidCallback run) => OutlinedButton(
+    onPressed: busy || !active ? null : run,
+    child: Text(title),
+  );
+  Widget picture(String data) => Image.memory(base64Decode(data), height: 156);
+  @override
+  Widget build(BuildContext context) {
+    final v = view;
+    return Scaffold(
+      appBar: AppBar(title: const Text('经验收藏与讨论')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('封闭演练 · 仅用虚构内容。私问只给双方看，追评仅存本人受限稿，不对外发布。'),
+            TextField(
+              controller: query,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: '话题、内容或来源'),
+              onSubmitted: (_) => load('检索'),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final a in ['检索', '我的收藏']) button(a, () => load(a)),
+                if (item.isNotEmpty) button('重新核对', () => load('详情')),
+              ],
+            ),
+            if (busy)
+              const LinearProgressIndicator()
+            else if (v == null) ...[
+              const Text('暂不可用或结果未确认，请重新核对。'),
+              if (retry case final r?)
+                button('重试', () => load(r.action, again: r)),
+            ] else if (item.isEmpty) ...[
+              if (v.invalid > 0) Text('已失效 · ${v.invalid} 条'),
+              if (v.posts.isEmpty) const Text('暂无可查看的经验'),
+              for (final e in v.posts)
+                ListTile(
+                  title: Text(e.content),
+                  subtitle: Text('${e.topic} · ${e.kind}\n来源 · ${e.source}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => load('详情', target: e.key),
+                ),
+            ] else ...[
+              const Divider(),
+              Text(
+                v.posts.single.content,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              Text('来源 · ${v.posts.single.source}'),
+              if (v.picture.isNotEmpty) picture(v.picture),
+              if (v.clip.isNotEmpty) _Clip(v.clip, key: ValueKey(epoch)),
+              button(
+                v.saved ? '取消收藏' : '收藏',
+                () => load(v.saved ? '取消' : '收藏'),
+              ),
+              const Divider(),
+              const Text('私密问答 · 每条提问单独回复'),
+              for (final t in v.threads) ...[
+                Text(t.question),
+                if (t.answer.isNotEmpty)
+                  Text(t.answer)
+                else if (v.author) ...[
+                  TextField(
+                    key: ValueKey(t.key),
+                    controller: replies.putIfAbsent(
+                      t.key,
+                      TextEditingController.new,
+                    ),
+                    maxLength: 500,
+                    decoration: InputDecoration(
+                      labelText: '仅回复「${t.question}」的提问者',
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      button('回复此问', () => load('回复', thread: t.key)),
+                      button('取消回复', () => replies[t.key]!.clear()),
+                    ],
+                  ),
+                ] else
+                  const Text('等待作者回复'),
+              ],
+              if (!v.author) ...[
+                TextField(
+                  key: const ValueKey('question'),
+                  controller: question,
+                  maxLength: 500,
+                  decoration: const InputDecoration(labelText: '仅向作者提问'),
+                ),
+                button('私密提问', () => load('提问')),
+              ],
+              const Divider(),
+              const Text('实践后另写追评 · 仅本人可见'),
+              if (v.posts.single.kind == '菜谱') ...[
+                button('添加成品照片', attach),
+                const Text('先选虚构照片，再填写文字。仅保留方形缩略图。'),
+                if (photo.isNotEmpty) ...[
+                  picture(photo),
+                  button('移除照片', () => setState(() => photo = '')),
+                ],
+              ],
+              TextField(
+                key: const ValueKey('practice'),
+                controller: practice,
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: '仅本人可见的实践心得'),
+              ),
+              button('已实践，保存追评', () => load('追评')),
+              for (final d in v.drafts) ...[
+                Text(d.message),
+                if (d.picture.isNotEmpty) picture(d.picture),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Clip extends StatefulWidget {
+  const _Clip(this.data, {super.key});
+  final String data;
+  @override
+  State<_Clip> createState() => _ClipState();
+}
+
+class _ClipState extends State<_Clip> {
+  VideoPlayerController? player;
+  bool failed = false;
+  @override
+  void initState() {
+    super.initState();
+    prepare();
+  }
+
+  Directory? directory;
+  Future<void> prepare() async {
+    Directory? dir;
+    try {
+      dir = await Directory.systemTemp.createTemp('experience-');
+      final file = await File('${dir.path}/preview.mp4')
+          .writeAsBytes(base64Decode(widget.data));
+      if (!mounted) return;
+      directory = dir;
+      final p = player = VideoPlayerController.file(file);
+      await p.initialize();
+      if (!mounted) return;
+      await p.setVolume(0);
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    } finally {
+      if (directory == null) await dir?.delete(recursive: true);
+    }
+  }
+
+  Future<void> release() async {
+    try {
+      await player?.dispose();
+    } finally {
+      await directory?.delete(recursive: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player;
+    if (failed) return const Text('无法播放，请重新核对');
+    if (p == null || !p.value.isInitialized) return const Text('准备视频');
+    return Column(
+      children: [
+        SizedBox(
+          height: 144,
+          child: AspectRatio(
+            aspectRatio: p.value.aspectRatio,
+            child: VideoPlayer(p),
+          ),
+        ),
+        TextButton(
+          onPressed: () async {
+            await p.seekTo(Duration.zero);
+            if (mounted) await p.play();
+          },
+          child: const Text('播放短片'),
+        ),
+      ],
+    );
+  }
+}
