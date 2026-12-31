@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .capacity import CapacityRequest, CapacityState, capacity
 from .models import Account, Challenge, CloudSample, Community, DeviceSession, Person
+from .moderation import ModerationRequest, ModerationView, moderate
 from .overflow import MigrationRequest, MigrationView, migration
 from .passwords import hash_password, verify_password
 from .pool import PoolChange, PoolView, pool
@@ -613,3 +614,8 @@ def save_community(body: CommunityDraft, db: DB, current: Current) -> CommunityP
     )
     db.commit()
     return CommunityPreview(public_id=key, **fields)
+
+
+@router.post("/me/moderation", operation_id="moderateExperience")
+def moderate_experience(body: ModerationRequest, db: DB, current: Current) -> ModerationView:
+    return moderate(db, lock_account_session(db, current), body)
