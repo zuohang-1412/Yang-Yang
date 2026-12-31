@@ -4442,6 +4442,20 @@
         "title": "CommonWeek",
         "type": "object"
       },
+      "CommunityComment": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "CommunityComment",
+        "type": "object"
+      },
       "CommunityDraft": {
         "additionalProperties": false,
         "properties": {
@@ -7109,6 +7123,20 @@
         "properties": {
           "action": {
             "enum": [
+              "推荐",
+              "开启个性化",
+              "关闭个性化",
+              "减少同类",
+              "恢复同类",
+              "拒绝统计",
+              "同意统计",
+              "撤回统计",
+              "点赞",
+              "取消点赞",
+              "关注",
+              "取消关注",
+              "评论",
+              "屏蔽作者",
               "核对",
               "检索",
               "清除记录",
@@ -7162,6 +7190,11 @@
             "title": "Query",
             "type": "string"
           },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "thread": {
             "default": "",
             "title": "Thread",
@@ -7205,6 +7238,14 @@
             "title": "Clip",
             "type": "string"
           },
+          "comments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CommunityComment"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
           "drafts": {
             "default": [],
             "items": {
@@ -7212,6 +7253,11 @@
             },
             "title": "Drafts",
             "type": "array"
+          },
+          "following": {
+            "default": false,
+            "title": "Following",
+            "type": "boolean"
           },
           "generation": {
             "default": 0,
@@ -7231,6 +7277,26 @@
             "title": "Invalid",
             "type": "integer"
           },
+          "liked": {
+            "default": false,
+            "title": "Liked",
+            "type": "boolean"
+          },
+          "likes": {
+            "default": 0,
+            "title": "Likes",
+            "type": "integer"
+          },
+          "opens": {
+            "default": 0,
+            "title": "Opens",
+            "type": "integer"
+          },
+          "personalized": {
+            "default": false,
+            "title": "Personalized",
+            "type": "boolean"
+          },
           "picture": {
             "default": "",
             "title": "Picture",
@@ -7243,9 +7309,24 @@
             "title": "Posts",
             "type": "array"
           },
+          "reduced": {
+            "default": false,
+            "title": "Reduced",
+            "type": "boolean"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "saved": {
             "default": false,
             "title": "Saved",
+            "type": "boolean"
+          },
+          "statistics": {
+            "default": false,
+            "title": "Statistics",
             "type": "boolean"
           },
           "threads": {

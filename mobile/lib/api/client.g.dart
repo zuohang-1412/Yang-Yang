@@ -3289,6 +3289,14 @@ final class CommonWeek {
   };
 }
 
+final class CommunityComment {
+  const CommunityComment({required this.text});
+  final String text;
+  factory CommunityComment.fromJson(Map<String, dynamic> data) =>
+      CommunityComment(text: data['text'] as String);
+  Map<String, dynamic> toJson() => {'text': text};
+}
+
 final class CommunityDraft {
   const CommunityDraft({
     required this.alias,
@@ -5250,6 +5258,7 @@ final class ExpenseUse {
 final class ExperienceRequest {
   const ExperienceRequest({
     required this.action,
+    this.revision = 0,
     this.item = '',
     this.topic = '',
     this.media = '',
@@ -5260,6 +5269,7 @@ final class ExperienceRequest {
     this.picture = '',
   });
   final String action;
+  final int revision;
   final String item;
   final String topic;
   final String media;
@@ -5271,6 +5281,7 @@ final class ExperienceRequest {
   factory ExperienceRequest.fromJson(Map<String, dynamic> data) =>
       ExperienceRequest(
         action: data['action'] as String,
+        revision: (data['revision'] ?? 0) as int,
         item: (data['item'] ?? '') as String,
         topic: (data['topic'] ?? '') as String,
         media: (data['media'] ?? '') as String,
@@ -5282,6 +5293,7 @@ final class ExperienceRequest {
       );
   Map<String, dynamic> toJson() => {
     'action': action,
+    'revision': revision,
     'item': item,
     'topic': topic,
     'media': media,
@@ -5295,6 +5307,15 @@ final class ExperienceRequest {
 
 final class ExperienceView {
   const ExperienceView({
+    this.comments = const [],
+    this.liked = false,
+    this.likes = 0,
+    this.following = false,
+    this.personalized = false,
+    this.statistics = false,
+    this.opens = 0,
+    this.revision = 0,
+    this.reduced = false,
     required this.posts,
     required this.version,
     this.generation = 0,
@@ -5307,6 +5328,15 @@ final class ExperienceView {
     this.threads = const [],
     this.drafts = const [],
   });
+  final List<CommunityComment> comments;
+  final bool liked;
+  final int likes;
+  final bool following;
+  final bool personalized;
+  final bool statistics;
+  final int opens;
+  final int revision;
+  final bool reduced;
   final List<PostSummary> posts;
   final int version;
   final int generation;
@@ -5319,6 +5349,17 @@ final class ExperienceView {
   final List<Exchange> threads;
   final List<PracticeDraft> drafts;
   factory ExperienceView.fromJson(Map<String, dynamic> data) => ExperienceView(
+    comments: ((data['comments'] ?? const []) as List)
+        .map((item) => CommunityComment.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    liked: (data['liked'] ?? false) as bool,
+    likes: (data['likes'] ?? 0) as int,
+    following: (data['following'] ?? false) as bool,
+    personalized: (data['personalized'] ?? false) as bool,
+    statistics: (data['statistics'] ?? false) as bool,
+    opens: (data['opens'] ?? 0) as int,
+    revision: (data['revision'] ?? 0) as int,
+    reduced: (data['reduced'] ?? false) as bool,
     posts: (data['posts'] as List)
         .map((item) => PostSummary.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -5340,6 +5381,15 @@ final class ExperienceView {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'comments': comments.map((item) => item.toJson()).toList(),
+    'liked': liked,
+    'likes': likes,
+    'following': following,
+    'personalized': personalized,
+    'statistics': statistics,
+    'opens': opens,
+    'revision': revision,
+    'reduced': reduced,
     'posts': posts.map((item) => item.toJson()).toList(),
     'version': version,
     'generation': generation,

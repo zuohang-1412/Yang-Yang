@@ -28,6 +28,25 @@ void main() {
       ),
     ],
   );
+  testWidgets('推荐响应到达前治理版本变化，旧列表不得显示', (t) async {
+    const removed = ExperienceView(version: 2, posts: []);
+    final pending = Completer<ExperienceView>();
+    final repo = _Reader()
+      ..queue.addAll([
+        Future.value(sample),
+        pending.future,
+        Future.value(removed),
+      ]);
+    await t.pumpWidget(
+      MaterialApp(home: ExperiencePage('本人', repo, feed: true)),
+    );
+    await t.pump();
+    pending.complete(sample);
+    await t.pumpAndSettle();
+    expect(find.text('旧正文'), findsNothing);
+    expect(find.text('重试'), findsOneWidget);
+  });
+
   testWidgets('同龄家庭食谱取消、失败重试、清除后迟到结果丢弃', (t) async {
     final pending = Completer<ExperienceView>(),
         failure = Completer<ExperienceView>();

@@ -174,6 +174,11 @@ class _PersonalSpace extends StatelessWidget {
                   onTap: () => open(GroupsPage(owner, repo)),
                 ),
                 _Setting(
+                  Icons.favorite_border,
+                  '互动与个性化推荐',
+                  onTap: () => open(ExperiencePage(owner, repo, feed: true)),
+                ),
+                _Setting(
                   Icons.manage_search,
                   "按话题查经验",
                   onTap: () => open(ExperiencePage(owner, repo, topics: true)),
