@@ -1,3 +1,4 @@
+import '../../food_batch.dart';
 import '../../group_purchase.dart';
 import '../../shortlist.dart';
 import '../../goal.dart';
@@ -1554,6 +1555,43 @@ class IdentityRepository {
       await _store.write(key: key, value: jsonEncode(drafts));
     });
     return value;
+  }
+
+  Future<FoodBook> foodBook(
+    String target,
+    int revision, {
+    List<String>? entry,
+  }) async {
+    final book = FoodBook();
+    if (target.isEmpty || target.startsWith('preview:')) {
+      throw const ApiFailure('care_read_only');
+    }
+    await _change(() async {
+      final owner = await diaryOwner() ?? '';
+      await _verifyOwner(owner, revision);
+      await authenticatedOwner(
+        owner,
+        (api, token) => api.feedHistory(FeedScope(target: target), token),
+      );
+      final key = _letterKey(owner, 'food.book.v1.$target');
+      final saved = jsonDecode(await _store.read(key: key) ?? '[]') as List;
+      try {
+        for (final row in saved) {
+          book.restore((row as List).cast<String>());
+        }
+      } on FormatException {
+        throw const ApiFailure('local_data');
+      }
+      await _verifyOwner(owner, revision);
+      if (entry != null) {
+        book.add(entry);
+        if (book.rows.length > saved.length) {
+          await _store.write(key: key, value: jsonEncode(book.rows));
+        }
+        await _verifyOwner(owner, revision);
+      }
+    });
+    return book;
   }
 
   Future<Set<String>> recipeMarks(

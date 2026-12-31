@@ -700,6 +700,14 @@ void main() {
         );
         await t.pumpAndSettle();
       }
+      if (feed && !trial) {
+        await t.scrollUntilVisible(
+          find.text('确认保存本次喂养'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+      }
       expect(find.textContaining(feed ? '原备注' : '待核验草稿'), findsOneWidget);
       expect(api.writes, isEmpty);
       for (final lose in [true, false]) {
@@ -999,6 +1007,12 @@ void main() {
     expect(await repo.feedingDraft('a', revision), isNotNull);
     link.failure = null;
     await t.tap(find.text('重新核权'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('确认保存本次喂养'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await t.pumpAndSettle();
     expect(find.text('豆豆专属'), findsOneWidget);
     link.failure = 'network';
