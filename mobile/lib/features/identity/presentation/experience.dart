@@ -16,7 +16,8 @@ void Function(String)? afterExperienceWrite;
 Future<XFile?> Function()? practicePicker;
 
 class ExperiencePage extends StatefulWidget {
-  const ExperiencePage(this.owner, this.repo, {super.key});
+  const ExperiencePage(this.owner, this.repo, {super.key, this.topics = false});
+  final bool topics;
   final String owner;
   final IdentityRepository repo;
   @override
@@ -38,7 +39,34 @@ class _ExperienceState extends State<ExperiencePage>
     }
   }
 
-  int epoch = 0;
+  bool ready = false;
+  int epoch = 0, generation = 0;
+  String topic = '', media = '', submitted = '';
+  static const categories = [
+    '恋爱婚姻',
+    '备孕孕期',
+    '育儿',
+    '好物',
+    '家庭生活',
+    '美食营养',
+    '运动健身',
+    '成长教育',
+    '父母养老',
+    '人生故事',
+  ];
+
+  Future<bool> current(ExperienceView v, int id) async {
+    final check = await send(const ExperienceRequest(action: '核对'));
+    if (!active || id != epoch || check.version != v.version) return false;
+    if (generation != check.generation) {
+      generation = check.generation;
+      query.clear();
+      submitted = '';
+    }
+    // Details contain no history. A clear elsewhere must not discard private edits.
+    return item.isNotEmpty || check.generation == v.generation;
+  }
+
   bool busy = false;
   String item = '', photo = '';
   ExperienceView? view;
@@ -79,6 +107,7 @@ class _ExperienceState extends State<ExperiencePage>
     epoch++;
     resetInputs();
     query.clear();
+    submitted = '';
     setState(() {
       busy = false;
       view = null;
@@ -95,10 +124,7 @@ class _ExperienceState extends State<ExperiencePage>
     final id = epoch;
     if (previous == null || !active) return;
     try {
-      if ((await send(const ExperienceRequest(action: '核对'))).version ==
-          previous.version) {
-        return;
-      }
+      if (await current(previous, id)) return;
     } catch (_) {}
     if (active && id == epoch) clear();
   }
@@ -110,7 +136,8 @@ class _ExperienceState extends State<ExperiencePage>
     ExperienceRequest? again,
   }) async {
     if (!active || busy) return;
-    if (action == '检索' || action == '我的收藏') {
+    if (action == '搜索') submitted = query.text.trim();
+    if (['检索', '搜索', '清除记录', '我的收藏'].contains(action)) {
       target = '';
     }
     if (target != null && target != item) {
@@ -134,7 +161,10 @@ class _ExperienceState extends State<ExperiencePage>
         ExperienceRequest(
           action: action,
           item: item,
-          query: action == '检索' ? query.text : '',
+          query: ['搜索', '检索'].contains(action) ? submitted : '',
+          topic: topic,
+          media: media,
+          generation: generation,
           thread: thread,
           message: writing ? message.text : '',
           picture: action == '追评' ? photo : '',
@@ -154,10 +184,7 @@ class _ExperienceState extends State<ExperiencePage>
         response = await send(ExperienceRequest(action: '详情', item: item));
       }
       if (!active || id != epoch) return;
-      if ((await send(const ExperienceRequest(action: '核对'))).version ==
-          response.version) {
-        result = response;
-      }
+      if (await current(response, id)) result = response;
     } catch (_) {}
     if (!active || id != epoch) return;
     if (writing) message.clear();
@@ -168,7 +195,23 @@ class _ExperienceState extends State<ExperiencePage>
     setState(() {
       busy = false;
       view = result;
-      if (result == null) retry = req;
+      if (result != null) {
+        ready = true;
+
+        if (action == '清除记录' && result.history.isNotEmpty) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('记录已变化，请核对后再次清除')));
+        }
+      } else {
+        retry = action == '搜索'
+            ? ExperienceRequest(
+                action: '检索',
+                topic: topic,
+                media: media,
+                query: submitted,
+              )
+            : req;
+      }
     });
   }
 
@@ -208,7 +251,7 @@ class _ExperienceState extends State<ExperiencePage>
   Widget build(BuildContext context) {
     final v = view;
     return Scaffold(
-      appBar: AppBar(title: const Text('经验收藏与讨论')),
+      appBar: AppBar(title: Text(widget.topics ? '按话题查经验' : '经验收藏与讨论')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -218,16 +261,95 @@ class _ExperienceState extends State<ExperiencePage>
             TextField(
               controller: query,
               maxLength: 80,
-              decoration: const InputDecoration(labelText: '话题、内容或来源'),
-              onSubmitted: (_) => load('检索'),
+              decoration: InputDecoration(
+                labelText: '话题、内容或来源',
+                suffixIcon: item.isNotEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '取消搜索',
+                        icon: const Icon(Icons.close),
+                        onPressed: !active
+                            ? null
+                            : () {
+                                query.clear();
+                                if (busy ||
+                                    submitted.isNotEmpty ||
+                                    retry != null) {
+                                  clear();
+                                  load('检索');
+                                }
+                              },
+                      ),
+              ),
+              onSubmitted: (_) => load('搜索'),
             ),
             Wrap(
               spacing: 8,
               children: [
-                for (final a in ['检索', '我的收藏']) button(a, () => load(a)),
+                button('检索', () => load('搜索')),
+                button('我的收藏', () => load('我的收藏')),
+                if (item.isEmpty)
+                  OutlinedButton(
+                    onPressed: !active || !ready
+                        ? null
+                        : () {
+                            clear();
+                            load('清除记录');
+                          },
+                    child: const Text('清除记录'),
+                  ),
                 if (item.isNotEmpty) button('重新核对', () => load('详情')),
               ],
             ),
+            if (item.isEmpty && widget.topics) ...[
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final name in ['全部话题', ...categories])
+                    ChoiceChip(
+                      label: Text(name),
+                      selected: topic == name || topic == '' && name == '全部话题',
+                      onSelected: busy || !active
+                          ? null
+                          : (_) {
+                              topic = name == '全部话题' ? '' : name;
+                              load('检索');
+                            },
+                    ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final name in ['全部形式', '图文', '视频'])
+                    ChoiceChip(
+                      label: Text(name),
+                      selected: media == name || media == '' && name == '全部形式',
+                      onSelected: busy || !active
+                          ? null
+                          : (_) {
+                              media = name == '全部形式' ? '' : name;
+                              load('检索');
+                            },
+                    ),
+                ],
+              ),
+            ],
+            if (item.isEmpty && v != null && v.history.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                children: [
+                  const Text('本人社区搜索'),
+                  for (final h in v.history)
+                    ActionChip(
+                      label: Text(h.term),
+                      onPressed: () {
+                        query.text = h.term;
+                        load('搜索');
+                      },
+                    ),
+                ],
+              ),
             if (busy)
               const LinearProgressIndicator()
             else if (v == null) ...[
@@ -237,6 +359,11 @@ class _ExperienceState extends State<ExperiencePage>
             ] else if (item.isEmpty) ...[
               if (v.invalid > 0) Text('已失效 · ${v.invalid} 条'),
               if (v.posts.isEmpty) const Text('暂无可查看的经验'),
+              if (v.posts.where((e) => e.model.isNotEmpty).length >= 2) ...[
+                const Text('商品对比 · 型号 / 规格'),
+                for (final e in v.posts.where((e) => e.model.isNotEmpty))
+                  Text('${e.content} · ${e.model} / ${e.spec}'),
+              ],
               for (final e in v.posts)
                 ListTile(
                   title: Text(e.content),
@@ -250,6 +377,8 @@ class _ExperienceState extends State<ExperiencePage>
                 v.posts.single.content,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
+              if (v.posts.single.model.isNotEmpty)
+                Text('型号 ${v.posts.single.model} · 规格 ${v.posts.single.spec}'),
               Text('来源 · ${v.posts.single.source}'),
               if (v.picture.isNotEmpty) picture(v.picture),
               if (v.clip.isNotEmpty) _Clip(v.clip, key: ValueKey(epoch)),

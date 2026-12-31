@@ -7111,6 +7111,8 @@
             "enum": [
               "核对",
               "检索",
+              "清除记录",
+              "搜索",
               "我的收藏",
               "收藏",
               "取消",
@@ -7122,9 +7124,24 @@
             "title": "Action",
             "type": "string"
           },
+          "generation": {
+            "default": 0,
+            "title": "Generation",
+            "type": "integer"
+          },
           "item": {
             "default": "",
             "title": "Item",
+            "type": "string"
+          },
+          "media": {
+            "default": "",
+            "enum": [
+              "",
+              "图文",
+              "视频"
+            ],
+            "title": "Media",
             "type": "string"
           },
           "message": {
@@ -7148,6 +7165,24 @@
           "thread": {
             "default": "",
             "title": "Thread",
+            "type": "string"
+          },
+          "topic": {
+            "default": "",
+            "enum": [
+              "",
+              "恋爱婚姻",
+              "备孕孕期",
+              "育儿",
+              "好物",
+              "家庭生活",
+              "美食营养",
+              "运动健身",
+              "成长教育",
+              "父母养老",
+              "人生故事"
+            ],
+            "title": "Topic",
             "type": "string"
           }
         },
@@ -7176,6 +7211,19 @@
               "$ref": "#/components/schemas/PracticeDraft"
             },
             "title": "Drafts",
+            "type": "array"
+          },
+          "generation": {
+            "default": 0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "history": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SearchTerm"
+            },
+            "title": "History",
             "type": "array"
           },
           "invalid": {
@@ -14924,8 +14972,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
           "source": {
             "title": "Source",
+            "type": "string"
+          },
+          "spec": {
+            "default": "",
+            "title": "Spec",
             "type": "string"
           },
           "topic": {
@@ -17600,6 +17658,20 @@
           "alert"
         ],
         "title": "ScheduledSlot",
+        "type": "object"
+      },
+      "SearchTerm": {
+        "additionalProperties": false,
+        "properties": {
+          "term": {
+            "title": "Term",
+            "type": "string"
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "title": "SearchTerm",
         "type": "object"
       },
       "SeedBoard": {

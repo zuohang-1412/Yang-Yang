@@ -81,7 +81,7 @@ def erase_discussion(room, keys, departing=None):
         data.get("posts", {}).pop(key, None)
         data.get("threads", {}).pop(key, None)
     if departing:
-        for field in ("saved", "drafts"):
+        for field in ("saved", "drafts", "search"):
             data.get(field, {}).pop(departing, None)
         for messages in data.get("threads", {}).values():
             messages[:] = [t for t in messages if t["reader"] != departing]

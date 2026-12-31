@@ -15,9 +15,36 @@ from .schema import Model
 
 
 class ExperienceRequest(Model):
-    action: Literal["核对", "检索", "我的收藏", "收藏", "取消", "详情", "提问", "回复", "追评"]
+    action: Literal[
+        "核对",
+        "检索",
+        "清除记录",
+        "搜索",
+        "我的收藏",
+        "收藏",
+        "取消",
+        "详情",
+        "提问",
+        "回复",
+        "追评",
+    ]
     item: str = ""
-    query: str = Field(default="", max_length=80)
+    topic: Literal[
+        "",
+        "恋爱婚姻",
+        "备孕孕期",
+        "育儿",
+        "好物",
+        "家庭生活",
+        "美食营养",
+        "运动健身",
+        "成长教育",
+        "父母养老",
+        "人生故事",
+    ] = ""
+    media: Literal["", "图文", "视频"] = ""
+    generation: int = 0
+    query: str = Field(default="", max_length=80, repr=False)
     message: str = Field(default="", max_length=500, repr=False)
     thread: str = ""
     picture: str = Field(default="", max_length=470000, repr=False)
@@ -29,6 +56,8 @@ class PostSummary(Model):
     source: str
     kind: str
     content: str
+    model: str = ""
+    spec: str = ""
 
 
 class Exchange(Model):
@@ -42,9 +71,15 @@ class PracticeDraft(Model):
     picture: str
 
 
+class SearchTerm(Model):
+    term: str
+
+
 class ExperienceView(Model):
     posts: list[PostSummary]
     version: int
+    generation: int = 0
+    history: list[SearchTerm] = Field(default=[], repr=False)
     invalid: int = 0
     saved: bool = False
     author: bool = False
@@ -74,8 +109,10 @@ def discuss(db, account, body):
     room = locked_room(db, account)
     actor = membership(room, account)
     version = len(room.events)
+    state = room.discussion.get("search", {}).get(actor, {})
+    generation = state.get("generation", 0)
     if body.action == "核对":
-        return ExperienceView(posts=[], version=version)
+        return ExperienceView(posts=[], version=version, generation=generation)
     data = deepcopy(room.discussion)
     posts = data.get("posts", {})
     saved = data.setdefault("saved", {}).setdefault(actor, [])
@@ -91,25 +128,52 @@ def discuss(db, account, body):
         if content:
             return PostSummary(
                 key=k,
+                model=posts[k].get("model", ""),
+                spec=posts[k].get("spec", ""),
                 content=content,
                 topic=posts[k]["topic"],
                 source=posts[k]["source"],
                 kind=room.items[k][2],
             )
 
-    if action in ("检索", "我的收藏"):
-        result = ExperienceView(posts=[], version=version)
+    if action in ("检索", "搜索", "我的收藏", "清除记录"):
+        terms = state.get("terms", [])
+        query = body.query.strip()
+        # The governance row lock serializes clears and explicit submissions.
+        if body.generation == generation and (action == "清除记录" or (action == "搜索" and query)):
+            if action == "清除记录":
+                generation += 1
+                terms = []
+                query = ""
+            else:
+                terms = [query] + [t for t in terms if t.casefold() != query.casefold()][:9]
+            data.setdefault("search", {})[actor] = {"generation": generation, "terms": terms}
+        result = ExperienceView(
+            posts=[],
+            version=version,
+            generation=generation,
+            history=[SearchTerm(term=t) for t in terms],
+        )
         for k in saved if action == "我的收藏" else posts:
             entry = summary(k)
-            if not entry:
-                if action == "我的收藏":
+            if action == "我的收藏":
+                if not entry:
                     result.invalid += 1
-            elif (
-                action == "我的收藏"
-                or body.query.strip().casefold()
-                in f"{entry.topic} {entry.kind} {entry.content} {entry.source}".casefold()
-            ):
-                result.posts.append(entry)
+                    continue
+            else:
+                if not entry or (body.topic and body.topic != entry.topic):
+                    continue
+                if body.media == "视频" and not posts[k]["clip"]:
+                    continue
+                if body.media == "图文" and (posts[k]["clip"] or not posts[k]["picture"]):
+                    continue
+                public = f"{entry.topic} {entry.kind} {entry.content} {entry.source} {entry.model} {entry.spec}"
+                if query.casefold() not in public.casefold():
+                    continue
+            result.posts.append(entry)
+        if data.get("search") != room.discussion.get("search"):
+            room.discussion = data
+            db.commit()
         return result
 
     entry = summary(item)
@@ -183,6 +247,7 @@ def discuss(db, account, body):
         db.commit()
     return ExperienceView(
         posts=[entry],
+        generation=generation,
         version=version,
         author=mine,
         saved=item in saved,
