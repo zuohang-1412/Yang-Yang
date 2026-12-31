@@ -5074,6 +5074,169 @@
         "title": "CoupleChange",
         "type": "object"
       },
+      "CourseBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CourseChild"
+            },
+            "title": "Children",
+            "type": "array"
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "title": "CourseBoard",
+        "type": "object"
+      },
+      "CourseChild": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization": {
+            "format": "uuid",
+            "title": "Authorization",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/CourseEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization",
+          "nickname",
+          "entries"
+        ],
+        "title": "CourseChild",
+        "type": "object"
+      },
+      "CourseEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "maxLength": 24,
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "maxLength": 24,
+            "title": "Level",
+            "type": "string"
+          },
+          "observation": {
+            "maxLength": 160,
+            "title": "Observation",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sound": {
+            "maxLength": 32,
+            "title": "Sound",
+            "type": "string"
+          },
+          "textbook": {
+            "maxLength": 64,
+            "title": "Textbook",
+            "type": "string"
+          },
+          "track": {
+            "title": "Track",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 32,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "textbook",
+          "track",
+          "level",
+          "unit",
+          "sound",
+          "observation",
+          "revision"
+        ],
+        "title": "CourseEntry",
+        "type": "object"
+      },
+      "CourseUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization": {
+            "format": "uuid",
+            "title": "Authorization",
+            "type": "string"
+          },
+          "language": {
+            "maxLength": 24,
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "maxLength": 24,
+            "title": "Level",
+            "type": "string"
+          },
+          "observation": {
+            "maxLength": 160,
+            "title": "Observation",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sound": {
+            "maxLength": 32,
+            "title": "Sound",
+            "type": "string"
+          },
+          "textbook": {
+            "maxLength": 64,
+            "title": "Textbook",
+            "type": "string"
+          },
+          "track": {
+            "title": "Track",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 32,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "textbook",
+          "track",
+          "level",
+          "unit",
+          "sound",
+          "observation",
+          "revision",
+          "authorization"
+        ],
+        "title": "CourseUpdate",
+        "type": "object"
+      },
       "Decision": {
         "additionalProperties": false,
         "properties": {
@@ -30650,6 +30813,140 @@
           }
         },
         "summary": "Report Index"
+      }
+    },
+    "/v1/language-progress": {
+      "get": {
+        "operationId": "languageProgress",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Progress"
+      },
+      "post": {
+        "operationId": "saveLanguage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save"
       }
     },
     "/v1/legacy": {

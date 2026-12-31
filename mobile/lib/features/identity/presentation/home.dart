@@ -4,6 +4,7 @@ import "../../voice_notes.dart";
 import '../../daily_plan.dart';
 import '../../reading_plan.dart';
 import '../../bookshelf.dart';
+import '../../language_progress.dart';
 import '../../child_home.dart';
 import '../../personal_tools.dart';
 import '../../receipt.dart';
@@ -569,6 +570,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               context,
                               widget.repository,
                               profile.yangyangId,
+                            ),
+                          ),
+                        if (serverRecordsEnabled)
+                          ListTile(
+                            leading: const Icon(Icons.translate),
+                            title: const Text('语言进度'),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => LanguageProgress(
+                                  widget.repository,
+                                  profile.yangyangId,
+                                ),
+                              ),
                             ),
                           ),
                         if (serverRecordsEnabled)
