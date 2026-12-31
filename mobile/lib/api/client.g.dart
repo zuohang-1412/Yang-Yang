@@ -5251,6 +5251,9 @@ final class ExperienceRequest {
   const ExperienceRequest({
     required this.action,
     this.item = '',
+    this.topic = '',
+    this.media = '',
+    this.generation = 0,
     this.query = '',
     this.message = '',
     this.thread = '',
@@ -5258,6 +5261,9 @@ final class ExperienceRequest {
   });
   final String action;
   final String item;
+  final String topic;
+  final String media;
+  final int generation;
   final String query;
   final String message;
   final String thread;
@@ -5266,6 +5272,9 @@ final class ExperienceRequest {
       ExperienceRequest(
         action: data['action'] as String,
         item: (data['item'] ?? '') as String,
+        topic: (data['topic'] ?? '') as String,
+        media: (data['media'] ?? '') as String,
+        generation: (data['generation'] ?? 0) as int,
         query: (data['query'] ?? '') as String,
         message: (data['message'] ?? '') as String,
         thread: (data['thread'] ?? '') as String,
@@ -5274,6 +5283,9 @@ final class ExperienceRequest {
   Map<String, dynamic> toJson() => {
     'action': action,
     'item': item,
+    'topic': topic,
+    'media': media,
+    'generation': generation,
     'query': query,
     'message': message,
     'thread': thread,
@@ -5285,6 +5297,8 @@ final class ExperienceView {
   const ExperienceView({
     required this.posts,
     required this.version,
+    this.generation = 0,
+    this.history = const [],
     this.invalid = 0,
     this.saved = false,
     this.author = false,
@@ -5295,6 +5309,8 @@ final class ExperienceView {
   });
   final List<PostSummary> posts;
   final int version;
+  final int generation;
+  final List<SearchTerm> history;
   final int invalid;
   final bool saved;
   final bool author;
@@ -5307,6 +5323,10 @@ final class ExperienceView {
         .map((item) => PostSummary.fromJson(item as Map<String, dynamic>))
         .toList(),
     version: data['version'] as int,
+    generation: (data['generation'] ?? 0) as int,
+    history: ((data['history'] ?? const []) as List)
+        .map((item) => SearchTerm.fromJson(item as Map<String, dynamic>))
+        .toList(),
     invalid: (data['invalid'] ?? 0) as int,
     saved: (data['saved'] ?? false) as bool,
     author: (data['author'] ?? false) as bool,
@@ -5322,6 +5342,8 @@ final class ExperienceView {
   Map<String, dynamic> toJson() => {
     'posts': posts.map((item) => item.toJson()).toList(),
     'version': version,
+    'generation': generation,
+    'history': history.map((item) => item.toJson()).toList(),
     'invalid': invalid,
     'saved': saved,
     'author': author,
@@ -10968,18 +10990,24 @@ final class PostSummary {
     required this.source,
     required this.kind,
     required this.content,
+    this.model = '',
+    this.spec = '',
   });
   final String key;
   final String topic;
   final String source;
   final String kind;
   final String content;
+  final String model;
+  final String spec;
   factory PostSummary.fromJson(Map<String, dynamic> data) => PostSummary(
     key: data['key'] as String,
     topic: data['topic'] as String,
     source: data['source'] as String,
     kind: data['kind'] as String,
     content: data['content'] as String,
+    model: (data['model'] ?? '') as String,
+    spec: (data['spec'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'key': key,
@@ -10987,6 +11015,8 @@ final class PostSummary {
     'source': source,
     'kind': kind,
     'content': content,
+    'model': model,
+    'spec': spec,
   };
 }
 
@@ -12933,6 +12963,14 @@ final class ScheduledSlot {
     'state': state,
     'alert': alert,
   };
+}
+
+final class SearchTerm {
+  const SearchTerm({required this.term});
+  final String term;
+  factory SearchTerm.fromJson(Map<String, dynamic> data) =>
+      SearchTerm(term: data['term'] as String);
+  Map<String, dynamic> toJson() => {'term': term};
 }
 
 final class SeedBoard {
