@@ -1204,6 +1204,37 @@ class IdentityRepository {
     return result;
   }
 
+  Future<String> reviewData(
+    String owner,
+    int revision,
+    bool Function() active, {
+    required bool draft,
+    String? expected,
+    String? next,
+  }) async {
+    late String result;
+    await _change(() async {
+      Future<void> verify() async {
+        await _verifyOwner(owner, revision);
+        if (!active()) throw const ApiFailure('session_changed');
+      }
+
+      await verify();
+      final key = _letterKey(owner, draft ? 'review-draft' : 'reviews');
+      result = await _store.read(key: key) ?? '[]';
+      await verify();
+      if (next != null) {
+        if (expected != result) throw const ApiFailure('session_changed');
+        await _store.write(key: key, value: next);
+        await _flushLocal();
+        result = (await _store.read(key: key))!;
+        if (result != next) throw const ApiFailure('storage');
+        await verify();
+      }
+    });
+    return result;
+  }
+
   Future<String> mealNotes(
     String owner,
     int revision,
@@ -3421,6 +3452,8 @@ class IdentityRepository {
         await _store.delete(key: '$_scope.hideAmounts.$owner');
         await _store.delete(key: cardAlertKey(owner));
         await _store.delete(key: _letterKey(owner, 'prompt'));
+        await _store.delete(key: _letterKey(owner, 'reviews'));
+        await _store.delete(key: _letterKey(owner, 'review-draft'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
