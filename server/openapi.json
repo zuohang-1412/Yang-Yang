@@ -4420,6 +4420,70 @@
         "title": "CommonWeek",
         "type": "object"
       },
+      "CommunityDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "pattern": "^(晚风|晨星|青岚|溪月)(小屋|漫游|听雨|看海)?$",
+            "title": "Alias",
+            "type": "string"
+          },
+          "intro": {
+            "enum": [
+              "喜欢散步",
+              "爱读好书",
+              "记录四季"
+            ],
+            "title": "Intro",
+            "type": "string"
+          },
+          "portrait": {
+            "enum": [
+              "松树",
+              "花朵",
+              "太阳"
+            ],
+            "title": "Portrait",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "portrait",
+          "intro"
+        ],
+        "title": "CommunityDraft",
+        "type": "object"
+      },
+      "CommunityPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "intro": {
+            "title": "Intro",
+            "type": "string"
+          },
+          "portrait": {
+            "title": "Portrait",
+            "type": "string"
+          },
+          "publicId": {
+            "title": "Publicid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicId",
+          "alias",
+          "portrait",
+          "intro"
+        ],
+        "title": "CommunityPreview",
+        "type": "object"
+      },
       "CompleteTodo": {
         "additionalProperties": false,
         "properties": {
@@ -32825,6 +32889,140 @@
           }
         ],
         "summary": "Preview"
+      }
+    },
+    "/v1/me/community": {
+      "get": {
+        "operationId": "communityPreview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Community Preview"
+      },
+      "post": {
+        "operationId": "saveCommunity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Community"
       }
     },
     "/v1/me/family-avatar": {

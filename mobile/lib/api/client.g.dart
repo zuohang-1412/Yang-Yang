@@ -3273,6 +3273,53 @@ final class CommonWeek {
   };
 }
 
+final class CommunityDraft {
+  const CommunityDraft({
+    required this.alias,
+    required this.portrait,
+    required this.intro,
+  });
+  final String alias;
+  final String portrait;
+  final String intro;
+  factory CommunityDraft.fromJson(Map<String, dynamic> data) => CommunityDraft(
+    alias: data['alias'] as String,
+    portrait: data['portrait'] as String,
+    intro: data['intro'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'alias': alias,
+    'portrait': portrait,
+    'intro': intro,
+  };
+}
+
+final class CommunityPreview {
+  const CommunityPreview({
+    required this.publicId,
+    required this.alias,
+    required this.portrait,
+    required this.intro,
+  });
+  final String publicId;
+  final String alias;
+  final String portrait;
+  final String intro;
+  factory CommunityPreview.fromJson(Map<String, dynamic> data) =>
+      CommunityPreview(
+        publicId: data['publicId'] as String,
+        alias: data['alias'] as String,
+        portrait: data['portrait'] as String,
+        intro: data['intro'] as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'publicId': publicId,
+    'alias': alias,
+    'portrait': portrait,
+    'intro': intro,
+  };
+}
+
 final class CompleteTodo {
   const CompleteTodo({
     required this.revision,
@@ -15165,6 +15212,26 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/quota/migration',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CommunityPreview> communityPreview(String token) async {
+    return CommunityPreview.fromJson(
+      await transport.send('GET', '/v1/me/community', token: token),
+    );
+  }
+
+  Future<CommunityPreview> saveCommunity(
+    CommunityDraft body,
+    String token,
+  ) async {
+    return CommunityPreview.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/community',
         body: body.toJson(),
         token: token,
       ),

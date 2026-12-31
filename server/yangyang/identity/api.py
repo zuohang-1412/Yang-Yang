@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .capacity import CapacityRequest, CapacityState, capacity
-from .models import Account, Challenge, CloudSample, DeviceSession, Person
+from .models import Account, Challenge, CloudSample, Community, DeviceSession, Person
 from .overflow import MigrationRequest, MigrationView, migration
 from .passwords import hash_password, verify_password
 from .pool import PoolChange, PoolView, pool
@@ -577,3 +577,39 @@ def review_migration(body: MigrationRequest, current: Current, db: DB) -> Migrat
     result = migration(db, cloud_owner(current), body)
     db.commit()
     return result
+
+
+class CommunityDraft(Model):
+    alias: str = Field(pattern="^(晚风|晨星|青岚|溪月)(小屋|漫游|听雨|看海)?$")
+    portrait: Literal["松树", "花朵", "太阳"]
+    intro: Literal["喜欢散步", "爱读好书", "记录四季"]
+
+
+class CommunityPreview(Model):
+    public_id: str
+    alias: str
+    portrait: str
+    intro: str
+
+
+@router.get("/me/community", operation_id="communityPreview")
+def community_preview(db: DB, current: Current) -> CommunityPreview:
+    row = db.get(Community, current[1].account_id)
+    if row is None:
+        return CommunityPreview(public_id="", alias="", portrait="", intro="")
+    draft = CommunityDraft(alias=row.alias, portrait=row.portrait, intro=row.intro)
+    return CommunityPreview(public_id=row.public_id, **draft.model_dump())
+
+
+@router.post("/me/community", operation_id="saveCommunity")
+def save_community(body: CommunityDraft, db: DB, current: Current) -> CommunityPreview:
+    fields = body.model_dump()
+    account = lock_account_session(db, current)
+    key = db.scalar(
+        insert(Community)
+        .values(owner=account.account_id, public_id="cm_" + secrets.token_hex(16), **fields)
+        .on_conflict_do_update(index_elements=[Community.owner], set_=fields)
+        .returning(Community.public_id)
+    )
+    db.commit()
+    return CommunityPreview(public_id=key, **fields)

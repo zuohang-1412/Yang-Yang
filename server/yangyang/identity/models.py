@@ -83,3 +83,12 @@ class CapacityOrder(Base):
     cents: Mapped[int]
     started: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Community(Base):
+    __tablename__ = "community_profiles"
+    owner: Mapped[UUID] = mapped_column(ForeignKey("accounts.account_id"), primary_key=True)
+    public_id: Mapped[str] = mapped_column(unique=True)
+    alias: Mapped[str]
+    portrait: Mapped[str]
+    intro: Mapped[str]
