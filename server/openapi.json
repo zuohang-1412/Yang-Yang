@@ -8702,6 +8702,11 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "stopToken": {
+            "default": "",
+            "title": "Stoptoken",
+            "type": "string"
           }
         },
         "required": [
@@ -8782,6 +8787,11 @@
           "source": {
             "default": "",
             "title": "Source",
+            "type": "string"
+          },
+          "stopToken": {
+            "default": "",
+            "title": "Stoptoken",
             "type": "string"
           },
           "ticket": {

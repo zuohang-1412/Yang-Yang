@@ -8,7 +8,7 @@ from .test_parent_invitations import post
 from .test_topic import provision
 
 
-def test_recommendations(client, engine, monkeypatch):
+def test_recommendations(client, engine, accepted, monkeypatch):
     monkeypatch.setenv("YY_MODERATION_DRILL", "1")
     users = seed(client, engine, 4910)[:4]
     with Session(engine) as db:
@@ -30,6 +30,10 @@ def test_recommendations(client, engine, monkeypatch):
         return [p["key"] for p in v["posts"]]
 
     base = keys(send("推荐"))
+    accepted["minors"] = False
+    for action in ("推荐", "检索", "详情", "点赞"):
+        send(action, item="P3", status=404)
+    accepted["minors"] = True
     send("点赞", item="P3")
     send("关注", item="P3")
     send("评论", item="P3", message="杯口很光滑")
@@ -61,7 +65,7 @@ def test_recommendations(client, engine, monkeypatch):
     send("详情", item="P3", status=403)
 
 
-def test_follow_is_not_family_or_group_membership(client, engine, monkeypatch):
+def test_follow_is_not_family_or_group_membership(client, engine, accepted, monkeypatch):
     from .test_child_registration import CREATE, form, pair
     from .test_families import families
     from .test_invitations import register

@@ -7,6 +7,8 @@ from typing import Literal
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
+from yangyang.access import stage
+
 from .models import ModerationRoom
 from .schema import Model
 
@@ -118,7 +120,7 @@ def membership(room, account):
 
 
 def locked_room(db, account):
-    if os.getenv("YY_ENV") != "test" or os.getenv("YY_MODERATION_DRILL") != "1":
+    if stage() < 2 or os.getenv("YY_ENV") != "test" or os.getenv("YY_MODERATION_DRILL") != "1":
         raise HTTPException(404, "closed")
     room = next(
         (
@@ -130,6 +132,8 @@ def locked_room(db, account):
         ),
         None,
     )
+    if stage() < 2:
+        raise HTTPException(404, "closed")
     if not room:
         raise HTTPException(403, "restricted")
     return room

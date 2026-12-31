@@ -10,6 +10,8 @@ import 'package:yangyang/features/identity/data/identity_repository.dart';
 
 class _Link extends Transport {
   bool allowed = true;
+  bool offline = false, closed = false;
+  int stops = 0;
   Completer<void>? hold;
   @override
   Future<Map<String, dynamic>> send(
@@ -19,6 +21,17 @@ class _Link extends Transport {
     String? token,
   }) async {
     expect(body!['family'], 'home');
+    if (offline) throw const ApiFailure('network');
+    if (closed) {
+      if (body['action'] == 'stop_sharing') stops++;
+      return const GroupBoard(
+        stopToken: 'snapshot',
+        people: [],
+        sources: [],
+        groups: [],
+        received: [],
+      ).toJson();
+    }
     if (path.endsWith('/image')) {
       await hold?.future;
       return {
@@ -52,6 +65,39 @@ class _Repo extends Fake implements IdentityRepository {
 }
 
 void main() {
+  testWidgets('网络失败不显示停止操作，明确关闭后可取消，切家作废确认', (t) async {
+    final repo = _Repo();
+    repo.link.offline = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [identityProvider.overrideWithValue(repo)],
+        child: const MaterialApp(
+          home: Scaffold(body: FamilyGroupsButton('home')),
+        ),
+      ),
+    );
+    await t.tap(find.text('亲友空间'));
+    await t.pumpAndSettle();
+    final stop = find.text('停止本人的亲友分享');
+    expect(stop, findsNothing);
+    repo.link.offline = false;
+    repo.link.closed = true;
+    await t.tap(find.text('重新核对'));
+    await t.pumpAndSettle();
+    await t.tap(stop);
+    await t.pumpAndSettle();
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    await t.tap(stop);
+    await t.pumpAndSettle();
+    IdentityRepository.receiptScope.value++;
+    await t.tap(find.text('确认停止'));
+    await t.pumpAndSettle();
+    expect(repo.link.stops, 0);
+    expect(stop, findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
   for (final mode in ['撤权', '换号', '切家']) {
     testWidgets('亲友空间$mode 后丢弃图片及迟到响应', (t) async {
       final repo = _Repo();

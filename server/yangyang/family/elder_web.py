@@ -12,6 +12,7 @@ from pydantic import Field, StrictBool
 from sqlalchemy import JSON, DateTime, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from yangyang.access import stage
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current, digest
 from yangyang.identity.models import Account
@@ -92,6 +93,8 @@ def available_items(db, family, owner, reader, tickets, roster):
 )
 def manage(body: WebRequest, current: Current, db: DB, response: Response) -> WebStatus:
     owner, roster = scope(body, current, db, response)
+    closed = not stage()
+    require(not closed or body.action == "revoke")
     reader = next((a for a, r in roster.items() if str(r) == body.reader), None)
     require(reader)
     rows = list(
@@ -135,7 +138,7 @@ def manage(body: WebRequest, current: Current, db: DB, response: Response) -> We
     result = WebStatus(
         link=str(active.link) if active else "",
         expires=active.expires.isoformat() if active else "",
-        events=[WebEntry(text=e) for row in rows for e in row.events],
+        events=[] if closed else [WebEntry(text=e) for row in rows for e in row.events],
         rights=[WebEntry(text=k) for k, v in active.rights.items() if v] if active else [],
     )
     db.commit()
@@ -155,12 +158,14 @@ class Visit(Model):
 
 @router.post("/elder/access", include_in_schema=False)
 def access(body: Visit, request: Request, db: DB):
+    require(stage())
     family = db.scalar(select(Grant.family).filter_by(link=body.link))
     require(family)
     db.get(Family, family, with_for_update=True)
     g = db.get(Grant, body.link, with_for_update=True)
     require(g and not g.revoked and g.expires > datetime.now(UTC))
     account = db.get(Account, g.reader, with_for_update=True)
+    require(stage())
     require(account and account.active and account.phone_key and account.password_hash)
 
     def fingerprint(token):

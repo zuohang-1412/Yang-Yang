@@ -8,6 +8,7 @@ from pydantic import Field
 from sqlalchemy import JSON, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from yangyang.access import stage
 from yangyang.database import Base
 from yangyang.identity.api import DB, Current
 from yangyang.identity.schema import Model, Problem
@@ -86,6 +87,8 @@ def require(condition):
 )
 def collaboration(body: AlbumAction, current: Current, db: DB, response: Response) -> AlbumBoard:
     actor, roster = scope(body, current, db, response)
+    closed = not stage()
+    require(not closed or body.action in ("close", "withdraw", "remove", "remove_comment"))
     require(body.album in ALBUMS)
     people, _ = photo_contacts(db, body.family, actor, roster)
     refs = {str(r): a for a, r in roster.items()}
@@ -196,6 +199,9 @@ def collaboration(body: AlbumAction, current: Current, db: DB, response: Respons
                 r.entries = [updated if v == e else v for v in r.entries]
         if action not in ("view", "download"):
             r.revision += 1
+    if closed:
+        db.commit()
+        return AlbumBoard(people=[], sources=[], rooms=[], image="")
     result = []
     for r in rooms.values():
         admin = r.admin == actor

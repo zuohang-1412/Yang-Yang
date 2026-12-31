@@ -18,7 +18,7 @@ def engine():
         yield db
 
 
-def test_group_history_and_independent_reader(client, engine):
+def test_group_history_and_independent_reader(client, engine, accepted):
     owner, partner, elder = bootstrap(client, engine, 8831)
     _, _, outsider = bootstrap(client, engine, 8841)
     scope = request_for(client, owner, elder)
@@ -59,6 +59,10 @@ def test_group_history_and_independent_reader(client, engine):
             status,
         )
 
+    accepted["staffing"] = False
+    accepted["identity"] = False
+    token = board(owner)["stopToken"]
+    accepted["identity"] = True
     first, second = board(owner)["groups"]
     reader = board(owner)["sources"][0]["candidates"][0]["ref"]
     change(first, "join", reader=str(uuid4()), status=403)
@@ -68,6 +72,15 @@ def test_group_history_and_independent_reader(client, engine):
     source = board(owner)["sources"][0]
     share = {"source": source["ref"], "album": "孩子作品", "reader": reader}
     change(board(owner)["groups"][0], "publish", **share)
+    accepted["identity"] = False
+    post(
+        client,
+        owner,
+        URL,
+        {"family": scope["familyId"], "action": "stop_sharing", "stopToken": token},
+        409,
+    )
+    accepted["identity"] = True
     received = board(elder)["received"][0]
     read = {"family": scope["familyId"], "ticket": received["ticket"]}
     assert post(client, elder, URL + "/image", read)["image"]
@@ -102,7 +115,7 @@ def test_group_history_and_independent_reader(client, engine):
     assert client.get("/v1/artwork", headers=bearer(elder)).json()["received"]
 
 
-def test_photo_snapshot(client, engine):
+def test_photo_snapshot(client, engine, accepted):
     import json
 
     from sqlalchemy import text
@@ -210,7 +223,17 @@ def test_photo_snapshot(client, engine):
     from .test_elder_web import check_access
 
     visit = check_access(client, owner, family, reader, result["received"], engine)
-    act(action="withdraw", revision=4, ticket=read["ticket"], **change)
+    accepted["export"] = False
+    post(client, elder, URL + "/image", read, 403)
+    for action in ("view", "check", "download", "forward", "comment"):
+        assert client.post("/elder/access", json=visit | {"action": action}).status_code == 403
+    act(status=403, action="publish", revision=4, source=source, album="宝宝", **change)
+    restricted = act(elder)
+    assert restricted.pop("stopToken") and not any(restricted.values())
+    old_token = act()["stopToken"]
+    assert not any(act(action="withdraw", revision=4, ticket=read["ticket"], **change).values())
+    act(status=409, action="stop_sharing", stopToken=old_token)
+    accepted["export"] = True
     post(client, elder, URL + "/image", read, 403)
     assert client.post("/elder/access", json=visit).status_code == 200
     assert client.post("/elder/access", json=visit | {"index": 0}).status_code == 403
@@ -228,3 +251,8 @@ def test_photo_snapshot(client, engine):
     assert client.post("/elder/access", json=visit).status_code == 403
     assert not act(elder)["received"]
     post(client, elder, URL + "/image", read, 403)
+    accepted["identity"] = False
+    token = act()["stopToken"]
+    assert not any(act(action="stop_sharing", stopToken=token).values())
+    accepted["identity"] = True
+    assert not any(group["people"] for group in act()["groups"])

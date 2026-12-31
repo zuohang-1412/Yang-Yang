@@ -47,7 +47,7 @@ def provision(number, users):
     return room
 
 
-def test_private(client, engine, monkeypatch):
+def test_private(client, engine, accepted, monkeypatch):
     users = [
         client.post("/v1/registrations", json=credentials(i) | {"nickname": "苗苗"}).json()
         for i in range(4710, 4714)
@@ -125,7 +125,7 @@ def test_private(client, engine, monkeypatch):
         assert send(1, op, "菜谱", message="迟到").status_code == 403
 
 
-def test_erasure_and_block(client, engine, monkeypatch):
+def test_erasure_and_block(client, engine, accepted, monkeypatch):
     from yangyang.identity.models import ModerationRoom
 
     users = [

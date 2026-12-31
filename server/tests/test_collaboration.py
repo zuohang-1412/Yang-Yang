@@ -18,7 +18,7 @@ def engine():
         yield db
 
 
-def test_collaboration(client, engine):
+def test_collaboration(client, engine, accepted):
     owner, partner, home = pair(client, 8861)
     family = home["familyId"]
     photo = BytesIO()
@@ -74,6 +74,12 @@ def test_collaboration(client, engine):
         }
 
     old = current()
+    assert call(owner, "download", **old)["image"]
+    accepted["originals"] = False
+    for action in ("download", "view", "upload", "like"):
+        call(owner, action, 403, **old)
+    call(partner, "grant", 403, reader=ref, rights=15, **old)
+    accepted["originals"] = True
     call(owner, "remove", 403, **old)
     from sqlalchemy import text
 
@@ -133,6 +139,27 @@ def test_collaboration(client, engine):
     call(owner, "withdraw", **(current() | {"entry": last}))
     call(owner, "view", 403, **(current() | {"entry": last}))
     assert original() == raw and call(owner, album="旅行")["rooms"] == travel
-    call(partner, "close", **current())
+    closing = current()
+    accepted["restore"] = False
+    call(owner, "download", 403, **closing)
+    assert not any(call(partner, "close", **closing).values())
+    accepted["restore"] = True
     assert not call(owner)["rooms"]
     call(owner, "view", 403, **old)
+
+    def stop(user):
+        path = "/v1/family-groups"
+        request = {"family": family}
+        token = post(client, user, path, request)["stopToken"]
+        reply = post(client, user, path, request | {"action": "stop_sharing", "stopToken": token})
+        assert not any(reply.values())
+
+    accepted["identity"] = False
+    stop(owner)
+    accepted["identity"] = True
+    assert not call(partner, album="旅行")["rooms"][0]["entries"]
+    assert original() == raw
+    accepted["identity"] = False
+    stop(partner)
+    accepted["identity"] = True
+    assert not call(owner, album="旅行")["rooms"]

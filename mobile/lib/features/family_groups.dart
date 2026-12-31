@@ -35,6 +35,7 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
   final session = IdentityRepository.sessionRevision.value;
   final home = IdentityRepository.receiptScope.value;
   late final repo = ref.read(identityProvider);
+  String stopToken = '';
   GroupBoard? board;
   MemoryImage? image;
   Timer? timer;
@@ -56,6 +57,7 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
   }
 
   void clear() {
+    stopToken = '';
     epoch++;
     timer?.cancel();
     image?.evict();
@@ -117,6 +119,15 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
       setState(() {
         board = data;
         busy = false;
+        if (data.groups.isEmpty) {
+          reader = '';
+          board = null;
+          stopToken = data.stopToken;
+          notice = change?.action == 'stop_sharing'
+              ? '已停止本人在这个家庭的亲友分享'
+              : '亲友空间暂未开放。家庭身份、原件授权、撤回、导出和恢复都需要通过验收。';
+          return;
+        }
         if (!data.groups[side].people.any((p) => p.ref == reader)) reader = '';
       });
     } catch (_) {
@@ -175,7 +186,7 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
         if (!latest.received.any((x) => x.ticket == ticket)) {
           clear();
           setState(() {
-            board = latest;
+            board = latest.groups.isEmpty ? null : latest;
             notice = '分享已停止';
           });
           return;
@@ -185,6 +196,38 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
         failed(id);
       }
     });
+  }
+
+  Future<void> stopSharing() async {
+    final id = epoch;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('停止本人的亲友分享？'),
+        content: const Text(
+          '清空这个家庭中本人设置的亲友名单和分享，撤销本人发出的网页链接，关闭本人创建的协作相册（相册内双方照片、点赞和评论一起移除），并连同相关互动撤回在他人相册上传的照片。无法收回已另存的副本。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认停止'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && active && epoch == id) {
+      await load(
+        GroupRequest(
+          family: widget.family,
+          action: 'stop_sharing',
+          stopToken: stopToken,
+        ),
+      );
+    }
   }
 
   void choose(VoidCallback change) => setState(() {
@@ -230,6 +273,11 @@ class _State extends ConsumerState<_Groups> with WidgetsBindingObserver {
               Text(notice),
               TextButton(onPressed: () => load(), child: const Text('重新核对')),
             ],
+            if (!busy && stopToken.isNotEmpty)
+              OutlinedButton(
+                onPressed: stopSharing,
+                child: const Text('停止本人的亲友分享'),
+              ),
             if (b != null && g != null) ...[
               OutlinedButton(
                 onPressed: busy

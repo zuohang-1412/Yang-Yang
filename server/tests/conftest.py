@@ -46,3 +46,12 @@ def isolated_database():
 def client(engine):
     with TestClient(create_app(engine=engine)) as http:
         yield http
+
+
+@pytest.fixture
+def accepted(monkeypatch):
+    from yangyang import access
+
+    evidence = dict.fromkeys(access.CORE + access.COMMUNITY, True)
+    monkeypatch.setattr(access, "evidence", lambda: evidence)
+    return evidence
