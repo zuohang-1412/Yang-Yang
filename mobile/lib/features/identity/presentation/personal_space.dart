@@ -163,6 +163,11 @@ class _PersonalSpace extends StatelessWidget {
                   '社区身份',
                   onTap: () => open(CommunityPage(owner, repo)),
                 ),
+                _Setting(
+                  Icons.rate_review_outlined,
+                  '好物追评',
+                  onTap: () => open(FollowUpPage(owner, repo)),
+                ),
               ],
             ),
           if (serverRecordsEnabled) ...[
