@@ -1,3 +1,4 @@
+import '../../family_activities.dart';
 import '../../sleep.dart';
 import '../../feeding.dart';
 
@@ -797,6 +798,20 @@ class _CareScreenState extends ConsumerState<CareScreen>
                             if (current) await _load();
                           },
                     child: const Text('临时照护'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => FamilyActivities(
+                                ref.read(identityProvider),
+                                widget.family,
+                              ),
+                            ),
+                          ),
+                    child: const Text('亲子活动库'),
                   ),
                   if (_grants.any((g) => g.status == 'pending'))
                     const Section('待确认的照护'),
