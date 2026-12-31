@@ -184,11 +184,24 @@ void main() {
       );
       await hit('家人');
       await hit('亲友空间');
+      if (const bool.fromEnvironment('CHECK_CLOSED')) {
+        await see('亲友空间暂未开放');
+        expect(find.text('建组并加入'), findsNothing);
+        await hit('停止本人的亲友分享');
+        await hit('确认停止');
+        await see('已停止本人');
+        Navigator.of(t.element(find.textContaining('已停止本人'))).pop();
+        await hit('我的');
+        await hit('公开经验治理');
+        await see('演练未开放');
+        return;
+      }
       await see('收到的分享');
     }
 
     if (!cold) {
       await open(me);
+      if (const bool.fromEnvironment('CHECK_CLOSED')) return;
       await hit('建组并加入');
       await hit('按此人预览');
       await hit('旅行');

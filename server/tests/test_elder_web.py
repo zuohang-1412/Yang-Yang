@@ -75,7 +75,40 @@ def check_access(client, owner, family, reader, items, engine):
             expire(engine, link)
             visit("login", 403, confirmed=True, **proof)
         else:
-            manage(action="revoke", link=link)
+            from yangyang import access
+
+            checks = access.evidence()
+            if all(rights.values()):
+                from concurrent.futures import ThreadPoolExecutor
+                from time import monotonic, sleep
+
+                from sqlalchemy import text
+
+                blocked = text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                    "WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                )
+                for action in ("view", "download"):
+                    with ThreadPoolExecutor() as pool:
+                        with engine.begin() as conn:
+                            conn.execute(
+                                text("SELECT 1 FROM elder_web WHERE link=:link FOR UPDATE"),
+                                {"link": link},
+                            )
+                            future = pool.submit(visit, action, 403, token=token)
+                            deadline = monotonic() + 5
+                            while not conn.scalar(blocked):
+                                assert monotonic() < deadline
+                                sleep(0.02)
+                            checks["identity"] = False
+                        future.result()
+                    checks["identity"] = True
+                checks["identity"] = False
+                assert not any(manage(action="revoke", link=link).values())
+                checks["identity"] = True
+                visit("login", 403, confirmed=True, **proof)
+            else:
+                manage(action="revoke", link=link)
         visit("view", 403, token=token)
         visit("download", 403, token=token)
 

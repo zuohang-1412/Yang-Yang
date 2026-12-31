@@ -6347,16 +6347,19 @@ final class Grant {
 
 final class GroupBoard {
   const GroupBoard({
+    this.stopToken = '',
     required this.people,
     required this.groups,
     required this.sources,
     required this.received,
   });
+  final String stopToken;
   final List<GroupPerson> people;
   final List<RelativeGroup> groups;
   final List<GroupSource> sources;
   final List<GroupTicket> received;
   factory GroupBoard.fromJson(Map<String, dynamic> data) => GroupBoard(
+    stopToken: (data['stopToken'] ?? '') as String,
     people: (data['people'] as List)
         .map((item) => GroupPerson.fromJson(item as Map<String, dynamic>))
         .toList(),
@@ -6371,6 +6374,7 @@ final class GroupBoard {
         .toList(),
   );
   Map<String, dynamic> toJson() => {
+    'stopToken': stopToken,
     'people': people.map((item) => item.toJson()).toList(),
     'groups': groups.map((item) => item.toJson()).toList(),
     'sources': sources.map((item) => item.toJson()).toList(),
@@ -6397,6 +6401,7 @@ final class GroupPerson {
 
 final class GroupRequest {
   const GroupRequest({
+    this.stopToken = '',
     required this.family,
     this.action = '',
     this.side = '',
@@ -6406,6 +6411,7 @@ final class GroupRequest {
     this.album = '',
     this.ticket = '',
   });
+  final String stopToken;
   final String family;
   final String action;
   final String side;
@@ -6415,6 +6421,7 @@ final class GroupRequest {
   final String album;
   final String ticket;
   factory GroupRequest.fromJson(Map<String, dynamic> data) => GroupRequest(
+    stopToken: (data['stopToken'] ?? '') as String,
     family: data['family'] as String,
     action: (data['action'] ?? '') as String,
     side: (data['side'] ?? '') as String,
@@ -6425,6 +6432,7 @@ final class GroupRequest {
     ticket: (data['ticket'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
+    'stopToken': stopToken,
     'family': family,
     'action': action,
     'side': side,

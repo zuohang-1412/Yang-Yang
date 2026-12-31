@@ -5,16 +5,17 @@ from hashlib import sha256
 from json import loads
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import JSON, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from yangyang.access import stage
 from yangyang.care.models import Artwork
 from yangyang.care.scope import confirmed_elders
 from yangyang.children.eligibility import independent_adults
 from yangyang.children.models import ChildManager, ParentLink
 from yangyang.database import Base
-from yangyang.identity.api import DB, Current, lock_self
+from yangyang.identity.api import DB, Current, digest, lock_self
 from yangyang.identity.models import Account, Person
 from yangyang.identity.records import PrivateRecord
 from yangyang.identity.schema import Model, Problem
@@ -42,6 +43,7 @@ class FamilyGroup(Base):
 
 
 class GroupRequest(Model):
+    stop_token: str = ""
     family: UUID
     action: str = ""
     side: str = ""
@@ -79,6 +81,7 @@ class RelativeGroup(Model):
 
 
 class GroupBoard(Model):
+    stop_token: str = ""
     people: list[GroupPerson]
     groups: list[RelativeGroup]
     sources: list[GroupSource]
@@ -261,9 +264,67 @@ def received(db, family, actor, roster):
                 )
 
 
+def stop_token(request, db, family, owner):
+    from .collaboration import AlbumPair
+    from .elder_web import Grant
+
+    groups = sorted(
+        (g.side, g.revision)
+        for g in db.scalars(select(FamilyGroup).filter_by(family=family, owner=owner))
+    )
+    links = sorted(
+        str(g.link)
+        for g in db.scalars(select(Grant).filter_by(family=family, owner=owner, revoked=False))
+    )
+    rooms = sorted(
+        (r.room, r.revision)
+        for r in db.scalars(select(AlbumPair).filter_by(family=family))
+        if owner in (r.admin, r.guest)
+    )
+    return digest(request, "stop-sharing", repr((family, owner, groups, links, rooms))).hex()
+
+
+def stop_sharing(db, family, owner):
+    from .collaboration import AlbumPair
+    from .elder_web import Grant
+
+    for group in db.scalars(select(FamilyGroup).filter_by(family=family, owner=owner)):
+        group.readers = []
+        group.tickets = []
+        group.revision += 1
+    for grant in db.scalars(select(Grant).filter_by(family=family, owner=owner)):
+        grant.revoked = True
+        grant.session = ""
+    for room in db.scalars(select(AlbumPair).filter_by(family=family)):
+        if room.admin == owner:
+            room.stamp = []
+            room.entries = []
+        elif room.guest == owner:
+            room.entries = [e for e in room.entries if e["admin"]]
+        else:
+            continue
+        room.revision += 1
+
+
 @router.post("", operation_id="familyGroups")
-def board(body: GroupRequest, current: Current, db: DB, response: Response) -> GroupBoard:
+def board(
+    request: Request, body: GroupRequest, current: Current, db: DB, response: Response
+) -> GroupBoard:
     owner, roster = scope(body, current, db, response)
+    closed = not stage()
+    empty = GroupBoard(groups=[], people=[], sources=[], received=[])
+    if closed:
+        if not body.action:
+            empty.stop_token = stop_token(request, db, body.family, owner)
+            return empty
+        if body.action == "stop_sharing":
+            if body.stop_token != stop_token(request, db, body.family, owner):
+                raise HTTPException(409, "group_changed")
+            stop_sharing(db, body.family, owner)
+            db.commit()
+            return empty
+        if body.action not in ("remove", "withdraw"):
+            raise HTTPException(403, "group_denied")
     people, sources = catalog(db, body.family, owner, roster)
     groups = []
     denied = HTTPException(403, "group_denied")
@@ -338,12 +399,14 @@ def board(body: GroupRequest, current: Current, db: DB, response: Response) -> G
         received=[item for item, _ in received(db, body.family, owner, roster)],
     )
     db.commit()
-    return result
+    return empty if closed else result
 
 
 @router.post("/image", operation_id="familyGroupImage")
 def image(body: GroupRequest, current: Current, db: DB, response: Response) -> GroupImage:
     owner, roster = scope(body, current, db, response)
+    if not stage():
+        raise HTTPException(403, "group_denied")
     if body.source and not body.ticket:
         _, sources = catalog(db, body.family, owner, roster, {body.source})
         if body.source in sources:

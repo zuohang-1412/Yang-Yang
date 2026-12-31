@@ -53,7 +53,7 @@ def provision(number, users):
     return room
 
 
-def test_topic(client, engine, monkeypatch):
+def test_topic(client, engine, accepted, monkeypatch):
     monkeypatch.setenv("YY_MODERATION_DRILL", "1")
     users = seed(client, engine, 4890)[:4]
 

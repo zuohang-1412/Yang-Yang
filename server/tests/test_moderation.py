@@ -9,7 +9,7 @@ from .moderation_fixture import room_for
 from .support import bearer, credentials
 
 
-def test_moderation(client, engine, monkeypatch):
+def test_moderation(client, engine, accepted, monkeypatch):
     users = [
         client.post("/v1/registrations", json=credentials(i) | {"nickname": "小禾"}).json()
         for i in range(3691, 3695)
@@ -42,6 +42,9 @@ def test_moderation(client, engine, monkeypatch):
     ).json()
     assert act(outsider).status_code == 403
     assert act(reader, item="missing").status_code == 404
+    accepted["staffing"] = False
+    assert act(reader, "副本").status_code == 404
+    accepted["staffing"] = True
     assert act(reader, "副本").json()["content"]
     assert act(reader, "举报", reason="本人申请").status_code == 422
     assert act(reader, "下架").status_code == 403
@@ -126,7 +129,7 @@ def test_moderation(client, engine, monkeypatch):
     assert act(staff, "驳回", "R104", v + 2).is_success
 
 
-def test_protection_by_reviewer(client, engine, monkeypatch):
+def test_protection_by_reviewer(client, engine, accepted, monkeypatch):
     users = [
         client.post("/v1/registrations", json=credentials(i) | {"nickname": "小禾"}).json()
         for i in range(3891, 3895)

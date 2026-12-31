@@ -31,7 +31,7 @@ def provision(number, users):
     return room
 
 
-def test_groups(client, engine, monkeypatch):
+def test_groups(client, engine, accepted, monkeypatch):
     users = [
         client.post("/v1/registrations", json=credentials(i) | {"nickname": "小苗"}).json()
         for i in range(4750, 4754)
@@ -47,6 +47,9 @@ def test_groups(client, engine, monkeypatch):
 
     assert send(1).status_code == 404
     monkeypatch.setenv("YY_MODERATION_DRILL", "1")
+    accepted["appeals"] = False
+    assert send(1).status_code == 404
+    accepted["appeals"] = True
     a, b = "阅读组", "园艺组"
 
     def option(n, label, g=a):
@@ -116,7 +119,7 @@ def test_groups(client, engine, monkeypatch):
     assert b not in send(0).text
 
 
-def test_safety(client, engine, monkeypatch):
+def test_safety(client, engine, accepted, monkeypatch):
     monkeypatch.setenv("YY_MODERATION_DRILL", "1")
     users = [
         client.post("/v1/registrations", json=credentials(i) | {"nickname": "小禾"}).json()
@@ -166,7 +169,7 @@ def test_safety(client, engine, monkeypatch):
     assert not read(0)["options"]
 
 
-def test_family_boundary(client, engine, monkeypatch):
+def test_family_boundary(client, engine, accepted, monkeypatch):
     from .test_child_registration import CREATE, form, pair
     from .test_families import families
     from .test_invitations import register
