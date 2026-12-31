@@ -1,3 +1,11 @@
+import 'dart:io';
+
+import 'package:uuid/uuid.dart';
+import 'package:video_player/video_player.dart';
+
+import 'short_clips.dart' show clipFolder, clipRecovery;
+import 'sharing.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -30,7 +38,11 @@ class MediaRedaction extends StatefulWidget {
     required this.repo,
     required this.rows,
     this.destination,
+    this.sharingNote,
+    this.sourceVersion,
   });
+  final String? sharingNote;
+  final int? sourceVersion;
   final String owner;
   final LocalFamily home;
   final IdentityRepository repo;
@@ -41,6 +53,63 @@ class MediaRedaction extends StatefulWidget {
 }
 
 class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
+  bool get sharing => widget.sharingNote != null;
+  VideoPlayerController? player;
+  File? temporary;
+  bool watched = false, accepted = false;
+  String? audience, repost;
+
+  void discard() {
+    final controller = player, file = temporary;
+    player = null;
+    temporary = null;
+    watched = accepted = false;
+    audience = repost = null;
+    seen.clear();
+    if (controller != null || file != null) {
+      unawaited(() async {
+        try {
+          await controller?.dispose();
+        } finally {
+          if (file != null) {
+            try {
+              await file.delete();
+            } on FileSystemException {
+              /* cold start recovery */
+            }
+          }
+        }
+      }());
+    }
+  }
+
+  Future<void> preparePlayer(MaskResult media, int token) async {
+    await clipRecovery;
+    final dir = await clipFolder();
+    guard(token);
+    final file = File('${dir.path}/Clip-${const Uuid().v4()}.mp4');
+    try {
+      await file.writeAsBytes(base64Decode(media.data), flush: true);
+      guard(token);
+    } catch (_) {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
+    temporary = file;
+    final controller = VideoPlayerController.file(file);
+    player = controller;
+    await controller.initialize();
+    guard(token);
+    controller.addListener(() {
+      if (live &&
+          player == controller &&
+          controller.value.isCompleted &&
+          !watched) {
+        setState(() => watched = true);
+      }
+    });
+  }
+
   final recipient = TextEditingController();
   final session = IdentityRepository.sessionRevision.value;
   late final rows = widget.rows
@@ -101,6 +170,7 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    discard();
     pixels = null;
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -118,6 +188,7 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       epoch++;
+      discard();
       busy = false;
       confirmed = false;
       permissions = null;
@@ -143,15 +214,44 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
       record: r['id'],
       digest: r['video'] ?? sha256.convert(base64Decode(r['photo'])).toString(),
       mode: r['video'] == null ? 'mask' : 'maskVideo',
-      recipient: sha256.convert(utf8.encode(recipient.text.trim())).toString(),
+      recipient: sha256
+          .convert(
+            utf8.encode(
+              sharing ? 'community-private-check-v1' : recipient.text.trim(),
+            ),
+          )
+          .toString(),
       subject: person?.key ?? '',
       revision: revision,
       allow: person == null || !person.allowed,
     );
   }
 
-  Future<PhotoPermissions> query(CardFrame req) => widget.repo
-      .authenticatedOwner(widget.owner, (api, t) => api.cardFrame(req, t));
+  Future<PhotoPermissions> query(CardFrame req) async {
+    final state = await widget.repo.authenticatedOwner(
+      widget.owner,
+      (api, t) => api.cardFrame(req, t),
+    );
+    if (sharing) {
+      if (state.subjects.isNotEmpty) throw const FormatException();
+      final record = await widget.repo.authenticatedOwner(
+        widget.owner,
+        (api, t) => api.readPrivateRecord(
+          RecordKey(kind: 'diary', record: req.record),
+          t,
+        ),
+      );
+      if (!shareable(
+        jsonDecode(record.payload),
+        record.version,
+        widget.sourceVersion!,
+      )) {
+        throw const FormatException();
+      }
+    }
+    return state;
+  }
+
   Future<void> poll() async {
     if (!live || busy || polling || permissions == null) return;
     polling = true;
@@ -206,6 +306,12 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
 
   void render(bool export) => run((token) async {
     final r = request(revision: permissions!.revision);
+    if (sharing) {
+      discard();
+      confirmed = false;
+      result = null;
+      pixels = null;
+    }
     final job = MaskJob(
       family: r.family,
       member: r.member,
@@ -223,6 +329,10 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
     );
     guard(token);
     await query(r);
+    guard(token);
+    if (sharing && export && response.extension == 'mp4') {
+      await preparePlayer(response, token);
+    }
     guard(token);
     seen.clear();
     result = response;
@@ -332,7 +442,7 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final m = result;
     return Scaffold(
-      appBar: AppBar(title: const Text('照片与视频遮挡')),
+      appBar: AppBar(title: Text(sharing ? '分享稿预览' : '照片与视频遮挡')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -344,38 +454,45 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
             if (rows.isEmpty)
               const Text('暂无可用原片')
             else if (live) ...[
-              DropdownButton<int>(
-                isExpanded: true,
-                value: index,
-                items: [
-                  for (final (i, r) in rows.indexed)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text(
-                        '${i + 1} · ${r['video'] == null ? "照片或动图" : "视频"} ${r['occurredAt'] ?? r['title'] ?? ""}',
-                        overflow: TextOverflow.ellipsis,
+              if (sharing) ...[
+                Text(widget.sharingNote!),
+                const Text(
+                  '只选无人物、无儿童照片、无敏感附件的本人作品。原声及字轨全部移除。核对封面、首末帧和画面内文字，不合适请取消。',
+                ),
+              ] else ...[
+                DropdownButton<int>(
+                  isExpanded: true,
+                  value: index,
+                  items: [
+                    for (final (i, r) in rows.indexed)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text(
+                          '${i + 1} · ${r['video'] == null ? "照片或动图" : "视频"} ${r['occurredAt'] ?? r['title'] ?? ""}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
-                onChanged: busy
-                    ? null
-                    : (i) {
-                        if (i != null) {
-                          index = i;
-                          stop('');
-                        }
-                      },
-              ),
-              TextField(
-                controller: recipient,
-                enabled: !busy,
-                decoration: const InputDecoration(labelText: '准备交给谁'),
-                maxLength: 40,
-                onChanged: (_) => stop(''),
-              ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (i) {
+                          if (i != null) {
+                            index = i;
+                            stop('');
+                          }
+                        },
+                ),
+                TextField(
+                  controller: recipient,
+                  enabled: !busy,
+                  decoration: const InputDecoration(labelText: '准备交给谁'),
+                  maxLength: 40,
+                  onChanged: (_) => stop(''),
+                ),
+              ],
               if (permissions == null)
                 FilledButton(
-                  onPressed: busy || recipient.text.trim().isEmpty
+                  onPressed: busy || !sharing && recipient.text.trim().isEmpty
                       ? null
                       : () => approve(),
                   child: const Text('核对转交权限'),
@@ -452,17 +569,108 @@ class _Redaction extends State<MediaRedaction> with WidgetsBindingObserver {
                     child: const Text('返回调整'),
                   ),
                   if (!inspected) const Text('请打开成品首帧和末帧，并逐帧核对中间的移动范围。'),
-                  CheckboxListTile(
-                    value: confirmed,
-                    onChanged: busy || !inspected
-                        ? null
-                        : (v) => setState(() => confirmed = v == true),
-                    title: const Text('已取得所有人的转交同意，逐帧检查过边缘、封面与末帧。另存后无法收回。'),
-                  ),
-                  FilledButton(
-                    onPressed: busy || !confirmed || !inspected ? null : save,
-                    child: const Text('另存无声副本'),
-                  ),
+                  if (sharing) ...[
+                    Text('Share.${m.extension} · 无位置、原件地址、原声及外挂字幕'),
+                    if (player != null) ...[
+                      AspectRatio(
+                        aspectRatio: player!.value.aspectRatio,
+                        child: VideoPlayer(player!),
+                      ),
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => run((token) async {
+                                final p = player!;
+                                await query(
+                                  request(revision: permissions!.revision),
+                                );
+                                guard(token);
+                                await p.seekTo(Duration.zero);
+                                guard(token);
+                                await p.play();
+                              }),
+                        child: Text(watched ? '再次回放' : '回放无声副本'),
+                      ),
+                    ],
+                    CheckboxListTile(
+                      value: confirmed,
+                      onChanged:
+                          busy || !inspected || player != null && !watched
+                          ? null
+                          : (v) => setState(() {
+                              confirmed = v == true;
+                              accepted = false;
+                            }),
+                      title: const Text('已核对权利、文字、画面、音轨、位置和文件名，未含儿童或敏感资料'),
+                    ),
+                    const Text('拟分享给谁'),
+                    Wrap(
+                      children: [
+                        for (final a in ['社区成员', '仅本人'])
+                          ChoiceChip(
+                            label: Text(a),
+                            selected: audience == a,
+                            onSelected: busy
+                                ? null
+                                : (_) => setState(() {
+                                    audience = a;
+                                    repost = null;
+                                    accepted = false;
+                                  }),
+                          ),
+                      ],
+                    ),
+                    const Text('转载范围'),
+                    Wrap(
+                      children: [
+                        for (final r in [
+                          '禁止转载',
+                          if (audience == '社区成员') '仅站内转载',
+                        ])
+                          ChoiceChip(
+                            label: Text(r),
+                            selected: repost == r,
+                            onSelected: busy
+                                ? null
+                                : (_) => setState(() {
+                                    repost = r;
+                                    accepted = false;
+                                  }),
+                          ),
+                      ],
+                    ),
+                    FilledButton(
+                      onPressed:
+                          busy ||
+                              !confirmed ||
+                              !inspected ||
+                              audience == null ||
+                              repost == null
+                          ? null
+                          : () => run((token) async {
+                              await query(
+                                request(revision: permissions!.revision),
+                              );
+                              guard(token);
+                              accepted = true;
+                            }),
+                      child: const Text('本人确认范围'),
+                    ),
+                    if (accepted) Text('已确认 · $audience · $repost · 未送审'),
+                    const Text('审核通过且社区开放才可公开。当前只保留本机文字稿。'),
+                  ] else ...[
+                    CheckboxListTile(
+                      value: confirmed,
+                      onChanged: busy || !inspected
+                          ? null
+                          : (v) => setState(() => confirmed = v == true),
+                      title: const Text('已取得所有人的转交同意，逐帧检查过边缘、封面与末帧。另存后无法收回。'),
+                    ),
+                    FilledButton(
+                      onPressed: busy || !confirmed || !inspected ? null : save,
+                      child: const Text('另存无声副本'),
+                    ),
+                  ],
                 ],
               ],
               if (busy) const Text('正在处理…'),

@@ -855,3 +855,51 @@ def test_recall_does_not_resurface_stopped_partner(client, action):
     change = {"familyId": home["familyId"], "rosterVersion": 1, "action": action}
     assert client.post("/v1/partnership", json=change, headers=bearer(a)).status_code == 200
     assert not post(client, b, "media", query)["items"]
+
+
+def test_sharing_copy_pixels_sound_and_metadata():
+    from array import array
+
+    from yangyang.family.clips import TICK, movie
+    from yangyang.family.redaction import MaskBox, render
+
+    box = MaskBox(left=0, top=0, right=4000, bottom=10000)
+    outputs = []
+    for color in ("green", "blue"):
+        frames = [Image.new("RGB", (320, 320), color) for _ in range(10)]
+        frames[-1].paste("red", (0, 0, 90, 320))
+        source = io.BytesIO()
+        movie(source, frames, array("h", [500, -500] * (5 * TICK)))
+        tagged = io.BytesIO()
+        private = {
+            "location": "+00.0000+000.0000/",
+            "title": "fictional-school",
+            "comment": "private-note",
+            "filename": "private://fictional-original.mov",
+        }
+        with (
+            av.open(io.BytesIO(source.getvalue())) as src,
+            av.open(tagged, "w", format="mp4", options={"movflags": "use_metadata_tags"}) as dst,
+        ):
+            dst.metadata.update(private)
+            tracks = [dst.add_stream_from_template(s) for s in src.streams]
+            for packet in src.demux():
+                if packet.dts is not None:
+                    packet.stream = tracks[packet.stream.index]
+                    dst.mux(packet)
+        raw = tagged.getvalue()
+        before = sha256(raw).digest()
+        with av.open(io.BytesIO(raw)) as original:
+            assert private.items() <= original.metadata.items()
+            assert len(original.streams.audio) == 1
+        copy = base64.b64decode(render(raw, True, [box]).data)
+        assert sha256(raw).digest() == before
+        assert all(value.encode() not in copy for value in private.values())
+        with av.open(io.BytesIO(copy)) as result:
+            assert [s.type for s in result.streams] == ["video"]
+            assert not {"location", "title", "comment", "filename"} & result.metadata.keys()
+            decoded = [f.to_image() for f in result.decode(video=0)]
+            assert len(decoded) == 10
+            assert all(max(f.getpixel((50, 50))) < 10 for f in decoded)
+            outputs.append(decoded[-1].getpixel((240, 100)))
+    assert outputs[0][1] > 110 and outputs[1][2] > 230
