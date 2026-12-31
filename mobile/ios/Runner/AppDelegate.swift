@@ -322,6 +322,8 @@ import UserNotifications
     NotificationCenter.default.addObserver(self, selector: #selector(stopVoice), name: UIApplication.willResignActiveNotification, object: nil)
     FlutterMethodChannel(name: "yangyang/system-health", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler(systemHealth)
+    FlutterMethodChannel(name: "yangyang/soothing", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler(Soothing().handle)
     FlutterMethodChannel(name: "yangyang/voice", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { [weak self] call, result in self?.voice(call, result: result) }
     // Stateless per request. Only the visible conversation crosses the bridge.
@@ -1107,5 +1109,87 @@ private final class SinglePoint: NSObject, CLLocationManagerDelegate {
   func locationManager(_ source: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard source === manager else { return }
     finish(locations.last.map { [$0.coordinate.latitude, $0.coordinate.longitude] })
+  }
+}
+
+final class Soothing: NSObject, AVAudioPlayerDelegate {
+  private var tracks = [AVAudioPlayer]()
+  private var deadline: Timer?
+  private var session = ""
+  private let audio = AVAudioSession.sharedInstance()
+
+  override init() {
+    super.init()
+    for name in [AVAudioSession.interruptionNotification, AVAudioSession.mediaServicesWereResetNotification,
+                 UIApplication.willResignActiveNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(interrupt),
+                                             name: name, object: nil)
+    }
+    NotificationCenter.default.addObserver(self, selector: #selector(route(_:)),
+      name: AVAudioSession.routeChangeNotification, object: nil)
+  }
+
+  @objc private func route(_ note: Notification) {
+    if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ==
+        AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { interrupt() }
+  }
+
+  @objc private func interrupt() {
+    if Thread.isMainThread { stop() }
+    else { DispatchQueue.main.async { self.stop() } }
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    if tracks.contains(player) { stop() }
+  }
+
+  private func stop() {
+    deadline?.invalidate()
+    deadline = nil
+    tracks.forEach { $0.stop() }
+    tracks.removeAll()
+    if !session.isEmpty { try? audio.setActive(false, options: .notifyOthersOnDeactivation) }
+    session = ""
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any]
+    let id = args?["id"] as? String ?? ""
+    do {
+      if call.method == "attached" {
+        result(session == id && !tracks.isEmpty)
+        return
+      }
+      if call.method == "play" {
+        stop()
+        guard let data = args?["tracks"] as? [FlutterStandardTypedData],
+              let seconds = args?["seconds"] as? Int, seconds > 0, !data.isEmpty,
+              UIApplication.shared.applicationState == .active else { result(0); return }
+        session = id
+        tracks = try data.map { try AVAudioPlayer(data: $0.data) }
+        for player in tracks {
+          player.delegate = self
+          player.volume = 0.4
+          player.numberOfLoops = -1
+        }
+        deadline = Timer(timeInterval: Double(seconds), repeats: false) {
+          [weak self] _ in if self?.session == id { self?.stop() }
+        }
+        if let deadline { RunLoop.main.add(deadline, forMode: .common) }
+      }
+      if session == id && !id.isEmpty {
+        switch call.method {
+        case "play", "resume":
+          guard UIApplication.shared.applicationState == .active else { stop(); result(0); return }
+          try audio.setCategory(.playback, mode: .default)
+          try audio.setActive(true)
+          if !tracks.allSatisfy({ $0.play() }) { stop() }
+        case "pause": tracks.forEach { $0.pause() }
+        case "stop": stop()
+        default: break
+        }
+      }
+      result(tracks.filter { $0.isPlaying }.count)
+    } catch { stop(); result(0) }
   }
 }

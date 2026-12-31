@@ -9,6 +9,7 @@ import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
 
 import 'sleep_totals.dart';
+import 'soothing.dart';
 
 class SleepPage extends StatefulWidget {
   const SleepPage(
@@ -459,6 +460,8 @@ class _SleepState extends State<SleepPage> with WidgetsBindingObserver {
               onPressed: () => run('load', origin),
               child: const Text('重新核权'),
             ),
+            if (widget.write && verified && current == null && draft == null)
+              const Soothing(),
             if (verified && history.isNotEmpty) ...[
               const Text('已结束 · 最近 30 次以内'),
               for (final row in history) ...[
