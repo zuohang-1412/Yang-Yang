@@ -169,6 +169,11 @@ class _PersonalSpace extends StatelessWidget {
                   onTap: () => open(ModerationPage(owner, repo)),
                 ),
                 _Setting(
+                  Icons.visibility_outlined,
+                  '分享前检查',
+                  onTap: () => open(SharingPage(owner, repo)),
+                ),
+                _Setting(
                   Icons.rate_review_outlined,
                   '好物追评',
                   onTap: () => open(FollowUpPage(owner, repo)),

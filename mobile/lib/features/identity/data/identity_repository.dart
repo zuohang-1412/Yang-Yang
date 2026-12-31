@@ -1209,6 +1209,7 @@ class IdentityRepository {
     int revision,
     bool Function() active, {
     required bool draft,
+    bool sharing = false,
     String? expected,
     String? next,
   }) async {
@@ -1220,7 +1221,14 @@ class IdentityRepository {
       }
 
       await verify();
-      final key = _letterKey(owner, draft ? 'review-draft' : 'reviews');
+      final key = _letterKey(
+        owner,
+        sharing
+            ? 'sharing-note'
+            : draft
+            ? 'review-draft'
+            : 'reviews',
+      );
       result = await _store.read(key: key) ?? '[]';
       await verify();
       if (next != null) {
@@ -3454,6 +3462,7 @@ class IdentityRepository {
         await _store.delete(key: _letterKey(owner, 'prompt'));
         await _store.delete(key: _letterKey(owner, 'reviews'));
         await _store.delete(key: _letterKey(owner, 'review-draft'));
+        await _store.delete(key: _letterKey(owner, 'sharing-note'));
         await _store.delete(key: _letterKey(owner, 'letters'));
         await _store.delete(key: _letterKey(owner, 'custom-events'));
         await _store.delete(key: _letterKey(owner, 'feeding-drafts'));
