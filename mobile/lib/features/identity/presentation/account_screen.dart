@@ -1,3 +1,5 @@
+import '../../playlist.dart';
+
 import 'dart:convert';
 
 import '../../assistant.dart' show AssistantButton;
@@ -332,6 +334,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                         if (!_busy) const AssistantButton(localOnly: true),
                         if (!_busy) PlanEntry(owner, repo),
                         if (!_busy) PersonalTools(owner, repo),
+                        if (!_busy &&
+                            const bool.fromEnvironment('YY_SERVER_RECORDS'))
+                          TextButton(
+                            onPressed: () => openPlaylist(context, repo, owner),
+                            child: const Text('家庭播单'),
+                          ),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                           onPressed: () => Navigator.of(context).push(

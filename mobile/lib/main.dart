@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'features/playlist.dart' show playlistRecovery;
 import 'features/short_clips.dart' show clipRecovery;
 
 import 'features/medication_alert.dart';
@@ -14,6 +15,7 @@ import 'app/yangyang_app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(playlistRecovery);
   unawaited(clipRecovery);
   unawaited(cycleRecovery.then<void>((_) {}));
   unawaited(MedicationAlert.clear());
