@@ -10952,22 +10952,26 @@ final class ReadingBoard {
 
 final class ReadingBook {
   const ReadingBook({
+    this.edition = '',
     required this.title,
     required this.page,
     this.solo = 0,
     this.joint = 0,
   });
+  final String edition;
   final String title;
   final int page;
   final int solo;
   final int joint;
   factory ReadingBook.fromJson(Map<String, dynamic> data) => ReadingBook(
+    edition: (data['edition'] ?? '') as String,
     title: data['title'] as String,
     page: data['page'] as int,
     solo: (data['solo'] ?? 0) as int,
     joint: (data['joint'] ?? 0) as int,
   );
   Map<String, dynamic> toJson() => {
+    'edition': edition,
     'title': title,
     'page': page,
     'solo': solo,
@@ -10983,6 +10987,7 @@ final class ReadingChange {
     required this.title,
     required this.page,
     required this.slot,
+    this.edition = '',
   });
   final String operation;
   final String revision;
@@ -10990,6 +10995,7 @@ final class ReadingChange {
   final String title;
   final int page;
   final String slot;
+  final String edition;
   factory ReadingChange.fromJson(Map<String, dynamic> data) => ReadingChange(
     operation: data['operation'] as String,
     revision: data['revision'] as String,
@@ -10997,6 +11003,7 @@ final class ReadingChange {
     title: data['title'] as String,
     page: data['page'] as int,
     slot: data['slot'] as String,
+    edition: (data['edition'] ?? '') as String,
   );
   Map<String, dynamic> toJson() => {
     'operation': operation,
@@ -11005,6 +11012,7 @@ final class ReadingChange {
     'title': title,
     'page': page,
     'slot': slot,
+    'edition': edition,
   };
 }
 
@@ -12811,6 +12819,191 @@ final class SharedReview {
   );
   Map<String, dynamic> toJson() => {
     'groups': groups.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ShelfBoard {
+  const ShelfBoard({required this.contacts, required this.books});
+  final List<ShelfContact> contacts;
+  final List<ShelfItem> books;
+  factory ShelfBoard.fromJson(Map<String, dynamic> data) => ShelfBoard(
+    contacts: (data['contacts'] as List)
+        .map((item) => ShelfContact.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    books: (data['books'] as List)
+        .map((item) => ShelfItem.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'contacts': contacts.map((item) => item.toJson()).toList(),
+    'books': books.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class ShelfChange {
+  const ShelfChange({
+    required this.book,
+    required this.revision,
+    required this.action,
+    this.owner = '',
+    this.reader = '',
+    this.subject = '',
+    this.title = '',
+    this.language = '',
+    this.level = '',
+    this.edition = '',
+    this.medium = '',
+    this.chapter = '',
+    this.mode = '',
+    this.position = 0,
+    this.question = '',
+  });
+  final String book;
+  final int revision;
+  final String action;
+  final String owner;
+  final String reader;
+  final String subject;
+  final String title;
+  final String language;
+  final String level;
+  final String edition;
+  final String medium;
+  final String chapter;
+  final String mode;
+  final int position;
+  final String question;
+  factory ShelfChange.fromJson(Map<String, dynamic> data) => ShelfChange(
+    book: data['book'] as String,
+    revision: data['revision'] as int,
+    action: data['action'] as String,
+    owner: (data['owner'] ?? '') as String,
+    reader: (data['reader'] ?? '') as String,
+    subject: (data['subject'] ?? '') as String,
+    title: (data['title'] ?? '') as String,
+    language: (data['language'] ?? '') as String,
+    level: (data['level'] ?? '') as String,
+    edition: (data['edition'] ?? '') as String,
+    medium: (data['medium'] ?? '') as String,
+    chapter: (data['chapter'] ?? '') as String,
+    mode: (data['mode'] ?? '') as String,
+    position: (data['position'] ?? 0) as int,
+    question: (data['question'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'book': book,
+    'revision': revision,
+    'action': action,
+    'owner': owner,
+    'reader': reader,
+    'subject': subject,
+    'title': title,
+    'language': language,
+    'level': level,
+    'edition': edition,
+    'medium': medium,
+    'chapter': chapter,
+    'mode': mode,
+    'position': position,
+    'question': question,
+  };
+}
+
+final class ShelfContact {
+  const ShelfContact({
+    required this.owner,
+    required this.reader,
+    required this.home,
+    required this.name,
+  });
+  final String owner;
+  final String reader;
+  final String home;
+  final String name;
+  factory ShelfContact.fromJson(Map<String, dynamic> data) => ShelfContact(
+    owner: data['owner'] as String,
+    reader: data['reader'] as String,
+    home: data['home'] as String,
+    name: data['name'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'owner': owner,
+    'reader': reader,
+    'home': home,
+    'name': name,
+  };
+}
+
+final class ShelfItem {
+  const ShelfItem({
+    required this.book,
+    required this.revision,
+    required this.owner,
+    required this.mine,
+    required this.reader,
+    required this.subject,
+    required this.title,
+    required this.language,
+    required this.level,
+    required this.edition,
+    required this.medium,
+    required this.chapter,
+    required this.position,
+    required this.solo,
+    required this.joint,
+    required this.questions,
+  });
+  final String book;
+  final int revision;
+  final String owner;
+  final bool mine;
+  final String reader;
+  final String subject;
+  final String title;
+  final String language;
+  final String level;
+  final String edition;
+  final String medium;
+  final String chapter;
+  final int position;
+  final int solo;
+  final int joint;
+  final String questions;
+  factory ShelfItem.fromJson(Map<String, dynamic> data) => ShelfItem(
+    book: data['book'] as String,
+    revision: data['revision'] as int,
+    owner: data['owner'] as String,
+    mine: data['mine'] as bool,
+    reader: data['reader'] as String,
+    subject: data['subject'] as String,
+    title: data['title'] as String,
+    language: data['language'] as String,
+    level: data['level'] as String,
+    edition: data['edition'] as String,
+    medium: data['medium'] as String,
+    chapter: data['chapter'] as String,
+    position: data['position'] as int,
+    solo: data['solo'] as int,
+    joint: data['joint'] as int,
+    questions: data['questions'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'book': book,
+    'revision': revision,
+    'owner': owner,
+    'mine': mine,
+    'reader': reader,
+    'subject': subject,
+    'title': title,
+    'language': language,
+    'level': level,
+    'edition': edition,
+    'medium': medium,
+    'chapter': chapter,
+    'position': position,
+    'solo': solo,
+    'joint': joint,
+    'questions': questions,
   };
 }
 
@@ -15978,6 +16171,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/reading-plan',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ShelfBoard> familyShelf(String token) async {
+    return ShelfBoard.fromJson(
+      await transport.send('GET', '/v1/bookshelf', token: token),
+    );
+  }
+
+  Future<ShelfBoard> writeShelf(ShelfChange body, String token) async {
+    return ShelfBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/bookshelf',
         body: body.toJson(),
         token: token,
       ),

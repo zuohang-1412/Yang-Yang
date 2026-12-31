@@ -1041,7 +1041,7 @@ def test_allowance_guard(engine, monkeypatch):
         monkeypatch.setattr(migration.op, "drop_table", lambda *_: pytest.fail("unexpected DDL"))
         for parent, action in [(None, "income"), (uuid4(), "offer")]:
             with conn.begin():
-                assert conn.scalar(text("select version_num from alembic_version")) == "0142"
+                assert conn.scalar(text("select version_num from alembic_version")) == "0143"
                 # Use a transaction-local empty table so no other test can mask a missing guard.
                 conn.execute(
                     text(
@@ -1090,10 +1090,25 @@ def check_reading(client, child, parent, engine, kid):
     assert save(data | {"draft": "私人草稿", "question": "私人提问"}).status_code == 422
     solo = save(data).json()
     assert save(data).json() == solo
+    # Pre-shelf entries omitted edition entirely. A retry must not count twice.
+    with engine.begin() as conn:
+        assert (
+            conn.execute(
+                text("""
+                UPDATE personal_schedules SET data=(data::jsonb #- '{reading,0,edition}')::json
+                WHERE owner=(SELECT account_id FROM people WHERE person_id=:kid)
+                AND data->'reading'->0->>'operation'=:op
+            """),
+                {"kid": kid, "op": data["operation"]},
+            ).rowcount
+            == 1
+        )
+    solo = client.get(url, headers=headers).json()
+    assert save(data).json() == solo
     joint = save(
         data | {"operation": str(uuid4()), "action": "joint", "revision": solo["revision"]}
     ).json()
-    assert {"title": "纸船", "page": 5, "solo": 1, "joint": 1} in joint["books"]
+    assert {"title": "纸船", "edition": "", "page": 5, "solo": 1, "joint": 1} in joint["books"]
     plan = data | {
         "operation": str(uuid4()),
         "action": "plan",
@@ -1146,6 +1161,23 @@ def check_reading(client, child, parent, engine, kid):
         }
         assert save(fresh).status_code == 409
         assert save(fresh | {"revision": own["revision"]}).status_code == 200
+        for edition, page in [("甲", 15), ("乙", 8), ("甲", 2)]:
+            view = client.get(url, headers=headers).json()
+            versioned = save(
+                data
+                | {
+                    "operation": str(uuid4()),
+                    "edition": edition,
+                    "page": page,
+                    "revision": view["revision"],
+                }
+            ).json()
+        assert [(b["edition"], b["page"], b["solo"]) for b in versioned["books"]] == [
+            ("", 5, 1),
+            ("甲", 2, 2),
+            ("乙", 8, 1),
+        ]
+        assert not client.get("/v1/bookshelf", headers=headers).json()["books"]
     finally:
         with engine.begin() as c:
             c.execute(
@@ -1173,4 +1205,4 @@ def test_annual_selection_guard(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="年度回忆"):
             migration.downgrade()
         assert conn.execute(stored).one() == before
-        assert conn.scalar(text("select version_num from alembic_version")) == "0142"
+        assert conn.scalar(text("select version_num from alembic_version")) == "0143"

@@ -40,7 +40,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   int epoch = 0;
   bool foreground = true, busy = false;
   Timer? timer;
-  final title = TextEditingController(),
+  final edition = TextEditingController(),
+      title = TextEditingController(),
       page = TextEditingController(),
       manual = TextEditingController();
   @override
@@ -55,6 +56,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
   void clear() {
     timer?.cancel();
     epoch++;
+    edition.clear();
     title.clear();
     page.clear();
     manual.clear();
@@ -83,6 +85,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     IdentityRepository.sessionRevision.removeListener(clear);
     IdentityRepository.receiptScope.removeListener(clear);
+    edition.dispose();
     title.dispose();
     page.dispose();
     manual.dispose();
@@ -138,6 +141,8 @@ class _State extends State<_Page> with WidgetsBindingObserver {
 
   Widget button(String text, VoidCallback action) =>
       OutlinedButton(onPressed: busy ? null : action, child: Text(text));
+  String label(String name, String edition) =>
+      edition.isEmpty ? name : '$name · $edition';
   void save(String action) {
     final plan = action == 'plan';
     final name = plan ? book!.title : title.text.trim();
@@ -157,6 +162,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
         revision: board!.revision,
         action: action,
         title: name,
+        edition: plan ? book!.edition : edition.text.trim(),
         page: n!,
         slot: plan ? chosen : '',
       ),
@@ -189,14 +195,14 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                 const Text('我的阅读计划 · 北京时间'),
                 for (final item in data.plans)
                   ListTile(
-                    title: Text(item.title),
+                    title: Text(label(item.title, item.edition)),
                     subtitle: Text('${item.slot} · 20 分钟'),
                   ),
                 const Divider(),
                 const Text('选一条阅读进度 · 仅自己可见'),
                 for (final b in data.books)
                   ListTile(
-                    title: Text(b.title),
+                    title: Text(label(b.title, b.edition)),
                     subtitle: Text(
                       '${b.page == 0 ? "活动卡" : "第 ${b.page} 页"} · 共读 ${b.joint} 次 · 自读 ${b.solo} 次',
                     ),
@@ -217,14 +223,19 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                   children: [
                     TextField(
                       controller: title,
-                      decoration: const InputDecoration(
-                        labelText: '书名（同名合并，请注明版本）',
-                      ),
+                      decoration: const InputDecoration(labelText: '书名（仅本人计划）'),
                     ),
                     TextField(
                       controller: page,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: '读到第几页'),
+                    ),
+                    TextField(
+                      controller: edition,
+                      maxLength: 40,
+                      decoration: const InputDecoration(
+                        labelText: '版本（选填，留空沿用同名进度）',
+                      ),
                     ),
                     Wrap(
                       children: [
@@ -284,7 +295,7 @@ class _State extends State<_Page> with WidgetsBindingObserver {
                   ),
                   if (chosen != '') ...[
                     Text(
-                      '《${book!.title}》 · $chosen 起读 20 分钟\n只加入我的计划，不记为已读，不通知家长',
+                      '《${label(book!.title, book!.edition)}》 · $chosen 起读 20 分钟\n只加入我的计划，不记为已读，不通知家长',
                     ),
                     FilledButton(
                       onPressed: busy ? null : () => save('plan'),

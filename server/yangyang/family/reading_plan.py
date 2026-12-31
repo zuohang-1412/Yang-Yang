@@ -28,9 +28,11 @@ class ReadingChange(Model):
     title: str = Field(min_length=1, max_length=48)
     page: int = Field(strict=True, ge=0, le=99999)
     slot: str = Field(max_length=16)
+    edition: str = Field("", max_length=40)
 
 
 class ReadingBook(Model):
+    edition: str = ""
     title: str
     page: int
     solo: int = 0
@@ -78,7 +80,10 @@ def snapshot(current, db, response, writing=False):
         if item.action == "plan":
             plans.append(item)
         else:
-            book = books.setdefault(item.title, ReadingBook(title=item.title, page=item.page))
+            book = books.setdefault(
+                (item.title, item.edition),
+                ReadingBook(title=item.title, edition=item.edition, page=item.page),
+            )
             book.page = item.page
             if item.action == "solo":
                 book.solo += 1
@@ -112,13 +117,16 @@ def save(body: ReadingChange, current: Current, db: DB, response: Response) -> R
     payload = body.model_dump(mode="json")
     for entry in journal:
         if entry["operation"] == payload["operation"]:
-            if entry != payload:
+            if ReadingChange(**entry) != body:
                 raise conflict
             return view
     if view.revision != body.revision:
         raise conflict
     if body.action == "plan":
-        if not any(b.title == body.title and b.page == body.page for b in view.books):
+        if not any(
+            b.title == body.title and b.edition == body.edition and b.page == body.page
+            for b in view.books
+        ):
             raise conflict
         try:
             start = datetime.strptime(body.slot, FMT)
@@ -138,6 +146,8 @@ def save(body: ReadingChange, current: Current, db: DB, response: Response) -> R
         or not body.page
         or body.title.strip() != body.title
         or not body.title.isprintable()
+        or body.edition.strip() != body.edition
+        or not body.edition.isprintable()
         or body.title == CARD
     ):
         raise invalid

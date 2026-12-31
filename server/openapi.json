@@ -14879,6 +14879,11 @@
       "ReadingBook": {
         "additionalProperties": false,
         "properties": {
+          "edition": {
+            "default": "",
+            "title": "Edition",
+            "type": "string"
+          },
           "joint": {
             "default": 0,
             "title": "Joint",
@@ -14910,6 +14915,12 @@
         "properties": {
           "action": {
             "title": "Action",
+            "type": "string"
+          },
+          "edition": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Edition",
             "type": "string"
           },
           "operation": {
@@ -17444,6 +17455,248 @@
           "groups"
         ],
         "title": "SharedReview",
+        "type": "object"
+      },
+      "ShelfBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/ShelfItem"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ShelfContact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "contacts",
+          "books"
+        ],
+        "title": "ShelfBoard",
+        "type": "object"
+      },
+      "ShelfChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "book": {
+            "format": "uuid",
+            "title": "Book",
+            "type": "string"
+          },
+          "chapter": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Chapter",
+            "type": "string"
+          },
+          "edition": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Edition",
+            "type": "string"
+          },
+          "language": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Level",
+            "type": "string"
+          },
+          "medium": {
+            "default": "",
+            "title": "Medium",
+            "type": "string"
+          },
+          "mode": {
+            "default": "",
+            "title": "Mode",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "position": {
+            "default": 0,
+            "maximum": 999999.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "question": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Question",
+            "type": "string"
+          },
+          "reader": {
+            "default": "",
+            "title": "Reader",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book",
+          "revision",
+          "action"
+        ],
+        "title": "ShelfChange",
+        "type": "object"
+      },
+      "ShelfContact": {
+        "additionalProperties": false,
+        "properties": {
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "reader": {
+            "format": "uuid",
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "reader",
+          "home",
+          "name"
+        ],
+        "title": "ShelfContact",
+        "type": "object"
+      },
+      "ShelfItem": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "format": "uuid",
+            "title": "Book",
+            "type": "string"
+          },
+          "chapter": {
+            "title": "Chapter",
+            "type": "string"
+          },
+          "edition": {
+            "title": "Edition",
+            "type": "string"
+          },
+          "joint": {
+            "title": "Joint",
+            "type": "integer"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "owner": {
+            "format": "uuid",
+            "title": "Owner",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "string"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "solo": {
+            "title": "Solo",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book",
+          "revision",
+          "owner",
+          "mine",
+          "reader",
+          "subject",
+          "title",
+          "language",
+          "level",
+          "edition",
+          "medium",
+          "chapter",
+          "position",
+          "solo",
+          "joint",
+          "questions"
+        ],
+        "title": "ShelfItem",
         "type": "object"
       },
       "SignIn": {
@@ -22280,6 +22533,140 @@
           }
         ],
         "summary": "Review"
+      }
+    },
+    "/v1/bookshelf": {
+      "get": {
+        "operationId": "familyShelf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "writeShelf",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShelfChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write"
       }
     },
     "/v1/bowel-history": {
