@@ -2,6 +2,7 @@ import '../../habits.dart';
 import "../../voice_notes.dart";
 import '../../daily_plan.dart';
 import '../../reading_plan.dart';
+import '../../bookshelf.dart';
 import '../../child_home.dart';
 import '../../personal_tools.dart';
 import '../../receipt.dart';
@@ -560,6 +561,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (serverRecordsEnabled)
+                          ListTile(
+                            leading: const Icon(Icons.menu_book_outlined),
+                            title: const Text('家庭书架'),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => Bookshelf(
+                                  widget.repository,
+                                  profile.yangyangId,
+                                ),
+                              ),
+                            ),
+                          ),
                         if (_age case final mode? when mode.mode.isNotEmpty)
                           if (mode.mode == 'school') ...[
                             Text(ageTitle(mode.mode), style: Leaf.title),
