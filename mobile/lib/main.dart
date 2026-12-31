@@ -1,3 +1,4 @@
+import 'features/scene_store.dart';
 import 'features/child_mode.dart';
 
 import 'dart:async';
@@ -17,6 +18,7 @@ import 'app/yangyang_app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(sceneRoot.then<void>((_) {}));
   unawaited(playlistRecovery);
   unawaited(clipRecovery);
   unawaited(cycleRecovery.then<void>((_) {}));
