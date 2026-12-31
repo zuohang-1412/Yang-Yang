@@ -1,4 +1,5 @@
 import '../../play_book.dart';
+import '../../object_book.dart';
 import '../../food_batch.dart';
 import '../../group_purchase.dart';
 import '../../shortlist.dart';
@@ -1556,6 +1557,34 @@ class IdentityRepository {
       await _store.write(key: key, value: jsonEncode(drafts));
     });
     return value;
+  }
+
+  Future<ObjectBook> objectBook(
+    String owner,
+    int revision,
+    LetterChild child,
+    bool Function() active, {
+    Map<String, dynamic>? change,
+  }) async {
+    late ObjectBook book;
+    await _change(() async {
+      final key = _letterKey(owner, 'objects.v1.${child.target}');
+      final raw = await _store.read(key: key);
+      book = ObjectBook(raw == null ? [] : jsonDecode(raw) as List);
+      final author = change == null
+          ? ''
+          : (await authenticated((api, t) => api.myProfile(t))).nickname;
+      if (!(await letterChildren(owner, revision)).contains(child) ||
+          !active()) {
+        throw const ApiFailure('session_changed');
+      }
+      if (change != null) {
+        book.apply(change, author);
+        await _store.write(key: key, value: jsonEncode(book.rows));
+        await _verifyOwner(owner, revision);
+      }
+    });
+    return book;
   }
 
   Future<PlayBook> playBook(

@@ -1139,6 +1139,10 @@ final class Soothing: NSObject, AVAudioPlayerDelegate {
     else { DispatchQueue.main.async { self.stop() } }
   }
 
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    if player.numberOfLoops == 0 && tracks.contains(where: { $0 === player }) { stop() }
+  }
+
   func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
     if tracks.contains(player) { stop() }
   }
@@ -1170,7 +1174,7 @@ final class Soothing: NSObject, AVAudioPlayerDelegate {
         for player in tracks {
           player.delegate = self
           player.volume = 0.4
-          player.numberOfLoops = -1
+          player.numberOfLoops = (args?["once"] as? Bool) == true ? 0 : -1
         }
         deadline = Timer(timeInterval: Double(seconds), repeats: false) {
           [weak self] _ in if self?.session == id { self?.stop() }

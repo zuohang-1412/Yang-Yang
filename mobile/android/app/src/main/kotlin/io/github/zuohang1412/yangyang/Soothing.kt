@@ -73,7 +73,15 @@ class Soothing(private val context: Activity) : MethodChannel.MethodCallHandler 
                         .setBufferSizeInBytes(size).setTransferMode(AudioTrack.MODE_STATIC).build()
                     tracks.add(track)
                     check(track.write(wav, 44, size) == size)
-                    check(track.setLoopPoints(0, size / 2, -1) == AudioTrack.SUCCESS)
+                    if (call.argument<Boolean>("once") == true) {
+                        track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                            override fun onMarkerReached(source: AudioTrack) {
+                                if (session == id && tracks.contains(source)) stop()
+                            }
+                            override fun onPeriodicNotification(source: AudioTrack) {}
+                        }, handler)
+                        check(track.setNotificationMarkerPosition(size / 2) == AudioTrack.SUCCESS)
+                    } else check(track.setLoopPoints(0, size / 2, -1) == AudioTrack.SUCCESS)
                     track.setVolume(0.4f)
                 }
                 handler.postDelayed({ if (session == id) stop() }, call.argument<Int>("seconds")!! * 1000L)
