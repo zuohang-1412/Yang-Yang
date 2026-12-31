@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.g.dart';
+import 'scene_practice.dart';
 import 'identity/data/identity_repository.dart';
 
 class LanguageProgress extends StatefulWidget {
@@ -20,7 +21,7 @@ class _ProgressState extends State<LanguageProgress>
   CourseBoard? board;
   Timer? timer;
   int epoch = 0;
-  bool active = true, busy = false;
+  bool active = true, busy = false, interrupted = false, practiceOpen = false;
   String message = '', track = '主线', ref = '';
   String value(int index) => inputs[index].text.trim();
   @override
@@ -36,6 +37,7 @@ class _ProgressState extends State<LanguageProgress>
     timer?.cancel();
     epoch++;
     reset();
+    practiceOpen = false;
     ref = '';
     setState(() {
       board = null;
@@ -46,6 +48,7 @@ class _ProgressState extends State<LanguageProgress>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (practiceOpen) interrupted = true;
     active = state == AppLifecycleState.resumed;
     clear();
     if (active) refresh();
@@ -192,14 +195,35 @@ class _ProgressState extends State<LanguageProgress>
                 onTap: busy
                     ? null
                     : () => setState(() {
+                        if (ref == c.authorization) return;
                         reset();
+                        interrupted = false;
+                        practiceOpen = false;
                         ref = c.authorization;
                       }),
               ),
+            if (interrupted) const Text('练习已中断。请重新选择孩子，允许麦克风后再点开始录音，也可直接手记。'),
             if (message.isNotEmpty) Text(message),
             if (board == null && message.isNotEmpty)
               OutlinedButton(onPressed: refresh, child: const Text('重试')),
             if (child case final kid?) ...[
+              ExpansionTile(
+                key: ValueKey(ref),
+                onExpansionChanged: (open) =>
+                    setState(() => practiceOpen = open),
+                title: const Text('跟读与情景对话'),
+                children: [
+                  if (practiceOpen)
+                    ScenePractice(widget.owner, ref, () async {
+                      final selected = kid.authorization;
+                      await refresh();
+                      return mounted &&
+                          active &&
+                          child?.authorization == selected &&
+                          !busy;
+                    }),
+                ],
+              ),
               for (final e in kid.entries)
                 ListTile(
                   title: Text('${e.language} · ${e.textbook} · ${e.track}'),
