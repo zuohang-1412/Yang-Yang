@@ -130,3 +130,4 @@ def test_topic(client, engine, monkeypatch):
             json={"item": item, "action": action, "version": v, "reason": reason},
         ).is_success
         assert item not in [p["key"] for p in send()["posts"]]
+        assert item not in [p["key"] for p in send(action="推荐")["posts"]]

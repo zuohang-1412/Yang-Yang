@@ -1,3 +1,4 @@
+import 'features/experience_recovery.dart';
 import 'features/scene_store.dart';
 import 'features/child_mode.dart';
 
@@ -21,6 +22,7 @@ void main() {
   unawaited(sceneRoot.then<void>((_) {}));
   unawaited(playlistRecovery);
   unawaited(clipRecovery);
+  unawaited(experienceRecovery);
   unawaited(cycleRecovery.then<void>((_) {}));
   unawaited(MedicationAlert.clear());
   startDailyChecks();

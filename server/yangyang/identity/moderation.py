@@ -79,9 +79,12 @@ def erase_discussion(room, keys, departing=None):
     data = deepcopy(room.discussion)
     for key in keys:
         data.get("posts", {}).pop(key, None)
+        data.get("comments", {}).pop(key, None)
         data.get("threads", {}).pop(key, None)
     if departing:
-        for field in ("saved", "drafts", "search"):
+        for messages in data.get("comments", {}).values():
+            messages[:] = [c for c in messages if c["actor"] != departing]
+        for field in ("saved", "drafts", "search", "preferences"):
             data.get(field, {}).pop(departing, None)
         for messages in data.get("threads", {}).values():
             messages[:] = [t for t in messages if t["reader"] != departing]

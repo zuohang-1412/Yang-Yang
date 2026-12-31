@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import '../../../api/client.g.dart';
 import '../data/identity_repository.dart';
 import 'profile_avatar.dart';
+import '../../experience_recovery.dart';
 
 @visibleForTesting
 void Function(String)? afterExperienceWrite;
@@ -16,8 +17,14 @@ void Function(String)? afterExperienceWrite;
 Future<XFile?> Function()? practicePicker;
 
 class ExperiencePage extends StatefulWidget {
-  const ExperiencePage(this.owner, this.repo, {super.key, this.topics = false});
-  final bool topics;
+  const ExperiencePage(
+    this.owner,
+    this.repo, {
+    super.key,
+    this.feed = false,
+    this.topics = false,
+  });
+  final bool topics, feed;
   final String owner;
   final IdentityRepository repo;
   @override
@@ -28,10 +35,12 @@ class _ExperienceState extends State<ExperiencePage>
     with WidgetsBindingObserver {
   final revision = IdentityRepository.sessionRevision.value;
   final query = TextEditingController(),
+      comment = TextEditingController(),
       question = TextEditingController(),
       practice = TextEditingController();
   final replies = <String, TextEditingController>{};
   void resetInputs() {
+    comment.clear();
     question.clear();
     practice.clear();
     for (final c in replies.values) {
@@ -57,7 +66,12 @@ class _ExperienceState extends State<ExperiencePage>
 
   Future<bool> current(ExperienceView v, int id) async {
     final check = await send(const ExperienceRequest(action: '核对'));
-    if (!active || id != epoch || check.version != v.version) return false;
+    if (!active ||
+        id != epoch ||
+        check.version != v.version ||
+        check.revision != v.revision) {
+      return false;
+    }
     if (generation != check.generation) {
       generation = check.generation;
       query.clear();
@@ -81,7 +95,7 @@ class _ExperienceState extends State<ExperiencePage>
     IdentityRepository.sessionRevision.addListener(clear);
     WidgetsBinding.instance.addObserver(this);
     timer = Timer.periodic(const Duration(seconds: 4), (_) => verify());
-    load('检索');
+    load(widget.feed ? '推荐' : '检索');
   }
 
   @override
@@ -90,6 +104,7 @@ class _ExperienceState extends State<ExperiencePage>
     IdentityRepository.sessionRevision.removeListener(clear);
     WidgetsBinding.instance.removeObserver(this);
     query.dispose();
+    comment.dispose();
     question.dispose();
     practice.dispose();
     for (final c in replies.values) {
@@ -136,6 +151,21 @@ class _ExperienceState extends State<ExperiencePage>
     ExperienceRequest? again,
   }) async {
     if (!active || busy) return;
+    final previousItem = item;
+    final preference = view?.revision ?? 0;
+    if ([
+      '推荐',
+      '开启个性化',
+      '关闭个性化',
+      '减少同类',
+      '恢复同类',
+      '同意统计',
+      '拒绝统计',
+      '撤回统计',
+      '屏蔽作者',
+    ].contains(action)) {
+      target = '';
+    }
     if (action == '搜索') submitted = query.text.trim();
     if (['检索', '搜索', '清除记录', '我的收藏'].contains(action)) {
       target = '';
@@ -146,11 +176,12 @@ class _ExperienceState extends State<ExperiencePage>
       item = target;
     }
     final message = switch (action) {
+      '评论' => comment,
       '追评' => practice,
       '回复' => replies[thread]!,
       _ => question,
     };
-    final writing = ['提问', '追评', '回复'].contains(action);
+    final writing = ['提问', '追评', '回复', '评论'].contains(action);
     if (writing && message.text.trim().isEmpty && again == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('请先填写文字')));
@@ -160,7 +191,8 @@ class _ExperienceState extends State<ExperiencePage>
         again ??
         ExperienceRequest(
           action: action,
-          item: item,
+          revision: preference,
+          item: ['减少同类', '恢复同类', '屏蔽作者'].contains(action) ? previousItem : item,
           query: ['搜索', '检索'].contains(action) ? submitted : '',
           topic: topic,
           media: media,
@@ -177,8 +209,17 @@ class _ExperienceState extends State<ExperiencePage>
     });
     ExperienceView? result;
     try {
-      var response = await send(req);
+      var request = req;
+      if (action == '推荐' && view == null) {
+        final snapshot = await send(const ExperienceRequest(action: '核对'));
+        if (!active || id != epoch) return;
+        request = ExperienceRequest(action: '推荐', revision: snapshot.revision);
+      }
+      var response = await send(request);
       if (!active || id != epoch) return;
+      if (action == '屏蔽作者') {
+        response = await send(const ExperienceRequest(action: '检索'));
+      }
       if (item.isNotEmpty && action != '详情') {
         afterExperienceWrite?.call(action);
         response = await send(ExperienceRequest(action: '详情', item: item));
@@ -246,12 +287,21 @@ class _ExperienceState extends State<ExperiencePage>
     onPressed: busy || !active ? null : run,
     child: Text(title),
   );
-  Widget picture(String data) => Image.memory(base64Decode(data), height: 156);
+  Widget picture(String data) =>
+      KeyedSubtree(child: _Picture(data, key: ValueKey((epoch, data))));
   @override
   Widget build(BuildContext context) {
     final v = view;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.topics ? '按话题查经验' : '经验收藏与讨论')),
+      appBar: AppBar(
+        title: Text(
+          widget.feed
+              ? '互动与个性化推荐'
+              : widget.topics
+              ? '按话题查经验'
+              : '经验收藏与讨论',
+        ),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -301,6 +351,26 @@ class _ExperienceState extends State<ExperiencePage>
                 if (item.isNotEmpty) button('重新核对', () => load('详情')),
               ],
             ),
+            if (widget.feed) ...[
+              button('查看推荐', () => load('推荐')),
+              if (v != null && item.isEmpty) ...[
+                const Text('仅按社区点赞、收藏、关注排序，不读取家庭搜索、相册或私人记忆。关注不授予家庭权限。'),
+                Text(v.personalized ? '个性化已开启' : '非个性化 · 按内容编号'),
+                Wrap(
+                  children: [
+                    for (final a in [
+                      v.personalized ? '关闭个性化' : '开启个性化',
+                      if (!v.statistics) '拒绝统计',
+                      v.statistics ? '撤回统计' : '同意统计',
+                    ])
+                      button(a, () => load(a)),
+                  ],
+                ),
+                Text(
+                  '可选统计仅计主动查看推荐次数，撤回即清零。当前${v.statistics ? "已同意" : "未开启"} · ${v.opens} 次',
+                ),
+              ],
+            ],
             if (item.isEmpty && widget.topics) ...[
               Wrap(
                 spacing: 6,
@@ -380,6 +450,29 @@ class _ExperienceState extends State<ExperiencePage>
               if (v.posts.single.model.isNotEmpty)
                 Text('型号 ${v.posts.single.model} · 规格 ${v.posts.single.spec}'),
               Text('来源 · ${v.posts.single.source}'),
+              if (widget.feed) ...[
+                Text('喜欢 · ${v.likes}'),
+                Wrap(
+                  children: [
+                    for (final a in [
+                      v.liked ? '取消点赞' : '点赞',
+                      if (!v.author) v.following ? '取消关注' : '关注',
+                      if (v.personalized) v.reduced ? '恢复同类' : '减少同类',
+                      if (!v.author) '屏蔽作者',
+                    ])
+                      button(a, () => load(a)),
+                  ],
+                ),
+                for (final c in v.comments) Text('社区评论 · ${c.text}'),
+                TextField(
+                  controller: comment,
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                    labelText: '封闭组可见评论 · 仅虚构文字',
+                  ),
+                ),
+                button('提交评论', () => load('评论')),
+              ],
               if (v.picture.isNotEmpty) picture(v.picture),
               if (v.clip.isNotEmpty) _Clip(v.clip, key: ValueKey(epoch)),
               button(
@@ -452,6 +545,25 @@ class _ExperienceState extends State<ExperiencePage>
   }
 }
 
+class _Picture extends StatefulWidget {
+  const _Picture(this.data, {super.key});
+  final String data;
+  @override
+  State<_Picture> createState() => _PictureState();
+}
+
+class _PictureState extends State<_Picture> {
+  late final provider = MemoryImage(base64Decode(widget.data));
+  @override
+  void dispose() {
+    PaintingBinding.instance.imageCache.evict(provider);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Image(image: provider, height: 156);
+}
+
 class _Clip extends StatefulWidget {
   const _Clip(this.data, {super.key});
   final String data;
@@ -472,7 +584,9 @@ class _ClipState extends State<_Clip> {
   Future<void> prepare() async {
     Directory? dir;
     try {
-      dir = await Directory.systemTemp.createTemp('experience-');
+      await experienceRecovery;
+      if (!mounted) return;
+      dir = await Directory.systemTemp.createTemp('yy-experience-');
       final file = await File('${dir.path}/preview.mp4')
           .writeAsBytes(base64Decode(widget.data));
       if (!mounted) return;
