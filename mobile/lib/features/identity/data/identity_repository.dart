@@ -1,3 +1,4 @@
+import '../../play_book.dart';
 import '../../food_batch.dart';
 import '../../group_purchase.dart';
 import '../../shortlist.dart';
@@ -1555,6 +1556,53 @@ class IdentityRepository {
       await _store.write(key: key, value: jsonEncode(drafts));
     });
     return value;
+  }
+
+  Future<PlayBook> playBook(
+    String owner,
+    int revision,
+    String family,
+    List<LetterChild> people,
+    bool Function() active, {
+    Map<String, dynamic>? change,
+  }) async {
+    final book = PlayBook();
+    await _change(() async {
+      final key = _letterKey(owner, 'play.v1.$family');
+      final raw = await _store.read(key: key);
+      if (raw != null) {
+        final data = jsonDecode(raw);
+        for (final name in data['marks'] as List) {
+          book.apply(family, {'mark': name, 'on': true});
+        }
+        for (final row in data['rows'] as List) {
+          book.apply(family, row as Map<String, dynamic>, restoring: true);
+        }
+      }
+      final current = (await letterChildren(
+        owner,
+        revision,
+      )).where((c) => c.target.startsWith('$family/')).toSet();
+      if (!active() ||
+          people.isEmpty ||
+          current.length != people.length ||
+          !current.containsAll(people)) {
+        throw const ApiFailure('session_changed');
+      }
+      if (change != null) {
+        book.apply(family, change);
+        if (change.containsKey('id') &&
+            !current
+                .map((c) => c.target)
+                .toSet()
+                .containsAll(change['who'] as List)) {
+          throw const ApiFailure('care_read_only');
+        }
+        await _store.write(key: key, value: jsonEncode(book.data));
+        await _verifyOwner(owner, revision);
+      }
+    });
+    return book;
   }
 
   Future<FoodBook> foodBook(
