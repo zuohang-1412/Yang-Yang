@@ -4793,6 +4793,27 @@ final class ExcerptText {
   Map<String, dynamic> toJson() => {'text': text};
 }
 
+final class Exchange {
+  const Exchange({
+    required this.key,
+    required this.question,
+    required this.answer,
+  });
+  final String key;
+  final String question;
+  final String answer;
+  factory Exchange.fromJson(Map<String, dynamic> data) => Exchange(
+    key: data['key'] as String,
+    question: data['question'] as String,
+    answer: data['answer'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'question': question,
+    'answer': answer,
+  };
+}
+
 final class ExchangeBook {
   const ExchangeBook({required this.spent, required this.received});
   final int spent;
@@ -5208,6 +5229,91 @@ final class ExpenseUse {
   factory ExpenseUse.fromJson(Map<String, dynamic> data) =>
       ExpenseUse(label: data['label'] as String, cents: data['cents'] as int);
   Map<String, dynamic> toJson() => {'label': label, 'cents': cents};
+}
+
+final class ExperienceRequest {
+  const ExperienceRequest({
+    required this.action,
+    this.item = '',
+    this.query = '',
+    this.message = '',
+    this.thread = '',
+    this.picture = '',
+  });
+  final String action;
+  final String item;
+  final String query;
+  final String message;
+  final String thread;
+  final String picture;
+  factory ExperienceRequest.fromJson(Map<String, dynamic> data) =>
+      ExperienceRequest(
+        action: data['action'] as String,
+        item: (data['item'] ?? '') as String,
+        query: (data['query'] ?? '') as String,
+        message: (data['message'] ?? '') as String,
+        thread: (data['thread'] ?? '') as String,
+        picture: (data['picture'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {
+    'action': action,
+    'item': item,
+    'query': query,
+    'message': message,
+    'thread': thread,
+    'picture': picture,
+  };
+}
+
+final class ExperienceView {
+  const ExperienceView({
+    required this.posts,
+    required this.version,
+    this.invalid = 0,
+    this.saved = false,
+    this.author = false,
+    this.picture = '',
+    this.clip = '',
+    this.threads = const [],
+    this.drafts = const [],
+  });
+  final List<PostSummary> posts;
+  final int version;
+  final int invalid;
+  final bool saved;
+  final bool author;
+  final String picture;
+  final String clip;
+  final List<Exchange> threads;
+  final List<PracticeDraft> drafts;
+  factory ExperienceView.fromJson(Map<String, dynamic> data) => ExperienceView(
+    posts: (data['posts'] as List)
+        .map((item) => PostSummary.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    version: data['version'] as int,
+    invalid: (data['invalid'] ?? 0) as int,
+    saved: (data['saved'] ?? false) as bool,
+    author: (data['author'] ?? false) as bool,
+    picture: (data['picture'] ?? '') as String,
+    clip: (data['clip'] ?? '') as String,
+    threads: ((data['threads'] ?? const []) as List)
+        .map((item) => Exchange.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    drafts: ((data['drafts'] ?? const []) as List)
+        .map((item) => PracticeDraft.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'posts': posts.map((item) => item.toJson()).toList(),
+    'version': version,
+    'invalid': invalid,
+    'saved': saved,
+    'author': author,
+    'picture': picture,
+    'clip': clip,
+    'threads': threads.map((item) => item.toJson()).toList(),
+    'drafts': drafts.map((item) => item.toJson()).toList(),
+  };
 }
 
 final class ExportRequest {
@@ -10758,6 +10864,46 @@ final class PoolView {
   };
 }
 
+final class PostSummary {
+  const PostSummary({
+    required this.key,
+    required this.topic,
+    required this.source,
+    required this.kind,
+    required this.content,
+  });
+  final String key;
+  final String topic;
+  final String source;
+  final String kind;
+  final String content;
+  factory PostSummary.fromJson(Map<String, dynamic> data) => PostSummary(
+    key: data['key'] as String,
+    topic: data['topic'] as String,
+    source: data['source'] as String,
+    kind: data['kind'] as String,
+    content: data['content'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'topic': topic,
+    'source': source,
+    'kind': kind,
+    'content': content,
+  };
+}
+
+final class PracticeDraft {
+  const PracticeDraft({required this.message, required this.picture});
+  final String message;
+  final String picture;
+  factory PracticeDraft.fromJson(Map<String, dynamic> data) => PracticeDraft(
+    message: data['message'] as String,
+    picture: data['picture'] as String,
+  );
+  Map<String, dynamic> toJson() => {'message': message, 'picture': picture};
+}
+
 final class PreferencePolicy {
   const PreferencePolicy({required this.owner, required this.allowed});
   final String owner;
@@ -15324,6 +15470,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/moderation',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ExperienceView> discussion(
+    ExperienceRequest body,
+    String token,
+  ) async {
+    return ExperienceView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/discussion',
         body: body.toJson(),
         token: token,
       ),

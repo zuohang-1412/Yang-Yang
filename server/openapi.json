@@ -6511,6 +6511,30 @@
         "title": "ExcerptText",
         "type": "object"
       },
+      "Exchange": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "question",
+          "answer"
+        ],
+        "title": "Exchange",
+        "type": "object"
+      },
       "ExchangeBook": {
         "additionalProperties": false,
         "properties": {
@@ -7056,6 +7080,122 @@
           "cents"
         ],
         "title": "ExpenseUse",
+        "type": "object"
+      },
+      "ExperienceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "核对",
+              "检索",
+              "我的收藏",
+              "收藏",
+              "取消",
+              "详情",
+              "提问",
+              "回复",
+              "追评"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "item": {
+            "default": "",
+            "title": "Item",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "picture": {
+            "default": "",
+            "maxLength": 470000,
+            "title": "Picture",
+            "type": "string"
+          },
+          "query": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Query",
+            "type": "string"
+          },
+          "thread": {
+            "default": "",
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ExperienceRequest",
+        "type": "object"
+      },
+      "ExperienceView": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "default": false,
+            "title": "Author",
+            "type": "boolean"
+          },
+          "clip": {
+            "default": "",
+            "title": "Clip",
+            "type": "string"
+          },
+          "drafts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PracticeDraft"
+            },
+            "title": "Drafts",
+            "type": "array"
+          },
+          "invalid": {
+            "default": 0,
+            "title": "Invalid",
+            "type": "integer"
+          },
+          "picture": {
+            "default": "",
+            "title": "Picture",
+            "type": "string"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/PostSummary"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Exchange"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "posts",
+          "version"
+        ],
+        "title": "ExperienceView",
         "type": "object"
       },
       "ExportRequest": {
@@ -14649,6 +14789,59 @@
           "slots"
         ],
         "title": "PoolView",
+        "type": "object"
+      },
+      "PostSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "topic",
+          "source",
+          "kind",
+          "content"
+        ],
+        "title": "PostSummary",
+        "type": "object"
+      },
+      "PracticeDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "picture": {
+            "title": "Picture",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "picture"
+        ],
+        "title": "PracticeDraft",
         "type": "object"
       },
       "PreferencePolicy": {
@@ -33151,6 +33344,79 @@
           }
         ],
         "summary": "Save Community"
+      }
+    },
+    "/v1/me/discussion": {
+      "post": {
+        "operationId": "discussion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discussion"
       }
     },
     "/v1/me/family-avatar": {
