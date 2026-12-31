@@ -4210,6 +4210,28 @@
         "title": "ChorePeer",
         "type": "object"
       },
+      "CircleBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/InterestOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "options"
+        ],
+        "title": "CircleBoard",
+        "type": "object"
+      },
       "ClinicInput": {
         "additionalProperties": false,
         "properties": {
@@ -9658,6 +9680,84 @@
         "title": "InterestBoard",
         "type": "object"
       },
+      "InterestChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "group": {
+            "default": "",
+            "title": "Group",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          },
+          "ticket": {
+            "default": "",
+            "title": "Ticket",
+            "type": "string"
+          },
+          "topic": {
+            "default": "",
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "InterestChoice",
+        "type": "object"
+      },
+      "InterestCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "group": {
+            "default": "",
+            "title": "Group",
+            "type": "string"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          },
+          "ticket": {
+            "default": "",
+            "title": "Ticket",
+            "type": "string"
+          },
+          "topic": {
+            "default": "",
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "InterestCommand",
+        "type": "object"
+      },
       "InterestCopy": {
         "additionalProperties": false,
         "properties": {
@@ -9682,6 +9782,24 @@
           "reader"
         ],
         "title": "InterestCopy",
+        "type": "object"
+      },
+      "InterestOption": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/InterestChoice"
+          }
+        },
+        "required": [
+          "label",
+          "request"
+        ],
+        "title": "InterestOption",
         "type": "object"
       },
       "InvitationAction": {
@@ -33563,6 +33681,79 @@
           }
         ],
         "summary": "Initialize Family Avatar"
+      }
+    },
+    "/v1/me/groups": {
+      "post": {
+        "operationId": "interestGroups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CircleBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Interest Groups"
       }
     },
     "/v1/me/letters": {

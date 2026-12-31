@@ -3113,6 +3113,22 @@ final class ChorePeer {
   };
 }
 
+final class CircleBoard {
+  const CircleBoard({required this.summary, required this.options});
+  final String summary;
+  final List<InterestOption> options;
+  factory CircleBoard.fromJson(Map<String, dynamic> data) => CircleBoard(
+    summary: data['summary'] as String,
+    options: (data['options'] as List)
+        .map((item) => InterestOption.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'summary': summary,
+    'options': options.map((item) => item.toJson()).toList(),
+  };
+}
+
 final class ClinicInput {
   const ClinicInput({
     required this.ticket,
@@ -7106,6 +7122,73 @@ final class InterestBoard {
   };
 }
 
+final class InterestChoice {
+  const InterestChoice({
+    this.group = '',
+    required this.action,
+    this.target = '',
+    this.topic = '',
+    this.ticket = '',
+    this.revision = 0,
+  });
+  final String group;
+  final String action;
+  final String target;
+  final String topic;
+  final String ticket;
+  final int revision;
+  factory InterestChoice.fromJson(Map<String, dynamic> data) => InterestChoice(
+    group: (data['group'] ?? '') as String,
+    action: data['action'] as String,
+    target: (data['target'] ?? '') as String,
+    topic: (data['topic'] ?? '') as String,
+    ticket: (data['ticket'] ?? '') as String,
+    revision: (data['revision'] ?? 0) as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'group': group,
+    'action': action,
+    'target': target,
+    'topic': topic,
+    'ticket': ticket,
+    'revision': revision,
+  };
+}
+
+final class InterestCommand {
+  const InterestCommand({
+    this.group = '',
+    required this.action,
+    this.target = '',
+    this.topic = '',
+    this.ticket = '',
+    this.revision = 0,
+  });
+  final String group;
+  final String action;
+  final String target;
+  final String topic;
+  final String ticket;
+  final int revision;
+  factory InterestCommand.fromJson(Map<String, dynamic> data) =>
+      InterestCommand(
+        group: (data['group'] ?? '') as String,
+        action: data['action'] as String,
+        target: (data['target'] ?? '') as String,
+        topic: (data['topic'] ?? '') as String,
+        ticket: (data['ticket'] ?? '') as String,
+        revision: (data['revision'] ?? 0) as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'group': group,
+    'action': action,
+    'target': target,
+    'topic': topic,
+    'ticket': ticket,
+    'revision': revision,
+  };
+}
+
 final class InterestCopy {
   const InterestCopy({
     required this.ticket,
@@ -7124,6 +7207,20 @@ final class InterestCopy {
     'ticket': ticket,
     'text': text,
     'reader': reader.toJson(),
+  };
+}
+
+final class InterestOption {
+  const InterestOption({required this.label, required this.request});
+  final String label;
+  final InterestChoice request;
+  factory InterestOption.fromJson(Map<String, dynamic> data) => InterestOption(
+    label: data['label'] as String,
+    request: InterestChoice.fromJson(data['request'] as Map<String, dynamic>),
+  );
+  Map<String, dynamic> toJson() => {
+    'label': label,
+    'request': request.toJson(),
   };
 }
 
@@ -15484,6 +15581,17 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/discussion',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CircleBoard> interestGroups(InterestCommand body, String token) async {
+    return CircleBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/groups',
         body: body.toJson(),
         token: token,
       ),

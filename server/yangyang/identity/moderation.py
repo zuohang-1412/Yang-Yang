@@ -92,6 +92,9 @@ def retire(db, account):
     for room in db.scalars(select(ModerationRoom).order_by(ModerationRoom.id).with_for_update()):
         actor = membership(room, account)
         if actor:
+            from .groups import restrict
+
+            restrict(room, actor, "注销")
             erase_discussion(room, [k for k, v in room.items.items() if v[0] == actor], actor)
             record(db, room, actor, "全部", "注销")
             room.roster = {**room.roster, actor: None}
@@ -260,6 +263,10 @@ def evaluate(db, room, account, body):
     if body.reason not in reasons(action):
         raise HTTPException(422, "reason_required")
     record(db, room, actor, item, action, body.reason)
+    if action == "封禁" or body.reason == "未成年人风险":
+        from .groups import restrict
+
+        restrict(room, owner, "封禁" if action == "封禁" else body.reason)
     if action == "删除":
         erase_discussion(room, [item])
         room.items = {**room.items, item: [owner, "", room.items[item][2]]}

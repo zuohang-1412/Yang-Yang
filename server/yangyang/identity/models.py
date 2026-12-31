@@ -100,4 +100,5 @@ class ModerationRoom(Base):
     items: Mapped[dict] = mapped_column(JSON)
     roster: Mapped[dict] = mapped_column(JSON)
     events: Mapped[list] = mapped_column(JSON)
+    groups: Mapped[dict] = mapped_column(JSON, server_default="{}")
     discussion: Mapped[dict] = mapped_column(JSON, server_default="{}")
