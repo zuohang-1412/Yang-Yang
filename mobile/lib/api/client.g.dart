@@ -4584,6 +4584,15 @@ final class EnrollmentRequest {
   };
 }
 
+final class Entry {
+  const Entry({required this.key, required this.kind});
+  final String key;
+  final String kind;
+  factory Entry.fromJson(Map<String, dynamic> data) =>
+      Entry(key: data['key'] as String, kind: data['kind'] as String);
+  Map<String, dynamic> toJson() => {'key': key, 'kind': kind};
+}
+
 final class EraseRecord {
   const EraseRecord({
     required this.familyId,
@@ -8922,6 +8931,75 @@ final class MilkRequest {
     'batch': batch,
     'used': used,
     'requestId': requestId,
+  };
+}
+
+final class ModerationRequest {
+  const ModerationRequest({
+    required this.item,
+    this.reason = '',
+    required this.action,
+    required this.version,
+  });
+  final String item;
+  final String reason;
+  final String action;
+  final int version;
+  factory ModerationRequest.fromJson(Map<String, dynamic> data) =>
+      ModerationRequest(
+        item: data['item'] as String,
+        reason: (data['reason'] ?? '') as String,
+        action: data['action'] as String,
+        version: data['version'] as int,
+      );
+  Map<String, dynamic> toJson() => {
+    'item': item,
+    'reason': reason,
+    'action': action,
+    'version': version,
+  };
+}
+
+final class ModerationView {
+  const ModerationView({
+    required this.entries,
+    required this.key,
+    required this.content,
+    required this.history,
+    required this.actions,
+    required this.version,
+    required this.role,
+    required this.status,
+  });
+  final List<Entry> entries;
+  final String key;
+  final String content;
+  final String history;
+  final String actions;
+  final int version;
+  final String role;
+  final String status;
+  factory ModerationView.fromJson(Map<String, dynamic> data) => ModerationView(
+    entries: (data['entries'] as List)
+        .map((item) => Entry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+    key: data['key'] as String,
+    content: data['content'] as String,
+    history: data['history'] as String,
+    actions: data['actions'] as String,
+    version: data['version'] as int,
+    role: data['role'] as String,
+    status: data['status'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'entries': entries.map((item) => item.toJson()).toList(),
+    'key': key,
+    'content': content,
+    'history': history,
+    'actions': actions,
+    'version': version,
+    'role': role,
+    'status': status,
   };
 }
 
@@ -15232,6 +15310,20 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/me/community',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<ModerationView> moderateExperience(
+    ModerationRequest body,
+    String token,
+  ) async {
+    return ModerationView.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/me/moderation',
         body: body.toJson(),
         token: token,
       ),

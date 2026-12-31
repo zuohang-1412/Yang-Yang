@@ -333,6 +333,9 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         )
         db.execute(delete(Opening).where(Opening.owner == account.account_id))
         db.execute(delete(PrivateLetter).where(PrivateLetter.owner == account.account_id))
+        from .moderation import retire
+
+        retire(db, account)
         db.execute(delete(Community).where(Community.owner == account.account_id))
         account.active = False
         account.closure_requested_at = func.clock_timestamp()

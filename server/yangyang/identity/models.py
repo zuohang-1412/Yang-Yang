@@ -92,3 +92,11 @@ class Community(Base):
     alias: Mapped[str]
     portrait: Mapped[str]
     intro: Mapped[str]
+
+
+class ModerationRoom(Base):
+    __tablename__ = "moderation_rooms"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    items: Mapped[dict] = mapped_column(JSON)
+    roster: Mapped[dict] = mapped_column(JSON)
+    events: Mapped[list] = mapped_column(JSON)

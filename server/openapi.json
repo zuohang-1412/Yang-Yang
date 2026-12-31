@@ -6217,6 +6217,25 @@
         "title": "EnrollmentRequest",
         "type": "object"
       },
+      "Entry": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind"
+        ],
+        "title": "Entry",
+        "type": "object"
+      },
       "EraseRecord": {
         "additionalProperties": false,
         "properties": {
@@ -12122,6 +12141,115 @@
           "requestId"
         ],
         "title": "MilkRequest",
+        "type": "object"
+      },
+      "ModerationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "查看",
+              "副本",
+              "案件",
+              "举报",
+              "投诉",
+              "屏蔽",
+              "取消屏蔽",
+              "下架",
+              "申诉",
+              "通过",
+              "驳回",
+              "封禁",
+              "解封",
+              "撤回",
+              "删除",
+              "维持展示"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "enum": [
+              "",
+              "未成年人风险",
+              "隐私侵权",
+              "内容不实",
+              "复核无违规",
+              "违反社区规则",
+              "本人申请",
+              "个人偏好"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item",
+          "action",
+          "version"
+        ],
+        "title": "ModerationRequest",
+        "type": "object"
+      },
+      "ModerationView": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "history": {
+            "title": "History",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "key",
+          "content",
+          "history",
+          "actions",
+          "version",
+          "role",
+          "status"
+        ],
+        "title": "ModerationView",
         "type": "object"
       },
       "MonthlyBoard": {
@@ -33279,6 +33407,79 @@
           }
         ],
         "summary": "Import Letters"
+      }
+    },
+    "/v1/me/moderation": {
+      "post": {
+        "operationId": "moderateExperience",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Moderate Experience"
       }
     },
     "/v1/me/nickname": {
