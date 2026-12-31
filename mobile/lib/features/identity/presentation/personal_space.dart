@@ -155,6 +155,16 @@ class _PersonalSpace extends StatelessWidget {
             ],
           ),
           if (narrow) id,
+          if (serverRecordsEnabled)
+            _Group(
+              children: [
+                _Setting(
+                  Icons.spa_outlined,
+                  '社区身份',
+                  onTap: () => open(CommunityPage(owner, repo)),
+                ),
+              ],
+            ),
           if (serverRecordsEnabled) ...[
             const _Label('日常'),
             _Group(

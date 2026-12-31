@@ -29,7 +29,7 @@ from .api import (
     lock_self,
 )
 from .cards import Opening
-from .models import Challenge, DeviceSession, Person
+from .models import Challenge, Community, DeviceSession, Person
 from .passwords import verify_password
 from .personal_entries import PrivateAnniversaries, PrivateLetter
 from .records import PrivateRecord, PrivateVideoBlock
@@ -333,6 +333,7 @@ def decision(body: Decision, request: Request, db: DB, current: Current) -> Rece
         )
         db.execute(delete(Opening).where(Opening.owner == account.account_id))
         db.execute(delete(PrivateLetter).where(PrivateLetter.owner == account.account_id))
+        db.execute(delete(Community).where(Community.owner == account.account_id))
         account.active = False
         account.closure_requested_at = func.clock_timestamp()
         db.execute(delete(DeviceSession).where(DeviceSession.account_id == account.account_id))
