@@ -705,6 +705,13 @@ void main() {
       for (final lose in [true, false]) {
         api.lose = lose;
         final button = find.text(feed ? '确认保存本次喂养' : '按原时间重试');
+        if (feed) {
+          await t.scrollUntilVisible(
+            button,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+        }
         await Scrollable.ensureVisible(t.element(button), alignment: 0.5);
         await t.pumpAndSettle();
         await t.tap(button);
@@ -995,12 +1002,20 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('豆豆专属'), findsOneWidget);
     link.failure = 'network';
-    await t.ensureVisible(find.text('确认保存本次喂养'));
+    await t.scrollUntilVisible(
+      find.text('确认保存本次喂养'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await t.tap(find.text('确认保存本次喂养'));
     await t.pumpAndSettle();
     expect((await repo.feedingDraft('a', revision))!.requestId, 'one');
     link.failure = 'care_unavailable';
-    await t.ensureVisible(find.text('确认保存本次喂养'));
+    await t.scrollUntilVisible(
+      find.text('确认保存本次喂养'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await t.tap(find.text('确认保存本次喂养'));
     await t.pumpAndSettle();
     expect(find.text('豆豆专属'), findsNothing);

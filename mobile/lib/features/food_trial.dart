@@ -23,9 +23,57 @@ class FoodTrial {
           .toSet()
           .length;
 
+  bool ate(String query) =>
+      query.trim().isEmpty ||
+      ingredients.split(RegExp(r"[、,，]")).any((v) => v.trim() == query.trim());
   bool matches(String query) => [
     name,
     ingredients,
     observation,
   ].any((field) => field.contains(query.trim()));
 }
+
+class BabyRecipe {
+  const BabyRecipe(
+    this.name,
+    this.stage,
+    this.texture,
+    this.foods,
+    this.steps,
+    this.path,
+  );
+  final String name, stage, texture, foods, steps, path;
+  String get version => "20261231-v1";
+  String get source => 'https://www.nhs.uk/best-start-in-life/baby/$path/';
+  bool accepts(String age, String food, String type) =>
+      (age.isEmpty || age == stage) &&
+      (type.isEmpty || type == texture) &&
+      foods.contains(food.trim());
+}
+
+const recipes = [
+  BabyRecipe(
+    '西兰花泥',
+    '6个月起',
+    '细泥',
+    '西兰花',
+    '去梗洗切约200克花球，沸水煮约8分钟至软，沥干打细，放凉。',
+    'recipes-and-meal-ideas/broccoli',
+  ),
+  BabyRecipe(
+    '韭葱土豆泥',
+    '6个月起',
+    '细泥',
+    '韭葱、土豆、奶',
+    '一个土豆去皮切块煮10分钟，加一根洗净切碎的韭葱再煮约5分钟。软透沥水，拌两汤匙全脂奶或宝宝平时的奶，压细放凉。',
+    'recipes-and-meal-ideas/leek-and-potato',
+  ),
+  BabyRecipe(
+    '压碎胡萝卜',
+    '7–9个月',
+    '压碎',
+    '胡萝卜',
+    '按阶段指南举例。煮软后按宝宝处理食物的能力压碎，全程陪同。',
+    'weaning/what-to-feed-your-baby/7-to-9-months',
+  ),
+];
