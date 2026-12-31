@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .capacity import CapacityRequest, CapacityState, capacity
 from .discussion import ExperienceRequest, ExperienceView, discuss
+from .groups import CircleBoard, InterestCommand, groups
 from .models import Account, Challenge, CloudSample, Community, DeviceSession, Person
 from .moderation import ModerationRequest, ModerationView, moderate
 from .overflow import MigrationRequest, MigrationView, migration
@@ -625,3 +626,8 @@ def moderate_experience(body: ModerationRequest, db: DB, current: Current) -> Mo
 @router.post("/me/discussion", operation_id="discussion")
 def discussion(body: ExperienceRequest, db: DB, current: Current) -> ExperienceView:
     return discuss(db, lock_account_session(db, current), body)
+
+
+@router.post("/me/groups", operation_id="interestGroups")
+def interest_groups(body: InterestCommand, db: DB, current: Current) -> CircleBoard:
+    return groups(db, lock_account_session(db, current), body)
