@@ -3738,6 +3738,128 @@ final class CoupleChange {
   };
 }
 
+final class CourseBoard {
+  const CourseBoard({required this.children});
+  final List<CourseChild> children;
+  factory CourseBoard.fromJson(Map<String, dynamic> data) => CourseBoard(
+    children: (data['children'] as List)
+        .map((item) => CourseChild.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'children': children.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CourseChild {
+  const CourseChild({
+    required this.authorization,
+    required this.nickname,
+    required this.entries,
+  });
+  final String authorization;
+  final String nickname;
+  final List<CourseEntry> entries;
+  factory CourseChild.fromJson(Map<String, dynamic> data) => CourseChild(
+    authorization: data['authorization'] as String,
+    nickname: data['nickname'] as String,
+    entries: (data['entries'] as List)
+        .map((item) => CourseEntry.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+  Map<String, dynamic> toJson() => {
+    'authorization': authorization,
+    'nickname': nickname,
+    'entries': entries.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class CourseEntry {
+  const CourseEntry({
+    required this.language,
+    required this.textbook,
+    required this.track,
+    required this.level,
+    required this.unit,
+    required this.sound,
+    required this.observation,
+    required this.revision,
+  });
+  final String language;
+  final String textbook;
+  final String track;
+  final String level;
+  final String unit;
+  final String sound;
+  final String observation;
+  final int revision;
+  factory CourseEntry.fromJson(Map<String, dynamic> data) => CourseEntry(
+    language: data['language'] as String,
+    textbook: data['textbook'] as String,
+    track: data['track'] as String,
+    level: data['level'] as String,
+    unit: data['unit'] as String,
+    sound: data['sound'] as String,
+    observation: data['observation'] as String,
+    revision: data['revision'] as int,
+  );
+  Map<String, dynamic> toJson() => {
+    'language': language,
+    'textbook': textbook,
+    'track': track,
+    'level': level,
+    'unit': unit,
+    'sound': sound,
+    'observation': observation,
+    'revision': revision,
+  };
+}
+
+final class CourseUpdate {
+  const CourseUpdate({
+    required this.language,
+    required this.textbook,
+    required this.track,
+    required this.level,
+    required this.unit,
+    required this.sound,
+    required this.observation,
+    required this.revision,
+    required this.authorization,
+  });
+  final String language;
+  final String textbook;
+  final String track;
+  final String level;
+  final String unit;
+  final String sound;
+  final String observation;
+  final int revision;
+  final String authorization;
+  factory CourseUpdate.fromJson(Map<String, dynamic> data) => CourseUpdate(
+    language: data['language'] as String,
+    textbook: data['textbook'] as String,
+    track: data['track'] as String,
+    level: data['level'] as String,
+    unit: data['unit'] as String,
+    sound: data['sound'] as String,
+    observation: data['observation'] as String,
+    revision: data['revision'] as int,
+    authorization: data['authorization'] as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'language': language,
+    'textbook': textbook,
+    'track': track,
+    'level': level,
+    'unit': unit,
+    'sound': sound,
+    'observation': observation,
+    'revision': revision,
+    'authorization': authorization,
+  };
+}
+
 final class Decision {
   const Decision({required this.ticket, required this.confirmed});
   final String ticket;
@@ -15937,6 +16059,23 @@ final class ApiClient {
       await transport.send(
         'POST',
         '/v1/interests/revoke',
+        body: body.toJson(),
+        token: token,
+      ),
+    );
+  }
+
+  Future<CourseBoard> languageProgress(String token) async {
+    return CourseBoard.fromJson(
+      await transport.send('GET', '/v1/language-progress', token: token),
+    );
+  }
+
+  Future<CourseBoard> saveLanguage(CourseUpdate body, String token) async {
+    return CourseBoard.fromJson(
+      await transport.send(
+        'POST',
+        '/v1/language-progress',
         body: body.toJson(),
         token: token,
       ),

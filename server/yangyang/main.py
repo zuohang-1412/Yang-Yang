@@ -38,6 +38,7 @@ from .family import (
     focus,  # noqa: F401
     gift_api,  # noqa: F401
     interests,  # noqa: F401
+    language,  # noqa: F401
     legacy,  # noqa: F401
     legacy_review,  # noqa: F401
     life,  # noqa: F401
