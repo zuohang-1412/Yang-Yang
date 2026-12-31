@@ -1,3 +1,5 @@
+import 'child_mode.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -489,6 +491,16 @@ class PlaylistState extends State<Playlist> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      button('儿童模式', () {
+                        stop();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                ChildSetup(widget.repo, widget.owner, tracks),
+                          ),
+                        );
+                      }),
                       const Text('仅本人本机 · 自录可离线。外部节目只存链接，播放需联网。'),
                       for (var i = 0; i < 4; i++)
                         if (i != 3 || recording == null)

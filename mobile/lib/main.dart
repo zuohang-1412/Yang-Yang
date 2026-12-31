@@ -1,3 +1,5 @@
+import 'features/child_mode.dart';
+
 import 'dart:async';
 
 import 'features/playlist.dart' show playlistRecovery;
@@ -20,7 +22,7 @@ void main() {
   unawaited(cycleRecovery.then<void>((_) {}));
   unawaited(MedicationAlert.clear());
   startDailyChecks();
-  runApp(const ProviderScope(child: YangYangApp()));
+  runApp(const ProviderScope(child: ChildGate(child: YangYangApp())));
 }
 
 @pragma('vm:entry-point')
