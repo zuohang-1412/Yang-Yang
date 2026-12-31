@@ -11,8 +11,10 @@ import 'care/data/shift_watch.dart';
 import 'identity/data/identity_repository.dart';
 import 'lock_entry.dart';
 import 'food_trial.dart';
+import 'food_batch.dart';
 
 part 'milk.dart';
+part 'food_packages.dart';
 part 'baby_recipes.dart';
 
 class FeedingPage extends StatefulWidget {
@@ -415,6 +417,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
           watch!.status(),
           if (widget.write && !denied) ...[
             if (history != null) _Recipes(this),
+            if (history != null) _Packages(this),
             SwitchListTile(
               title: const Text('辅食尝试'),
               subtitle: const Text('只拍餐桌照无需登记，按实际吃下的量填写。'),
