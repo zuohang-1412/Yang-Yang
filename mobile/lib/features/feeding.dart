@@ -13,6 +13,7 @@ import 'lock_entry.dart';
 import 'food_trial.dart';
 
 part 'milk.dart';
+part 'baby_recipes.dart';
 
 class FeedingPage extends StatefulWidget {
   const FeedingPage(
@@ -37,6 +38,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
       feeder = TextEditingController();
   final dish = TextEditingController(), ingredients = TextEditingController();
   bool trial = false;
+  bool actualOnly = false;
   String? query;
   String unit = '毫升', message = '', requestId = const Uuid().v4();
   final timerEntry = LockEntry();
@@ -385,7 +387,10 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
     final rows = history?.items ?? <FeedEntry>[];
     bool matches(FeedEntry row) =>
         row.unit != '分钟' &&
-        FoodTrial.read(row.note)?.matches(query ?? '') == true;
+        (actualOnly
+                ? FoodTrial.read(row.note)?.ate(query ?? '')
+                : FoodTrial.read(row.note)?.matches(query ?? '')) ==
+            true;
     final count = FoodTrial.meals(
       rows.where(matches).map((r) => (id: r.id, mergedInto: r.mergedInto)),
     );
@@ -409,6 +414,7 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
             ),
           watch!.status(),
           if (widget.write && !denied) ...[
+            if (history != null) _Recipes(this),
             SwitchListTile(
               title: const Text('辅食尝试'),
               subtitle: const Text('只拍餐桌照无需登记，按实际吃下的量填写。'),
@@ -442,7 +448,10 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
                 enabled: !busy,
                 onChanged: edit,
                 maxLength: 80,
-                decoration: const InputDecoration(labelText: '食材'),
+                decoration: const InputDecoration(
+                  labelText: '食材',
+                  helperText: '只填实际吃下的食材，用顿号分隔',
+                ),
               ),
             ],
             TextButton(
@@ -524,6 +533,12 @@ class _FeedingState extends State<FeedingPage> with WidgetsBindingObserver {
               TextField(
                 decoration: const InputDecoration(labelText: '搜索辅食、食材或观察'),
                 onChanged: (v) => setState(() => query = v),
+              ),
+              SwitchListTile(
+                title: const Text('仅查实际食材全名'),
+                subtitle: const Text('关闭时也搜菜名和观察，命中不代表吃过该食材。旧记录按原文保留。'),
+                value: actualOnly,
+                onChanged: (v) => setState(() => actualOnly = v),
               ),
               Text('匹配的辅食进食次数 · $count（同一次合并后只计一次）'),
             ],

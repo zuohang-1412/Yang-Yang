@@ -1556,6 +1556,29 @@ class IdentityRepository {
     return value;
   }
 
+  Future<Set<String>> recipeMarks(
+    String target,
+    int revision, {
+    String? toggle,
+  }) async {
+    final marks = <String>{};
+    await _change(() async {
+      final owner = await diaryOwner() ?? '';
+      await _verifyOwner(owner, revision);
+      final key = _letterKey(owner, 'recipes.v1.$target');
+      marks.addAll(
+        (jsonDecode(await _store.read(key: key) ?? '[]') as List)
+            .cast<String>(),
+      );
+      await _verifyOwner(owner, revision);
+      if (toggle != null) {
+        if (!marks.add(toggle)) marks.remove(toggle);
+        await _store.write(key: key, value: jsonEncode(marks.toList()));
+      }
+    });
+    return marks;
+  }
+
   Future<FeedRequest?> feedingDraft(
     String target,
     int revision, {
